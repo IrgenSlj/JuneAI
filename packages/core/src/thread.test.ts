@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { isId, idTime } from "./ids.js";
 import { stableId } from "./stable-ids.js";
@@ -27,6 +28,13 @@ const sample: Thread = {
 };
 
 describe("thread file", () => {
+  it("matches the existing vault format fixture shared with Rust", () => {
+    const root = new URL("../../../tests/fixtures/", import.meta.url);
+    const markdown = readFileSync(new URL("legacy-thread.md", root), "utf8");
+    const expected = JSON.parse(readFileSync(new URL("legacy-thread.json", root), "utf8"));
+    expect(parseThread(markdown)).toEqual(expected);
+  });
+
   it("round-trips exactly, including hostile content", () => {
     const file = serializeThread(sample);
     expect(parseThread(file)).toEqual(sample);

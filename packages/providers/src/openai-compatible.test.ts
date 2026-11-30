@@ -62,12 +62,6 @@ describe("openAICompatible", () => {
     expect(calls[0]?.headers.authorization).toBeUndefined();
   });
 
-  it("finishes with done when the stream ends without [DONE]", async () => {
-    const { fetch } = fakeFetch(() => ok(streamOf('data: {"choices":[{"delta":{"content":"x"}}]}\n\n')));
-    const events = await collect(openAICompatible({ route: OLLAMA, baseUrl: "http://x/v1", fetch }).stream(request));
-    expect(events.at(-1)).toEqual({ type: "done" });
-  });
-
   it("turns an HTTP error into an error event with the provider's message", async () => {
     const { fetch } = fakeFetch(() => ({
       ok: false,

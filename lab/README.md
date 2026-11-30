@@ -28,19 +28,24 @@ written as counts and shapes, never quoted text.
 | # | Question | State |
 | --- | --- | --- |
 | [001](001-claude-export.md) | What does a real Claude export contain, and can it round-trip into the vault format losslessly? | Partial: built on the documented shape; the 2026 export is a manifest plus nine zips; confirm on the founder's real conversations zip |
-| [002](002-subscriptions.md) | Can June serve the vault read-only to other assistants over MCP? | Open; now part of M7 (subscriptions are reached through official routes in M4 instead) |
-| [004](004-sqlite-fts5.md) | Does the pinned Node build's `node:sqlite` include FTS5? | Done: yes; use a trigram index, because word search misses compounds like "Küchenbudget" |
+| [002](002-subscriptions.md) | Can June serve the vault read-only to other assistants over MCP? | Open after the Rust foundation and pilot. Provider subscriptions require a separate policy check. |
+| [004](004-sqlite-fts5.md) | Does the bundled SQLite support the search behavior June needs? | Trigrams work in the Node reference build. Recheck on the Rust sidecar. |
 | [005](005-data-notes.md) | What does each remote route do with what June sends? | Done 2026-11-15: notes on every preset; Zen's free models no longer work outside OpenCode (founder question) |
 | [006](006-free-route.md) | What should "free" mean now that Zen's free models are closed to June? | Decided: first run is "run a model on this Mac" or "use a key"; no separate free gateway; OpenCode dropped |
 | [007](007-claude-cli-policy.md) | May June answer through the user's own `claude` CLI and subscription? | Done 2026-11-20: not verifiable as permitted; the route does not ship without Anthropic's written permission |
 | [003](003-business-model.md) | How does June make money without breaking the privacy promise? | Open: founder picks the first hypothesis |
+
+During the Rust migration, carry forward measured results as compatibility
+targets and repeat runtime-specific checks on the bundled Rust sidecar.
+Use small shared fixtures under `tests/fixtures/` for comparisons with the
+TypeScript reference. The migration sequence lives in [PLAN.md](../PLAN.md).
 
 ## Idea backlog
 
 Ideas worth an experiment later. Add freely; promote one to a numbered file
 when it is next.
 
-- Map density: does Canvas 2D hold 5,000 threads at 60 fps on old hardware? (gates M6)
+- Map density: does Canvas 2D hold 5,000 threads at 60 fps on old hardware?
 - EU jurisdiction label: can the send label state a provider's processing region from public data, honestly?
 - Cost-aware routing across the user's own keys and local models: which turns does a small local model handle as well as a frontier one?
 - GDPR access helper: exports are incomplete (Claude reportedly omits artifacts); June drafts an Article 15 access request for the missing data. Needs a legal read before shipping.

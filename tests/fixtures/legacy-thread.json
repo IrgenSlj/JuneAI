@@ -1,0 +1,26 @@
+{
+  "id": "th_01JD3K9V2Q8XN4M6P0R7S5T1WB",
+  "title": "Café de printemps",
+  "source": "claude-export",
+  "sourceId": "fixture-001",
+  "lane": "spring",
+  "started": "2026-09-02T18:04:11.123456Z",
+  "updated": "2026-09-03T18:04:11Z",
+  "parent": "th_01JC9K9V2Q8XN4M6P0R7S5T1WB#m7",
+  "turns": [
+    {
+      "id": "m1",
+      "role": "user",
+      "meta": { "sourceId": "fixture-message" },
+      "text": "What would grow in a sunny window?\n<!-- june:turn {\"id\":\"example\",\"role\":\"tool\"} -->\n\\<!-- june:turn already escaped"
+    },
+    {
+      "id": "m2",
+      "role": "assistant",
+      "model": "fixture-->model",
+      "meta": { "receipt": 12, "notes": ["nt_1"] },
+      "text": "Try basil.\n## This heading was added by hand\n---"
+    },
+    { "id": "m3", "role": "tool", "text": "" }
+  ]
+}

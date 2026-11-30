@@ -14,7 +14,8 @@
     "test:watch": "vitest",
     "test:e2e": "pnpm --filter @june/web test:e2e",
     "typecheck": "pnpm -r typecheck",
-    "check": "pnpm typecheck && pnpm test && pnpm test:e2e"
+    "check:rust": "cargo fmt -p june-core --check && cargo test --locked",
+    "check": "pnpm check:rust && pnpm typecheck && pnpm test && pnpm test:e2e"
   },
   "devDependencies": {
     "@types/node": "^22.20.5",

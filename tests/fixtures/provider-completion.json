@@ -1,0 +1,44 @@
+[
+  {
+    "name": "OpenAI-compatible EOF after visible text",
+    "protocol": "openai",
+    "data": [{"choices":[{"delta":{"content":"partial"}}]}],
+    "text": "partial",
+    "complete": false
+  },
+  {
+    "name": "OpenAI-compatible completion sentinel",
+    "protocol": "openai",
+    "data": [{"choices":[{"delta":{"content":"done"}}]}, "[DONE]"],
+    "text": "done",
+    "complete": true
+  },
+  {
+    "name": "Compatible endpoint with a finish reason and no sentinel",
+    "protocol": "openai",
+    "data": [{"choices":[{"delta":{"content":"done"},"finish_reason":"stop"}]}],
+    "text": "done",
+    "complete": true
+  },
+  {
+    "name": "Anthropic EOF after message_delta",
+    "protocol": "anthropic",
+    "data": [
+      {"type":"content_block_delta","delta":{"type":"text_delta","text":"partial"}},
+      {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
+    ],
+    "text": "partial",
+    "complete": false
+  },
+  {
+    "name": "Anthropic completion event",
+    "protocol": "anthropic",
+    "data": [
+      {"type":"content_block_delta","delta":{"type":"thinking_delta","thinking":"hidden"}},
+      {"type":"content_block_delta","delta":{"type":"text_delta","text":"done"}},
+      {"type":"message_stop"}
+    ],
+    "text": "done",
+    "complete": true
+  }
+]

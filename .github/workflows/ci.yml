@@ -35,3 +35,17 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm --filter @june/web exec playwright install chromium
       - run: pnpm test:e2e
+
+  rust:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rustfmt
+      - run: cargo +stable fmt -p june-core --check
+      - run: cargo +stable test --locked
+      - if: runner.os == 'macOS'
+        run: cargo +stable check --locked -p june-desktop

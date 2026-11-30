@@ -17,4 +17,10 @@ With the pinned Node binary: open an in-memory database, `CREATE VIRTUAL TABLE t
 - Not yet repeated on the bundled sidecar binary; do that when the sidecar exists (M0).
 
 ## Decision
-Use `node:sqlite`; no native module, so no rebuild per Node version. Search uses a trigram index so German, Dutch and Nordic compounds work; queries under three characters fall back to a word index or a plain scan. Measure both against the 100 ms target on the founder's real history in M2 before settling the schema.
+The TypeScript reference uses `node:sqlite` and a trigram index so German,
+Dutch and Nordic compounds work. Short queries use a plain scan.
+
+For the [Rust migration](../PLAN.md), keep trigram search as the compatibility
+target. Repeat these probes with the SQLite library inside the packaged Rust
+daemon. Measure end-to-end search p95 on the pilot vault against the 100 ms
+target, and record cold rebuild timing separately.

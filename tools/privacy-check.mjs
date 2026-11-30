@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 
 const MAX_BYTES = 1_000_000;
 // Big files that are known to be ours. Add here only with a reason.
-const SIZE_ALLOWED = new Set(["pnpm-lock.yaml", "apps/desktop/src-tauri/Cargo.lock"]);
+const SIZE_ALLOWED = new Set(["pnpm-lock.yaml", "Cargo.lock"]);
 // What provider exports and June vaults are made of.
 const EXPORT_NAMES = /(^|\/)(conversations|users|projects|memories|chat\.html|message_feedback|shared_conversations)\.(json|html)$/i;
 const ARCHIVES = /\.(zip|tar|tgz|gz|7z|rar)$/i;

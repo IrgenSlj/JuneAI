@@ -2,7 +2,7 @@
 
 ## Question
 
-Rule 12 requires a written policy check before the Claude CLI route (M4). Do Anthropic's current terms allow a third-party app to spawn the user's installed `claude -p` so their Pro or Max plan answers in June?
+June requires a written policy check before a subscription route. Do Anthropic's current terms allow a third-party app to spawn the user's installed `claude -p` so their Pro or Max plan answers in June?
 
 ## Hypothesis
 
@@ -27,4 +27,4 @@ https://www.anthropic.com/legal/consumer-terms (effective Oct 8, 2025), section 
 
 ## Decision
 
-The Claude CLI route cannot be verified as permitted, so under PLAN.md it does not ship. M4 builds the ChatGPT plan route only; the Claude CLI route stays out unless Anthropic gives written permission (the founder may ask through Anthropic sales). Claude models remain fully available through the Anthropic API-key route. June keeps its hard rules: no Anthropic login, no Anthropic tokens, no reading `~/.claude`.
+The Claude CLI route requires written permission from Anthropic. Claude models remain available through the Anthropic API-key route. June keeps its boundaries around Anthropic logins, subscription tokens, and `~/.claude` credentials. Any future subscription work follows the Rust pilot and a fresh policy check under [PLAN.md](../PLAN.md#development-sequence).

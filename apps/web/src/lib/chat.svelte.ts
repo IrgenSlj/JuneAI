@@ -237,15 +237,21 @@ class Chat {
     return true;
   }
 
+  private async loadThread(id: string): Promise<ThreadDetail> {
+    const thread = await session.client.thread(id);
+    this.thread = thread;
+    this.messages = thread.turns.map((turn) => toMessage(turn, this.routes, thread.source, this.transparency));
+    return thread;
+  }
+
   async open(id: string): Promise<void> {
     if (this.streaming) return;
     // A label belongs to the thread it was built for; switching threads drops it.
     this.pending = undefined;
     this.labelSeq++;
     try {
-      this.thread = await session.client.thread(id);
-      this.messages = this.thread.turns.map((t) => toMessage(t, this.routes, this.thread?.source ?? "june", this.transparency));
-      if (!this.streaming) await this.choose(lastChoiceIn(this.thread));
+      const thread = await this.loadThread(id);
+      if (!this.streaming) await this.choose(lastChoiceIn(thread));
       this.label = undefined;
       this.savedTurn = undefined;
       this.error = undefined;
@@ -325,7 +331,8 @@ class Chat {
 
   async send(text: string): Promise<void> {
     const route = this.route;
-    if (this.streaming || this.readOnly || text.trim() === "" || route === undefined || this.model === "") return;
+    const model = this.model;
+    if (this.streaming || this.readOnly || text.trim() === "" || route === undefined || model === "") return;
     this.error = undefined;
     this.savedTurn = undefined;
     this.streaming = true;
@@ -334,37 +341,43 @@ class Chat {
     const replyId = `pending-reply-${Date.now()}`;
     this.messages = [...this.messages, { id: userId, role: "user", content: text }, { id: replyId, role: "assistant", content: "" }];
     const reply = () => this.messages.find((m) => m.id === replyId);
+    let threadId = this.thread?.id;
+    let savedTurn: string | undefined;
     try {
-      if (this.thread === undefined) {
+      if (threadId === undefined) {
         const created = await session.client.newThread({ title: text.trim().split("\n")[0]?.slice(0, 80) ?? "" });
         this.thread = { ...created, turns: [] };
+        threadId = created.id;
         // What was approved before the thread existed applies to it.
         const before = this.approved.get("new");
         if (before !== undefined) this.approved.set(created.id, before);
         this.approved.delete("new");
       }
-      const threadId = this.thread.id;
-      for await (const frame of session.client.sendTurn(threadId, { route: route.id, model: this.model, text }, this.abort.signal)) {
+      for await (const frame of session.client.sendTurn(threadId, { route: route.id, model, text }, this.abort.signal)) {
         if (frame.type === "label") this.label = frame.label;
         else if (frame.type === "text") {
           const message = reply();
           if (message !== undefined) message.content += frame.text;
-        } else if (frame.type === "saved") this.savedTurn = frame.assistantTurn;
+        } else if (frame.type === "saved") savedTurn = frame.assistantTurn;
         else if (frame.type === "error") this.error = frame.message;
       }
-      // The file is the truth: show what the vault now holds, not what streamed.
-      this.streaming = false;
-      await this.open(threadId);
-      this.savedTurn = this.error === undefined ? this.messages.at(-1)?.id : undefined;
     } catch (error) {
-      this.error = errorText(error);
-      this.messages = this.messages.filter((m) => m.id !== replyId || m.content !== "");
+      this.error ??= errorText(error);
     } finally {
+      if (threadId !== undefined) {
+        try {
+          const persisted = await this.loadThread(threadId);
+          if (persisted.turns.some((turn) => turn.role === "assistant" && turn.id === savedTurn)) {
+            this.savedTurn = savedTurn;
+          }
+        } catch (error) {
+          this.error ??= errorText(error);
+        }
+      }
+      this.messages = this.messages.filter((message) => message.id !== replyId || message.content !== "");
       this.streaming = false;
       this.abort = undefined;
-      const error = this.error;
       await this.refreshThreads().catch(() => undefined);
-      this.error = error;
     }
   }
 }

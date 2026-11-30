@@ -10,7 +10,7 @@ export interface FakeOllama {
   close(): Promise<void>;
 }
 
-export async function startFakeOllama(reply: string[]): Promise<FakeOllama> {
+export async function startFakeOllama(reply: string[], options: { truncate?: boolean } = {}): Promise<FakeOllama> {
   const requests: FakeOllama["requests"] = [];
   const state: { hold: Promise<void> | undefined } = { hold: undefined };
   const server: Server = createServer((req, res) => {
@@ -29,6 +29,7 @@ export async function startFakeOllama(reply: string[]): Promise<FakeOllama> {
             res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`);
             if (i === 0 && state.hold !== undefined) await state.hold;
           }
+          if (options.truncate) return res.end();
           res.write(`data: ${JSON.stringify({ choices: [{ delta: {}, finish_reason: "stop" }] })}\n\n`);
           res.end("data: [DONE]\n\n");
         })();

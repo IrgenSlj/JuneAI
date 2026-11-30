@@ -92,8 +92,9 @@ export function anthropicMessages(opts: { route: Route; apiKey: string; fetch: F
       let inputTokens: number | undefined;
       let outputTokens: number | undefined;
       let finishReason: string | undefined;
+      let stopped = false;
       try {
-        for await (const data of sseData(res.body)) {
+        stream: for await (const data of sseData(res.body)) {
           let event: AnthropicEvent;
           try {
             event = JSON.parse(data) as AnthropicEvent;
@@ -118,7 +119,8 @@ export function anthropicMessages(opts: { route: Route; apiKey: string; fetch: F
               yield { type: "error", message: typeof event.error?.message === "string" ? event.error.message : "provider error" };
               return;
             case "message_stop":
-              break;
+              stopped = true;
+              break stream;
             default:
               // ping, content_block_start/stop and future event types carry nothing to show.
               break;
@@ -126,6 +128,10 @@ export function anthropicMessages(opts: { route: Route; apiKey: string; fetch: F
         }
       } catch (cause) {
         yield { type: "error", message: `connection to ${where} broke: ${String(cause)}` };
+        return;
+      }
+      if (!stopped) {
+        yield { type: "error", message: `the stream from ${where} ended before completion` };
         return;
       }
       if (inputTokens !== undefined || outputTokens !== undefined) {

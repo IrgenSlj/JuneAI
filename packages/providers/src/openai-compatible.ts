@@ -60,9 +60,13 @@ export function openAICompatible(opts: { route: Route; baseUrl: string; apiKey?:
       }
 
       let finishReason: string | undefined;
+      let stopped = false;
       try {
         for await (const data of sseData(res.body)) {
-          if (data === "[DONE]") break;
+          if (data === "[DONE]") {
+            stopped = true;
+            break;
+          }
           let chunk: Chunk;
           try {
             chunk = JSON.parse(data) as Chunk;
@@ -76,7 +80,7 @@ export function openAICompatible(opts: { route: Route; baseUrl: string; apiKey?:
           const choice = chunk.choices?.[0];
           const content = choice?.delta?.content;
           if (typeof content === "string" && content !== "") yield { type: "text", text: content };
-          if (typeof choice?.finish_reason === "string") finishReason = choice.finish_reason;
+          if (typeof choice?.finish_reason === "string" && choice.finish_reason !== "") finishReason = choice.finish_reason;
           if (chunk.usage) {
             const inputTokens = asNumber(chunk.usage.prompt_tokens);
             const outputTokens = asNumber(chunk.usage.completion_tokens);
@@ -89,6 +93,10 @@ export function openAICompatible(opts: { route: Route; baseUrl: string; apiKey?:
         }
       } catch (cause) {
         yield { type: "error", message: `connection to ${where} broke: ${String(cause)}` };
+        return;
+      }
+      if (!stopped && finishReason === undefined) {
+        yield { type: "error", message: `the stream from ${where} ended before completion` };
         return;
       }
       yield { type: "done", ...(finishReason === undefined ? {} : { finishReason }) };

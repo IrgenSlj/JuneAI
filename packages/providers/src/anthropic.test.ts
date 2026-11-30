@@ -88,7 +88,11 @@ describe("anthropicMessages", () => {
       ok: true,
       status: 200,
       text: async () => "",
-      body: sse({ type: "message_start", message: { usage: { input_tokens: 3 } } }, { type: "message_delta", delta: { stop_reason: "refusal" }, usage: { output_tokens: 0 } }),
+      body: sse(
+        { type: "message_start", message: { usage: { input_tokens: 3 } } },
+        { type: "message_delta", delta: { stop_reason: "refusal" }, usage: { output_tokens: 0 } },
+        { type: "message_stop" },
+      ),
     }));
     const events = await collect(anthropicMessages({ route: ROUTE, apiKey: "sk", fetch }).stream({ model: "m", messages: [{ role: "user", content: "x" }] }));
     expect(events.at(-1)).toEqual({ type: "done", finishReason: "refusal" });

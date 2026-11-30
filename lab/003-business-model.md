@@ -12,7 +12,7 @@ Not yet stated; the founder chooses which to test first. Candidates:
 - **Paid builds**: the source is MIT, signed installers and updates are paid. Weak: anyone can build it.
 
 ## Cheapest experiment
-A landing page for the M2 gate with two price points and a "notify me" form. Measure clicks per option before building any payment code.
+A landing page with two price points and a "notify me" form. Measure clicks per option before building any payment code. The experiment is separate from the [Rust beta gate](../PLAN.md#development-sequence).
 
 ## Result
 Pending.

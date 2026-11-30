@@ -14,7 +14,7 @@ Unknown: whether attachment contents and model names are included.
 1. Founder requests the export (claude.ai: Settings, Privacy, Export data) and places the zip in `lab/private/`.
 2. A throwaway script in `lab/scripts/` prints the file list, the JSON schema of each file (keys and types, no content), counts, and the date range.
 3. Map each field to the thread format; list what has no home and what the format needs that the export lacks.
-4. Cut a redacted fixture of three conversations for the M1 importer tests.
+4. Cut a redacted fixture of three conversations for the import contract tests.
 
 ## Result
 Partial (2026-11-21).
@@ -28,3 +28,7 @@ Provisional, to confirm on the real zips:
 - A thread follows the conversation's current path; edited and regenerated versions stay in `.raw.json` beside it.
 - Thinking and tool results stay in the raw JSON; artifacts show as code; attachment text is inlined in a fence; files the export leaves out are named.
 - Projects become lanes. Memories, design chats and Claude Code sessions are listed as not imported yet.
+
+Carry these cases into the Rust importer contract. The complete private
+export still needs count reconciliation and a repeat-import check before the
+Rust beta. See [R2 in PLAN.md](../PLAN.md#development-sequence).

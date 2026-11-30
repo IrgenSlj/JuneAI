@@ -31,4 +31,5 @@ reason the M2 gate needs, and a read-only slice of M6 should move before the Map
 Pending.
 
 ## Decision
-Pending. Candidate plan edit (founder's call): a read-only "vault in every assistant" milestone before the Map.
+Pending. Revisit read-only sharing after the Rust foundation and pilot under
+[PLAN.md](../PLAN.md#development-sequence).

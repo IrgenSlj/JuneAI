@@ -99,3 +99,30 @@ test("each conversation reopens on the model it was using, and a new one starts 
 test("the chat page runs under the strict CSP without a single violation", () => {
   expect(cspViolations).toEqual([]);
 });
+
+test("an incomplete provider reply stays unsaved and its error survives reconciliation", async ({ page }) => {
+  const provider = await startFakeOllama(["An incomplete reply"], { truncate: true });
+  const app = await startDaemon({ env: { OLLAMA_HOST: provider.host } });
+  try {
+    const vault = join(app.root, "Vault");
+    await page.goto(`${app.origin}/#token=${app.token}`);
+    await page.getByLabel("Vault folder").fill(vault);
+    await page.getByRole("button", { name: "Use this folder" }).click();
+    await expect(page.getByLabel("Model")).toHaveValue("llama-test");
+    await page.getByLabel("Message June").fill("Keep this question");
+    await page.getByRole("button", { name: "Send message" }).click();
+
+    await expect(page.getByRole("button", { name: "Send message" })).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("ended before completion");
+    await expect(page.getByText("Saved to your vault")).toHaveCount(0);
+    await expect(page.getByText("An incomplete reply")).toHaveCount(0);
+    const [file] = await markdownFiles(join(vault, "threads"));
+    expect(file).toBeDefined();
+    const markdown = await readFile(file!, "utf8");
+    expect(markdown).toContain("## User\n\nKeep this question");
+    expect(markdown).not.toContain("## Assistant");
+  } finally {
+    app.stop();
+    await provider.close();
+  }
+});
