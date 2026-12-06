@@ -1,0 +1,19 @@
+//! The June daemon: a loopback HTTP server that owns the vault and serves the UI.
+
+pub mod chat;
+pub mod clock;
+pub mod config;
+pub mod paths;
+pub mod providers;
+pub mod receipts;
+pub mod server;
+pub mod static_files;
+pub mod vault;
+pub mod web;
+
+pub use server::{start, RunningServer, ServerOptions};
+pub use web::HttpError;
+
+pub fn crate_version() -> &'static str {
+    env!("CARGO_PKG_VERSION")
+}

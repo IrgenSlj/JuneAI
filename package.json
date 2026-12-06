@@ -14,7 +14,7 @@
     "test:watch": "vitest",
     "test:e2e": "pnpm --filter @june/web test:e2e",
     "typecheck": "pnpm -r typecheck",
-    "check:rust": "cargo fmt -p june-core --check && cargo test --locked",
+    "check:rust": "cargo fmt --all --check && cargo test --locked -p june-core -p june-daemon",
     "check": "pnpm check:rust && pnpm typecheck && pnpm test && pnpm test:e2e"
   },
   "devDependencies": {

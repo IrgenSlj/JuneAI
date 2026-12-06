@@ -1,0 +1,27 @@
+[
+  {
+    "name": "primitives",
+    "json": "{\"null\":null,\"t\":true,\"f\":false}",
+    "canonical": "{\"f\":false,\"null\":null,\"t\":true}"
+  },
+  {
+    "name": "numbers",
+    "json": "{\"int\":42,\"float\":0.7,\"tiny\":1e-7,\"big\":1e21,\"negzero\":-0,\"unsafe\":9007199254740993,\"fifteen\":1e15,\"sixteen\":1e16,\"twenty\":1e20}",
+    "canonical": "{\"big\":1e+21,\"fifteen\":1000000000000000,\"float\":0.7,\"int\":42,\"negzero\":0,\"sixteen\":10000000000000000,\"tiny\":1e-7,\"twenty\":100000000000000000000,\"unsafe\":9007199254740992}"
+  },
+  {
+    "name": "utf16 key order",
+    "json": "{\"�\":1,\"😀\":2,\"a\":3}",
+    "canonical": "{\"a\":3,\"😀\":2,\"�\":1}"
+  },
+  {
+    "name": "string escaping",
+    "json": "{\"s\":\"quote\\\" back\\\\ slash/ tab\\t nl\\n ctrl\\u0001 日本 ☕  \"}",
+    "canonical": "{\"s\":\"quote\\\" back\\\\ slash/ tab\\t nl\\n ctrl\\u0001 日本 ☕  \"}"
+  },
+  {
+    "name": "arrays",
+    "json": "[1,\"x\",[true,null],{\"b\":2,\"a\":1}]",
+    "canonical": "[1,\"x\",[true,null],{\"a\":1,\"b\":2}]"
+  }
+]

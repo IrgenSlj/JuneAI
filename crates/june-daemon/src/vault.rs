@@ -1,0 +1,463 @@
+//! Read-only view of the vault's threads, in the shape the UI expects.
+
+use std::io;
+use std::path::{Component, Path, PathBuf};
+use std::sync::Mutex;
+
+use june_core::{parse_thread, thread_path, Role, Thread, Turn};
+use serde_json::{json, Map, Value};
+
+/// The open vault, shared by the HTTP routes and the streaming turn tasks.
+#[derive(Default)]
+pub struct VaultState {
+    root: Mutex<Option<PathBuf>>,
+}
+
+impl VaultState {
+    pub fn new(root: Option<PathBuf>) -> Self {
+        Self {
+            root: Mutex::new(root),
+        }
+    }
+
+    pub fn get(&self) -> Option<PathBuf> {
+        self.root
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn set(&self, root: Option<PathBuf>) {
+        *self
+            .root
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = root;
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Summary {
+    pub id: String,
+    pub title: String,
+    pub source: String,
+    pub started: Option<String>,
+    pub updated: Option<String>,
+    pub parent: Option<String>,
+    pub lane: Option<String>,
+    pub turns: usize,
+    pub activity: String,
+}
+
+pub fn thread_files(root: &Path) -> Vec<PathBuf> {
+    let mut files = Vec::new();
+    collect(&root.join("threads"), &mut files);
+    files.sort();
+    files
+}
+
+fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(_) => continue,
+        };
+        if file_type.is_dir() {
+            collect(&path, files);
+        } else if file_type.is_file() {
+            let is_markdown = path
+                .extension()
+                .map(|extension| extension == "md")
+                .unwrap_or(false);
+            if is_markdown {
+                files.push(path);
+            }
+        }
+    }
+}
+
+pub async fn read_threads(root: &Path) -> Vec<Thread> {
+    let mut threads = Vec::new();
+    for path in thread_files(root) {
+        let text = match tokio::fs::read_to_string(&path).await {
+            Ok(text) => text,
+            Err(_) => continue,
+        };
+        if let Ok(thread) = parse_thread(&text) {
+            threads.push(thread);
+        }
+    }
+    threads
+}
+
+fn tail_suffix(id: &str) -> String {
+    let characters: Vec<char> = id.chars().collect();
+    let tail: String = characters[characters.len().saturating_sub(5)..]
+        .iter()
+        .collect();
+    format!("-{}.md", tail.to_lowercase())
+}
+
+/// Thread files end in the id's last five characters, so a lookup parses only
+/// the few candidates.
+pub async fn find_thread(root: &Path, id: &str) -> Option<Thread> {
+    find_thread_file(root, id)
+        .await
+        .map(|(_, _, thread)| thread)
+}
+
+/// The thread, its vault-relative path and the exact bytes it was read from.
+pub async fn find_thread_file(root: &Path, id: &str) -> Option<(String, String, Thread)> {
+    let tail = tail_suffix(id);
+    for path in thread_files(root) {
+        let name = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .unwrap_or("")
+            .to_lowercase();
+        if !name.ends_with(&tail) {
+            continue;
+        }
+        let text = match tokio::fs::read_to_string(&path).await {
+            Ok(text) => text,
+            Err(_) => continue,
+        };
+        let thread = match parse_thread(&text) {
+            Ok(thread) => thread,
+            Err(_) => continue,
+        };
+        if thread.id == id {
+            return Some((relative_path(root, &path), text, thread));
+        }
+    }
+    None
+}
+
+/// A path under `root` as `threads/...`, with forward slashes.
+pub fn relative_path(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root)
+        .ok()
+        .map(|path| {
+            path.components()
+                .filter_map(|component| match component {
+                    Component::Normal(part) => Some(part.to_string_lossy().into_owned()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_else(|| path.to_string_lossy().into_owned())
+}
+
+pub async fn read_file(root: &Path, relative: &str) -> Option<String> {
+    tokio::fs::read_to_string(join(root, relative)).await.ok()
+}
+
+/// Atomic write: a sibling temporary file, then a rename. Temporary files are
+/// removed if the write fails.
+pub async fn write_file(root: &Path, relative: &str, contents: &str) -> io::Result<()> {
+    let target = join(root, relative);
+    let parent = target.parent().unwrap_or(root);
+    tokio::fs::create_dir_all(parent).await?;
+    let temporary = parent.join(format!(".june-{}.tmp", uuid::Uuid::new_v4().simple()));
+    tokio::fs::write(&temporary, contents).await?;
+    match tokio::fs::rename(&temporary, &target).await {
+        Ok(()) => Ok(()),
+        Err(error) => {
+            let _ = tokio::fs::remove_file(&temporary).await;
+            Err(error)
+        }
+    }
+}
+
+/// Append one receipt line, creating the month folder if needed.
+pub async fn append_file(root: &Path, relative: &str, contents: &str) -> io::Result<()> {
+    use tokio::io::AsyncWriteExt;
+    let target = join(root, relative);
+    if let Some(parent) = target.parent() {
+        tokio::fs::create_dir_all(parent).await?;
+    }
+    let mut file = tokio::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&target)
+        .await?;
+    file.write_all(contents.as_bytes()).await
+}
+
+/// Join a vault-relative path without allowing `..` or absolute escapes.
+fn join(root: &Path, relative: &str) -> PathBuf {
+    let mut path = root.to_path_buf();
+    for part in relative.split('/') {
+        if part.is_empty() || part == "." || part == ".." || part.contains('\\') {
+            continue;
+        }
+        path.push(part);
+    }
+    path
+}
+
+/// The path a new June thread uses, for the duplicate check before writing.
+pub fn path_for(thread: &Thread) -> String {
+    thread_path(thread)
+}
+
+/// Files under `receipts/`, as vault-relative paths.
+pub fn receipt_files(root: &Path) -> Vec<String> {
+    let mut files = Vec::new();
+    collect_named(&root.join("receipts"), root, &mut files);
+    files.sort();
+    files
+}
+
+fn collect_named(dir: &Path, root: &Path, files: &mut Vec<String>) {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(_) => return,
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let file_type = match entry.file_type() {
+            Ok(file_type) => file_type,
+            Err(_) => continue,
+        };
+        if file_type.is_dir() {
+            collect_named(&path, root, files);
+        } else if file_type.is_file() {
+            let relative = relative_path(root, &path);
+            if june_core::is_receipt_file(&relative) {
+                files.push(relative);
+            }
+        }
+    }
+}
+
+pub fn summary(thread: &Thread) -> Summary {
+    Summary {
+        id: thread.id.clone(),
+        title: thread.title.clone(),
+        source: thread.source.clone(),
+        started: thread.started.clone(),
+        updated: thread.updated.clone(),
+        parent: thread.parent.clone(),
+        lane: thread.lane.clone(),
+        turns: thread.turns.len(),
+        activity: thread
+            .turns
+            .last()
+            .and_then(|turn| turn.at.clone())
+            .or_else(|| thread.updated.clone())
+            .or_else(|| thread.started.clone())
+            .unwrap_or_default(),
+    }
+}
+
+/// Newest first, with the same `before` / `beforeId` cursor semantics as the index.
+pub fn list(
+    threads: &[Thread],
+    limit: usize,
+    before: Option<&str>,
+    before_id: Option<&str>,
+    lane: Option<&str>,
+) -> Vec<Summary> {
+    let mut items: Vec<Summary> = threads.iter().map(summary).collect();
+    if let Some(lane) = lane {
+        items.retain(|item| item.lane.as_deref() == Some(lane));
+    }
+    items.sort_by(|a, b| b.activity.cmp(&a.activity).then_with(|| b.id.cmp(&a.id)));
+    if let Some(before) = before {
+        let before_id = before_id.unwrap_or("");
+        items.retain(|item| {
+            item.activity.as_str() < before
+                || (item.activity.as_str() == before && item.id.as_str() < before_id)
+        });
+    }
+    items.truncate(limit);
+    items
+}
+
+pub fn summary_json(summary: &Summary) -> Value {
+    let mut object = summary_fields(summary);
+    object.insert("activity".to_string(), json!(summary.activity));
+    Value::Object(object)
+}
+
+/// The shape `POST /api/threads` and `POST /api/threads/:id/branch` return:
+/// the summary without the list-only `activity`.
+pub fn created_json(thread: &Thread) -> Value {
+    Value::Object(summary_fields(&summary(thread)))
+}
+
+fn summary_fields(summary: &Summary) -> Map<String, Value> {
+    let mut object = Map::new();
+    object.insert("id".to_string(), json!(summary.id));
+    object.insert("title".to_string(), json!(summary.title));
+    object.insert("source".to_string(), json!(summary.source));
+    if let Some(started) = &summary.started {
+        object.insert("started".to_string(), json!(started));
+    }
+    if let Some(updated) = &summary.updated {
+        object.insert("updated".to_string(), json!(updated));
+    }
+    if let Some(parent) = &summary.parent {
+        object.insert("parent".to_string(), json!(parent));
+    }
+    if let Some(lane) = &summary.lane {
+        object.insert("lane".to_string(), json!(lane));
+    }
+    object.insert("turns".to_string(), json!(summary.turns));
+    object
+}
+
+pub fn detail_json(thread: &Thread) -> Value {
+    let mut object = Map::new();
+    object.insert("id".to_string(), json!(thread.id));
+    object.insert("title".to_string(), json!(thread.title));
+    object.insert("source".to_string(), json!(thread.source));
+    if let Some(started) = &thread.started {
+        object.insert("started".to_string(), json!(started));
+    }
+    if let Some(updated) = &thread.updated {
+        object.insert("updated".to_string(), json!(updated));
+    }
+    if let Some(parent) = &thread.parent {
+        object.insert("parent".to_string(), json!(parent));
+    }
+    if let Some(lane) = &thread.lane {
+        object.insert("lane".to_string(), json!(lane));
+    }
+    object.insert(
+        "turns".to_string(),
+        Value::Array(thread.turns.iter().map(turn_json).collect()),
+    );
+    Value::Object(object)
+}
+
+fn turn_json(turn: &Turn) -> Value {
+    let mut object = Map::new();
+    object.insert("id".to_string(), json!(turn.id));
+    object.insert("role".to_string(), json!(role_name(turn.role)));
+    if let Some(at) = &turn.at {
+        object.insert("at".to_string(), json!(at));
+    }
+    if let Some(model) = &turn.model {
+        object.insert("model".to_string(), json!(model));
+    }
+    if let Some(meta) = &turn.meta {
+        if let Some(route) = meta.get("route").and_then(Value::as_str) {
+            object.insert("route".to_string(), json!(route));
+        }
+        if let Some(receipt) = meta.get("receipt").filter(|value| value.is_number()) {
+            object.insert("receipt".to_string(), receipt.clone());
+        }
+    }
+    object.insert("text".to_string(), json!(turn.text));
+    Value::Object(object)
+}
+
+fn role_name(role: Role) -> &'static str {
+    match role {
+        Role::User => "user",
+        Role::Assistant => "assistant",
+        Role::System => "system",
+        Role::Tool => "tool",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn thread(id: &str, updated: Option<&str>, lane: Option<&str>) -> Thread {
+        Thread {
+            id: id.to_string(),
+            title: id.to_string(),
+            source: "test".to_string(),
+            source_id: None,
+            lane: lane.map(str::to_owned),
+            started: None,
+            updated: updated.map(str::to_owned),
+            parent: None,
+            turns: Vec::new(),
+        }
+    }
+
+    fn ids(items: Vec<Summary>) -> Vec<String> {
+        items.into_iter().map(|item| item.id).collect()
+    }
+
+    #[test]
+    fn newest_first_with_id_tiebreak() {
+        let threads = vec![
+            thread("th_a", Some("2026-01-01T00:00:00Z"), None),
+            thread("th_b", Some("2026-02-01T00:00:00Z"), None),
+            thread("th_c", Some("2026-02-01T00:00:00Z"), None),
+        ];
+        assert_eq!(
+            ids(list(&threads, 10, None, None, None)),
+            vec!["th_c", "th_b", "th_a"]
+        );
+        assert_eq!(
+            ids(list(
+                &threads,
+                10,
+                Some("2026-02-01T00:00:00Z"),
+                Some("th_c"),
+                None
+            )),
+            vec!["th_b", "th_a"]
+        );
+        assert_eq!(
+            ids(list(&threads, 10, Some("2026-02-01T00:00:00Z"), None, None)),
+            vec!["th_a"]
+        );
+        assert_eq!(list(&threads, 1, None, None, None).len(), 1);
+    }
+
+    #[test]
+    fn lane_filters_before_the_cursor() {
+        let threads = vec![
+            thread("th_a", Some("2026-01-01T00:00:00Z"), Some("spring")),
+            thread("th_b", Some("2026-01-02T00:00:00Z"), Some("summer")),
+        ];
+        let filtered = list(&threads, 10, None, None, Some("spring"));
+        assert_eq!(filtered.len(), 1);
+        assert_eq!(filtered[0].id, "th_a");
+    }
+
+    #[test]
+    fn activity_uses_the_last_turn_time_then_updated_then_started() {
+        let mut with_turn = thread("th_a", Some("2026-01-01T00:00:00Z"), None);
+        with_turn.turns.push(Turn {
+            id: "m1".to_string(),
+            role: Role::User,
+            at: Some("2026-03-01T00:00:00Z".to_string()),
+            model: None,
+            meta: None,
+            text: "hi".to_string(),
+        });
+        assert_eq!(summary(&with_turn).activity, "2026-03-01T00:00:00Z");
+
+        let mut last_turn_without_time = thread("th_a", Some("2026-01-01T00:00:00Z"), None);
+        last_turn_without_time.turns.push(Turn {
+            id: "m1".to_string(),
+            role: Role::User,
+            at: None,
+            model: None,
+            meta: None,
+            text: "hi".to_string(),
+        });
+        assert_eq!(
+            summary(&last_turn_without_time).activity,
+            "2026-01-01T00:00:00Z"
+        );
+
+        let mut started_only = thread("th_b", None, None);
+        started_only.started = Some("2025-12-01T00:00:00Z".to_string());
+        assert_eq!(summary(&started_only).activity, "2025-12-01T00:00:00Z");
+    }
+}

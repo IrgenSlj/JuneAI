@@ -37,7 +37,9 @@ struct Paths {
 }
 
 fn env_path(name: &str) -> Option<PathBuf> {
-    std::env::var_os(name).filter(|v| !v.is_empty()).map(PathBuf::from)
+    std::env::var_os(name)
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
 }
 
 fn paths() -> Result<Paths, String> {
@@ -46,7 +48,8 @@ fn paths() -> Result<Paths, String> {
         let repo = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..");
         Ok(Paths {
             node: env_path("JUNE_NODE").unwrap_or_else(|| PathBuf::from("node")),
-            server: env_path("JUNE_SERVER_BUNDLE").unwrap_or_else(|| repo.join("apps/server/dist/server.mjs")),
+            server: env_path("JUNE_SERVER_BUNDLE")
+                .unwrap_or_else(|| repo.join("apps/server/dist/server.mjs")),
             web: env_path("JUNE_WEB_DIR").unwrap_or_else(|| repo.join("apps/web/build")),
         })
     }
@@ -58,7 +61,11 @@ fn paths() -> Result<Paths, String> {
 
 /// A 244-bit random token from two v4 UUIDs, hex without dashes.
 fn new_token() -> String {
-    format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
+    format!(
+        "{}{}",
+        uuid::Uuid::new_v4().simple(),
+        uuid::Uuid::new_v4().simple()
+    )
 }
 
 pub async fn start(state: &DaemonState, config_dir: PathBuf) -> Result<Daemon, String> {
@@ -78,7 +85,13 @@ pub async fn start(state: &DaemonState, config_dir: PathBuf) -> Result<Daemon, S
         .stderr(Stdio::inherit())
         .kill_on_drop(true)
         .spawn()
-        .map_err(|e| format!("could not start {} {}: {e}", paths.node.display(), paths.server.display()))?;
+        .map_err(|e| {
+            format!(
+                "could not start {} {}: {e}",
+                paths.node.display(),
+                paths.server.display()
+            )
+        })?;
 
     let stdin = child.stdin.take().ok_or("daemon has no stdin")?;
     let stdout = child.stdout.take().ok_or("daemon has no stdout")?;
@@ -87,7 +100,8 @@ pub async fn start(state: &DaemonState, config_dir: PathBuf) -> Result<Daemon, S
     let port = tokio::time::timeout(Duration::from_secs(20), async {
         while let Some(line) = lines.next_line().await.map_err(|e| e.to_string())? {
             if let Some(json) = line.strip_prefix("JUNE_READY ") {
-                let value: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
+                let value: serde_json::Value =
+                    serde_json::from_str(json).map_err(|e| e.to_string())?;
                 let port = value["port"].as_u64().ok_or("JUNE_READY without a port")?;
                 return u16::try_from(port).map_err(|e| e.to_string());
             }

@@ -1,0 +1,578 @@
+//! The June daemon. Loopback only, a random port, one origin for UI and API.
+//! Every /api route except health needs the per-launch token; a foreign Host
+//! header is refused (DNS rebinding); no CORS headers; a strict CSP.
+
+use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+
+use http::{HeaderValue, Method, Request, StatusCode};
+use hyper::body::Incoming;
+use hyper::server::conn::http1;
+use hyper::service::service_fn;
+use hyper_util::rt::TokioIo;
+use june_core::is_thread_id;
+use percent_encoding::percent_decode_str;
+use serde_json::Value;
+use tokio::net::TcpListener;
+use tokio::sync::Notify;
+use tokio::task::{JoinHandle, JoinSet};
+
+use crate::static_files::StaticFile;
+use crate::{chat::Chat, config, paths, receipts, static_files, vault, web};
+
+pub struct ServerOptions {
+    pub token: String,
+    pub static_dir: Option<PathBuf>,
+    pub config_dir: PathBuf,
+    pub home: PathBuf,
+    pub version: String,
+    /// 0 picks a free port.
+    pub port: u16,
+    /// Ollama's base URL when OLLAMA_HOST moved it (loopback only).
+    pub ollama_url: Option<String>,
+}
+
+pub struct RunningServer {
+    pub port: u16,
+    shutdown: Arc<Notify>,
+    task: Option<JoinHandle<()>>,
+}
+
+impl RunningServer {
+    pub fn shutdown_signal(&self) -> Arc<Notify> {
+        self.shutdown.clone()
+    }
+
+    pub async fn close(mut self) {
+        self.shutdown.notify_one();
+        if let Some(task) = self.task.take() {
+            let _ = task.await;
+        }
+    }
+}
+
+impl Drop for RunningServer {
+    fn drop(&mut self) {
+        if let Some(task) = self.task.take() {
+            task.abort();
+        }
+    }
+}
+
+struct App {
+    token: String,
+    static_dir: Option<PathBuf>,
+    config_dir: PathBuf,
+    home: PathBuf,
+    version: String,
+    allowed_hosts: HashSet<String>,
+    vault: Arc<vault::VaultState>,
+    chat: Arc<Chat>,
+    statics: Mutex<HashMap<PathBuf, Arc<StaticFile>>>,
+    log_requests: bool,
+}
+
+pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
+    let home = paths::absolute(&options.home);
+    let config_dir = paths::absolute(&options.config_dir);
+    let static_dir = options.static_dir.as_deref().map(paths::absolute);
+    let vault = config::read_vault(&config_dir).await;
+
+    let listener = TcpListener::bind(("127.0.0.1", options.port)).await?;
+    let port = listener.local_addr()?.port();
+
+    let mut allowed_hosts = HashSet::new();
+    allowed_hosts.insert(format!("127.0.0.1:{port}"));
+    allowed_hosts.insert(format!("localhost:{port}"));
+
+    let vault = Arc::new(vault::VaultState::new(vault));
+    let chat = Arc::new(Chat::new(
+        vault.clone(),
+        config_dir.clone(),
+        options.ollama_url,
+    ));
+    let app = Arc::new(App {
+        token: options.token,
+        static_dir,
+        config_dir,
+        home,
+        version: options.version,
+        allowed_hosts,
+        vault,
+        chat,
+        statics: Mutex::new(HashMap::new()),
+        log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),
+    });
+
+    let shutdown = Arc::new(Notify::new());
+    let stop = shutdown.clone();
+    let task = tokio::spawn(async move {
+        let mut connections = JoinSet::new();
+        loop {
+            tokio::select! {
+                _ = stop.notified() => break,
+                accepted = listener.accept() => {
+                    let Ok((stream, _)) = accepted else { continue };
+                    let app = app.clone();
+                    connections.spawn(async move {
+                        let service = service_fn(move |request| {
+                            let app = app.clone();
+                            async move { Ok::<_, Infallible>(app.handle(request).await) }
+                        });
+                        let _ = http1::Builder::new()
+                            .serve_connection(TokioIo::new(stream), service)
+                            .await;
+                    });
+                }
+            }
+        }
+        connections.abort_all();
+    });
+
+    Ok(RunningServer {
+        port,
+        shutdown,
+        task: Some(task),
+    })
+}
+
+impl App {
+    async fn handle(&self, request: Request<Incoming>) -> web::Resp {
+        let method = request.method().clone();
+        let raw_path = request.uri().path().to_string();
+        let query = request.uri().query().map(str::to_owned);
+        let host = request
+            .headers()
+            .get(http::header::HOST)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("")
+            .to_owned();
+        let token = request.headers().get("x-june-token").cloned();
+        let (_, body) = request.into_parts();
+        let log = if self.log_requests {
+            Some((method.clone(), raw_path.clone()))
+        } else {
+            None
+        };
+
+        let response = match self.route(method, raw_path, query, host, token, body).await {
+            Ok(response) => response,
+            Err(error) => {
+                if error.status.is_server_error() {
+                    eprintln!("june: {}", error.message);
+                }
+                let message = if error.status == StatusCode::INTERNAL_SERVER_ERROR {
+                    "internal error"
+                } else {
+                    error.message.as_str()
+                };
+                web::error_response(error.status, message)
+            }
+        };
+        if let Some((method, path)) = log {
+            eprintln!("{} {} {}", method, path, response.status().as_u16());
+        }
+        response
+    }
+
+    async fn route(
+        &self,
+        method: Method,
+        raw_path: String,
+        query: Option<String>,
+        host: String,
+        token: Option<HeaderValue>,
+        body: Incoming,
+    ) -> Result<web::Resp, web::HttpError> {
+        if !self.allowed_hosts.contains(&host) {
+            return Err(web::HttpError::new(403, "unexpected Host header"));
+        }
+        if raw_path == "/api" || raw_path.starts_with("/api/") {
+            return self
+                .handle_api(&method, &raw_path, query.as_deref(), token.as_ref(), body)
+                .await;
+        }
+        let is_get = method.as_str() == "GET";
+        let is_head = method.as_str() == "HEAD";
+        if !is_get && !is_head {
+            return Err(web::HttpError::new(405, "method not allowed"));
+        }
+        let Some(dir) = &self.static_dir else {
+            return Err(web::HttpError::new(404, "not found"));
+        };
+        match static_files::serve(dir, &raw_path, &self.statics).await {
+            Some(file) => Ok(web::file_response(is_head, &file)),
+            None => Err(web::HttpError::new(404, "not found")),
+        }
+    }
+
+    async fn handle_api(
+        &self,
+        method: &Method,
+        path: &str,
+        query: Option<&str>,
+        token: Option<&HeaderValue>,
+        body: Incoming,
+    ) -> Result<web::Resp, web::HttpError> {
+        if method.as_str() == "GET" && path == "/api/health" {
+            return Ok(web::json_response(
+                StatusCode::OK,
+                &serde_json::json!({ "ok": true, "name": "june", "version": self.version }),
+            ));
+        }
+        if !web::same_secret(token, &self.token) {
+            return Err(web::HttpError::new(401, "missing or wrong token"));
+        }
+
+        if method.as_str() == "GET" && path == "/api/vault" {
+            return Ok(web::json_response(StatusCode::OK, &self.vault_info()));
+        }
+        if method.as_str() == "POST" && path == "/api/vault/open" {
+            let request = web::read_json(body, web::MAX_BODY).await?;
+            let info = self.open_vault(request).await?;
+            return Ok(web::json_response(StatusCode::OK, &info));
+        }
+        if path == "/api/settings" {
+            if method.as_str() == "GET" {
+                return Ok(web::json_response(
+                    StatusCode::OK,
+                    &config::settings(&self.config_dir).await,
+                ));
+            }
+            if method.as_str() == "PUT" {
+                return self.put_settings(body).await;
+            }
+            return Err(web::HttpError::new(404, "not found"));
+        }
+        if method.as_str() == "GET" && path == "/api/receipts" {
+            return self.list_receipts(query).await;
+        }
+        if method.as_str() == "POST" && path == "/api/receipts/verify" {
+            let root = self
+                .vault
+                .get()
+                .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+            let result = receipts::verify(&root)
+                .await
+                .map_err(web::HttpError::internal)?;
+            return Ok(web::json_response(
+                StatusCode::OK,
+                &serde_json::json!(result),
+            ));
+        }
+        if method.as_str() == "POST" && path == "/api/label" {
+            let request = web::read_json(body, web::MAX_BODY).await?;
+            let label = self.chat.label(None, &request)?;
+            return Ok(web::json_response(StatusCode::OK, &label));
+        }
+        if method.as_str() == "GET" && path == "/api/providers" {
+            let infos = self.chat.provider_infos().await;
+            return Ok(web::json_response(StatusCode::OK, &Value::Array(infos)));
+        }
+        if path == "/api/threads" {
+            if method.as_str() == "GET" {
+                return self.list_threads(query).await;
+            }
+            if method.as_str() == "POST" {
+                let request = web::read_json(body, web::MAX_BODY).await?;
+                let thread = self.chat.create_thread(&request).await?;
+                return Ok(web::json_response(StatusCode::CREATED, &thread));
+            }
+            return Err(web::HttpError::new(404, "not found"));
+        }
+        if path == "/api/import" {
+            return Err(web::HttpError::new(
+                501,
+                "importing is not available in the Rust daemon yet",
+            ));
+        }
+        if let Some(rest) = path.strip_prefix("/api/providers/") {
+            return self.provider_route(method, rest).await;
+        }
+        if let Some(rest) = path.strip_prefix("/api/threads/") {
+            return self.thread_route(method, rest, body).await;
+        }
+        Err(web::HttpError::new(404, "not found"))
+    }
+
+    async fn put_settings(&self, body: Incoming) -> Result<web::Resp, web::HttpError> {
+        let request = web::read_json(body, web::MAX_BODY).await?;
+        let transparency = match request.get("transparency") {
+            None => None,
+            Some(Value::String(value)) if matches!(value.as_str(), "quiet" | "glance" | "full") => {
+                Some(value.clone())
+            }
+            Some(_) => {
+                return Err(web::HttpError::new(
+                    400,
+                    "transparency must be quiet, glance or full",
+                ))
+            }
+        };
+        config::update_config(&self.config_dir, |config| {
+            if let Some(transparency) = &transparency {
+                config.insert(
+                    "transparency".to_owned(),
+                    Value::String(transparency.clone()),
+                );
+            }
+        })
+        .await
+        .map_err(web::HttpError::internal)?;
+        Ok(web::json_response(
+            StatusCode::OK,
+            &config::settings(&self.config_dir).await,
+        ))
+    }
+
+    async fn list_receipts(&self, query: Option<&str>) -> Result<web::Resp, web::HttpError> {
+        let root = self
+            .vault
+            .get()
+            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        let params = parse_query(query.unwrap_or(""));
+        let after = match params.get("after").map(String::as_str).unwrap_or("0") {
+            "" => 0,
+            raw => {
+                let value = raw
+                    .trim()
+                    .parse::<f64>()
+                    .map_err(|_| web::HttpError::new(400, "after must be a whole number"))?;
+                if !value.is_finite() || value.fract() != 0.0 || value < 0.0 {
+                    return Err(web::HttpError::new(400, "after must be a whole number"));
+                }
+                value.min(u64::MAX as f64) as u64
+            }
+        };
+        let receipts = receipts::list(&root, after, 500).await;
+        Ok(web::json_response(StatusCode::OK, &Value::Array(receipts)))
+    }
+
+    async fn provider_route(
+        &self,
+        method: &Method,
+        rest: &str,
+    ) -> Result<web::Resp, web::HttpError> {
+        let parts: Vec<String> = rest.split('/').map(decode_segment).collect();
+        if method.as_str() == "GET" && parts.len() == 3 && parts[2] == "models" {
+            let models = self.chat.models(&parts[1]).await?;
+            return Ok(web::json_response(StatusCode::OK, &models));
+        }
+        if method.as_str() == "PUT" && parts.len() == 2 {
+            if !self.chat.route_exists(&parts[1]) {
+                return Err(web::HttpError::new(
+                    404,
+                    format!("no route called {}", parts[1]),
+                ));
+            }
+            return Err(web::HttpError::new(
+                501,
+                "saving API keys is not available in the Rust daemon yet",
+            ));
+        }
+        Err(web::HttpError::new(404, "not found"))
+    }
+
+    async fn thread_route(
+        &self,
+        method: &Method,
+        rest: &str,
+        body: Incoming,
+    ) -> Result<web::Resp, web::HttpError> {
+        let parts: Vec<String> = rest.split('/').map(decode_segment).collect();
+        let Some(id) = parts.first().filter(|id| !id.is_empty()) else {
+            return Err(web::HttpError::new(404, "no such thread"));
+        };
+        if !is_thread_id(id) {
+            return Err(web::HttpError::new(404, "no such thread"));
+        }
+        if method.as_str() == "GET" && parts.len() == 1 {
+            return self.thread_detail(id).await;
+        }
+        if method.as_str() == "DELETE" && parts.len() == 1 {
+            return Err(web::HttpError::new(
+                501,
+                "trashing threads is not available in the Rust daemon yet",
+            ));
+        }
+        if parts.len() == 2 {
+            let action = parts[1].as_str();
+            if method.as_str() == "POST" && action == "turns" {
+                let request = web::read_json(body, web::MAX_BODY).await?;
+                let stream = self.chat.clone().send_turn(id.clone(), &request).await?;
+                return Ok(web::sse_response(stream.0));
+            }
+            if method.as_str() == "POST" && action == "label" {
+                let root = self
+                    .vault
+                    .get()
+                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let Some((_, _, thread)) = vault::find_thread_file(&root, id).await else {
+                    return Err(web::HttpError::new(404, "no such thread"));
+                };
+                let request = web::read_json(body, web::MAX_BODY).await?;
+                let label = self.chat.label(Some(&thread), &request)?;
+                return Ok(web::json_response(StatusCode::OK, &label));
+            }
+            if method.as_str() == "POST" && action == "branch" {
+                let request = web::read_json(body, web::MAX_BODY).await?;
+                let thread = self.chat.branch_thread(id, &request).await?;
+                return Ok(web::json_response(StatusCode::CREATED, &thread));
+            }
+            if (method.as_str() == "GET" || method.as_str() == "POST") && action == "export" {
+                return Err(web::HttpError::new(
+                    501,
+                    "exporting is not available in the Rust daemon yet",
+                ));
+            }
+        }
+        Err(web::HttpError::new(404, "not found"))
+    }
+
+    fn vault_info(&self) -> Value {
+        let path = self
+            .vault
+            .get()
+            .map(|path| path.to_string_lossy().into_owned());
+        serde_json::json!({
+            "path": path,
+            "defaultPath": self.home.join("June").to_string_lossy(),
+        })
+    }
+
+    async fn open_vault(&self, request: Value) -> Result<Value, web::HttpError> {
+        let raw = request
+            .get("path")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .unwrap_or("");
+        if raw.is_empty() {
+            return Err(web::HttpError::new(400, "path is required"));
+        }
+        let expanded = paths::expand_home(&self.home, raw);
+        if !expanded.is_absolute() {
+            return Err(web::HttpError::new(
+                400,
+                "path must be absolute or start with ~/",
+            ));
+        }
+        let target = paths::normalize(&expanded);
+        match tokio::fs::metadata(&target).await {
+            Ok(metadata) if !metadata.is_dir() => {
+                return Err(web::HttpError::new(
+                    400,
+                    format!("not a folder: {}", target.display()),
+                ));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                tokio::fs::create_dir_all(&target)
+                    .await
+                    .map_err(web::HttpError::internal)?;
+            }
+            Err(error) => return Err(web::HttpError::internal(error)),
+        }
+        self.vault.set(Some(target.clone()));
+        config::update_vault(&self.config_dir, &target)
+            .await
+            .map_err(web::HttpError::internal)?;
+        Ok(self.vault_info())
+    }
+
+    async fn list_threads(&self, query: Option<&str>) -> Result<web::Resp, web::HttpError> {
+        let params = parse_query(query.unwrap_or(""));
+        let limit = params
+            .get("limit")
+            .map(|value| value.trim())
+            .unwrap_or("200")
+            .parse::<i64>()
+            .ok()
+            .filter(|value| *value >= 1)
+            .ok_or_else(|| web::HttpError::new(400, "limit must be a whole number"))?
+            .min(1000) as usize;
+        let q = params.get("q").map(|value| value.trim()).unwrap_or("");
+        if !q.is_empty() {
+            return Err(web::HttpError::new(
+                501,
+                "search is not available in the Rust daemon yet",
+            ));
+        }
+        let root = self
+            .vault
+            .get()
+            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        let threads = vault::read_threads(&root).await;
+        let summaries = vault::list(
+            &threads,
+            limit,
+            params.get("before").map(String::as_str),
+            params.get("beforeId").map(String::as_str),
+            params.get("lane").map(String::as_str),
+        );
+        let values: Vec<Value> = summaries.iter().map(vault::summary_json).collect();
+        Ok(web::json_response(StatusCode::OK, &Value::Array(values)))
+    }
+
+    async fn thread_detail(&self, id: &str) -> Result<web::Resp, web::HttpError> {
+        let root = self
+            .vault
+            .get()
+            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        match vault::find_thread(&root, id).await {
+            Some(thread) => Ok(web::json_response(
+                StatusCode::OK,
+                &vault::detail_json(&thread),
+            )),
+            None => Err(web::HttpError::new(404, "no such thread")),
+        }
+    }
+}
+
+fn decode_segment(raw: &str) -> String {
+    percent_decode_str(raw).decode_utf8_lossy().into_owned()
+}
+
+fn parse_query(query: &str) -> HashMap<String, String> {
+    let mut params = HashMap::new();
+    for pair in query.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (key, value) = match pair.split_once('=') {
+            Some((key, value)) => (key, value),
+            None => (pair, ""),
+        };
+        let key = decode_component(key);
+        if params.contains_key(&key) {
+            continue;
+        }
+        params.insert(key, decode_component(value));
+    }
+    params
+}
+
+fn decode_component(raw: &str) -> String {
+    let spaced = raw.replace('+', " ");
+    percent_decode_str(&spaced).decode_utf8_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_query;
+
+    #[test]
+    fn query_decoding_prefers_the_first_key() {
+        let params = parse_query("q=caf%C3%A9+au+lait&q=second&empty");
+        assert_eq!(params.get("q").map(String::as_str), Some("café au lait"));
+        assert_eq!(params.get("empty").map(String::as_str), Some(""));
+    }
+
+    #[test]
+    fn provider_presets_are_available() {
+        assert!(crate::providers::presets(None)
+            .iter()
+            .any(|preset| preset.route.id == "ollama"));
+    }
+}

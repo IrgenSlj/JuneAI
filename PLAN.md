@@ -15,7 +15,7 @@ ranking of those three promises will guide UX tradeoffs.
 
 | Slice | State |
 | --- | --- |
-| Rust foundation | Started 2026-11-30. Root Cargo workspace, portable `june-core`, and Rust CI. Shared fixtures cover provider completion and reading existing Markdown threads. Rust verifies the same thread IDs, metadata, and escaped text as the reference reader. Receipt verification is open. |
+| Rust foundation | Started 2026-11-30. Root Cargo workspace, portable `june-core`, `june-daemon`, and Rust CI. Shared fixtures cover provider completion, existing Markdown threads, canonical JSON, and a two-month receipt chain. Rust verifies the same thread IDs, metadata, escaped text, and receipt hashes as the TypeScript reference, and reports the same first broken record. `june-daemon` serves `GET /api/health`, the static app with CSP inline-script hashes, the vault bookmark, and read-only thread list/detail behind the launch token. Added `sha2` and `ryu-js`; both pure Rust, and `sha2` was already in the lock via Tauri. The hyper/tokio HTTP stack was already in the lock; only `httpdate` was added. Receipt append/verify and chat stay with the next checkpoint. |
 | Current app | The TypeScript daemon remains the runnable reference while the Rust implementation reaches parity. It streams chat, opens a vault, imports Claude and ChatGPT exports, searches, branches, exports, and displays receipts. Both reference adapters now reject premature EOF. The browser preserves the error after loading the saved conversation. Real export coverage, exact send approval, recoverable import, and release packaging are open. |
 | Rust cutover and new UX | Pending. Build a verified Rust vertical slice, then finish the foundation release gates below. Use the existing Svelte app as the integration surface during the migration. |
 
@@ -24,15 +24,31 @@ The earlier Python app is on `legacy` and `v0-final`.
 
 ### Active slice
 
-**R0, verify existing receipt chains in Rust.** Use the TypeScript receipt
-writer and verifier in `packages/core/src/receipts.ts` and canonical JSON in
-`packages/core/src/hash.ts` as the compatibility reference. Start with a
-synthetic chain spanning two months under `tests/fixtures/`. Cover numeric
-and Unicode metadata and an invalid record with a known file and line.
-Run both implementations against the same bytes and compare the verified
-count or the first failure location. Keep existing hashes valid and keep
-file I/O outside the Rust core. Run `pnpm check` and update this checkpoint
-with the result before moving to R1.
+**R1, second checkpoint: one runnable Rust chat flow.** The read-only daemon
+landed 2026-12-07: `crates/june-daemon` has `june serve`, the config bookmark,
+static serving with CSP inline-script hashes, `GET /api/vault`,
+`POST /api/vault/open`, `GET /api/threads`, and `GET /api/threads/:id`, with
+the token, Host, and static-traversal rules. Next add one local provider route
+through preview label, preflight receipt, a durable user turn, streaming, and
+the assistant save, plus receipt list/verify. Then run the existing browser
+flow against the Rust daemon with a fake provider. Search and thread mutations
+stay out until the index slice. Run `pnpm check` and
+`cargo check --locked -p june-desktop`.
+
+R0 landed 2026-12-07: `june-core` canonical JSON and receipt verification
+match the TypeScript reference on shared fixtures
+(`tests/fixtures/receipts/`, `tests/fixtures/canonical-json.json`). Both
+runtimes verify the valid two-month chain and locate the same edited record.
+
+The read-only daemon landed 2026-12-07 with 12 unit and 9 integration tests
+(39 Rust tests total). Integration tests use raw HTTP to check the token,
+foreign Host, CSP inline hash, static traversal and malformed escapes, vault
+persistence across a restart, thread list/detail against the shared legacy
+fixture, and body limits.
+`pnpm check` passes with 259 Vitest tests and 14 browser tests, and
+`cargo check --locked -p june-desktop` passes. `check:rust` now formats the
+workspace and tests both `june-core` and `june-daemon`. Search and thread
+mutations answer 501 until their slices land.
 
 ## Product decisions
 
@@ -132,7 +148,7 @@ hash-chain verification checks the internal consistency of available records.
 
 | Milestone | Work and release evidence |
 | --- | --- |
-| **R0. Executable foundation** | Share provider completion and Markdown parsing fixtures across runtimes. Next, add golden fixtures for current receipt files, implement Rust verification, and prove that the same bytes produce the same chain results across runtimes. Add fault cases before implementing each mutation. |
+| **R0. Executable foundation** | Done 2026-12-07. Shared provider-completion, Markdown-thread, canonical-JSON, and receipt-chain fixtures. Rust matches the TypeScript reference for reply completion, existing threads, and receipt verification, including the first broken record. |
 | **R1. One runnable Rust chat flow** | Serve health, the static app, and vault/thread reads. Add one local route through preview, preflight receipt, durable user turn, streaming, and assistant save. Run the existing browser flow against the Rust daemon with a fake provider. It must survive restart, reject a stale approval, retain the user turn on interruption, and show `saved` only for a persisted reply. |
 | **R2. Daily use and vault parity** | Add API-key chat and Keychain, the remaining supported adapters, import, FTS5 search, branch, export, and recoverable trash. Run real Claude and ChatGPT exports privately and reconcile counts. Retry interrupted imports, preserve user edits, and prove the index can be deleted and rebuilt. Target search p95 below 100 ms through HTTP on the pilot vault. Record cold rebuild separately. |
 | **R3. Cutover and Mac beta** | Package the Rust sidecar, sign and notarize the app, and verify on a clean Mac. Exercise existing vaults, native dialogs, Keychain, local and real API-key chat, and daemon recovery. Run browser acceptance against Rust and remove the reference backend after parity. Ten outside users try their own history for one week, followed by interviews. |

@@ -1,6 +1,8 @@
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::collections::HashSet;
 use std::fmt;
+use unicode_normalization::UnicodeNormalization;
 
 const MARKER: &str = "<!-- june:turn ";
 const MARKER_END: &str = " -->";
@@ -26,7 +28,7 @@ impl Role {
     }
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Turn {
     pub id: String,
     pub role: Role,
@@ -39,7 +41,7 @@ pub struct Turn {
     pub text: String,
 }
 
-#[derive(Debug, PartialEq, Serialize)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Thread {
     pub id: String,
@@ -184,5 +186,304 @@ fn unescape(line: &str) -> &str {
         &line[1..]
     } else {
         line
+    }
+}
+
+#[derive(Serialize)]
+struct TurnHead<'a> {
+    id: &'a str,
+    role: Role,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    at: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    model: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    meta: Option<&'a Map<String, Value>>,
+}
+
+/// Write the Markdown format back exactly as `parse_thread` reads it. `>` in a
+/// marker is escaped so a value containing `-->` cannot close the comment.
+pub fn serialize_thread(thread: &Thread) -> String {
+    let mut out = String::from("---\n");
+    push_frontmatter(&mut out, "id", &thread.id);
+    push_frontmatter(&mut out, "title", &thread.title);
+    push_frontmatter(&mut out, "source", &thread.source);
+    for (key, value) in [
+        ("sourceId", &thread.source_id),
+        ("lane", &thread.lane),
+        ("started", &thread.started),
+        ("updated", &thread.updated),
+        ("parent", &thread.parent),
+    ] {
+        if let Some(value) = value {
+            push_frontmatter(&mut out, key, value);
+        }
+    }
+    out.push_str("---\n\n");
+
+    for turn in &thread.turns {
+        let head = TurnHead {
+            id: &turn.id,
+            role: turn.role,
+            at: turn.at.as_deref(),
+            model: turn.model.as_deref(),
+            meta: turn.meta.as_ref(),
+        };
+        let json = serde_json::to_string(&head).expect("turn heads serialize");
+        out.push_str(MARKER);
+        out.push_str(&json.replace('>', "\\u003e"));
+        out.push_str(MARKER_END);
+        out.push('\n');
+        out.push_str("## ");
+        out.push_str(heading(turn.role));
+        out.push_str("\n\n");
+        for line in turn.text.split('\n') {
+            if line.trim_start_matches('\\').starts_with(MARKER) {
+                out.push('\\');
+            }
+            out.push_str(line);
+            out.push('\n');
+        }
+        out.push('\n');
+    }
+    out
+}
+
+fn push_frontmatter(out: &mut String, key: &str, value: &str) {
+    out.push_str(key);
+    out.push_str(": ");
+    out.push_str(&serde_json::to_string(value).expect("strings serialize"));
+    out.push('\n');
+}
+
+fn heading(role: Role) -> &'static str {
+    match role {
+        Role::User => "User",
+        Role::Assistant => "Assistant",
+        Role::System => "System",
+        Role::Tool => "Tool",
+    }
+}
+
+/// ASCII filename slug for a thread title; the real title lives in frontmatter.
+pub fn slugify(title: &str) -> String {
+    let normalized = title.nfkd().collect::<String>();
+    let mut slug = String::new();
+    let mut pending_dash = false;
+    for character in normalized
+        .chars()
+        .filter(|character| !('\u{0300}'..='\u{036f}').contains(character))
+        .collect::<String>()
+        .to_lowercase()
+        .chars()
+    {
+        if character.is_ascii_lowercase() || character.is_ascii_digit() {
+            if pending_dash && !slug.is_empty() {
+                slug.push('-');
+            }
+            pending_dash = false;
+            slug.push(character);
+        } else {
+            pending_dash = true;
+        }
+    }
+    slug.truncate(60);
+    while slug.ends_with('-') {
+        slug.pop();
+    }
+    if slug.is_empty() {
+        "untitled".to_owned()
+    } else {
+        slug
+    }
+}
+
+/// `threads/2026/09/2026-09-02-kitchen-quotes-5t1wb.md`; the id tail keeps
+/// same-day, same-title threads apart.
+pub fn thread_path(thread: &Thread) -> String {
+    let day = thread
+        .started
+        .as_deref()
+        .and_then(|started| started.get(..10))
+        .filter(|day| {
+            let bytes = day.as_bytes();
+            bytes[..4].iter().all(u8::is_ascii_digit)
+                && bytes[4] == b'-'
+                && bytes[5..7].iter().all(u8::is_ascii_digit)
+                && bytes[7] == b'-'
+                && bytes[8..].iter().all(u8::is_ascii_digit)
+        })
+        .unwrap_or("undated");
+    let (year, month) = if day == "undated" {
+        ("undated", "00")
+    } else {
+        (&day[..4], &day[5..7])
+    };
+    let tail: String = thread
+        .id
+        .chars()
+        .rev()
+        .take(5)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
+        .collect();
+    format!(
+        "threads/{year}/{month}/{day}-{}-{}.md",
+        slugify(&thread.title),
+        tail.to_lowercase()
+    )
+}
+
+/// The next free turn id in this thread: m1, m2, ... skipping ids an import kept.
+pub fn next_turn_id(thread: &Thread) -> String {
+    let used: HashSet<&str> = thread.turns.iter().map(|turn| turn.id.as_str()).collect();
+    let mut number = thread.turns.len() + 1;
+    loop {
+        let id = format!("m{number}");
+        if !used.contains(id.as_str()) {
+            return id;
+        }
+        number += 1;
+    }
+}
+
+/// A turn that came from a provider export, here or in a branch's copy.
+pub fn is_imported(turn: &Turn) -> bool {
+    matches!(
+        turn.meta.as_ref().and_then(|meta| meta.get("sourceId")),
+        Some(Value::String(_))
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample() -> Thread {
+        Thread {
+            id: "th_01JD3K9V2Q8XN4M6P0R7S5T1WB".into(),
+            title: "Kitchen quotes".into(),
+            source: "june".into(),
+            source_id: Some("src-1".into()),
+            lane: Some("home".into()),
+            started: Some("2026-09-02T18:04:11.123Z".into()),
+            updated: Some("2026-09-02T18:05:00.000Z".into()),
+            parent: Some("th_01JD3K9V2Q8XN4M6P0R7S5T1WA#m2".into()),
+            turns: vec![
+                Turn {
+                    id: "m1".into(),
+                    role: Role::User,
+                    at: Some("2026-09-02T18:04:11Z".into()),
+                    model: None,
+                    meta: None,
+                    text: "What should a 12 m2 kitchen cost?".into(),
+                },
+                Turn {
+                    id: "m2".into(),
+                    role: Role::Assistant,
+                    at: None,
+                    model: Some("llama3".into()),
+                    meta: Some(
+                        [("route".to_owned(), Value::String("ollama".into()))]
+                            .into_iter()
+                            .collect(),
+                    ),
+                    text: "<!-- june:turn not a marker\nsecond line\n".into(),
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn serializes_the_reference_format() {
+        let markdown = serialize_thread(&sample());
+        assert!(markdown.starts_with("---\nid: \"th_"));
+        assert!(markdown.contains("\nparent: \"th_01JD3K9V2Q8XN4M6P0R7S5T1WA#m2\"\n"));
+        assert!(markdown.contains("<!-- june:turn {\"id\":\"m2\",\"role\":\"assistant\",\"model\":\"llama3\",\"meta\":{\"route\":\"ollama\"}} -->\n## Assistant\n\n"));
+        assert!(markdown.contains("\\<!-- june:turn not a marker\nsecond line\n\n"));
+        let parsed = parse_thread(&markdown).expect("round trip");
+        assert_eq!(parsed, sample());
+    }
+
+    #[test]
+    fn escapes_marker_values_that_could_close_the_comment() {
+        let mut thread = sample();
+        thread.turns.truncate(1);
+        thread.turns[0].meta = Some(
+            [("note".to_owned(), Value::String("a-->b".into()))]
+                .into_iter()
+                .collect(),
+        );
+        let markdown = serialize_thread(&thread);
+        assert!(markdown.contains("\\u003e"));
+        assert!(!markdown.contains("a-->b"));
+        assert_eq!(
+            parse_thread(&markdown).unwrap().turns[0].meta,
+            thread.turns[0].meta
+        );
+    }
+
+    #[test]
+    fn slugifies_like_the_reference() {
+        assert_eq!(slugify("Kitchen quotes"), "kitchen-quotes");
+        assert_eq!(slugify("  Café  au lait! "), "cafe-au-lait");
+        assert_eq!(slugify("---"), "untitled");
+        assert_eq!(
+            slugify(&"a".repeat(70)),
+            "a".repeat(60),
+            "truncates to sixty"
+        );
+        assert_eq!(slugify("a--b__c"), "a-b-c");
+    }
+
+    #[test]
+    fn builds_the_dated_path_with_the_id_tail() {
+        let thread = sample();
+        assert_eq!(
+            thread_path(&thread),
+            "threads/2026/09/2026-09-02-kitchen-quotes-5t1wb.md"
+        );
+        let mut undated = thread.clone();
+        undated.started = None;
+        assert_eq!(
+            thread_path(&undated),
+            "threads/undated/00/undated-kitchen-quotes-5t1wb.md"
+        );
+    }
+
+    #[test]
+    fn picks_the_next_free_turn_id() {
+        let mut thread = sample();
+        thread.turns[0].id = "m1".into();
+        thread.turns[1].id = "m3".into();
+        assert_eq!(next_turn_id(&thread), "m4");
+        thread.turns.push(Turn {
+            id: "m4".into(),
+            role: Role::User,
+            at: None,
+            model: None,
+            meta: None,
+            text: String::new(),
+        });
+        assert_eq!(next_turn_id(&thread), "m5");
+    }
+
+    #[test]
+    fn spots_imported_turns() {
+        let mut turn = sample().turns[0].clone();
+        assert!(!is_imported(&turn));
+        turn.meta = Some(
+            [("sourceId".to_owned(), Value::Number(1.into()))]
+                .into_iter()
+                .collect(),
+        );
+        assert!(!is_imported(&turn));
+        turn.meta = Some(
+            [("sourceId".to_owned(), Value::String("x".into()))]
+                .into_iter()
+                .collect(),
+        );
+        assert!(is_imported(&turn));
     }
 }

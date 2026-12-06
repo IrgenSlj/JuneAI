@@ -119,6 +119,16 @@ impl ReplyStream {
         self.stopped
     }
 
+    /// Tokens reported so far, for the `usage` frame while the stream runs.
+    pub fn usage(&self) -> Usage {
+        self.usage
+    }
+
+    /// The provider's failure message after `push_data` returned an error.
+    pub fn failure(&self) -> Option<&str> {
+        self.failure.as_deref()
+    }
+
     /// Called after a terminal event or a clean transport EOF.
     pub fn finish(self) -> Result<CompletedReply, ReplyError> {
         if let Some(message) = self.failure {
