@@ -2,33 +2,117 @@
 //! The core owns the shape and hash; this module owns the files and the lock.
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use june_core::{is_receipt_file, make_receipt, Receipt, ReceiptDraft, VerifyResult, GENESIS_HASH};
+use june_core::{make_receipt, Receipt, ReceiptDraft, VerifyResult, GENESIS_HASH};
 use serde_json::Value;
 
 use crate::{clock, vault};
 
 static RECEIPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Read the last line in the newest month, or the genesis hash.
+fn last_line(contents: &[u8]) -> Option<&[u8]> {
+    contents
+        .split(|byte| *byte == b'\n')
+        .rfind(|line| !line.is_empty())
+}
+
+fn parse_tail(last: &[u8]) -> io::Result<(u64, String)> {
+    let text = std::str::from_utf8(last)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let receipt: Value = serde_json::from_str(text)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let seq = receipt["seq"]
+        .as_u64()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "receipt seq is missing"))?;
+    let hash = receipt["hash"]
+        .as_str()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "receipt hash is missing"))?;
+    Ok((seq, hash.to_owned()))
+}
+
+/// A crash during an append can leave a partial final line. That fragment was
+/// never reported to a caller, so a torn tail is safe to quarantine: the raw
+/// fragment bytes are preserved beside the log and the file is cut back to its
+/// last complete line. A file that ends with a newline but has an unreadable last
+/// record is corruption, not a torn write, and still fails closed.
+async fn repair_torn_tail(root: &Path, file: &str, contents: &[u8]) -> io::Result<Option<Vec<u8>>> {
+    if contents.is_empty() || contents.ends_with(b"\n") {
+        return Ok(None);
+    }
+    let fragment = match contents.iter().rposition(|byte| *byte == b'\n') {
+        Some(cut) => &contents[cut + 1..],
+        // Every byte in the file is a fragment.
+        None => contents,
+    };
+    // A complete record that lost only its newline still chains correctly.
+    if parse_tail(fragment).is_ok() {
+        let mut repaired = contents.to_vec();
+        repaired.push(b'\n');
+        vault::write_bytes(root, file, &repaired).await?;
+        eprintln!("june: restored the missing newline on the last receipt in {file}");
+        return Ok(Some(repaired));
+    }
+    let kept = &contents[..contents.len() - fragment.len()];
+    quarantine(root, file, fragment).await?;
+    let repaired = kept.to_vec();
+    vault::write_bytes(root, file, &repaired).await?;
+    Ok(Some(repaired))
+}
+
+fn quarantine_path(root: &Path, file: &str) -> PathBuf {
+    let name = Path::new(file)
+        .file_name()
+        .and_then(|name| name.to_str())
+        .unwrap_or("receipts");
+    root.join("receipts")
+        .join(".torn")
+        .join(format!("{name}.{}.fragment", uuid::Uuid::new_v4().simple()))
+}
+
+async fn quarantine(root: &Path, file: &str, fragment: &[u8]) -> io::Result<()> {
+    let path = quarantine_path(root, file);
+    let relative = path
+        .strip_prefix(root)
+        .unwrap_or(&path)
+        .to_string_lossy()
+        .into_owned();
+    vault::write_bytes(root, &relative, fragment).await?;
+    eprintln!(
+        "june: recovered a torn receipt tail in {file}; the partial last line was moved to {relative}",
+    );
+    Ok(())
+}
+
+/// Read the last line in the newest month, or the genesis hash. A missing
+/// trailing newline is repaired first so the next append cannot glue two
+/// records onto one line. An unreadable file is an error, never skipped: chaining
+/// onto an older month would fork the sequence.
 async fn tail(root: &Path) -> io::Result<(u64, String)> {
     for file in vault::receipt_files(root).into_iter().rev() {
-        let Some(contents) = vault::read_file(root, &file).await else {
+        let Some(mut contents) = vault::read_bytes(root, &file).await? else {
             continue;
         };
-        let Some(last) = contents.split('\n').filter(|line| !line.is_empty()).last() else {
+        if !contents.ends_with(b"\n") {
+            if let Some(repaired) = repair_torn_tail(root, &file, &contents).await? {
+                contents = repaired;
+            }
+        }
+        let Some(last) = last_line(&contents) else {
             continue;
         };
-        let receipt: Value = serde_json::from_str(last)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let seq = receipt["seq"]
-            .as_u64()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "receipt seq is missing"))?;
-        let hash = receipt["hash"]
-            .as_str()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "receipt hash is missing"))?;
-        return Ok((seq, hash.to_owned()));
+        match parse_tail(last) {
+            Ok(tail) => return Ok(tail),
+            Err(error) => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!(
+                        "{file} ends with an unreadable receipt ({error}); nothing was appended and \
+                         the file was left untouched. Restore it from a backup, then check the chain."
+                    ),
+                ));
+            }
+        }
     }
     Ok((0, GENESIS_HASH.to_owned()))
 }
@@ -48,39 +132,41 @@ pub async fn append(root: &Path, draft: ReceiptDraft) -> io::Result<Receipt> {
     Ok(receipt)
 }
 
-/// Receipts with seq above `after`, oldest first, at most `limit`.
-pub async fn list(root: &Path, after: u64, limit: usize) -> Vec<Value> {
+/// Receipts with seq above `after`, oldest first, at most `limit`. An unreadable
+/// file is an error rather than a silently shorter list.
+pub async fn list(root: &Path, after: u64, limit: usize) -> io::Result<Vec<Value>> {
     let mut out = Vec::new();
     for file in vault::receipt_files(root) {
-        let Some(contents) = vault::read_file(root, &file).await else {
+        let Some(contents) = vault::read_bytes(root, &file).await? else {
             continue;
         };
+        let contents = String::from_utf8_lossy(&contents);
         for line in contents.split('\n').filter(|line| !line.is_empty()) {
             let Ok(receipt) = serde_json::from_str::<Value>(line) else {
                 continue;
             };
-            let seq = receipt["seq"].as_f64().unwrap_or(f64::NAN);
-            if seq > after as f64 {
+            let seq = receipt["seq"].as_u64().unwrap_or(0);
+            if seq > after {
                 out.push(receipt);
             }
             if out.len() >= limit {
-                return out;
+                return Ok(out);
             }
         }
     }
-    out
+    Ok(out)
 }
 
-/// Walk every monthly file and check sequence, links and hashes.
+/// Walk every monthly file and check sequence, links and hashes. An unreadable
+/// file is an error: reporting `ok` for a log that was never fully read would be
+/// a false all-clear.
 pub async fn verify(root: &Path) -> io::Result<VerifyResult> {
     let mut files = Vec::new();
     for file in vault::receipt_files(root) {
-        let Some(contents) = vault::read_file(root, &file).await else {
+        let Some(bytes) = vault::read_bytes(root, &file).await? else {
             continue;
         };
-        if !is_receipt_file(&file) {
-            continue;
-        }
+        let contents = String::from_utf8_lossy(&bytes).into_owned();
         files.push((file, contents));
     }
     let refs: Vec<(&str, &str)> = files
@@ -88,4 +174,164 @@ pub async fn verify(root: &Path) -> io::Result<VerifyResult> {
         .map(|(file, contents)| (file.as_str(), contents.as_str()))
         .collect();
     Ok(june_core::verify_receipts(refs))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicU64, Ordering};
+
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let unique = format!(
+                "june-receipts-{}-{}",
+                std::process::id(),
+                COUNTER.fetch_add(1, Ordering::SeqCst)
+            );
+            let path = std::env::temp_dir().join(unique);
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn draft(text: &str) -> ReceiptDraft {
+        ReceiptDraft {
+            kind: "send".to_owned(),
+            actor: "june".to_owned(),
+            targets: vec!["th_test".to_owned()],
+            payload: serde_json::json!({ "text": text }),
+            meta: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_torn_tail_is_quarantined_and_the_chain_continues() {
+        let root = TempDir::new();
+        let first = append(&root.0, draft("one")).await.unwrap();
+        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let path = root.0.join(&file);
+        let mut contents = std::fs::read_to_string(&path).unwrap();
+        contents.push_str("{\"seq\":2,\"hash\":\"partial");
+        std::fs::write(&path, &contents).unwrap();
+
+        let second = append(&root.0, draft("two")).await.unwrap();
+        assert_eq!(second.seq, first.seq + 1);
+        assert_eq!(second.prev, first.hash);
+
+        let repaired = std::fs::read_to_string(&path).unwrap();
+        assert!(!repaired.contains("partial"));
+        assert!(repaired.ends_with('\n'));
+
+        let fragments: Vec<_> = std::fs::read_dir(root.0.join("receipts/.torn"))
+            .unwrap()
+            .flatten()
+            .collect();
+        assert_eq!(fragments.len(), 1);
+        assert!(verify(&root.0).await.unwrap().ok);
+    }
+
+    #[tokio::test]
+    async fn a_complete_tail_without_a_newline_is_kept() {
+        let root = TempDir::new();
+        let first = append(&root.0, draft("one")).await.unwrap();
+        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let path = root.0.join(&file);
+
+        // A complete record that lost its trailing newline chains normally.
+        let contents = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, contents.trim_end_matches('\n')).unwrap();
+
+        let second = append(&root.0, draft("two")).await.unwrap();
+        assert_eq!(second.seq, first.seq + 1);
+        assert_eq!(second.prev, first.hash);
+        let repaired = std::fs::read_to_string(&path).unwrap();
+        assert!(repaired.ends_with('\n'));
+        assert!(repaired.contains(&first.hash));
+        assert!(verify(&root.0).await.unwrap().ok);
+    }
+
+    #[tokio::test]
+    async fn a_torn_tail_that_is_not_utf8_is_recovered_not_skipped() {
+        let root = TempDir::new();
+        let first = append(&root.0, draft("one")).await.unwrap();
+        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let path = root.0.join(&file);
+        let mut bytes = std::fs::read(&path).unwrap();
+        let kept = bytes.clone();
+        bytes.extend_from_slice(&[0xff, 0xfe, 0x7b]);
+        std::fs::write(&path, &bytes).unwrap();
+
+        let second = append(&root.0, draft("two")).await.unwrap();
+        assert_eq!(second.seq, first.seq + 1);
+        assert_eq!(second.prev, first.hash);
+
+        // The surviving prefix is the original bytes; nothing was lossily
+        // rewritten, and the discarded fragment is preserved byte for byte.
+        assert!(std::fs::read(&path).unwrap().starts_with(&kept));
+        let mut fragments = std::fs::read_dir(root.0.join("receipts/.torn"))
+            .unwrap()
+            .flatten();
+        let fragment = fragments.next().expect("a quarantined fragment");
+        assert!(fragments.next().is_none(), "one fragment only");
+        assert_eq!(std::fs::read(fragment.path()).unwrap(), [0xff, 0xfe, 0x7b]);
+        assert!(verify(&root.0).await.unwrap().ok);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn an_unreadable_receipt_file_fails_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let root = TempDir::new();
+        append(&root.0, draft("one")).await.unwrap();
+        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let path = root.0.join(&file);
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&path).is_ok() {
+            // Running as root: permissions do not block the read, so the case
+            // under test cannot be set up here.
+            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+            return;
+        }
+        assert!(append(&root.0, draft("two")).await.is_err());
+        assert!(verify(&root.0).await.is_err());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+    }
+
+    #[tokio::test]
+    async fn verify_reports_a_file_full_of_invalid_bytes() {
+        let root = TempDir::new();
+        append(&root.0, draft("one")).await.unwrap();
+        let file = vault::receipt_files(&root.0).pop().unwrap();
+        std::fs::write(root.0.join(&file), [0xff, 0xfe, 0xfd]).unwrap();
+        let result = verify(&root.0).await.unwrap();
+        assert!(!result.ok);
+        assert_eq!(result.broken_at.as_ref().map(|broken| broken.line), Some(1));
+    }
+
+    #[tokio::test]
+    async fn an_unreadable_complete_line_fails_closed() {
+        let root = TempDir::new();
+        append(&root.0, draft("one")).await.unwrap();
+        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let path = root.0.join(&file);
+        let mut contents = std::fs::read_to_string(&path).unwrap();
+        contents.push_str("{not json}\n");
+        std::fs::write(&path, &contents).unwrap();
+
+        let error = append(&root.0, draft("two")).await.unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::InvalidData);
+        assert!(error.to_string().contains("unreadable receipt"));
+        // Nothing new was written and the corrupt line was left for a human.
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
+    }
 }

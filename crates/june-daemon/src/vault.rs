@@ -157,16 +157,49 @@ pub async fn read_file(root: &Path, relative: &str) -> Option<String> {
     tokio::fs::read_to_string(join(root, relative)).await.ok()
 }
 
-/// Atomic write: a sibling temporary file, then a rename. Temporary files are
-/// removed if the write fails.
+/// Read raw bytes. `Ok(None)` means the file is absent; every other error
+/// (permissions, I/O) is returned so a caller can fail closed instead of
+/// treating an unreadable log as a missing one.
+pub async fn read_bytes(root: &Path, relative: &str) -> io::Result<Option<Vec<u8>>> {
+    match tokio::fs::read(join(root, relative)).await {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+/// Atomic write: a sibling temporary file, fsync, rename, then best-effort
+/// directory fsync. The temporary file is removed if any step fails.
 pub async fn write_file(root: &Path, relative: &str, contents: &str) -> io::Result<()> {
+    write_bytes(root, relative, contents.as_bytes()).await
+}
+
+/// The byte-level form of [`write_file`], for callers that must preserve bytes
+/// a lossy UTF-8 conversion would destroy (a quarantined torn tail).
+pub async fn write_bytes(root: &Path, relative: &str, contents: &[u8]) -> io::Result<()> {
     let target = join(root, relative);
     let parent = target.parent().unwrap_or(root);
     tokio::fs::create_dir_all(parent).await?;
     let temporary = parent.join(format!(".june-{}.tmp", uuid::Uuid::new_v4().simple()));
-    tokio::fs::write(&temporary, contents).await?;
+    let write = async {
+        use tokio::io::AsyncWriteExt;
+        let mut file = tokio::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temporary)
+            .await?;
+        file.write_all(contents).await?;
+        file.sync_all().await
+    };
+    if let Err(error) = write.await {
+        let _ = tokio::fs::remove_file(&temporary).await;
+        return Err(error);
+    }
     match tokio::fs::rename(&temporary, &target).await {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            sync_dir(parent).await;
+            Ok(())
+        }
         Err(error) => {
             let _ = tokio::fs::remove_file(&temporary).await;
             Err(error)
@@ -174,19 +207,37 @@ pub async fn write_file(root: &Path, relative: &str, contents: &str) -> io::Resu
     }
 }
 
-/// Append one receipt line, creating the month folder if needed.
+/// Append one receipt line, creating the month folder if needed. The file and
+/// its directory are fsynced before returning so a reported receipt survives a
+/// crash, including the directory entry of a month's first append.
 pub async fn append_file(root: &Path, relative: &str, contents: &str) -> io::Result<()> {
     use tokio::io::AsyncWriteExt;
     let target = join(root, relative);
-    if let Some(parent) = target.parent() {
-        tokio::fs::create_dir_all(parent).await?;
-    }
+    let parent = target.parent().unwrap_or(root);
+    tokio::fs::create_dir_all(parent).await?;
     let mut file = tokio::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&target)
         .await?;
-    file.write_all(contents.as_bytes()).await
+    file.write_all(contents.as_bytes()).await?;
+    file.sync_all().await?;
+    drop(file);
+    sync_dir(parent).await;
+    Ok(())
+}
+
+async fn sync_dir(path: &Path) {
+    #[cfg(unix)]
+    {
+        if let Ok(dir) = std::fs::File::open(path) {
+            let _ = tokio::task::spawn_blocking(move || dir.sync_all()).await;
+        }
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = path;
+    }
 }
 
 /// Join a vault-relative path without allowing `..` or absolute escapes.

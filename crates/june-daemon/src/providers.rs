@@ -372,18 +372,19 @@ impl HttpResponse {
             .await
             .unwrap_or_default();
         let text = String::from_utf8_lossy(&body);
+        let bounded = |message: &str| message.chars().take(500).collect::<String>();
         if let Ok(json) = serde_json::from_str::<Value>(&text) {
             if let Some(message) = json["error"].as_str() {
-                return message.to_owned();
+                return bounded(message);
             }
             if let Some(message) = json["error"]["message"].as_str() {
-                return message.to_owned();
+                return bounded(message);
             }
             if let Some(message) = json["message"].as_str() {
-                return message.to_owned();
+                return bounded(message);
             }
         }
-        let text = text.chars().take(500).collect::<String>();
+        let text = bounded(&text);
         if text.is_empty() {
             format!("{host} answered {status}")
         } else {
@@ -437,7 +438,16 @@ impl HttpClient {
             let _ = connection.await;
         });
 
-        let mut builder = Request::builder().method(method).uri(uri.clone());
+        // Origin-form on the wire: a direct connection must not send the
+        // absolute URL as the request target (some servers bind it as the path
+        // and answer 404). The Host header already names the authority.
+        let target: Uri = uri
+            .path_and_query()
+            .map(|path| path.as_str())
+            .unwrap_or("/")
+            .parse()
+            .map_err(|error| format!("invalid path: {error}"))?;
+        let mut builder = Request::builder().method(method).uri(target);
         builder = builder.header(
             HOST,
             HeaderValue::from_str(authority.as_str()).map_err(|error| error.to_string())?,
@@ -474,10 +484,43 @@ pub fn usage_json(usage: Usage) -> Value {
     }
     Value::Object(object)
 }
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn probes_a_loopback_model_list() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+            .await
+            .unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let handle = tokio::spawn(async move {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut buf = [0u8; 1024];
+            let read = socket.read(&mut buf).await.unwrap();
+            let request = String::from_utf8_lossy(&buf[..read]).to_string();
+            let body = "{\"data\":[{\"id\":\"m\"}]}";
+            let response = format!(
+                "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+            request
+        });
+        let base = format!("http://127.0.0.1:{port}/v1");
+        let infos = provider_infos(&HttpClient, Some(&base)).await;
+        assert_eq!(infos[0]["route"]["id"], "ollama");
+        assert_eq!(infos[0]["running"], true);
+        // Origin-form on the wire, with the authority in the Host header.
+        let request = handle.await.unwrap();
+        assert!(
+            request.starts_with("GET /v1/models HTTP/1.1\r\n"),
+            "{request}"
+        );
+        assert!(request.contains(&format!("host: 127.0.0.1:{port}\r\n")));
+    }
 
     #[test]
     fn reads_loopback_ollama_hosts_with_or_without_a_scheme() {

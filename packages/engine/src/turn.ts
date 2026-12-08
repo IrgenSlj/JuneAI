@@ -182,6 +182,23 @@ export async function* runTurn(deps: TurnDeps, input: TurnInput): AsyncGenerator
       try {
         await deps.fs.write(input.path, serializeThread({ ...thread, updated: sentAt, turns: [...thread.turns, userTurn] }));
       } catch (error) {
+        // The send receipt exists but no provider contact happened. Record the
+        // aborted outcome so the audit trail is not ambiguous. It targets the
+        // thread, not the turn: the turn was never written, and a retry will
+        // create a real turn under the same id.
+        try {
+          await deps.receipts.append({
+            kind: "send-aborted",
+            actor: "june",
+            targets: [thread.id],
+            payload: { reason: "user-turn-write-failed" },
+            meta: { route: route.id, host: route.host, model: input.model, preflightReceipt: receiptSeq, attemptedTurn: userTurnId, reason: "user-turn-write-failed" },
+          });
+        } catch {
+          // This portable layer has no logging sink. The error frame still tells
+          // the user nothing was sent; if this receipt is missing too, the
+          // preflight `send` receipt above stands alone in the chain.
+        }
         failure = { type: "error", stage: "save", message: `nothing was sent: your message could not be saved (${message(error)})` };
       }
     });

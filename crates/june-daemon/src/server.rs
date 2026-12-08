@@ -346,7 +346,9 @@ impl App {
                 value.min(u64::MAX as f64) as u64
             }
         };
-        let receipts = receipts::list(&root, after, 500).await;
+        let receipts = receipts::list(&root, after, 500)
+            .await
+            .map_err(web::HttpError::internal)?;
         Ok(web::json_response(StatusCode::OK, &Value::Array(receipts)))
     }
 
@@ -356,9 +358,19 @@ impl App {
         rest: &str,
     ) -> Result<web::Resp, web::HttpError> {
         let parts: Vec<String> = rest.split('/').map(decode_segment).collect();
-        if method.as_str() == "GET" && parts.len() == 3 && parts[2] == "models" {
-            let models = self.chat.models(&parts[1]).await?;
+        if method.as_str() == "GET" && parts.len() == 2 && parts[1] == "models" {
+            let models = self.chat.models(&parts[0]).await?;
             return Ok(web::json_response(StatusCode::OK, &models));
+        }
+        if method.as_str() == "GET" && parts.len() == 1 {
+            let infos = self.chat.provider_infos().await;
+            if let Some(info) = infos
+                .into_iter()
+                .find(|info| info["route"]["id"] == parts[0].as_str())
+            {
+                return Ok(web::json_response(StatusCode::OK, &info));
+            }
+            return Err(web::HttpError::new(404, "no such route"));
         }
         if method.as_str() == "PUT" && parts.len() == 2 {
             if !self.chat.route_exists(&parts[1]) {
@@ -474,10 +486,10 @@ impl App {
             }
             Err(error) => return Err(web::HttpError::internal(error)),
         }
-        self.vault.set(Some(target.clone()));
         config::update_vault(&self.config_dir, &target)
             .await
             .map_err(web::HttpError::internal)?;
+        self.vault.set(Some(target.clone()));
         Ok(self.vault_info())
     }
 

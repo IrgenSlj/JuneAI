@@ -3,7 +3,7 @@
 //! it can stop mirror `packages/engine/src/turn.ts` exactly.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
@@ -57,9 +57,14 @@ impl Chat {
     }
 
     fn lock_for(&self, thread_id: &str) -> Arc<tokio::sync::Mutex<()>> {
-        self.locks
+        let mut locks = self
+            .locks
             .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        // A mutex is only ever cloned while this map is locked, so a strong
+        // count of one means no task holds or waits on it and the entry can go.
+        locks.retain(|_, mutex| Arc::strong_count(mutex) > 1);
+        locks
             .entry(thread_id.to_owned())
             .or_insert_with(|| Arc::new(tokio::sync::Mutex::new(())))
             .clone()
@@ -260,7 +265,19 @@ impl Chat {
         let model = model.to_owned();
         let text = text.to_owned();
         tokio::spawn(async move {
-            run_turn(chat, root, path, provider, model, text, sender, guard).await;
+            run_turn(
+                TurnRun {
+                    chat,
+                    root,
+                    path,
+                    provider,
+                    model,
+                    text,
+                },
+                sender,
+                guard,
+            )
+            .await;
         });
         Ok(TurnStream(receiver))
     }
@@ -319,17 +336,25 @@ fn truncate_utf16(text: &str, max: usize) -> String {
     out
 }
 
-async fn run_turn(
+struct TurnRun {
     chat: Arc<Chat>,
     root: PathBuf,
     path: String,
     provider: LocalProvider,
     model: String,
     text: String,
-    sender: mpsc::Sender<Bytes>,
-    guard: BusyGuard,
-) {
+}
+
+async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
     let _guard = guard;
+    let TurnRun {
+        chat,
+        root,
+        path,
+        provider,
+        model,
+        text,
+    } = run;
     if text.trim().is_empty() {
         send_error(&sender, "input", "the message is empty").await;
         send_done(&sender).await;
@@ -416,10 +441,39 @@ async fn run_turn(
             updated.turns.push(user_turn);
             match vault::write_file(&root, &path, &serialize_thread(&updated)).await {
                 Ok(()) => None,
-                Err(error) => Some((
-                    "save".to_owned(),
-                    format!("nothing was sent: your message could not be saved ({error})"),
-                )),
+                Err(error) => {
+                    // The preflight receipt exists but no provider contact happened.
+                    // Record the aborted outcome so the audit trail is not ambiguous.
+                    // It targets the thread, not the turn: the turn was never written,
+                    // and a retry will create a real turn under the same id.
+                    let abort = ReceiptDraft {
+                        kind: "send-aborted".to_owned(),
+                        actor: "june".to_owned(),
+                        targets: vec![thread.id.clone()],
+                        payload: json!({ "reason": "user-turn-write-failed" }),
+                        meta: Some(
+                            [
+                                ("route".to_owned(), json!(provider.route.id)),
+                                ("host".to_owned(), json!(provider.route.host)),
+                                ("model".to_owned(), json!(model)),
+                                ("preflightReceipt".to_owned(), json!(receipt_seq)),
+                                ("attemptedTurn".to_owned(), json!(user_turn_id)),
+                                ("reason".to_owned(), json!("user-turn-write-failed")),
+                            ]
+                            .into_iter()
+                            .collect(),
+                        ),
+                    };
+                    if let Err(abort_error) = receipts::append(&root, abort).await {
+                        eprintln!(
+                            "june: could not record aborted send after save failure: {abort_error}"
+                        );
+                    }
+                    Some((
+                        "save".to_owned(),
+                        format!("nothing was sent: your message could not be saved ({error})"),
+                    ))
+                }
             }
         }
     };
@@ -514,16 +568,18 @@ async fn run_turn(
                 let usage = completed.usage();
                 let assistant_text = completed.text().to_owned();
                 save_reply(
-                    &chat,
-                    &root,
-                    &path,
-                    &thread.id,
-                    &user_turn_id,
-                    &provider,
-                    &model,
-                    receipt_seq,
-                    usage,
-                    assistant_text,
+                    ReplySave {
+                        chat: &chat,
+                        root: &root,
+                        path: &path,
+                        thread_id: &thread.id,
+                        user_turn_id: &user_turn_id,
+                        provider: &provider,
+                        model: &model,
+                        receipt_seq,
+                        usage,
+                        text: assistant_text,
+                    },
                     &sender,
                 )
                 .await;
@@ -586,20 +642,32 @@ async fn apply_events(
     Applied::Ok
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn save_reply(
-    chat: &Chat,
-    root: &PathBuf,
-    path: &str,
-    thread_id: &str,
-    user_turn_id: &str,
-    provider: &LocalProvider,
-    model: &str,
+struct ReplySave<'a> {
+    chat: &'a Chat,
+    root: &'a Path,
+    path: &'a str,
+    thread_id: &'a str,
+    user_turn_id: &'a str,
+    provider: &'a LocalProvider,
+    model: &'a str,
     receipt_seq: u64,
     usage: Usage,
     text: String,
-    sender: &mpsc::Sender<Bytes>,
-) {
+}
+
+async fn save_reply(save: ReplySave<'_>, sender: &mpsc::Sender<Bytes>) {
+    let ReplySave {
+        chat,
+        root,
+        path,
+        thread_id,
+        user_turn_id,
+        provider,
+        model,
+        receipt_seq,
+        usage,
+        text,
+    } = save;
     let replied_at = clock::now_iso();
     let thread_lock = chat.lock_for(thread_id);
     let _locked = thread_lock.lock().await;

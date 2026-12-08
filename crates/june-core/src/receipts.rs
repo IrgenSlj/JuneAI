@@ -129,7 +129,7 @@ where
         .into_iter()
         .filter(|(path, _)| is_receipt_file(path))
         .collect();
-    receipts.sort_by(|(left, _), (right, _)| left.cmp(right));
+    receipts.sort_by_key(|(left, _)| *left);
 
     let mut prev = GENESIS_HASH.to_owned();
     let mut seq: u64 = 0;

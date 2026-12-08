@@ -1,0 +1,52 @@
+[
+  {
+    "name": "a complete reply is saved",
+    "model": "fake",
+    "turns": [
+      {
+        "text": "hello",
+        "replyChunks": ["hi ", "hello"],
+        "complete": true,
+        "frames": ["label", "text", "text", "usage", "saved", "done"],
+        "messages": [{ "role": "user", "content": "hello" }]
+      }
+    ]
+  },
+  {
+    "name": "an interrupted reply keeps the user turn",
+    "model": "fake",
+    "turns": [
+      {
+        "text": "hello",
+        "replyChunks": ["half an answer"],
+        "complete": false,
+        "frames": ["label", "text", "error", "done"],
+        "messages": [{ "role": "user", "content": "hello" }]
+      }
+    ]
+  },
+  {
+    "name": "the next turn carries the earlier exchange",
+    "model": "fake",
+    "turns": [
+      {
+        "text": "first",
+        "replyChunks": ["first answer"],
+        "complete": true,
+        "frames": ["label", "text", "usage", "saved", "done"],
+        "messages": [{ "role": "user", "content": "first" }]
+      },
+      {
+        "text": "second",
+        "replyChunks": ["second answer"],
+        "complete": true,
+        "frames": ["label", "text", "usage", "saved", "done"],
+        "messages": [
+          { "role": "user", "content": "first" },
+          { "role": "assistant", "content": "first answer" },
+          { "role": "user", "content": "second" }
+        ]
+      }
+    ]
+  }
+]

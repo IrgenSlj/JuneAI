@@ -40,7 +40,7 @@ pub fn run() {
                         eprintln!("[june-desktop] daemon failed to start: {e}");
                         let message = serde_json::to_string(&format!("June could not start: {e}"))
                             .unwrap_or_default();
-                        let _ = window.eval(&format!("document.body.textContent = {message}"));
+                        let _ = window.eval(format!("document.body.textContent = {message}"));
                     }
                 }
             });

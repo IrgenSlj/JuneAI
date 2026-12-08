@@ -120,6 +120,31 @@ describe("runTurn", () => {
     expect(events[1]).toMatchObject({ type: "error", stage: "receipt" });
   });
 
+  it("records an aborted outcome when the user turn cannot be saved", async () => {
+    const { fs, receipts, path, now, lock } = await setup();
+    const before = await fs.read(path);
+    const failing = {
+      ...fs,
+      write: async (file: string, content: string) => {
+        if (file === path) throw new Error("disk full");
+        return fs.write(file, content);
+      },
+    };
+    const { provider, requests } = fakeProvider(() => reply("never"));
+    const events = await collect(runTurn({ fs: failing, receipts, provider, lock, clock: now }, { path, model: "m-1", text: "hello" }));
+    expect(requests).toEqual([]);
+    expect(events.map((e) => e.type)).toEqual(["label", "error", "done"]);
+    expect(events[1]).toMatchObject({ type: "error", stage: "save" });
+    expect(await fs.read(path)).toBe(before);
+    const lines = ((await fs.read("receipts/2026-11.jsonl")) ?? "")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as { kind: string; meta?: Record<string, unknown> });
+    expect(lines.map((line) => line.kind)).toEqual(["send", "send-aborted"]);
+    expect(lines[1]?.meta).toMatchObject({ preflightReceipt: 1, reason: "user-turn-write-failed" });
+    expect(await receipts.verify()).toEqual({ ok: true, count: 2 });
+  });
+
   it("has the user turn on disk before the provider streams, so a crash mid-reply loses nothing typed", async () => {
     const { fs, receipts, path, now, lock } = await setup();
     let onDisk: string[] = [];

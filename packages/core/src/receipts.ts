@@ -8,7 +8,7 @@
 import type { VaultFs, VaultLock } from "./adapters.js";
 import { type Json, canonicalJson, sha256Hex } from "./hash.js";
 
-export type ReceiptKind = "send" | "memory-read" | "memory-write" | "tool-call" | "import" | "export" | "mcp-read";
+export type ReceiptKind = "send" | "send-aborted" | "memory-read" | "memory-write" | "tool-call" | "import" | "export" | "mcp-read";
 
 export interface ReceiptInput {
   kind: ReceiptKind;

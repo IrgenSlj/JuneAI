@@ -45,7 +45,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal --component rustfmt
-      - run: cargo +stable fmt -p june-core --check
-      - run: cargo +stable test --locked
+      - run: cargo +stable fmt --all --check
+      - run: cargo +stable test --locked -p june-core -p june-daemon
       - if: runner.os == 'macOS'
         run: cargo +stable check --locked -p june-desktop

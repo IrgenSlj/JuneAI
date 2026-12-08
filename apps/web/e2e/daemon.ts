@@ -14,15 +14,27 @@ export interface Daemon {
   crash(): Promise<void>;
 }
 
+/**
+ * `JUNE_E2E_DAEMON=rust` runs the same specs against the Rust daemon, which
+ * speaks the same HTTP/SSE contract. `JUNE_RUST_BIN` overrides the binary path.
+ */
+function daemonCommand(root: string): { command: string; args: string[] } {
+  const args = ["serve", "--static", "build", "--config-dir", join(root, "config"), "--memory-secrets"];
+  if (process.env.JUNE_E2E_DAEMON === "rust") {
+    return { command: process.env.JUNE_RUST_BIN ?? join(process.cwd(), "../../target/debug/june"), args };
+  }
+  return { command: process.execPath, args: ["../server/dist/server.mjs", ...args] };
+}
+
 /** Pass `root` to restart on the same config and vault; `env` adds variables such as OLLAMA_HOST. */
 export async function startDaemon(options: { root?: string; env?: Record<string, string> } = {}): Promise<Daemon> {
   const root = options.root ?? (await mkdtemp(join(tmpdir(), "june-e2e-")));
   const token = `e2e-${Math.random().toString(36).slice(2)}`;
-  const child: ChildProcess = spawn(
-    process.execPath,
-    ["../server/dist/server.mjs", "serve", "--static", "build", "--config-dir", join(root, "config"), "--memory-secrets"],
-    { env: { ...process.env, ...options.env, JUNE_TOKEN: token }, stdio: ["ignore", "pipe", "inherit"] },
-  );
+  const { command, args } = daemonCommand(root);
+  const child: ChildProcess = spawn(command, args, {
+    env: { ...process.env, ...options.env, JUNE_TOKEN: token },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
   const port = await new Promise<number>((resolve, reject) => {
     let out = "";
     child.stdout?.on("data", (chunk: Buffer) => {
