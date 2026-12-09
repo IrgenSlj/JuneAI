@@ -15,7 +15,7 @@ ranking of those three promises will guide UX tradeoffs.
 
 | Slice | State |
 | --- | --- |
-| Rust foundation | Started 2026-11-30. Root Cargo workspace, portable `june-core`, `june-daemon`, and Rust CI. Shared fixtures cover provider completion, existing Markdown threads, canonical JSON, and a two-month receipt chain. Rust verifies the same thread IDs, metadata, escaped text, and receipt hashes as the TypeScript reference, and reports the same first broken record. `june-daemon` serves `GET /api/health`, the static app with CSP inline-script hashes, the vault bookmark, and read-only thread list/detail behind the launch token. Added `sha2` and `ryu-js`; both pure Rust, and `sha2` was already in the lock via Tauri. The hyper/tokio HTTP stack was already in the lock; only `httpdate` was added. |
+| Rust foundation | Started 2026-11-30. Cargo workspace with portable `june-core` and `june-daemon`, Rust CI, and shared fixtures (provider completion, Markdown threads, canonical JSON, receipt chain) on which Rust matches the TypeScript reference. |
 | Current app | The TypeScript daemon remains the runnable reference while the Rust implementation reaches parity. It streams chat, opens a vault, imports Claude and ChatGPT exports, searches, branches, exports, and displays receipts. Both reference adapters now reject premature EOF. The browser preserves the error after loading the saved conversation. Real export coverage, exact send approval, recoverable import, and release packaging are open. |
 | Rust cutover and new UX | Pending. Build a verified Rust vertical slice, then finish the foundation release gates below. Use the existing Svelte app as the integration surface during the migration. |
 
@@ -49,46 +49,15 @@ R1 is not "done" on browser smoke alone. Before calling it landed:
 - CI enforces the same Rust gate as local (`cargo fmt --all --check`,
   `cargo test --locked --workspace`); no core-only shortcut.
 
-R0 landed 2026-12-07: `june-core` canonical JSON and receipt verification
-match the TypeScript reference on shared fixtures
-(`tests/fixtures/receipts/`, `tests/fixtures/canonical-json.json`). Both
-runtimes verify the valid two-month chain and locate the same edited record.
-
-The read-only daemon landed 2026-12-07 with 12 unit and 9 integration tests
-(39 Rust tests total). Integration tests use raw HTTP to check the token,
-foreign Host, CSP inline hash, static traversal and malformed escapes, vault
-persistence across a restart, thread list/detail against the shared legacy
-fixture, and body limits.
-`pnpm check` passes with 259 Vitest tests and 14 browser tests, and
-`cargo check --locked -p june-desktop` passes. `check:rust` now formats the
-workspace and tests both `june-core` and `june-daemon`. Search and thread
-mutations answer 501 until their slices land.
-
-**2026-12-08 plan review.** Tightened the R1 definition and fixed the gates: CI
-now runs `cargo fmt --all --check` and `cargo test --locked --workspace` (the
-previous config checked core-only formatting and, with `default-members`,
-core-only tests, so daemon tests were a local-only gate). A vault-open path now
-persists config before mutating in-memory state, and receipt listing compares seq
-as an integer. Unreviewed generated scratch files under
-`crates/june-daemon/tests/` were removed.
-
-**2026-12-08 fault cases and recovery (both runtimes).** A failed user-turn write
-after the preflight now appends a `send-aborted` receipt whose meta names the
-preflight seq and the reason, so "prepared but never sent" is distinguishable
-without editing an existing line; the same path, kind, and meta keys exist in the
-TypeScript engine and the Rust daemon. Receipt appends repair a crash-torn tail:
-a complete record missing only its newline is completed, a partial fragment
-(including invalid UTF-8) is moved to `receipts/.torn/` and the file is cut back
-to its last complete line, while a syntactically complete but unreadable last
-line still fails closed with an actionable error. Reads are lossy so a damaged
-byte is repaired or reported, never silently treated as a missing file. Vault writes sync before rename and receipt appends sync
-before returning. Provider error text is bounded before it reaches a frame. The
-per-thread lock map drops idle entries. Both are covered by tests: Rust unit
-(receipts), Rust integration (fake provider: receipt failure, user-turn failure,
-interrupted stream, happy path), and the matching TypeScript engine test.
-`tests/fixtures/turn-lifecycle.json` is now the first shared turn vector: both
-suites send the same draft through a fake provider and assert the same outbound
-messages, frame order (`label, text, text, usage, saved, done`) and reply text.
+**Landed (details in git history).** R0 (2026-12-07): canonical JSON and
+receipt verification match TypeScript on shared fixtures. Read-only daemon
+(2026-12-07): token, Host, CSP and traversal rules, vault persistence, thread
+reads; search and thread mutations answer 501. Fault handling (2026-12-08, both
+runtimes): a failed user-turn write after preflight appends a `send-aborted`
+receipt naming the preflight seq; receipt appends repair a crash-torn tail
+(partial fragments go to `receipts/.torn/`, an unreadable complete line fails
+closed); writes sync before rename; provider error text is bounded. CI runs
+`cargo fmt --all --check` and `cargo test --locked --workspace`.
 
 ## Product decisions
 
@@ -117,7 +86,7 @@ messages, frame order (`label, text, text, usage, saved, done`) and reply text.
 | Location | Responsibility |
 | --- | --- |
 | `crates/june-core` | Portable domain library. Reply completion, turn rules, vault formats, import normalization, and receipt verification as those slices land. Keep filesystem, HTTP, Keychain, and process access out of the core. |
-| `crates/june-daemon` (planned) | A single `june serve` binary. Own the vault session and file I/O, SQLite, provider HTTP, transport parsing, credentials, and the HTTP/SSE wire contract. Start with modules inside this crate and extract a crate when it has a second consumer. |
+| `crates/june-daemon` | A single `june serve` binary. Own the vault session and file I/O, SQLite, provider HTTP, transport parsing, credentials, and the HTTP/SSE wire contract. Start with modules inside this crate and extract a crate when it has a second consumer. |
 | `apps/desktop/src-tauri` | Thin native shell. Start the bundled Rust sidecar, navigate to its ready URL, provide native dialogs, and handle shutdown and recovery. The installed app needs no Node runtime. |
 | `apps/web`, `packages/ui`, `packages/design` | Static SvelteKit reference UI, typed client, components, and design tokens. Keep UI state and rendering here. The daemon owns policy, persistence, and provider state. |
 | `apps/server`, `packages/{core,engine,node,providers}` | Transitional TypeScript reference. Keep it usable, share contract fixtures, and retire it after Rust cutover. |
@@ -208,7 +177,7 @@ hashes remain verifiable.
 | Milestone | Work and release evidence |
 | --- | --- |
 | **R0. Executable foundation** | Done 2026-12-07. Shared provider-completion, Markdown-thread, canonical-JSON, and receipt-chain fixtures. Rust matches the TypeScript reference for reply completion, existing threads, and receipt verification, including the first broken record. |
-| **R1. One runnable Rust chat flow** | Serve health, the static app, and vault/thread reads. Add one local route through preview, preflight receipt, durable user turn, streaming, and assistant save. Run the existing browser flow against the Rust daemon with a fake provider. It must survive restart, reject a stale approval, retain the user turn on interruption, and show `saved` only for a persisted reply. Evidence is a fake-provider Rust integration test plus a shared turn-lifecycle conformance vector (recorded outbound request and ordered frames), not browser smoke alone. |
+| **R1. One runnable Rust chat flow** | In progress; scope and evidence under Active slice. |
 | **R2. Daily use and vault parity** | Add API-key chat and Keychain, the remaining supported adapters, import, FTS5 search, branch, export, and recoverable trash. Run real Claude and ChatGPT exports privately and reconcile counts. Retry interrupted imports, preserve user edits, and prove the index can be deleted and rebuilt. Target search p95 below 100 ms through HTTP on the pilot vault. Record cold rebuild separately. Before the first remote API-key route lands, record the TLS stack choice (and its transitive/native footprint) in `lab/` and get founder confirmation; local loopback HTTP stays the R1 path. |
 | **R3. Cutover and Mac beta** | Package the Rust sidecar, sign and notarize the app, and verify on a clean Mac. Exercise existing vaults, native dialogs, Keychain, local and real API-key chat, and daemon recovery. Run browser acceptance against Rust and remove the reference backend after parity. Ten outside users try their own history for one week, followed by interviews. |
 | **R4. Design and product expansion** | Use pilot evidence to choose the first UX investment. Explicit notes and source trace are candidates where people carry facts across threads. The Map follows when there are real links worth navigating. A subscription route requires a fresh official policy check. Plans and read-only MCP are later slices. |
