@@ -21,3 +21,6 @@ lab/private/
 
 # Local data from the legacy Python June.
 .june_memory/
+
+# Shared agent research (sources, findings). Local by default.
+research/
