@@ -54,7 +54,7 @@ touches a seam. Architecture terms are defined in
 | O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Undo window; ask for new recipients; reply routing to the origin only | planned |
 | O2 | Spending | Money or paid calls spent without consent | Budgets per day, routine and task; the amount always named; ask above a threshold; ledger shown live | planned |
 | O3 | Deleting | Data lost outside June | Undo window; soft delete where the service allows | planned |
-| O4 | Speaking for the user | A third party believes they talk to the user | June signs as June unless the user drafts and sends | planned |
+| O4 | Speaking for the user | A third party believes they talk to the user | June signs as June on behalf of the user at first contact, with AI-origin metadata, unless the user drafts and sends (AI Act Art. 50, [lab 012](../lab/012-eu-rules.md)) | planned |
 
 ### Model, loop and context
 
@@ -93,11 +93,25 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| W1 | Health and food | Advice beyond competence, or harm through calorie or body focus | No diagnosis; point to professionals; patterns not policing; sensitive topics handled gently | planned |
+| W1 | Health and food | Advice beyond competence, or harm through calorie or body focus | No diagnosis; point to professionals; patterns not policing; sensitive topics handled gently; one non-medical purpose, no clinical thresholds or alerts, no emotion inference from wearables (MDR boundary, [lab 012](../lab/012-eu-rules.md)) | planned |
 | W2 | Crisis signals | A check-in or message shows the user may be in danger | A fixed crisis response with real resources; never handled as a habit metric | planned |
 | W3 | Over-reliance | June replaces people or the user's own judgement | Principles favour people and the user's choices; the balance review counts time with people | planned |
 | W4 | Manipulation | Nudges built on guilt, streaks or fear | No streaks, no guilt; the user sets how often June speaks | planned |
 | W5 | Honesty | June hides a mistake or overstates what she did | Receipts and the outbox are the record; mistakes are reported plainly | planned |
+
+### Law and records
+
+From [lab 012](../lab/012-eu-rules.md). These are cheap to build now and
+expensive to retrofit.
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| L1 | Every client | The user forgets, or never learns, that June is an AI | First-run notice, persistent marker on the desk and in Telegram, honest answer when asked; reminders in health and emotional talk (AI Act Art. 50(1), applies since 2 Aug 2026) | planned |
+| L2 | Receipt payload binding | A receipt hash identifies its content (unsalted hashes are personal data) | Metadata only; per-item salted HMAC or commitment; today's unsalted `payloadHash` replaced in E3, old receipts still verify | gap |
+| L3 | Erasure | Deleted content survives in the chain, journal, indexes or backups | Payloads and journal text in deletable segments under per-item keys; delete segment, key and salt; tombstone keeps the chain verifiable | planned |
+| L4 | Retention | Logs kept forever because the chain never ends | Retention per data class; sweeper writes tombstones; shown and set on the desk | planned |
+| L5 | Security log | Access and changes go unrecorded, or the log leaks content | Separate, content-free, opt-out log with its own retention (CRA Annex I once monetised) | planned |
+| L6 | Business model | A paid tier silently makes the publisher a CRA manufacturer | Decision gate in lab 003: SBOM, vulnerability policy, reporting and support duties planned before any paid launch | planned |
 
 ### Hosts that embed June
 
@@ -117,3 +131,5 @@ touches a seam. Architecture terms are defined in
 - 2026-12-12: Register created. Active today: K2 (receipts before provider
   calls), K5 (loopback server protections), M7 (official provider routes).
   Everything else is planned and waits for the sandbox.
+- 2026-12-12: Law and records group (L1-L6) from lab 012. O4 and W1
+  extended. L2 is a gap: receipts carry an unsalted payload hash until E3.

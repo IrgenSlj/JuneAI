@@ -130,14 +130,14 @@ pure crates stay at serde-level dependencies.
 | Approved, lands with its slice | Why |
 | --- | --- |
 | rustls with ring (2026-12-12) | HTTPS to providers and Telegram; ring builds C and assembly |
+| webpki-roots (2026-12-12) | Mozilla roots compiled in, the same on every OS; the sandbox adds its test root by config |
+| security-framework (2026-12-12) | Keychain on macOS; bindings, no C build |
 
 | Needs founder approval | Why |
 | --- | --- |
-| Certificate roots: rustls-native-certs or webpki-roots | Trust store for rustls; decided in E1 |
-| security-framework | Keychain on macOS; bindings, no C build |
 | rusqlite, bundled | FTS5 index; builds SQLite from C |
 | rmcp, or our own JSON-RPC subset | MCP client, decided at the MCP slice |
-| Desk window and pixels: winit and softbuffer, or egui | Native desk; decided by the U0 spike |
+| Desk window and pixels: winit and softbuffer | Native desk; prototyped in lab 011 (founder, 2026-12-12); the crate cost is recorded before it enters `june-desk` |
 
 | Avoided | Instead |
 | --- | --- |
