@@ -1,0 +1,144 @@
+# Rust engineering at June
+
+How every crate is written. The shape of the system is in
+[architecture.md](architecture.md).
+
+## Principles
+
+- **Own code first.** A parser, a scheduler or a protocol we understand
+  beats a crate we inherit. A dependency must be permissive, small and
+  earn its place (policy below).
+- **Pure core, I/O at the edges.** Logic lives in state machines that a test
+  can drive byte by byte. Async, files and sockets live in the runtime.
+- **Deterministic by default.** Time, randomness and ids come through ports,
+  so a test can replay a week in milliseconds.
+- **Fail closed on persistence, soft on content.** A failed write stops the
+  turn. A malformed model reply becomes a result the model can correct.
+
+## Patterns
+
+**1. Sans-I/O state machines.** The loop, codecs, compaction planner,
+scheduler and channel adapters expose one method that takes an input and
+pushes effects. No callbacks, no hidden I/O.
+
+```rust
+pub fn step(&mut self, input: Input, out: &mut Vec<Effect>);
+```
+
+Codecs are fed bytes and polled for events. The same machine runs live, in
+replay and in tests.
+
+**2. Ports and adapters.** The runtime boundary is a handful of traits:
+`Model`, `Env`, `Journal`, `Clock`, `Egress`, `Secrets`, `Notifier`. Pure
+crates define data; the runtime defines async traits; each port has a fake
+(`FauxModel`, a memory journal with fault injection, a fixed clock).
+
+**3. Newtypes and parsing.** Every id is a type (`ThreadId`, `EntryId`,
+`ToolCallId`). Values are parsed once at the boundary into types that cannot
+be invalid; inner code does not re-validate.
+
+**4. Closed and open enums.** Internal vocabularies are closed so `match`
+is exhaustive. Wire vocabularies are open: an `Unknown(String)` variant
+keeps old clients working when new values appear.
+
+**5. Errors as values.** One error enum per crate boundary with a
+hand-written `Display`; no `anyhow` or `thiserror` in libraries. Tool and
+model failures are data on results. No `unwrap` outside tests; a panic is a
+bug in an invariant, never a reaction to input.
+
+**6. Ownership and allocation.** Shared immutable text is `Arc<str>`;
+parsers borrow with `&[u8]` and `Cow`; streams are processed in chunks with
+a small carry buffer, never buffered whole. Bounded channels give
+backpressure.
+
+**7. Concurrency.** One tokio runtime, in the daemon only. One actor per
+conversation owns its run, journal writer and live state, fed by an inbox.
+Tools run as tasks joined in the model's order. Cancellation is a token
+checked at safe points; every external call has a timeout. Actors share
+nothing except through the kernel.
+
+**8. Durability.** Atomic writes (temp file, fsync, rename, fsync the
+directory). Append-only JSONL with torn-tail repair. One writer per file.
+Leases with heartbeats. Idempotency keys recorded before external calls.
+Deterministic ids for scheduled work. Checkpoints before self-edits.
+
+**9. Canonical bytes.** Canonical JSON and SHA-256 already exist; HMAC is
+built on them. Anything hashed or signed goes through one canonical encoder.
+
+**10. Own parsers, tested hard.** SSE, partial JSON for streamed tool
+arguments, a JSON Schema subset, a YAML subset for front matter (Agent
+Skills compatible), cron, TZif time zones from the system database,
+iCalendar and vCard, Telegram updates. Each has fixtures and randomized
+tests driven by our own small PRNG.
+
+**11. Search.** Our own BM25 for tool search and small corpora; SQLite
+FTS5 for the vault.
+
+**12. Observability without content.** A small recorder of spans and counts
+(ids, durations, sizes, outcomes) to a local ring file. Never message text,
+never keys. `june doctor` reads it.
+
+**13. Safe code.** `#![forbid(unsafe_code)]` in core, llm and agent. FFI
+only through vetted crates (SQLite).
+
+**14. API for embedders.** Public types in core, llm and agent are
+documented and change deliberately. No global state; the host composes.
+Optional pieces sit behind features.
+
+**15. Style.** rustfmt; clippy with warnings as errors; docs on public
+items; split modules past about 800 lines; macros only when they remove
+real repetition.
+
+## Testing pyramid
+
+| Layer | What | Where |
+| --- | --- | --- |
+| Unit | Pure functions and state machines | beside the code |
+| Conformance | Shared fixtures: receipts, threads, canonical JSON, codecs, turn lifecycle | `tests/fixtures/` |
+| Replay | A recorded journal rebuilds the same state | `june-runtime` |
+| Fault | Kill between write and sync, torn tails, full disk, failed receipt | `june-runtime`, `june-daemon` |
+| Integration | Faux-provider runs through the real daemon and protocol | `june-daemon/tests` |
+| Behaviour | Scenario cards in the sandbox VM | `lab/sandbox/` |
+
+## Performance budgets
+
+| Measure | Budget |
+| --- | --- |
+| Daemon idle memory | under 40 MB |
+| Daemon idle CPU | near zero; no polling loops |
+| Cold start to ready | under 200 ms |
+| Overhead per streamed token | under 1 ms |
+| Journal append, p99 | under 5 ms with fsync |
+| Vault search, p95 | under 100 ms |
+
+## Dependency policy
+
+Allowed licenses: MIT, Apache-2.0, BSD, ISC, Zlib, Unicode. No GPL or AGPL in
+shipped code. No install-time network calls. Each new crate is listed here
+with its reason and the number of packages it adds to `Cargo.lock`. The
+pure crates stay at serde-level dependencies.
+
+| In use | Why |
+| --- | --- |
+| serde, serde_json | data and wire formats |
+| sha2, ryu-js, unicode-normalization | hashing and canonical JSON |
+| tokio, hyper, http, http-body(-util), hyper-util, bytes, futures-util | async runtime and HTTP (daemon) |
+| percent-encoding, time, uuid | small daemon utilities |
+| tauri and plugins | Mac shell only |
+
+| Needs founder approval | Why |
+| --- | --- |
+| rustls with ring | HTTPS to providers and Telegram; ring builds C and assembly |
+| rusqlite, bundled | FTS5 index; builds SQLite from C |
+| rmcp, or our own JSON-RPC subset | MCP client, decided at the MCP slice |
+
+| Avoided | Instead |
+| --- | --- |
+| anyhow, thiserror | hand-written error enums |
+| reqwest | hyper, already present |
+| sqlx, tantivy | rusqlite and FTS5 |
+| wasmtime, rquickjs | wasmi if WASM plugins arrive; script mode is a spike |
+| chrono, chrono-tz | `time` plus our own TZif reader |
+| serde_yaml, toml | our own YAML subset for front matter |
+| clap | our own small argument parser |
+| proptest | our own randomized tests |

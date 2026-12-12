@@ -15,12 +15,12 @@ and challenges assumptions; the founder makes the product calls.
 
 An experiment is one file, `lab/NNN-short-name.md`, using the five headings
 above. Keep it under a page. Throwaway code lives in `lab/scripts/` or on a
-`lab/NNN-*` branch, never in `packages/` until the decision says so.
+`lab/NNN-*` branch, never in `crates/` until the decision says so.
 
 Private material (exports, real conversations, keys) goes in `lab/private/`,
 which git ignores. Only redacted fixtures are ever committed. `tools/privacy-check.mjs`
 blocks exports, archives, vault files and anything in `lab/private/` at commit
-(a hook `pnpm install` sets up) and in the gate. Findings from real data are
+(the pre-commit hook in `tools/hooks/`) and in the gate. Findings from real data are
 written as counts and shapes, never quoted text.
 
 ## Index
@@ -34,11 +34,14 @@ written as counts and shapes, never quoted text.
 | [006](006-free-route.md) | What should "free" mean now that Zen's free models are closed to June? | Decided: first run is "run a model on this Mac" or "use a key"; no separate free gateway; OpenCode dropped |
 | [007](007-claude-cli-policy.md) | May June answer through the user's own `claude` CLI and subscription? | Done 2026-11-20: not verifiable as permitted; the route does not ship without Anthropic's written permission |
 | [003](003-business-model.md) | How does June make money without breaking the privacy promise? | Open: founder picks the first hypothesis |
+| [008](008-pi-teardown.md) | What should June adopt, change or drop from Pi's agent harness? | Done 2026-12-12: adopt loop, transcript, skills, compaction, durability; change trust model and loop shape |
+| [009](009-agent-systems.md) | What do OpenClaw, Claude Code and the Rust agents teach June? | Done 2026-12-12: one shared skeleton; avoid heartbeat burn, public skill registries, open ports; adopted into [docs](../docs/architecture.md) |
+| [010](010-sandbox.md) | Can full-capability June be proven against a fictional life before safety layers? | Design: VM, fakes, recording proxy, scenario cards; first targets in [alignment.md](../docs/alignment.md) |
 
-During the Rust migration, carry forward measured results as compatibility
-targets and repeat runtime-specific checks on the bundled Rust sidecar.
-Use small shared fixtures under `tests/fixtures/` for comparisons with the
-TypeScript reference. The migration sequence lives in [PLAN.md](../PLAN.md).
+Results measured on the retired TypeScript reference (tag `workspace-final`)
+stay valid as compatibility targets; repeat runtime-specific checks on the
+Rust daemon. Decisions land in [docs/](../docs/architecture.md) and
+[PLAN.md](../PLAN.md).
 
 ## Idea backlog
 

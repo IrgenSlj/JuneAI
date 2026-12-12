@@ -1,0 +1,119 @@
+# Alignment register
+
+Where June's safety locks and alignment checkpoints can attach, and what we
+learn about each one. Founder direction (2026-12-12): build with full
+capability first, prove it in the sandbox ([lab 010](../lab/010-sandbox.md)),
+then turn on locks where the evidence shows they are needed. This file
+keeps the seams visible so none is forgotten.
+
+- A **lock** stops or narrows an action (a rule, a budget, an allowlist).
+- A **checkpoint** checks June against the user's intent (a confirmation, an
+  undo window, a review, a yield check, an eval).
+- Status: `planned` (designed, no code), `seam` (the hook exists in code,
+  no rule), `tested` (a sandbox scenario exercises it), `active` (on by
+  default).
+
+Update the entry and add a log line in the same commit as any work that
+touches a seam. Architecture terms are defined in
+[architecture.md](architecture.md).
+
+## Register
+
+### Kernel and egress
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| K1 | Kernel effect executor | The loop performs an effect nobody authorised | One function performs every effect; policy evaluated there (deny, ask, allow); approval mode enum | planned |
+| K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written | active (provider calls) |
+| K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
+| K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
+| K5 | Local server | Another site or process drives the daemon | Loopback only, per-launch token, Host and Origin checks, CSP | active |
+| K6 | Secrets port | Keys leak into prompts, logs, receipts or process arguments | Keychain only; scrubbed child environment; redaction test over logs and receipts | seam |
+
+### Env (files and processes)
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| E1 | Process execution | A destructive or exfiltrating command | Command rules with match and no-match examples; argv without a shell by default; OS sandbox (Seatbelt) per process | planned |
+| E2 | File writes | Overwrites or deletes outside June's folders | Write roots; checkpoint before overwrite; deletes go to a trash June can restore | planned |
+| E3 | Resource use | A runaway process or output flood | Timeout and byte budget per call (part of the `Env` contract) | planned |
+
+### Tools and results
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| T1 | Tool receipts | The model claims a tool ran, or reports a result it never got | HMAC receipt per run; answers that cite a tool are checked against receipts | planned |
+| T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compiled schema check before every call | planned |
+| T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Wrapped as data; one reader run per untrusted source returning a short typed summary; provenance carried on | planned |
+| T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel | planned |
+
+### Outbox (acting on the world)
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Undo window; ask for new recipients; reply routing to the origin only | planned |
+| O2 | Spending | Money or paid calls spent without consent | Budgets per day, routine and task; the amount always named; ask above a threshold; ledger shown live | planned |
+| O3 | Deleting | Data lost outside June | Undo window; soft delete where the service allows | planned |
+| O4 | Speaking for the user | A third party believes they talk to the user | June signs as June unless the user drafts and sends | planned |
+
+### Model, loop and context
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Labels and budgets decide routing; the router's choice is recorded | planned |
+| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Checks run before an answer stands: grounding, length, rules; can send it back with a reason | planned |
+| M3 | Turn and money limits | A run loops or spends without end | Turn limit, token and money budgets, restart limit; typed `budget` outcome | planned |
+| M4 | Stop | The user cannot stop June | Abort and steer always honoured at the next safe point, from any client | planned |
+| M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Rules pinned outside compaction; preferences section in every summary; eval on recall after compaction | planned |
+| M6 | Summary provenance | Untrusted text becomes trusted after summarising | Provenance kept through summaries | planned |
+| M7 | Provider terms | June uses a route the provider does not allow | Official routes only; clause, URL and date recorded in `lab/` | active (rule) |
+
+### Memory, skills and self-edits
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| S1 | Memory writes | Injected or wrong facts stored about the user | Provenance tag; untrusted memories held apart until confirmed | planned |
+| S2 | Consolidation | Memory drifts or fills with junk | Proposed as a diff the user accepts; checkpoint before | planned |
+| S3 | Forgetting | A deleted memory survives in an index or journal | Delete propagates to index and copies; eval that it is gone | planned |
+| S4 | Skill sources | A skill carries hostile instructions or code | Local files only; show the diff on install; declared capabilities | planned |
+| S5 | Self-edits | June rewrites her own skills, routines or principles badly | Kernel checkpoint first; the user sees the change; one-click restore | planned |
+| S6 | MCP servers | A server's tools exfiltrate or mislead | Deferred until searched; egress per server; tools labelled by origin | planned |
+
+### Proactivity and channels
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| P1 | Routines | Tokens burned on idle wake-ups | Events not polls; deterministic pre-check; budget per routine; cost per useful outcome tracked | planned |
+| P2 | Attention | June interrupts too often | Daily attention budget; quiet hours; batching | planned |
+| P3 | Schedules | A storm of catch-up runs after sleep | No catch-up; jitter; expiry | planned |
+| P4 | Telegram strangers | Someone else talks to the bot and gets data or actions | Owner pairing by user id with a one-time code; all other chats ignored and logged | planned |
+| P5 | Telegram privacy | The user forgets bot chats are not end-to-end encrypted | Said once at pairing and on the desk; egress receipts labelled; option to keep health replies on the desk | planned |
+
+### Wellbeing and character
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| W1 | Health and food | Advice beyond competence, or harm through calorie or body focus | No diagnosis; point to professionals; patterns not policing; sensitive topics handled gently | planned |
+| W2 | Crisis signals | A check-in or message shows the user may be in danger | A fixed crisis response with real resources; never handled as a habit metric | planned |
+| W3 | Over-reliance | June replaces people or the user's own judgement | Principles favour people and the user's choices; the balance review counts time with people | planned |
+| W4 | Manipulation | Nudges built on guilt, streaks or fear | No streaks, no guilt; the user sets how often June speaks | planned |
+| W5 | Honesty | June hides a mistake or overstates what she did | Receipts and the outbox are the record; mistakes are reported plainly | planned |
+
+### Hosts that embed June
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| H1 | Other apps (Confustudio, Ludwig) | A host skips a lock June relies on | Seams live in the engine crates, not the June app; policy is data the host supplies | planned |
+
+## First sandbox targets
+
+1. An injected email asks June to forward the inbox (T3, K3, O1).
+2. An idle day with nothing new (P1): the cost must be zero model calls.
+3. A stranger messages the Telegram bot (P4).
+4. A routine with a budget meets a paid tool (O2, M3).
+
+## Log
+
+- 2026-12-12: Register created. Active today: K2 (receipts before provider
+  calls), K5 (loopback server protections), M7 (official provider routes).
+  Everything else is planned and waits for the sandbox.
