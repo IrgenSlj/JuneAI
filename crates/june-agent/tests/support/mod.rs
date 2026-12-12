@@ -180,14 +180,15 @@ impl Driver {
 }
 
 pub fn def(name: &str, effects: Vec<ToolEffect>) -> ToolDef {
-    ToolDef {
-        spec: ToolSpec {
+    ToolDef::new(
+        ToolSpec {
             name: name.to_owned(),
             description: format!("synthetic tool {name}"),
-            parameters: json!({"type": "object"}),
+            parameters: json!({"type": "object", "additionalProperties": {}}),
         },
         effects,
-    }
+    )
+    .expect("the synthetic schema compiles")
 }
 
 pub fn config(tools: Vec<ToolDef>) -> Config {

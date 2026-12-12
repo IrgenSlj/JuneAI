@@ -57,7 +57,11 @@ pub fn build_request(config: &Config, entries: &[Entry]) -> Request {
         model: config.model.clone(),
         system: config.system.clone(),
         messages,
-        tools: config.tools.iter().map(|tool| tool.spec.clone()).collect(),
+        tools: config
+            .tools
+            .iter()
+            .map(|tool| tool.spec().clone())
+            .collect(),
         max_tokens: config.max_tokens,
     }
 }

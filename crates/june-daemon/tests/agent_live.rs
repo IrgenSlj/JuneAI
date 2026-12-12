@@ -48,14 +48,15 @@ fn tool(
     parameters: serde_json::Value,
     effect: ToolEffect,
 ) -> ToolDef {
-    ToolDef {
-        spec: ToolSpec {
+    ToolDef::new(
+        ToolSpec {
             name: name.to_owned(),
             description: description.to_owned(),
             parameters,
         },
-        effects: vec![effect],
-    }
+        vec![effect],
+    )
+    .expect("the tool schema compiles")
 }
 
 #[tokio::test]
@@ -73,7 +74,8 @@ async fn the_loop_drives_a_local_model() {
                 json!({
                     "type": "object",
                     "properties": {"ml": {"type": "integer"}},
-                    "required": ["ml"]
+                    "required": ["ml"],
+                    "additionalProperties": false
                 }),
                 ToolEffect::Write,
             ),
@@ -83,7 +85,8 @@ async fn the_loop_drives_a_local_model() {
                 json!({
                     "type": "object",
                     "properties": {"city": {"type": "string"}},
-                    "required": ["city"]
+                    "required": ["city"],
+                    "additionalProperties": false
                 }),
                 ToolEffect::Read,
             ),

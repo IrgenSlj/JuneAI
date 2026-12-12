@@ -30,6 +30,7 @@ mod entry;
 mod request;
 mod resume;
 mod run;
+pub mod schema;
 pub mod text;
 mod tool;
 

@@ -245,8 +245,12 @@ The rules below come from provider contracts and five harnesses
   output schema, card schema. Effects decide concurrency: only read-only
   tools run together. An MCP server's read-only hint counts only for a
   server the user trusts.
-- Arguments are validated by our own compiled JSON Schema subset, with an
-  optional repair pass for sloppy models.
+- Arguments are checked against our own compiled JSON Schema subset before
+  every call, whatever the provider promised (`june_agent::schema`). June's
+  own tool schemas are closed objects and an unknown keyword fails the
+  build. A call that fails gets an error result listing every problem by
+  path, then the arguments it sent; nothing is coerced or repaired yet
+  (lossless coercion waits on the local eval).
 - Deferred tools stay out of the prompt until `tool_search` (our BM25)
   loads them; loaded tools stay on that branch.
 - Script mode (one script calls many tools, only its output returns) is a

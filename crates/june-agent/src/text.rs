@@ -1,11 +1,9 @@
 //! The texts June writes into results of its own.
 
-/// Rejected: the arguments are not valid JSON.
-pub const MALFORMED: &str =
-    "error: the arguments are not valid JSON; call the tool again with a JSON object";
-/// Rejected: the arguments are valid JSON but not an object.
-pub const NOT_AN_OBJECT: &str =
-    "error: the arguments must be a JSON object; call the tool again with one";
+use serde_json::Value;
+
+use crate::schema::{clean, escape_controls, Problem};
+
 /// Not run: the reply was cut at the output limit.
 pub const NOT_RUN_CUT: &str =
     "not run: your reply was cut off at the output limit; issue this call again";
@@ -19,7 +17,65 @@ pub const INTERRUPTED: &str = "interrupted: June stopped while this call was run
 /// Not run: June stopped before the call started.
 pub const NOT_RUN_RESUME: &str = "not run: June stopped before this call started";
 
+const RECEIVED_MAX: usize = 1024;
+const PROBLEMS_SHOWN: usize = 8;
+const NAME_MAX: usize = 200;
+
+fn cut_bytes(text: &str) -> String {
+    if text.len() <= RECEIVED_MAX {
+        return text.to_owned();
+    }
+    let mut end = RECEIVED_MAX;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}...", &text[..end])
+}
+
 /// Rejected: there is no tool with this name.
-pub fn unknown_tool(name: &str) -> String {
-    format!("error: there is no tool named `{name}`")
+pub fn unknown_tool(name: &str, offered: &[&str]) -> String {
+    let name = clean(name, NAME_MAX);
+    let head = format!("There is no tool named \"{name}\". The tool did not run.");
+    if offered.is_empty() {
+        return format!("{head} No tools are offered.");
+    }
+    let list: Vec<String> = offered.iter().map(|n| format!("\"{n}\"")).collect();
+    format!("{head} Tools offered: {}.", list.join(", "))
+}
+
+/// Rejected: the arguments are not valid JSON. `raw` is what the model sent.
+pub fn malformed_arguments(name: &str, raw: &str) -> String {
+    let name = clean(name, NAME_MAX);
+    let head = match serde_json::from_str::<Value>(raw) {
+        Err(error) => format!(
+            "Arguments for tool \"{name}\" are not valid JSON: {error}. The tool did not run."
+        ),
+        Ok(_) => format!("Arguments for tool \"{name}\" are incomplete. The tool did not run."),
+    };
+    format!("{head}\nReceived: {}", cut_bytes(&escape_controls(raw)))
+}
+
+/// Rejected: the arguments do not fit the tool's schema.
+///
+/// The `Received:` line is the parsed arguments re-serialized as compact JSON,
+/// with keys sorted and numbers normalized; it is not the model's raw text.
+pub fn invalid_arguments(name: &str, problems: &[Problem], arguments: &Value) -> String {
+    let name = clean(name, NAME_MAX);
+    let mut text = format!("Invalid arguments for tool \"{name}\". The tool did not run.");
+    for problem in problems.iter().take(PROBLEMS_SHOWN) {
+        let path = if problem.path.is_empty() {
+            "(root)".to_owned()
+        } else {
+            clean(&problem.path, NAME_MAX)
+        };
+        text.push_str(&format!("\n- {path}: {}", problem.message));
+    }
+    if problems.len() > PROBLEMS_SHOWN {
+        text.push_str(&format!("\n- and {} more", problems.len() - PROBLEMS_SHOWN));
+    }
+    text.push_str(&format!(
+        "\nReceived: {}",
+        cut_bytes(&arguments.to_string())
+    ));
+    text
 }

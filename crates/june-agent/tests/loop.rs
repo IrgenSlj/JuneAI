@@ -424,17 +424,17 @@ fn bad_calls_are_rejected_and_the_model_sees_them() {
             (
                 "u".to_owned(),
                 Some(Reason::Rejected),
-                text::unknown_tool("ghost")
+                "There is no tool named \"ghost\". The tool did not run. Tools offered: \"read\", \"write\", \"plain\".".to_owned()
             ),
             (
                 "m".to_owned(),
                 Some(Reason::Rejected),
-                text::MALFORMED.to_owned()
+                "Arguments for tool \"read\" are not valid JSON: EOF while parsing a value at line 1 column 5. The tool did not run.\nReceived: {\"a\":".to_owned()
             ),
             (
                 "n".to_owned(),
                 Some(Reason::Rejected),
-                text::NOT_AN_OBJECT.to_owned()
+                "Invalid arguments for tool \"read\". The tool did not run.\n- (root): expected object, got array\nReceived: [1,2]".to_owned()
             ),
             ("ok".to_owned(), None, "read ok".to_owned()),
         ]
@@ -802,4 +802,57 @@ fn a_rejected_call_does_not_split_read_only_calls() {
     );
     d.run_all(Input::Prompt("go".into()));
     assert_eq!(d.run_tools_calls(), vec![vec!["A", "B"]]);
+}
+
+fn log_water() -> june_agent::ToolDef {
+    june_agent::ToolDef::new(
+        june_llm::ToolSpec {
+            name: "log_water".to_owned(),
+            description: "Log water.".to_owned(),
+            parameters: json!({
+                "type": "object",
+                "properties": {"ml": {"type": "integer", "minimum": 1}},
+                "required": ["ml"],
+                "additionalProperties": false
+            }),
+        },
+        vec![ToolEffect::Write],
+    )
+    .expect("the schema compiles")
+}
+
+#[test]
+fn invalid_arguments_are_rejected_with_the_exact_text_and_corrected() {
+    let mut d = Driver::new(
+        config(vec![log_water()]),
+        Vec::new(),
+        vec![
+            reply(vec![call_with("a", "log_water", json!({"ml": "250"}))]),
+            reply(vec![call_with("b", "log_water", json!({"ml": 250}))]),
+            text_reply("done"),
+        ],
+    );
+    d.tool("log_water", ok_tool("log_water"));
+    d.run_all(Input::Prompt("go".into()));
+    assert_eq!(d.run_tools_calls(), vec![vec!["b"]]);
+    let expected = "Invalid arguments for tool \"log_water\". The tool did not run.\n- /ml: expected integer, got string \"250\"\nReceived: {\"ml\":\"250\"}";
+    let rejected = d.run.entries().iter().find_map(|entry| match entry {
+        Entry::Result {
+            call_id,
+            result,
+            reason,
+            ..
+        } if call_id == "a" => Some((result.clone(), *reason)),
+        _ => None,
+    });
+    let (result, reason) = rejected.expect("a result for the rejected call");
+    assert_eq!(result.content, expected);
+    assert!(result.is_error);
+    assert_eq!(reason, Some(Reason::Rejected));
+    assert!(d.requests[1].messages.iter().any(|message| matches!(
+        message,
+        Wire::ToolResult { call_id, is_error: true, content, .. }
+            if call_id == "a" && content == expected
+    )));
+    assert_eq!(outcome(&d), Outcome::Answered);
 }

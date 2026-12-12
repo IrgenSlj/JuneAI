@@ -17,17 +17,19 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Active slice
 
-**E2**, the agent loop. E1 and U0 landed their code on 2026-12-12; E1
-closes with a real Anthropic turn when the founder adds the key, later, and
-`june-desk` waits for the founder's look (question 1).
+**E2**, the agent loop, landed its code on 2026-12-12 in `june-agent`; the
+daemon does not run it yet. E1 closes with a real Anthropic turn when the
+founder adds the key, later, and `june-desk` waits for the founder's look
+(question 1).
 
-- E2a landed 2026-12-12: the loop in a new pure crate, `june-agent`, with
-  rules settled by research (`research/agent-loop/`,
-  [lab 013](lab/013-local-tool-calls.md)). The daemon does not run it yet.
-- E2b: argument validation against our JSON Schema subset; the schema
-  research is in.
+- E2a: the loop, with rules settled by research (`research/agent-loop/`,
+  [lab 013](lab/013-local-tool-calls.md)).
+- E2b: argument validation against our own JSON Schema subset
+  (`research/agent-loop/r2-schema.md`); coercion waits on the local eval.
 - Open inside E2, taken from the host so the loop does not fix them: the
-  default turn limit and the abort grace window.
+  default turn limit and the abort grace window (question 3).
+- Next: E3 wires the loop into the daemon through the journal and the
+  kernel. Its scope gets a sharpen pass before any code.
 
 ## Tracks
 
@@ -133,6 +135,11 @@ CI runs the same on macOS, Linux and Windows.
    for `june-desk`.
 2. Health wording: "otherwise we should look for chip's medical wording".
    Which product's wording did "chip's" mean?
+3. Loop defaults: a turn limit in the tens as a runaway backstop (harnesses
+   range from 10 to 1000), and an abort grace window of a few seconds
+   (Codex waits 100 ms). And retries: at most 2 per request, backoff
+   0.5-8 s, and a provider's `retry-after` honoured up to 60 s before the
+   run fails and asks you (`research/agent-loop/r1-providers.md`).
 
 Waiting on the founder, later:
 

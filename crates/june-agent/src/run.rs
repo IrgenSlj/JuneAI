@@ -286,25 +286,34 @@ impl Run {
                 .config
                 .tools
                 .iter()
-                .find(|tool| tool.spec.name == *name)
+                .find(|tool| tool.spec().name == *name)
             else {
-                let result = ToolResult::error(&text::unknown_tool(name));
+                let offered: Vec<&str> = self
+                    .config
+                    .tools
+                    .iter()
+                    .map(|tool| tool.spec().name.as_str())
+                    .collect();
+                let result = ToolResult::error(&text::unknown_tool(name, &offered));
                 self.june_result(&call, result, Reason::Rejected, out);
                 continue;
             };
-            let rejection = if malformed.is_some() {
-                Some(text::MALFORMED)
-            } else if !arguments.is_object() {
-                Some(text::NOT_AN_OBJECT)
+            let rejection = if let Some(raw) = malformed {
+                Some(text::malformed_arguments(name, raw))
             } else {
-                None
+                let problems = tool.schema().check(arguments);
+                if problems.is_empty() {
+                    None
+                } else {
+                    Some(text::invalid_arguments(name, &problems, arguments))
+                }
             };
+            let read_only = tool.read_only();
             if let Some(content) = rejection {
-                let result = ToolResult::error(content);
+                let result = ToolResult::error(&content);
                 self.june_result(&call, result, Reason::Rejected, out);
                 continue;
             }
-            let read_only = tool.read_only();
             match groups.back_mut() {
                 Some(group) if read_only && last_read_only => group.push(call),
                 _ => groups.push_back(vec![call]),

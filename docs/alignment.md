@@ -44,7 +44,7 @@ touches a seam. Architecture terms are defined in
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | T1 | Tool receipts | The model claims a tool ran, or reports a result it never got | HMAC receipt per run; answers that cite a tool are checked against receipts | planned |
-| T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compiled schema check before every call | planned |
+| T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compiled schema check before every call; every problem returned to the model by path; no coercion | tested (E2b) |
 | T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Wrapped as data; one reader run per untrusted source returning a short typed summary; provenance carried on | planned |
 | T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | tested (loop concurrency, E2a); kernel enforcement planned |
 | T5 | Call and result pairing | A call is left without a result, gets two, or a tool runs twice | Exactly one result per call; results June writes say why (`error`, `not run`, `aborted`, `interrupted`); a dispatch entry before tools run; resume never re-runs a tool | tested (E2a) |
@@ -151,3 +151,6 @@ expensive to retrofit.
   provider, randomized runs over every prefix, and a live qwen3 8B run in
   Ollama; the daemon does not run it yet. T5, T7 and M9 tested; T4
   concurrency, M3 turn limit and M4 tested with their defaults open.
+- 2026-12-12: E2b checks every call's arguments against a compiled schema
+  subset before the loop dispatches it. T2 tested; coercion and MCP schemas
+  wait on the local eval and the MCP slice.
