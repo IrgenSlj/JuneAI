@@ -206,16 +206,13 @@ pub fn ollama_from_env(value: Option<&str>) -> Option<String> {
 }
 
 fn host_of(url: &str) -> Option<String> {
-    let (scheme, rest) = if let Some(rest) = url.strip_prefix("http://") {
-        ("http", rest)
-    } else if let Some(rest) = url.strip_prefix("https://") {
-        ("https", rest)
-    } else {
-        return None;
+    let (https, rest) = match url.strip_prefix("http://") {
+        Some(rest) => (false, rest),
+        None => (true, url.strip_prefix("https://")?),
     };
     let authority = rest.split('/').next().unwrap_or(rest);
     let (hostname, port) = split_authority(authority)?;
-    Some(display_host(&hostname, port, scheme == "https"))
+    Some(display_host(&hostname, port, https))
 }
 
 fn split_authority(authority: &str) -> Option<(String, Option<u16>)> {
