@@ -1,14 +1,6 @@
 node_modules/
 /target/
-dist/
 out/
-coverage/
-.dev/
-build/
-.svelte-kit/
-test-results/
-playwright-report/
-*.tsbuildinfo
 .DS_Store
 .idea/
 .vscode/

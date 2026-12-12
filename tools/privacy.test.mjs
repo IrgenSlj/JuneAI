@@ -2,7 +2,8 @@ import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { describe, expect, it } from "vitest";
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
 import { check, contentProblems, problemsWith } from "./privacy-check.mjs";
 
 describe("privacy check", () => {
@@ -16,19 +17,19 @@ describe("privacy check", () => {
       "vault/.june/index.sqlite",
       "threads/2026/09/a.raw.json",
     ]) {
-      expect(problemsWith(path, 10), path).not.toEqual([]);
+      assert.notDeepEqual(problemsWith(path, 10), [], path);
     }
-    expect(problemsWith("packages/core/src/big.ts", 2_000_000)).not.toEqual([]);
+    assert.notDeepEqual(problemsWith("crates/june-core/src/big.rs", 2_000_000), []);
   });
 
   it("allows code, docs and small redacted fixtures", () => {
-    for (const path of ["packages/core/src/thread.ts", "lab/001-claude-export.md", "packages/core/src/fixtures/receipts/2026-11.jsonl", "pnpm-lock.yaml"]) {
-      expect(problemsWith(path, 10), path).toEqual([]);
+    for (const path of ["crates/june-core/src/thread.rs", "lab/001-claude-export.md", "tests/fixtures/receipts/valid/2026-11.jsonl", "Cargo.lock"]) {
+      assert.deepEqual(problemsWith(path, 10), [], path);
     }
   });
 
   it("finds nothing private in this repository", () => {
-    expect(check()).toEqual([]);
+    assert.deepEqual(check(), []);
   });
 
   it("reads staged content: export fields and the personal denylist", () => {
@@ -45,10 +46,10 @@ describe("privacy check", () => {
       writeFileSync(join(repo, "importer.ts"), 'const key = "chat_messages";\n');
       git("add", "notes.md", "dump.json", "src/fixtures/claude.json", "importer.ts");
       const found = contentProblems(repo);
-      expect(found).toContain("notes.md contains a string from lab/private/denylist.txt");
-      expect(found).toContain("dump.json contains fields from a real provider export");
-      expect(found.join("\n")).not.toContain("Ada");
-      expect(found.some((line) => line.startsWith("src/fixtures/") || line.startsWith("importer.ts"))).toBe(false);
+      assert.ok(found.includes("notes.md contains a string from lab/private/denylist.txt"));
+      assert.ok(found.includes("dump.json contains fields from a real provider export"));
+      assert.ok(!found.join("\n").includes("Ada"));
+      assert.equal(found.some((line) => line.startsWith("src/fixtures/") || line.startsWith("importer.ts")), false);
     } finally {
       rmSync(repo, { recursive: true, force: true });
     }

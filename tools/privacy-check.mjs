@@ -1,6 +1,6 @@
-// Refuses to let private data into git. Run by the pre-commit hook and by the
-// gate (tools/privacy.test.mjs), so a commit made without `pnpm check` is
-// still caught, and CI catches a commit made with --no-verify.
+// Refuses to let private data into git. Run by the pre-commit hook, in the
+// gate and in CI via `node tools/privacy-check.mjs`, so a commit made with
+// --no-verify is still caught.
 //
 // It looks at every file git tracks or has staged. Real data belongs in
 // lab/private/ (ignored) or in a vault outside the repo (default ~/June).
@@ -10,7 +10,7 @@ import { pathToFileURL } from "node:url";
 
 const MAX_BYTES = 1_000_000;
 // Big files that are known to be ours. Add here only with a reason.
-const SIZE_ALLOWED = new Set(["pnpm-lock.yaml", "Cargo.lock"]);
+const SIZE_ALLOWED = new Set(["Cargo.lock"]);
 // What provider exports and June vaults are made of.
 const EXPORT_NAMES = /(^|\/)(conversations|users|projects|memories|chat\.html|message_feedback|shared_conversations)\.(json|html)$/i;
 const ARCHIVES = /\.(zip|tar|tgz|gz|7z|rar)$/i;

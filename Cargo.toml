@@ -1,6 +1,5 @@
 [workspace]
-members = ["apps/desktop/src-tauri", "crates/june-core", "crates/june-daemon"]
-default-members = ["crates/june-core"]
+members = ["crates/june-core", "crates/june-daemon"]
 resolver = "2"
 
 [workspace.dependencies]

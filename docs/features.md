@@ -153,7 +153,7 @@ All the same size and weight; none is the default.
 
 | Feature | What it does | Origin | Phase |
 | --- | --- | --- | --- |
-| The desk | An original 1980s-90s desk: day page, cards, drawers, a clock | J | E |
+| The desk | An original 1980s-90s desk drawn by a native Rust renderer: day page, cards, drawers, a clock | J | E |
 | Cards | Tool results render as index cards from `details`, at zero tokens | P J | E |
 | Type and sound | Bitmap-inspired type, dithered charts, quiet clicks | J | E |
 | One protocol | Threads, turns, items; steer and interrupt; resume after a drop | R | E |

@@ -1,8 +1,10 @@
 //! Canonical JSON and SHA-256, byte-compatible with the JavaScript reference.
 //!
 //! Receipt hashes cover a canonical text form, so the Rust and TypeScript
-//! implementations must agree exactly. The reference is `canonicalJson` in
-//! `packages/core/src/hash.ts`: primitives use `JSON.stringify`, object keys
+//! implementations must agree exactly. The behaviour matches `canonicalJson`
+//! in the retired TypeScript reference (tag `workspace-final`,
+//! `packages/core/src/hash.ts`) and the shared fixtures in `tests/fixtures/`:
+//! primitives use `JSON.stringify`, object keys
 //! sort by UTF-16 code unit, and only control characters are escaped. Numbers
 //! use the ECMAScript number-to-string algorithm, which `ryu-js` implements.
 

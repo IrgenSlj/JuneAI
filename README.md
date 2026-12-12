@@ -1,47 +1,41 @@
 # June
 
-**Your AI, your files.** June is a private workspace for the Mac. Find a
-conversation from ChatGPT or Claude, continue it with a model you choose, and
-see what context June sends. Your history stays readable as Markdown in a
-folder you control, including in an ordinary editor or Obsidian.
+**A personal AI agentic system built on five pillars: privacy, alignment, efficiency, performance and customisation.**
 
-Bring an API key or a model that runs on your Mac. June writes conversations,
-keeps imported source data, and records receipts locally. It hosts no models
-and has no accounts or telemetry.
+June is for students and young professionals building healthy routines around
+busy agendas. It runs on your Mac, keeps everything in plain files you own and
+records every byte that leaves. It covers agenda, habits, food, sleep,
+meditation, people and admin, on a native 1980s-90s desk over a Rust engine. See
+[docs/features.md](docs/features.md).
 
 ## Status
 
-June is moving its engine to Rust. The current developer build supports
-streaming chat, import, search, branching, per-thread export, and receipts.
-The TypeScript daemon runs those workflows today while the Rust core takes
-over one tested slice at a time. The signed Mac beta follows Rust parity and
-installed-app verification.
-
-[PLAN.md](PLAN.md) is the plan of record. It ties the product promises to
-release tests, including opening existing vaults, checking what was sent,
-and recovering from interrupted replies and imports.
+Early. The Rust daemon serves a vault and streams a local-model chat turn with
+receipts; the agent engine and the desk are being built in parallel.
+[PLAN.md](PLAN.md) is the order of work; design lives in
+[docs/architecture.md](docs/architecture.md), [docs/rust.md](docs/rust.md) and
+[docs/alignment.md](docs/alignment.md). The last TypeScript build is tag
+`workspace-final`.
 
 ## Develop
 
-Use a recent stable Rust toolchain with `rustfmt`, Node 26, and pnpm 10.
-The current Mac app uses Tauri. The Rust core tests run without Node.
+Needs stable Rust with rustfmt and clippy, and Node 26 only for the privacy
+check.
 
 ```sh
-pnpm install
-pnpm --filter @june/web exec playwright install chromium
-cargo test --locked  # Rust core and shared contracts
-pnpm dev            # current daemon and browser UI
-pnpm dev:app        # current Mac developer build
-pnpm check          # Rust tests, typecheck, Vitest, and browser E2E
+git config core.hooksPath tools/hooks   # once: privacy check before each commit
+cargo test --workspace                  # engine and contracts
+cargo run -p june-daemon -- serve       # daemon on loopback
 ```
 
 | Path | Purpose |
 | --- | --- |
-| `crates/june-core` | Portable Rust logic for provider reply completion and reading existing Markdown threads. |
-| `apps/desktop/src-tauri` | Rust desktop shell and sidecar lifecycle. |
-| `apps/web`, `packages/ui`, `packages/design` | Static Svelte UI, typed API client, and design system. |
-| `apps/server`, `packages/{core,engine,node,providers}` | Reference backend during the migration. |
-| `tests/fixtures`, `lab/` | Shared synthetic contracts and experimental evidence. |
+| `crates/june-core` | Portable formats, receipts and ids. |
+| `crates/june-daemon` | The `june` daemon: vault, providers, receipts, local server. |
+| `docs/` | Design. |
+| `lab/` | Experiments and evidence. |
+| `tests/fixtures/` | Shared synthetic contracts. |
+| `tools/` | Privacy check and hooks. |
 
 Read [AGENTS.md](AGENTS.md) for repo conventions and [lab/README.md](lab/README.md)
 for experiments. Keep private exports in `lab/private/` and real vaults

@@ -1,7 +1,8 @@
 //! Verify the append-only receipt chain against bytes already on disk.
 //!
-//! The reference is `createReceiptLog().verify()` in
-//! `packages/core/src/receipts.ts`. One JSON object per line in
+//! The behaviour matches `createReceiptLog().verify()` in the retired
+//! TypeScript reference (tag `workspace-final`, `packages/core/src/receipts.ts`)
+//! and the shared fixtures in `tests/fixtures/receipts/`. One JSON object per line in
 //! `receipts/YYYY-MM.jsonl`; each line carries the previous line's hash, so
 //! editing, removing or reordering a line breaks the chain. The core only
 //! reads bytes; the daemon owns the filesystem.

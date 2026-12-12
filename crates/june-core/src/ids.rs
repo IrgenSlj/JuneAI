@@ -1,6 +1,7 @@
 //! Vault ids: a type prefix plus a ULID, e.g. `th_01JD3K9V2Q8XN4M6P0R7S5T1WB`.
 //!
-//! The reference is `packages/core/src/ids.ts`. The generator keeps order within
+//! The behaviour matches the retired TypeScript reference (tag
+//! `workspace-final`, `packages/core/src/ids.ts`). The generator keeps order within
 //! one millisecond by incrementing the random part, and steps it back if the
 //! clock does. Randomness is supplied by the caller, so the core stays portable.
 

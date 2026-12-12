@@ -31,7 +31,7 @@ work is in [PLAN.md](../PLAN.md).
 ## Shape
 
 ```
-clients   desk app (Tauri + web) · Telegram · CLI · TUI later · other apps
+clients   desk (native Rust) · Telegram · CLI · TUI later · other apps
           ──────── protocol: threads, turns, items (JSON-RPC + SSE) ────────
 june      product: persona, skills bundle, channels, connectors, server,
           launchd service, composition root                 (june-daemon)
@@ -57,7 +57,7 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-agent` | Created in E2 |
 | `june-runtime` | Created in E3 from the journal; daemon persistence moves in |
 | `june-daemon` | Exists: server, vault, receipts, chat; becomes the composition root |
-| `june-desktop` | Exists: Tauri shell that starts the daemon and shows the desk |
+| `june-desk` | Created in U0: the native desk, a protocol client |
 
 ## Model layer (`june-llm`)
 
@@ -270,10 +270,21 @@ what they must stop. Every seam is listed in [alignment.md](alignment.md).
 Threads, turns and items. Calls are JSON-RPC (start, steer, interrupt,
 fork, compact, configure); events stream over SSE as upserts by item id
 with extensible enums, and `Last-Event-ID` (the journal sequence) resumes
-after a drop with only what was missed. The web desk and Tauri use loopback
-HTTP with the existing per-launch token, Host check and CSP; the CLI and
-headless hosts use the same JSON-RPC over stdio. Print and JSON modes on
-the CLI. An ACP adapter only if an editor client appears.
+after a drop with only what was missed. The desk uses loopback HTTP with
+the existing per-launch token and Host check; the CLI and headless hosts use
+the same JSON-RPC over stdio. Print and JSON modes on the CLI. An ACP
+adapter only if an editor client appears.
+
+## The desk
+
+A native Rust client, no web engine. It attaches to the running daemon, or
+starts one as a child the way the retired shell did: a fresh token in the
+environment, the port read from the daemon's first line, and stdin held
+open so the daemon exits with it. It draws its own widgets at pixel scale
+(bitmap-style type, 1-bit and 4-bit palettes, dithering) and redraws only
+on input or protocol events, so an idle desk costs nothing. The renderer is
+chosen by a spike in U0 ([PLAN.md](../PLAN.md)). Cards render from tool
+`details`; the desk never calls a model or touches the vault directly.
 
 ## Embedding June in other apps
 
@@ -309,7 +320,7 @@ folders.
 ## Infrastructure
 
 - **On the Mac.** The daemon runs as a launchd agent so routines and
-  Telegram work with the window closed; the Tauri app attaches to it. One
+  Telegram work with the window closed; the desk attaches to it. One
   writable daemon per vault. Keys in the Keychain.
 - **Development.** One Cargo workspace and lockfile. Gate: `cargo fmt
   --check`, `cargo clippy -D warnings`, `cargo test --workspace`, the
@@ -319,8 +330,8 @@ folders.
   persistence path, replay tests, a simulated clock for the scheduler.
 - **Sandbox.** A disposable Linux VM with fake services and a recording
   proxy ([lab 010](../lab/010-sandbox.md)) for full-capability scenarios.
-- **Release.** Tauri app with the daemon as sidecar, signed and notarized
-  when the Apple Developer account exists.
+- **Release.** One Mac app bundle holding the desk and the daemon, signed
+  and notarized when the Apple Developer account exists.
 
 ## Evals
 

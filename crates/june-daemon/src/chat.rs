@@ -1,6 +1,7 @@
 //! One streamed turn, from label to durable assistant turn, plus the thread
 //! routes that create and branch conversations. The order and the points where
-//! it can stop mirror `packages/engine/src/turn.ts` exactly.
+//! it can stop match the retired TypeScript reference (tag `workspace-final`,
+//! `packages/engine/src/turn.ts`) exactly.
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};

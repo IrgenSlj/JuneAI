@@ -110,6 +110,8 @@ real repetition.
 | Overhead per streamed token | under 1 ms |
 | Journal append, p99 | under 5 ms with fsync |
 | Vault search, p95 | under 100 ms |
+| Desk first frame | under 150 ms |
+| Desk idle CPU | zero; redraw only on input or events |
 
 ## Dependency policy
 
@@ -124,13 +126,18 @@ pure crates stay at serde-level dependencies.
 | sha2, ryu-js, unicode-normalization | hashing and canonical JSON |
 | tokio, hyper, http, http-body(-util), hyper-util, bytes, futures-util | async runtime and HTTP (daemon) |
 | percent-encoding, time, uuid | small daemon utilities |
-| tauri and plugins | Mac shell only |
+
+| Approved, lands with its slice | Why |
+| --- | --- |
+| rustls with ring (2026-12-12) | HTTPS to providers and Telegram; ring builds C and assembly |
 
 | Needs founder approval | Why |
 | --- | --- |
-| rustls with ring | HTTPS to providers and Telegram; ring builds C and assembly |
+| Certificate roots: rustls-native-certs or webpki-roots | Trust store for rustls; decided in E1 |
+| security-framework | Keychain on macOS; bindings, no C build |
 | rusqlite, bundled | FTS5 index; builds SQLite from C |
 | rmcp, or our own JSON-RPC subset | MCP client, decided at the MCP slice |
+| Desk window and pixels: winit and softbuffer, or egui | Native desk; decided by the U0 spike |
 
 | Avoided | Instead |
 | --- | --- |
@@ -138,6 +145,8 @@ pure crates stay at serde-level dependencies.
 | reqwest | hyper, already present |
 | sqlx, tantivy | rusqlite and FTS5 |
 | wasmtime, rquickjs | wasmi if WASM plugins arrive; script mode is a spike |
+| tauri, webviews | the native Rust desk |
+| slint | not permissively licensed |
 | chrono, chrono-tz | `time` plus our own TZif reader |
 | serde_yaml, toml | our own YAML subset for front matter |
 | clap | our own small argument parser |
