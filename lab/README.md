@@ -40,6 +40,7 @@ written as counts and shapes, never quoted text.
 | [011](011-desk-renderer.md) | Can our own winit+softbuffer renderer carry the desk? | Spike built 2026-12-12: 2 direct deps, 464 KiB, first frame about 140 ms, idle CPU 0.0%; proposed adopt, pending the founder's look |
 | [012](012-eu-rules.md) | What do EU rules ask of June's logs and voice? | Done 2026-12-12: Art. 50 disclosure now; receipts to metadata, salted commitments, deletable payloads, tombstones; non-medical purpose; paid tier triggers the CRA |
 | [013](013-local-tool-calls.md) | How do the local Ollama models call tools across rounds? | Done 2026-12-12: qwen3 8B 12 of 12; llama3.2 3B types integers as strings, prints fake calls and invents results from empty ones |
+| [014](014-desk-look.md) | What should the desk look like, and how does June show feeling without a face? | Proposed 2026-12-12: retro monitor, sun moods tied to engine states, four algorithmic residents; waits on the founder's pick and the renderer |
 
 Results measured on the retired TypeScript reference (tag `workspace-final`)
 stay valid as compatibility targets; repeat runtime-specific checks on the
