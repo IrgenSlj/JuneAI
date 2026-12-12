@@ -17,14 +17,20 @@ use june_llm::{Event, Failure, Input, Message, Part, StopReason, Usage};
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 
-use crate::providers::{self, HttpClient, LocalProvider, Route};
+use crate::net::{describe, HttpClient};
+use crate::providers::{self, Preset, Provider, Route};
+use crate::secrets::{Account, Secrets};
 use crate::{clock, config, receipts, vault, web};
 
 pub struct Chat {
     vault: Arc<vault::VaultState>,
     config_dir: PathBuf,
     http: HttpClient,
+    secrets: Arc<dyn Secrets>,
     ollama_url: Option<String>,
+    preset_override: Option<Vec<Preset>>,
+    // (route, model) to the model's listed output cap, filled by listings.
+    caps: Mutex<HashMap<(String, String), u32>>,
     ids: Mutex<IdState>,
     busy: Mutex<HashSet<String>>,
     locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
@@ -37,12 +43,18 @@ impl Chat {
         vault: Arc<vault::VaultState>,
         config_dir: PathBuf,
         ollama_url: Option<String>,
+        secrets: Arc<dyn Secrets>,
+        http: HttpClient,
+        preset_override: Option<Vec<Preset>>,
     ) -> Self {
         Self {
             vault,
             config_dir,
-            http: HttpClient,
+            http,
+            secrets,
             ollama_url,
+            preset_override,
+            caps: Mutex::new(HashMap::new()),
             ids: Mutex::new(IdState::new()),
             busy: Mutex::new(HashSet::new()),
             locks: Mutex::new(HashMap::new()),
@@ -72,41 +84,124 @@ impl Chat {
             .clone()
     }
 
-    pub fn provider(&self, route_id: &str) -> Result<LocalProvider, web::HttpError> {
-        let preset = providers::presets(self.ollama_url.as_deref())
+    /// The preset table: the override when a test or the sandbox set one.
+    fn presets(&self) -> Vec<Preset> {
+        match &self.preset_override {
+            Some(presets) => presets.clone(),
+            None => providers::presets(self.ollama_url.as_deref()),
+        }
+    }
+
+    /// The preset for a route. Reads no key.
+    fn preset(&self, route_id: &str) -> Result<Preset, web::HttpError> {
+        self.presets()
             .into_iter()
             .find(|preset| preset.route.id == route_id)
-            .ok_or_else(|| web::HttpError::new(404, format!("no route called {route_id}")))?;
+            .ok_or_else(|| web::HttpError::new(404, format!("no route called {route_id}")))
+    }
+
+    /// A route ready to send, with its key when it takes one. A key is read
+    /// only for a preset whose base URL is bound to its own host.
+    async fn provider(&self, route_id: &str) -> Result<Provider, web::HttpError> {
+        let preset = self.preset(route_id)?;
+        let mut key = None;
         if preset.needs_key {
-            return Err(web::HttpError::new(
-                400,
-                format!(
-                    "{} needs an API key; add one in settings",
-                    preset.route.name
-                ),
-            ));
+            providers::check_key_binding(&preset)
+                .map_err(|message| web::HttpError::new(400, message))?;
+            let account = Account::for_route(preset.route.id)
+                .map_err(|error| web::HttpError::new(400, error.to_string()))?;
+            let secrets = self.secrets.clone();
+            let place = secrets.place();
+            let read = tokio::task::spawn_blocking(move || secrets.get(&account))
+                .await
+                .map_err(|error| web::HttpError::new(503, error.to_string()))?;
+            match read {
+                Ok(Some(secret)) => key = Some(secret),
+                Ok(None) => {
+                    return Err(web::HttpError::new(
+                        400,
+                        format!(
+                            "{} needs an API key; add one with `june key set {}`",
+                            preset.route.name, preset.route.id
+                        ),
+                    ))
+                }
+                Err(error) => {
+                    return Err(web::HttpError::new(
+                        503,
+                        format!(
+                            "could not read the {} key from {place}: {error}",
+                            preset.route.name
+                        ),
+                    ))
+                }
+            }
         }
-        Ok(LocalProvider {
+        Ok(Provider {
             route: preset.route,
             base_url: preset.base_url,
             protocol: preset.protocol,
+            key,
         })
     }
 
     pub fn route_exists(&self, route_id: &str) -> bool {
-        providers::presets(self.ollama_url.as_deref())
+        self.presets()
             .iter()
             .any(|preset| preset.route.id == route_id)
     }
 
     pub async fn provider_infos(&self) -> Vec<Value> {
-        providers::provider_infos(&self.http, self.ollama_url.as_deref()).await
+        providers::provider_infos(&self.http, &self.presets(), &self.secrets).await
     }
 
+    /// Sorted ids, with names and limits where the provider gave them. Any
+    /// failure to list reads as an empty list; a missing key or a refused
+    /// binding is an error.
     pub async fn models(&self, route_id: &str) -> Result<Value, web::HttpError> {
-        let provider = self.provider(route_id)?;
-        let models = provider.list_models(&self.http).await;
-        Ok(json!({ "models": models }))
+        let provider = self.provider(route_id).await?;
+        let models = provider
+            .list_models(&self.http)
+            .await
+            .map_err(|message| web::HttpError::new(504, message))?;
+        {
+            let mut caps = self
+                .caps
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            for model in &models {
+                if let Some(cap) = model.max_output {
+                    caps.insert((route_id.to_owned(), model.id.clone()), cap);
+                }
+            }
+        }
+        let details: Vec<Value> = models
+            .iter()
+            .map(|model| {
+                let mut object = Map::new();
+                object.insert("id".to_owned(), json!(model.id));
+                if let Some(name) = &model.display_name {
+                    object.insert("name".to_owned(), json!(name));
+                }
+                if let Some(window) = model.context_window {
+                    object.insert("contextWindow".to_owned(), json!(window));
+                }
+                if let Some(cap) = model.max_output {
+                    object.insert("maxOutput".to_owned(), json!(cap));
+                }
+                Value::Object(object)
+            })
+            .collect();
+        let ids: Vec<&str> = models.iter().map(|model| model.id.as_str()).collect();
+        Ok(json!({ "models": ids, "details": details }))
+    }
+
+    fn cap_for(&self, route_id: &str, model: &str) -> Option<u32> {
+        self.caps
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&(route_id.to_owned(), model.to_owned()))
+            .copied()
     }
 
     /// The label for a draft, in an existing thread or one not created yet.
@@ -118,7 +213,7 @@ impl Chat {
                 "route, model and text are required",
             ));
         };
-        let provider = self.provider(route_id)?;
+        let preset = self.preset(route_id)?;
         let empty = Thread {
             id: "th_new".to_owned(),
             title: String::new(),
@@ -131,7 +226,7 @@ impl Chat {
             turns: Vec::new(),
         };
         let plan = build_send_plan(thread.unwrap_or(&empty), text);
-        Ok(label_json(&provider.route, model, &plan))
+        Ok(label_json(&preset.route, model, &plan))
     }
 
     pub async fn create_thread(&self, request: &Value) -> Result<Value, web::HttpError> {
@@ -244,7 +339,7 @@ impl Chat {
                 "This conversation was imported, so it stays as it was. Continue it as a new branch.",
             ));
         }
-        let provider = self.provider(route_id)?;
+        let provider = self.provider(route_id).await?;
         {
             let mut busy = self
                 .busy
@@ -342,7 +437,7 @@ struct TurnRun {
     chat: Arc<Chat>,
     root: PathBuf,
     path: String,
-    provider: LocalProvider,
+    provider: Provider,
     model: String,
     text: String,
 }
@@ -485,16 +580,15 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
     }
 
     // 5. Stream. Only a settled provider response makes a reply.
-    let request = build_request(&model, &plan.messages);
+    let request = build_request(
+        &model,
+        &plan.messages,
+        chat.cap_for(provider.route.id, &model),
+    );
     let response = match provider.chat(&chat.http, &request).await {
         Ok(response) => response,
         Err(error) => {
-            turn_failure(
-                &sender,
-                "provider",
-                &format!("could not reach {}: {error}", provider.route.host),
-            )
-            .await;
+            turn_failure(&sender, "provider", &provider.redact(&error)).await;
             return;
         }
     };
@@ -502,7 +596,7 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
         let message = response
             .error_message(&provider.route.host, 1_000_000)
             .await;
-        turn_failure(&sender, "provider", &message).await;
+        turn_failure(&sender, "provider", &provider.redact(&message)).await;
         return;
     }
 
@@ -511,12 +605,21 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
     let mut last_usage = Usage::default();
     let mut finished: Option<Message> = None;
     let mut stream_failure: Option<String> = None;
+    let idle = response.idle;
     let mut body = response.body;
 
     loop {
         let frame = tokio::select! {
             _ = sender.closed() => return,
-            frame = body.frame() => frame,
+            frame = tokio::time::timeout(idle, body.frame()) => frame,
+        };
+        let Ok(frame) = frame else {
+            stream_failure = Some(format!(
+                "{} sent nothing for {}; no reply was saved",
+                provider.route.host,
+                describe(idle)
+            ));
+            break;
         };
         let Some(frame) = frame else { break };
         let frame = match frame {
@@ -573,9 +676,18 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
                 .await;
             }
             Some(Message {
+                stop: StopReason::Refusal,
+                ..
+            }) => {
+                stream_failure = Some(format!(
+                    "{} declined to answer this. No reply was saved.",
+                    provider.route.name
+                ))
+            }
+            Some(Message {
                 failure: Some(Failure::Provider(message) | Failure::Malformed(message)),
                 ..
-            }) => stream_failure = Some(message),
+            }) => stream_failure = Some(provider.redact(&message)),
             _ => {
                 stream_failure = Some(format!(
                     "the stream from {} ended before completion",
@@ -591,7 +703,14 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
 
 /// The send plan as a model request: tool turns are already filtered out and
 /// system turns move to the request's system field.
-fn build_request(model: &str, messages: &[june_core::ChatMessage]) -> june_llm::Request {
+///
+/// `cap` is the model's listed output cap; it replaces the codec default only
+/// when it is below `june_llm::DEFAULT_MAX_TOKENS`.
+fn build_request(
+    model: &str,
+    messages: &[june_core::ChatMessage],
+    cap: Option<u32>,
+) -> june_llm::Request {
     let mut system: Vec<&str> = Vec::new();
     let mut inputs = Vec::new();
     for message in messages {
@@ -608,6 +727,7 @@ fn build_request(model: &str, messages: &[june_core::ChatMessage]) -> june_llm::
         model: model.to_owned(),
         system: (!system.is_empty()).then(|| system.join("\n\n")),
         messages: inputs,
+        max_tokens: cap.filter(|cap| *cap < june_llm::DEFAULT_MAX_TOKENS),
         ..june_llm::Request::default()
     }
 }
@@ -654,7 +774,7 @@ struct ReplySave<'a> {
     path: &'a str,
     thread_id: &'a str,
     user_turn_id: &'a str,
-    provider: &'a LocalProvider,
+    provider: &'a Provider,
     model: &'a str,
     receipt_seq: u64,
     usage: Usage,

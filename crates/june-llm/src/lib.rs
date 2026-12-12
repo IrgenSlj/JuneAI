@@ -7,6 +7,7 @@
 
 mod anthropic;
 mod assembler;
+mod catalog;
 mod codec;
 mod faux;
 mod openai;
@@ -14,6 +15,8 @@ mod partial_json;
 mod sse;
 mod types;
 
+pub use anthropic::DEFAULT_MAX_TOKENS;
+pub use catalog::{list_request, parse_models, ListRequest, ModelInfo, ModelPage};
 pub use codec::{auth, decoder, encode, Auth, Decoder, WireRequest};
 pub use faux::{FauxProvider, Script};
 pub use partial_json::parse_partial;

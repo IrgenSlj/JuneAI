@@ -3,9 +3,12 @@
 pub mod chat;
 pub mod clock;
 pub mod config;
+pub mod key;
+pub mod net;
 pub mod paths;
 pub mod providers;
 pub mod receipts;
+pub mod secrets;
 pub mod server;
 pub mod static_files;
 pub mod vault;

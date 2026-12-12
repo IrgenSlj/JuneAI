@@ -4,6 +4,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use june_daemon::net::HttpClient;
+use june_daemon::secrets::MemorySecrets;
 use june_daemon::{start, RunningServer, ServerOptions};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -81,6 +83,9 @@ impl Fixture {
             version: "test".to_string(),
             port: 0,
             ollama_url: None,
+            secrets: Arc::new(MemorySecrets::new()),
+            http: HttpClient::new(),
+            presets: None,
         })
         .await
         .unwrap();
@@ -110,6 +115,9 @@ impl Fixture {
                 version: "test".to_string(),
                 port: 0,
                 ollama_url: None,
+                secrets: Arc::new(MemorySecrets::new()),
+                http: HttpClient::new(),
+                presets: None,
             })
             .await
             .unwrap(),
@@ -364,6 +372,9 @@ impl ProviderFixture {
             version: "test".to_string(),
             port: 0,
             ollama_url: Some(provider_url),
+            secrets: Arc::new(MemorySecrets::new()),
+            http: HttpClient::new(),
+            presets: None,
         })
         .await
         .unwrap();
@@ -709,6 +720,9 @@ async fn turn_streams_and_persists_only_after_saved() {
         version: "test".to_string(),
         port: 0,
         ollama_url: Some(provider_url),
+        secrets: Arc::new(MemorySecrets::new()),
+        http: HttpClient::new(),
+        presets: None,
     })
     .await
     .unwrap();
@@ -808,6 +822,9 @@ async fn receipt_write_failure_makes_zero_provider_calls() {
         version: "test".to_string(),
         port: 0,
         ollama_url: Some(provider_url),
+        secrets: Arc::new(MemorySecrets::new()),
+        http: HttpClient::new(),
+        presets: None,
     })
     .await
     .unwrap();
@@ -886,6 +903,9 @@ async fn user_turn_write_failure_makes_zero_provider_calls() {
         version: "test".to_string(),
         port: 0,
         ollama_url: Some(provider_url),
+        secrets: Arc::new(MemorySecrets::new()),
+        http: HttpClient::new(),
+        presets: None,
     })
     .await
     .unwrap();
@@ -1078,6 +1098,9 @@ async fn interrupted_stream_keeps_user_turn_and_no_saved_reply() {
         version: "test".to_string(),
         port: 0,
         ollama_url: Some(provider_url),
+        secrets: Arc::new(MemorySecrets::new()),
+        http: HttpClient::new(),
+        presets: None,
     })
     .await
     .unwrap();

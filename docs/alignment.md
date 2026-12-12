@@ -28,7 +28,8 @@ touches a seam. Architecture terms are defined in
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
 | K5 | Local server | Another site or process drives the daemon | Loopback only, per-launch token, Host and Origin checks, CSP | active |
-| K6 | Secrets port | Keys leak into prompts, logs, receipts or process arguments | Keychain only; scrubbed child environment; redaction test over logs and receipts | seam |
+| K6 | Secrets port | Keys leak into prompts, logs, receipts or process arguments | Keychain only; entered on hidden stdin, never as an argument or from the environment; a key goes only to its route's host; redaction test over vault, config and receipts; scrubbed child environment (E3) | active (provider keys) |
+| K7 | Remote transport | A key or prompt goes out in clear, to the wrong host, or twice | A key goes only over HTTPS with webpki roots; no URL carries userinfo; no redirects; no automatic retries, so each send has one receipt; connect, idle and listing timeouts (tested, including stalled bodies and a redirect) | active |
 
 ### Env (files and processes)
 
@@ -67,6 +68,7 @@ touches a seam. Architecture terms are defined in
 | M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Rules pinned outside compaction; preferences section in every summary; eval on recall after compaction | planned |
 | M6 | Summary provenance | Untrusted text becomes trusted after summarising | Provenance kept through summaries | planned |
 | M7 | Provider terms | June uses a route the provider does not allow | Official routes only; clause, URL and date recorded in `lab/` | active (rule) |
+| M8 | Provider refusal | A refused or filtered answer is saved or shown as June's | `refusal` stop reason for Anthropic `refusal` and OpenAI `content_filter`; no reply saved (the user's message stays, with its send receipt); the user is told the provider declined | active |
 
 ### Memory, skills and self-edits
 
@@ -136,3 +138,8 @@ expensive to retrofit.
 - 2026-12-12: E1a moves provider streams into `june-llm`. A cut stream ends
   in an error and never becomes a saved reply, as before. Oversized events
   and tool arguments end the stream as malformed instead of growing memory.
+- 2026-12-12: E1b reaches remote providers. K6 active for provider keys:
+  Keychain only, entered on hidden stdin, sent only to the route's own host,
+  absent from vault, config and receipts (tested). K7 added, active: HTTPS
+  with webpki roots, no redirects, no retries, timeouts. M8 added, active:
+  refusals never become saved replies.

@@ -19,6 +19,9 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::net::HttpClient;
+use crate::providers::Preset;
+use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
 use crate::{chat::Chat, config, paths, receipts, static_files, vault, web};
 
@@ -32,6 +35,12 @@ pub struct ServerOptions {
     pub port: u16,
     /// Ollama's base URL when OLLAMA_HOST moved it (loopback only).
     pub ollama_url: Option<String>,
+    /// Where keys live: the Keychain, or memory for tests and `--memory-secrets`.
+    pub secrets: Arc<dyn Secrets>,
+    /// The HTTP client every provider call goes through.
+    pub http: HttpClient,
+    /// Tests and the sandbox replace the preset table; the CLI never sets it.
+    pub presets: Option<Vec<Preset>>,
 }
 
 pub struct RunningServer {
@@ -92,6 +101,9 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         vault.clone(),
         config_dir.clone(),
         options.ollama_url,
+        options.secrets,
+        options.http,
+        options.presets,
     ));
     let app = Arc::new(App {
         token: options.token,

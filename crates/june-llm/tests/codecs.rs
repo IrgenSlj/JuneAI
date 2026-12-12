@@ -341,11 +341,7 @@ fn openai_finish_reasons_and_errors() {
         ("tool_calls", StopReason::ToolUse, None),
         ("function_call", StopReason::ToolUse, None),
         ("something_new", StopReason::Stop, None),
-        (
-            "content_filter",
-            StopReason::Error,
-            Some(Failure::Provider("content filtered".into())),
-        ),
+        ("content_filter", StopReason::Refusal, None),
     ];
     for (reason, stop, failure) in cases {
         let input = format!(
@@ -419,7 +415,7 @@ fn anthropic_stop_reasons_and_eof_before_message_stop() {
         ("end_turn", StopReason::Stop),
         ("stop_sequence", StopReason::Stop),
         ("pause_turn", StopReason::Stop),
-        ("refusal", StopReason::Stop),
+        ("refusal", StopReason::Refusal),
         ("max_tokens", StopReason::Length),
         ("model_context_window_exceeded", StopReason::Length),
         ("tool_use", StopReason::ToolUse),

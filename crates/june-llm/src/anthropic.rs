@@ -1,4 +1,8 @@
 //! Anthropic Messages API.
+//!
+//! Sends `anthropic-version` 2026-10-21. That version only changes
+//! temperature, top_p, top_k, document blocks in assistant messages and
+//! citations in user messages, none of which the encoder sends.
 
 use serde_json::{json, Value};
 
@@ -7,7 +11,14 @@ use crate::codec::{ordered_object, Decoder, WireRequest};
 use crate::sse::SseDecoder;
 use crate::types::{Event, Failure, Input, Part, Request, StopReason, Usage};
 
-const DEFAULT_MAX_TOKENS: u32 = 4096;
+/// The version header, shared by the encoder and the model catalog.
+pub(crate) const VERSION: &str = "2026-10-21";
+
+/// The `max_tokens` sent when a request sets none.
+///
+/// A ceiling, not a target. On models whose thinking cannot be turned off,
+/// thinking counts toward it. The daemon lowers it to a model's listed cap.
+pub const DEFAULT_MAX_TOKENS: u32 = 16_000;
 
 pub(crate) fn encode(request: &Request) -> WireRequest {
     let mut pairs = vec![
@@ -38,7 +49,7 @@ pub(crate) fn encode(request: &Request) -> WireRequest {
     }
     WireRequest {
         path: "/messages",
-        headers: vec![("anthropic-version", "2023-06-01".to_owned())],
+        headers: vec![("anthropic-version", VERSION.to_owned())],
         body: ordered_object(pairs),
     }
 }
@@ -214,8 +225,11 @@ impl AnthropicDecoder {
             Some("message_delta") => {
                 if let Some(reason) = payload["delta"]["stop_reason"].as_str() {
                     self.stop = match reason {
+                        "refusal" => StopReason::Refusal,
                         "max_tokens" | "model_context_window_exceeded" => StopReason::Length,
                         "tool_use" => StopReason::ToolUse,
+                        // pause_turn only follows server tools, which June
+                        // does not send; like end_turn it reads as a stop.
                         _ => StopReason::Stop,
                     };
                 }

@@ -165,10 +165,7 @@ impl OpenAiDecoder {
             self.finish = Some(match reason {
                 "length" => (StopReason::Length, None),
                 "tool_calls" | "function_call" => (StopReason::ToolUse, None),
-                "content_filter" => (
-                    StopReason::Error,
-                    Some(Failure::Provider("content filtered".to_owned())),
-                ),
+                "content_filter" => (StopReason::Refusal, None),
                 _ => (StopReason::Stop, None),
             });
         }

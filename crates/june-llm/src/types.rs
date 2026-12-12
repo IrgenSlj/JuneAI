@@ -28,6 +28,8 @@ pub enum StopReason {
     Stop,
     Length,
     ToolUse,
+    /// The provider declined; content must not be used as an answer.
+    Refusal,
     Error,
     Aborted,
 }

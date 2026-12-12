@@ -126,12 +126,22 @@ pure crates stay at serde-level dependencies.
 | sha2, ryu-js, unicode-normalization | hashing and canonical JSON |
 | tokio, hyper, http, http-body(-util), hyper-util, bytes, futures-util | async runtime and HTTP (daemon) |
 | percent-encoding, time, uuid | small daemon utilities |
+| rustls, tokio-rustls, webpki-roots (E1b, 2026-12-12) | HTTPS to providers and Telegram; HTTP/1.1; Mozilla roots compiled in, the same on every OS; the sandbox adds its test root by config |
+| ring (E1b) | rustls crypto backend; builds C and assembly |
+| security-framework (E1b, macOS only) | Keychain; bindings, no C build |
 
-| Approved, lands with its slice | Why |
-| --- | --- |
-| rustls with ring (2026-12-12) | HTTPS to providers and Telegram; ring builds C and assembly |
-| webpki-roots (2026-12-12) | Mozilla roots compiled in, the same on every OS; the sandbox adds its test root by config |
-| security-framework (2026-12-12) | Keychain on macOS; bindings, no C build |
+E1b took `Cargo.lock` from 74 to 102 packages. 18 are the TLS and
+Keychain graph: rustls, rustls-pki-types, rustls-webpki, ring, untrusted,
+getrandom 0.2, cc, shlex and find-msvc-tools to build ring, subtle,
+zeroize, webpki-roots, tokio-rustls, security-framework,
+security-framework-sys, core-foundation, core-foundation-sys and bitflags.
+The other 10 are ring's dependency for Windows on ARM: windows-sys 0.52,
+windows-targets and its eight per-target crates, of which that target
+builds one.
+
+rustls has marked its ring provider deprecated since 0.23.48 because ring
+lacks post-quantum key exchange. `net.rs` calls it from one helper until the
+founder picks a provider (PLAN.md, open questions).
 
 | Needs founder approval | Why |
 | --- | --- |

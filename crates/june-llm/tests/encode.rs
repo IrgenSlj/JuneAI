@@ -162,13 +162,13 @@ fn anthropic_request_merges_tool_results() {
     assert_eq!(wire.path, "/messages");
     assert_eq!(
         wire.headers,
-        [("anthropic-version", "2023-06-01".to_owned())]
+        [("anthropic-version", "2026-10-21".to_owned())]
     );
     assert_eq!(
         body(Protocol::Anthropic, &request),
         json!({
             "model": "claude-test",
-            "max_tokens": 4096,
+            "max_tokens": 16000,
             "system": "Be brief.",
             "messages": [
                 {"role": "user", "content": [{"type": "text", "text": "log two"}]},
@@ -257,7 +257,7 @@ fn anthropic_never_emits_empty_blocks_and_keeps_roles_alternating() {
         body(Protocol::Anthropic, &request),
         json!({
             "model": "claude-test",
-            "max_tokens": 4096,
+            "max_tokens": 16000,
             "messages": [
                 {"role": "user", "content": [
                     {"type": "text", "text": "one"},
@@ -289,5 +289,18 @@ fn openai_drops_redacted_thinking() {
     assert_eq!(
         body(Protocol::OpenAiCompatible, &request)["messages"],
         json!([{"role": "assistant", "content": "ok"}])
+    );
+}
+
+#[test]
+fn anthropic_default_max_tokens_is_the_exported_constant() {
+    let request = Request {
+        model: "claude-test".into(),
+        ..Request::default()
+    };
+    assert_eq!(june_llm::DEFAULT_MAX_TOKENS, 16_000);
+    assert_eq!(
+        body(Protocol::Anthropic, &request)["max_tokens"],
+        json!(june_llm::DEFAULT_MAX_TOKENS)
     );
 }

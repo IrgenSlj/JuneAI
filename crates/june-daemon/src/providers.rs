@@ -1,20 +1,20 @@
-//! Provider presets and the tiny HTTP client June uses for local models.
+//! Provider presets and the model routes built from them.
 //!
-//! Only loopback OpenAI-compatible routes are reachable in this slice. Remote
-//! presets are listed with `ready: false`: their keys live in the Keychain,
-//! which the daemon does not read yet. No TLS client is linked.
+//! Local routes (Ollama, LM Studio) are plain HTTP on loopback and send no
+//! credentials. Remote routes are reachable over HTTPS with a key from the
+//! secrets port. A key goes only to its preset's host: `check_key_binding`
+//! refuses anything else before a request is built.
 
+use std::sync::Arc;
 use std::time::Duration;
 
-use bytes::Bytes;
-use http::{header::HOST, HeaderValue, Method, Request, StatusCode, Uri};
-use http_body_util::Full;
-use hyper::body::Incoming;
-use hyper_util::rt::TokioIo;
-use june_llm::{Protocol, Usage};
+use june_llm::{ModelInfo, Protocol, Usage};
 use serde::Serialize;
 use serde_json::Value;
-use tokio::net::TcpStream;
+
+use crate::net::{describe, Credential};
+pub use crate::net::{HttpClient, HttpResponse};
+use crate::secrets::{Account, Secret, Secrets};
 
 #[derive(Clone, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -256,226 +256,192 @@ struct ProviderInfo<'a> {
     running: Option<bool>,
 }
 
-/// All routes, with the two local ones probed together and remotes marked
-/// unready because no key store is connected yet.
-pub async fn provider_infos(http: &HttpClient, ollama_url: Option<&str>) -> Vec<Value> {
-    let presets = presets(ollama_url);
-    let local: Vec<&Preset> = presets
-        .iter()
-        .filter(|preset| preset.route.kind == "local")
-        .collect();
-    let running =
-        futures_util::future::join_all(local.iter().map(|preset| answers(http, &preset.base_url)))
-            .await;
+/// All routes: the local ones are probed together, and a remote one is ready
+/// when its key is stored.
+pub async fn provider_infos(
+    http: &HttpClient,
+    presets: &[Preset],
+    secrets: &Arc<dyn Secrets>,
+) -> Vec<Value> {
+    let probes = futures_util::future::join_all(presets.iter().map(|preset| async move {
+        if preset.route.kind == "local" {
+            answers(http, &preset.base_url).await
+        } else {
+            has_key(secrets, &preset.route).await
+        }
+    }))
+    .await;
 
     presets
         .iter()
-        .map(|preset| {
-            let info = if preset.route.kind == "local" {
-                let running = local
-                    .iter()
-                    .position(|candidate| candidate.route.id == preset.route.id)
-                    .and_then(|index| running.get(index).copied())
-                    .unwrap_or(false);
-                ProviderInfo {
-                    route: &preset.route,
-                    needs_key: false,
-                    ready: running,
-                    running: Some(running),
-                }
-            } else {
-                ProviderInfo {
-                    route: &preset.route,
-                    needs_key: preset.needs_key,
-                    ready: false,
-                    running: None,
-                }
+        .zip(probes)
+        .map(|(preset, ok)| {
+            let local = preset.route.kind == "local";
+            let info = ProviderInfo {
+                route: &preset.route,
+                needs_key: !local && preset.needs_key,
+                ready: ok,
+                running: local.then_some(ok),
             };
             serde_json::to_value(info).expect("provider info serializes")
         })
         .collect()
 }
 
+/// A stored key makes a remote route ready; an error reads as not ready.
+async fn has_key(secrets: &Arc<dyn Secrets>, route: &Route) -> bool {
+    let Ok(account) = Account::for_route(route.id) else {
+        return false;
+    };
+    let secrets = secrets.clone();
+    matches!(
+        tokio::task::spawn_blocking(move || secrets.contains(&account)).await,
+        Ok(Ok(true))
+    )
+}
+
 /// A closed port fails in a millisecond; the timeout covers a hung one.
 async fn answers(http: &HttpClient, base_url: &str) -> bool {
     let url = format!("{base_url}/models");
-    match tokio::time::timeout(Duration::from_millis(800), http.get(&url)).await {
+    match tokio::time::timeout(Duration::from_millis(800), http.get(&url, None)).await {
         Ok(Ok(response)) => response.status.is_success(),
         _ => false,
     }
 }
 
+/// Whether a preset's key may go to its base URL; the error is the refusal.
+///
+/// The base URL must be https and its host (with any non-default port) must be
+/// the host the label shows.
+pub fn check_key_binding(preset: &Preset) -> Result<(), String> {
+    let refused = || {
+        let host = host_of(&preset.base_url).unwrap_or_else(|| "that address".to_owned());
+        format!("June will not send the {} key to {host}", preset.route.name)
+    };
+    if !preset.base_url.starts_with("https://") {
+        return Err(refused());
+    }
+    match host_of(&preset.base_url) {
+        Some(host) if host == preset.route.host => Ok(()),
+        _ => Err(refused()),
+    }
+}
+
+/// A route ready to send: its facts, where it lives, and its key if it takes one.
 #[derive(Clone, Debug)]
-pub struct LocalProvider {
+pub struct Provider {
     pub route: Route,
     pub base_url: String,
     pub protocol: Protocol,
+    pub key: Option<Secret>,
 }
 
-impl LocalProvider {
+impl Provider {
     pub fn endpoint(&self, path: &str) -> String {
         format!("{}{path}", self.base_url.trim_end_matches('/'))
     }
 
-    /// Sorted model ids; any failure reads as an empty list, matching the UI.
-    pub async fn list_models(&self, http: &HttpClient) -> Vec<String> {
-        let Ok(response) = http.get(&self.endpoint("/models")).await else {
-            return Vec::new();
+    fn credential(&self) -> Option<Credential> {
+        self.key
+            .as_ref()
+            .and_then(|key| Credential::for_auth(june_llm::auth(self.protocol), key))
+    }
+
+    /// Provider text with every occurrence of the key, raw or JSON-escaped,
+    /// replaced by `[key]`.
+    pub fn redact(&self, text: &str) -> String {
+        let Some(key) = &self.key else {
+            return text.to_owned();
         };
-        if !response.status.is_success() {
-            return Vec::new();
+        let raw = key.expose();
+        let escaped = serde_json::to_string(raw)
+            .map(|quoted| quoted[1..quoted.len() - 1].to_owned())
+            .unwrap_or_default();
+        let mut out = text.to_owned();
+        if !escaped.is_empty() && escaped != raw {
+            out = out.replace(&escaped, "[key]");
         }
-        let Ok(bytes) = crate::web::read_all(response.body, 16 * 1024 * 1024).await else {
-            return Vec::new();
-        };
-        let Ok(payload) = serde_json::from_slice::<Value>(&bytes) else {
-            return Vec::new();
-        };
-        let mut models: Vec<String> = payload["data"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|model| model["id"].as_str().map(str::to_owned))
-            .collect();
-        models.sort();
-        models
+        out.replace(raw, "[key]")
+    }
+
+    /// Models sorted by id. Follows `next` for at most 5 pages of 16 MiB each,
+    /// stopping if a cursor repeats, all under one deadline (the client's list
+    /// timeout). Any failure ends the listing with what was read so far. When
+    /// the deadline passes before any page was read, the error names the host.
+    pub async fn list_models(&self, http: &HttpClient) -> Result<Vec<ModelInfo>, String> {
+        const PAGES: usize = 5;
+        let credential = self.credential();
+        let deadline = tokio::time::Instant::now() + http.list_timeout();
+        let mut models: Vec<ModelInfo> = Vec::new();
+        let mut cursor: Option<String> = None;
+        let mut used: Vec<String> = Vec::new();
+        let mut pages = 0;
+        let mut expired = false;
+        for _ in 0..PAGES {
+            let request = june_llm::list_request(self.protocol, cursor.as_deref());
+            let fetched = tokio::time::timeout_at(deadline, async {
+                let response = http
+                    .get_with(
+                        &self.endpoint(&request.path),
+                        &request.headers,
+                        credential.as_ref(),
+                    )
+                    .await
+                    .ok()?;
+                if !response.status.is_success() {
+                    return None;
+                }
+                crate::web::read_all(response.body, 16 * 1024 * 1024)
+                    .await
+                    .ok()
+            })
+            .await;
+            let bytes = match fetched {
+                Ok(Some(bytes)) => bytes,
+                Ok(None) => break,
+                Err(_) => {
+                    expired = true;
+                    break;
+                }
+            };
+            let Ok(page) = june_llm::parse_models(self.protocol, &bytes) else {
+                break;
+            };
+            pages += 1;
+            models.extend(page.models);
+            match page.next {
+                Some(next) if !used.contains(&next) => {
+                    used.push(next.clone());
+                    cursor = Some(next);
+                }
+                _ => break,
+            }
+        }
+        if expired && pages == 0 {
+            return Err(self.redact(&format!(
+                "{} did not list its models within {}",
+                self.route.host,
+                describe(http.list_timeout())
+            )));
+        }
+        models.sort_by(|a, b| a.id.cmp(&b.id));
+        Ok(models)
     }
 
     /// Start a streamed completion. The caller consumes the response body as SSE.
-    /// Local routes send no credentials.
     pub async fn chat(
         &self,
         http: &HttpClient,
         request: &june_llm::Request,
     ) -> Result<HttpResponse, String> {
         let wire = june_llm::encode(self.protocol, request);
-        http.post_json(&self.endpoint(wire.path), wire.body, &wire.headers)
-            .await
-    }
-}
-
-pub struct HttpResponse {
-    pub status: StatusCode,
-    pub body: Incoming,
-}
-
-impl HttpResponse {
-    /// Pull a readable message out of an error body.
-    pub async fn error_message(self, host: &str, max: usize) -> String {
-        let status = self.status.as_u16();
-        let body = crate::web::read_all(self.body, max)
-            .await
-            .unwrap_or_default();
-        let text = String::from_utf8_lossy(&body);
-        let bounded = |message: &str| message.chars().take(500).collect::<String>();
-        if let Ok(json) = serde_json::from_str::<Value>(&text) {
-            if let Some(message) = json["error"].as_str() {
-                return bounded(message);
-            }
-            if let Some(message) = json["error"]["message"].as_str() {
-                return bounded(message);
-            }
-            if let Some(message) = json["message"].as_str() {
-                return bounded(message);
-            }
-        }
-        let text = bounded(&text);
-        if text.is_empty() {
-            format!("{host} answered {status}")
-        } else {
-            text
-        }
-    }
-}
-
-/// A loopback HTTP/1.1 client. No TLS: remote routes are not reachable here.
-#[derive(Clone, Default)]
-pub struct HttpClient;
-
-impl HttpClient {
-    pub async fn get(&self, url: &str) -> Result<HttpResponse, String> {
-        self.request(Method::GET, url, None, &[]).await
-    }
-
-    pub async fn post_json(
-        &self,
-        url: &str,
-        body: Vec<u8>,
-        headers: &[(&'static str, String)],
-    ) -> Result<HttpResponse, String> {
-        self.request(Method::POST, url, Some(Bytes::from(body)), headers)
-            .await
-    }
-
-    async fn request(
-        &self,
-        method: Method,
-        url: &str,
-        body: Option<Bytes>,
-        headers: &[(&'static str, String)],
-    ) -> Result<HttpResponse, String> {
-        let uri: Uri = url
-            .parse()
-            .map_err(|error| format!("invalid URL: {error}"))?;
-        if uri.scheme_str() != Some("http") {
-            return Err("only http is available for local providers".to_owned());
-        }
-        let authority = uri
-            .authority()
-            .ok_or_else(|| "the URL has no host".to_owned())?;
-        let host = authority
-            .host()
-            .trim_start_matches('[')
-            .trim_end_matches(']');
-        let port = authority.port_u16().unwrap_or(80);
-        let stream = TcpStream::connect((host, port))
-            .await
-            .map_err(|error| error.to_string())?;
-        let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
-            .await
-            .map_err(|error| error.to_string())?;
-        tokio::spawn(async move {
-            let _ = connection.await;
-        });
-
-        // Origin-form on the wire: a direct connection must not send the
-        // absolute URL as the request target (some servers bind it as the path
-        // and answer 404). The Host header already names the authority.
-        let target: Uri = uri
-            .path_and_query()
-            .map(|path| path.as_str())
-            .unwrap_or("/")
-            .parse()
-            .map_err(|error| format!("invalid path: {error}"))?;
-        let mut builder = Request::builder().method(method).uri(target);
-        builder = builder.header(
-            HOST,
-            HeaderValue::from_str(authority.as_str()).map_err(|error| error.to_string())?,
-        );
-        if body.is_some() {
-            builder = builder.header(
-                http::header::CONTENT_TYPE,
-                HeaderValue::from_static("application/json"),
-            );
-        }
-        for (name, value) in headers {
-            builder = builder.header(
-                *name,
-                HeaderValue::from_str(value).map_err(|error| error.to_string())?,
-            );
-        }
-        let request = builder
-            .body(Full::new(body.unwrap_or_default()))
-            .map_err(|error| error.to_string())?;
-        let response = sender
-            .send_request(request)
-            .await
-            .map_err(|error| error.to_string())?;
-        let status = response.status();
-        Ok(HttpResponse {
-            status,
-            body: response.into_body(),
-        })
+        http.post_json(
+            &self.endpoint(wire.path),
+            wire.body,
+            &wire.headers,
+            self.credential().as_ref(),
+        )
+        .await
     }
 }
 
@@ -516,7 +482,8 @@ mod tests {
             request
         });
         let base = format!("http://127.0.0.1:{port}/v1");
-        let infos = provider_infos(&HttpClient, Some(&base)).await;
+        let secrets: Arc<dyn Secrets> = Arc::new(crate::secrets::MemorySecrets::new());
+        let infos = provider_infos(&HttpClient::new(), &presets(Some(&base)), &secrets).await;
         assert_eq!(infos[0]["route"]["id"], "ollama");
         assert_eq!(infos[0]["running"], true);
         // Origin-form on the wire, with the authority in the Host header.
@@ -571,5 +538,61 @@ mod tests {
         assert!(!ollama.route.leaves_device);
         assert!(!ollama.needs_key);
         assert!(presets(None)[0].route.host == "localhost:11434");
+    }
+
+    fn anthropic_with(base_url: &str) -> Preset {
+        let mut preset = presets(None)
+            .into_iter()
+            .find(|preset| preset.route.id == "anthropic")
+            .unwrap();
+        preset.base_url = base_url.to_owned();
+        preset
+    }
+
+    #[test]
+    fn a_key_goes_only_to_its_own_https_host() {
+        assert!(check_key_binding(&anthropic_with("https://api.anthropic.com/v1")).is_ok());
+        assert!(check_key_binding(&anthropic_with("https://API.anthropic.com:443/v1")).is_ok());
+        for bad in [
+            "http://api.anthropic.com/v1",
+            "https://evil.example/v1",
+            "https://api.anthropic.com.evil.example/v1",
+            "https://api.anthropic.com:8443/v1",
+            "https://api.anthropic.com@evil.example/v1",
+            "ftp://api.anthropic.com/v1",
+        ] {
+            let error = check_key_binding(&anthropic_with(bad)).unwrap_err();
+            assert!(
+                error.starts_with("June will not send the Anthropic key to"),
+                "{bad}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn redaction_replaces_every_occurrence_of_the_key() {
+        let provider = Provider {
+            route: presets(None)[2].route.clone(),
+            base_url: String::new(),
+            protocol: Protocol::OpenAiCompatible,
+            key: Some(Secret::parse("test-key-0123456789").unwrap()),
+        };
+        assert_eq!(
+            provider.redact("bad test-key-0123456789 and test-key-0123456789!"),
+            "bad [key] and [key]!"
+        );
+        let quoted = Provider {
+            key: Some(Secret::parse(r#"ab"c\d"#).unwrap()),
+            ..provider.clone()
+        };
+        assert_eq!(
+            quoted.redact(r#"raw ab"c\d json {"m":"ab\"c\\d"}"#),
+            r#"raw [key] json {"m":"[key]"}"#
+        );
+        let keyless = Provider {
+            key: None,
+            ..provider
+        };
+        assert_eq!(keyless.redact("unchanged"), "unchanged");
     }
 }

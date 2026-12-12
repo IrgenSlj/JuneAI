@@ -63,8 +63,9 @@ kernel. `june-daemon` is the only crate that knows it is June.
 
 - One stream vocabulary for every provider: start, text, thinking, tool
   call (arguments streamed as partial JSON), usage, stop. Stop reasons:
-  `stop`, `length`, `tool_use`, `error`, `aborted`. Codecs never panic or
-  throw; a failure is a final message with `error`.
+  `stop`, `length`, `tool_use`, `refusal`, `error`, `aborted`. A refusal
+  (Anthropic `refusal`, OpenAI `content_filter`) is never used as an answer.
+  Codecs never panic or throw; a failure is a final message with `error`.
 - A codec per wire protocol (OpenAI-compatible chat for Ollama, Mistral and
   OpenAI; Anthropic Messages; OpenAI Responses; Gemini): builds request
   bytes, parses response bytes incrementally. No HTTP inside; the runtime
@@ -72,9 +73,16 @@ kernel. `june-daemon` is the only crate that knows it is June.
 - Catalog per model: protocol, context window, output limit, inputs (text,
   image, audio), thinking levels, prices, cache rules, and kind: chat,
   embedding, speech, image, classifier. Classifiers answer typed yes or no
-  questions cheaply; they drive routing, wake-ups and checks.
+  questions cheaply; they drive routing, wake-ups and checks. Today the
+  catalog holds ids, names, context window and output limit, read from the
+  provider's model list. A send asks for at most 16,000 output tokens,
+  lowered to the model's limit once that model has been listed. A model
+  never listed in this run gets the full ceiling (the gap closes at E4).
 - Cross-model handoff: a conversation can switch models mid-run. Thinking
-  from another model is dropped; text and tool calls pass through.
+  from another model is dropped; text and tool calls pass through. Within
+  one model, thinking blocks are replayed unchanged and history stays
+  append-only: Anthropic accepts a thinking block only in the conversation
+  that produced it, so compaction must not rewrite the prefix it replays.
 - Cache affinity: a stable provider session id per conversation; warming
   only when expected savings exceed the cost; summary calls skip cache
   writes.
@@ -158,8 +166,16 @@ impl Run {
 - **Receipts.** The existing hash chain covers egress. Tool runs get a
   signed receipt (HMAC over tool, arguments, result and time, key in the
   Keychain), so the model cannot claim a run that never happened.
-- **Secrets.** Keychain on the Mac, a file store in the sandbox. Never in
-  prompts, logs, receipts or process arguments.
+- **Secrets.** Keychain on the Mac (service `ai.june.app`, one account per
+  route), a file store in the sandbox. A key enters through `june key set`
+  on hidden standard input and leaves only as a header to its own route's
+  host over HTTPS. Never in prompts, logs, receipts, the environment or
+  process arguments.
+- **Transport.** rustls with ring and the webpki roots; HTTP/1.1. The client
+  never follows redirects and never retries: a retry is a new send with its
+  own receipt. Connect and handshake time out at 15 s, silence at 5 min,
+  a whole model listing at 30 s. A credential goes only over HTTPS, and no
+  URL carries userinfo.
 
 ## Context engine (`june-agent`)
 
