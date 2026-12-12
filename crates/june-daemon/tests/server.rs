@@ -220,6 +220,7 @@ async fn post_to(port: u16, host: &str, path: &str, body: &str) -> HttpResponse 
     call(port, path, "POST", Some(TOKEN), Some(host), Some(body)).await
 }
 
+#[cfg(unix)] // used only by the unix-only write-failure test
 fn find_markdown(dir: &std::path::Path) -> PathBuf {
     let mut files = Vec::new();
     collect_markdown(dir, &mut files);
@@ -227,6 +228,7 @@ fn find_markdown(dir: &std::path::Path) -> PathBuf {
     files.into_iter().next().expect("a thread markdown file")
 }
 
+#[cfg(unix)]
 fn collect_markdown(dir: &std::path::Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;

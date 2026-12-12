@@ -1,0 +1,4 @@
+# One line ending on every checkout. Fixtures are byte-exact contracts, and
+# a Windows checkout would otherwise turn them into CRLF.
+* text=auto eol=lf
+*.der binary
