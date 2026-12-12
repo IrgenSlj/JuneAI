@@ -196,7 +196,15 @@ async fn call(
     writer_task.abort();
     let reset = match read {
         Ok(_) => false,
-        Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset => true,
+        // Windows reports the same early close as an abort (os error 10053).
+        Err(error)
+            if matches!(
+                error.kind(),
+                std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted
+            ) =>
+        {
+            true
+        }
         Err(error) => panic!("read response: {error}"),
     };
     let mut parsed = parse_response(&response);
@@ -396,7 +404,7 @@ impl ProviderFixture {
         let open = post(
             port,
             "/api/vault/open",
-            &format!(r#"{{"path":"{}"}}"#, self.vault.display()),
+            &serde_json::json!({ "path": self.vault.to_string_lossy() }).to_string(),
         )
         .await;
         assert_eq!(open.status, 200, "{}", open.body);
@@ -733,7 +741,7 @@ async fn turn_streams_and_persists_only_after_saved() {
     let open = post(
         port,
         "/api/vault/open",
-        &format!(r#"{{"path":"{}"}}"#, vault.display()),
+        &serde_json::json!({ "path": vault.to_string_lossy() }).to_string(),
     )
     .await;
     assert_eq!(open.status, 200, "{}", open.body);
@@ -836,7 +844,7 @@ async fn receipt_write_failure_makes_zero_provider_calls() {
         post(
             port,
             "/api/vault/open",
-            &format!(r#"{{"path":"{}"}}"#, vault.display())
+            &serde_json::json!({ "path": vault.to_string_lossy() }).to_string()
         )
         .await
         .status,
@@ -917,7 +925,7 @@ async fn user_turn_write_failure_makes_zero_provider_calls() {
         post(
             port,
             "/api/vault/open",
-            &format!(r#"{{"path":"{}"}}"#, vault.display())
+            &serde_json::json!({ "path": vault.to_string_lossy() }).to_string()
         )
         .await
         .status,
@@ -1112,7 +1120,7 @@ async fn interrupted_stream_keeps_user_turn_and_no_saved_reply() {
         post(
             port,
             "/api/vault/open",
-            &format!(r#"{{"path":"{}"}}"#, vault.display())
+            &serde_json::json!({ "path": vault.to_string_lossy() }).to_string()
         )
         .await
         .status,
