@@ -21,9 +21,10 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 closes with a real Anthropic turn when the founder adds the key, later, and
 `june-desk` waits for the founder's look (question 1).
 
-- E2a: the loop in a new pure crate, `june-agent`, with rules settled by
-  research (`research/agent-loop/`, [lab 013](lab/013-local-tool-calls.md)).
-- E2b: argument validation against our JSON Schema subset, once the schema
+- E2a landed 2026-12-12: the loop in a new pure crate, `june-agent`, with
+  rules settled by research (`research/agent-loop/`,
+  [lab 013](lab/013-local-tool-calls.md)). The daemon does not run it yet.
+- E2b: argument validation against our JSON Schema subset; the schema
   research is in.
 - Open inside E2, taken from the host so the loop does not fix them: the
   default turn limit and the abort grace window.

@@ -287,6 +287,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "june-agent"
+version = "0.1.0"
+dependencies = [
+ "june-llm",
+ "serde_json",
+]
+
+[[package]]
 name = "june-core"
 version = "0.1.0"
 dependencies = [
@@ -308,6 +316,7 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
+ "june-agent",
  "june-core",
  "june-llm",
  "percent-encoding",

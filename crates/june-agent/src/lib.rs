@@ -1,0 +1,40 @@
+//! The agent loop: a sans-I/O state machine that turns inputs into effects.
+//!
+//! The loop owns the rules of one run: one result per call, batches that
+//! follow declared effects, steering, a reply cut at the output limit, a turn
+//! limit, abort and resume. It does no I/O, keeps no clock and spawns
+//! nothing; a host drives it with [`Run::step`].
+//!
+//! # Host contract
+//!
+//! - The host performs a step's effects in order. If an `Append` fails it
+//!   stops the run and calls nothing else; on the next load [`resume`]
+//!   closes the run as `interrupted`.
+//! - `Append(Dispatched)` always precedes the `RunTools` it describes;
+//!   `Append(End)` precedes `Done`.
+//! - After `CancelModel` the host still delivers one `ModelDone` with
+//!   whatever arrived.
+//! - After `CancelTools` the host reports each call that finishes as
+//!   `ToolDone`, and sends `GraceOver` when its grace window closes. The
+//!   window length is the host's.
+//! - Stream deltas never pass through the loop; the host forwards them to
+//!   clients.
+//! - A `Prompt` that arrives while a run is active is queued like a
+//!   `FollowUp` and comes back in `End.pending`; after the end it is ignored.
+//! - Inputs that do not fit the state (late `ToolDone`, unknown ids,
+//!   anything after the end) are ignored and produce no effects.
+
+#![forbid(unsafe_code)]
+
+mod entry;
+mod request;
+mod resume;
+mod run;
+pub mod text;
+mod tool;
+
+pub use entry::{Entry, Origin, Outcome, Reason, ToolResult};
+pub use request::build_request;
+pub use resume::resume;
+pub use run::{Call, Config, Effect, End, Input, Pending, Run};
+pub use tool::{ToolDef, ToolEffect};

@@ -94,11 +94,12 @@ kernel. `june-daemon` is the only crate that knows it is June.
 impl Run {
     fn step(&mut self, input: Input, out: &mut Vec<Effect>);
 }
-// Input:  ModelDone | ToolDone | Steer | FollowUp | Abort | GraceOver
+// Input:  Prompt | ModelDone | ToolDone | Steer | FollowUp | Abort | GraceOver
 // Effect: Append | CallModel | CancelModel | RunTools | CancelTools | Done
 ```
 
-The host performs effects in order and stops the run if an append fails.
+The host performs effects in order and stops the run if an append fails;
+the next load ends that run `interrupted`.
 Stream deltas go from the host to clients and never pass through the loop;
 the loop sees the finished message. Approval, signals, ticks, parking and
 compaction join the interface with the slices that need them (E3, E4, E6).
@@ -108,11 +109,11 @@ The rules below come from provider contracts and five harnesses
 - **One result per call.** Every call in a reply gets exactly one result
   before the next model request or the end of the run. June owns call ids:
   a provider id is kept if it matches `[A-Za-z0-9_-]+` and is unique in
-  the run, otherwise June mints one. A result June writes itself is an
-  entry that says why: `error` (unknown tool, invalid arguments, the tool
-  failed), `not run` (abort, budget, a reply cut at the output limit),
-  `aborted` (stopped while running; may have partly run) or
-  `interrupted` (a crash).
+  the conversation, otherwise June mints one. A result June writes itself
+  is an entry that says why: `error` (unknown tool, invalid arguments, the
+  tool failed), `not run` (abort, a reply cut at the output limit, a crash
+  before it started), `aborted` (stopped while running; may have partly
+  run) or `interrupted` (a crash while it ran).
 - **Batches follow declared effects.** Calls are handled in model order
   through a reader-writer barrier: adjacent read-only calls run together;
   any other call, including one that declares nothing, runs alone. A
@@ -154,7 +155,7 @@ The rules below come from provider contracts and five harnesses
 | budget | the turn limit; later tokens, money or time |
 | aborted | the user stopped it |
 | interrupted | a crash cut it; found on resume |
-| failed | a provider error, or an append that failed |
+| failed | a provider error |
 | silent, parked | later: a routine with nothing to say (E6); waiting on a time, a signal or a person (E6) |
 
 ## Journal and durability (`june-agent` entries, `june-runtime` store)

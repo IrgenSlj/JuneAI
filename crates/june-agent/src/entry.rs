@@ -1,0 +1,95 @@
+//! The entries a run appends to its conversation.
+
+use june_llm::{Failure, Part, StopReason, Usage};
+use serde_json::Value;
+
+/// One journal entry of a conversation.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Entry {
+    /// A user message. `origin` says how it arrived.
+    User { text: String, origin: Origin },
+    /// A model reply as appended: call ids already normalised. On abort,
+    /// text parts only.
+    Assistant {
+        parts: Vec<Part>,
+        stop: StopReason,
+        usage: Usage,
+    },
+    /// Written before the tools of one group are handed to the host.
+    Dispatched { call_ids: Vec<String> },
+    /// The one result of one call. `reason` is `None` for a tool's own
+    /// result, `Some` when June wrote it.
+    Result {
+        call_id: String,
+        name: String,
+        result: ToolResult,
+        reason: Option<Reason>,
+    },
+    /// The end of a run.
+    End(Outcome),
+}
+
+/// How a user message arrived.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Origin {
+    Prompt,
+    Steer,
+    FollowUp,
+}
+
+/// What a tool returned.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ToolResult {
+    /// For the model, terse.
+    pub content: String,
+    pub is_error: bool,
+    /// For clients (cards), never sent to the model.
+    pub details: Option<Value>,
+    /// For scripts and other tools.
+    pub structured: Option<Value>,
+    /// Asks the run to stop after this batch.
+    pub terminate: bool,
+}
+
+impl ToolResult {
+    /// A successful result with only content.
+    pub fn ok(content: &str) -> Self {
+        Self {
+            content: content.to_owned(),
+            is_error: false,
+            details: None,
+            structured: None,
+            terminate: false,
+        }
+    }
+
+    /// An error result with only content.
+    pub fn error(content: &str) -> Self {
+        Self {
+            is_error: true,
+            ..Self::ok(content)
+        }
+    }
+}
+
+/// Why June wrote a result itself.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Reason {
+    Rejected,
+    NotRun,
+    Aborted,
+    Interrupted,
+}
+
+/// How a run ended.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Outcome {
+    Answered,
+    Cut,
+    Refused,
+    Terminated,
+    Budget,
+    Aborted,
+    Interrupted,
+    Failed(Failure),
+}

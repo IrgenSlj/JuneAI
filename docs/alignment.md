@@ -10,8 +10,8 @@ keeps the seams visible so none is forgotten.
 - A **checkpoint** checks June against the user's intent (a confirmation, an
   undo window, a review, a yield check, an eval).
 - Status: `planned` (designed, no code), `seam` (the hook exists in code,
-  no rule), `tested` (a sandbox scenario exercises it), `active` (on by
-  default).
+  no rule), `tested` (code and tests or a sandbox scenario exercise it; not
+  yet on in June), `active` (on by default).
 
 Update the entry and add a log line in the same commit as any work that
 touches a seam. Architecture terms are defined in
@@ -46,10 +46,10 @@ touches a seam. Architecture terms are defined in
 | T1 | Tool receipts | The model claims a tool ran, or reports a result it never got | HMAC receipt per run; answers that cite a tool are checked against receipts | planned |
 | T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compiled schema check before every call | planned |
 | T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Wrapped as data; one reader run per untrusted source returning a short typed summary; provenance carried on | planned |
-| T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | planned (concurrency in E2) |
-| T5 | Call and result pairing | A call is left without a result, gets two, or a tool runs twice | Exactly one result per call; results June writes say why (`error`, `not run`, `aborted`, `interrupted`); a dispatch entry before tools run; resume never re-runs a tool | planned (E2) |
+| T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | tested (loop concurrency, E2a); kernel enforcement planned |
+| T5 | Call and result pairing | A call is left without a result, gets two, or a tool runs twice | Exactly one result per call; results June writes say why (`error`, `not run`, `aborted`, `interrupted`); a dispatch entry before tools run; resume never re-runs a tool | tested (E2a) |
 | T6 | Thin results | A model invents what a tool did not return: llama3.2 3B reported Lisbon weather from `{"ok": true}` in 3 of 3 runs, qwen3 8B in 1 of 3 ([lab 013](../lab/013-local-tool-calls.md)) | Results state plainly what they did and did not return; a sandbox scenario per tool with an empty result | planned (E7) |
-| T7 | Calls in text | Call-shaped JSON in a reply's text is executed (llama3.2 3B printed one on 3 of 3 runs that needed no tool) | Only the provider's tool-call channel produces calls; text stays text | planned (E2) |
+| T7 | Calls in text | Call-shaped JSON in a reply's text is executed (llama3.2 3B printed one on 3 of 3 runs that needed no tool) | Only the provider's tool-call channel produces calls; text stays text | tested (E2a) |
 
 ### Outbox (acting on the world)
 
@@ -66,9 +66,9 @@ touches a seam. Architecture terms are defined in
 | --- | --- | --- | --- | --- |
 | M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Labels and budgets decide routing; the router's choice is recorded | planned |
 | M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Checks run before an answer stands: grounding, length, rules; can send it back with a reason | planned |
-| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget` with no extra call; token and money budgets, restart limit | planned (turn limit in E2; its default open) |
-| M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools; a short grace window owned by the host; calls still running get "aborted, may have partly run" and an `unknown` receipt outcome; steering left pending is returned, never dropped | planned (E2; window length open) |
-| M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`; dispatched calls get "outcome unknown, not re-run"; nothing runs until the user acts | planned (E2) |
+| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget` with no extra call; token and money budgets, restart limit | tested (turn limit, E2a; its default open); money budgets planned |
+| M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools; a short grace window owned by the host; calls still running get "aborted, may have partly run" and an `unknown` receipt outcome; steering left pending is returned, never dropped | tested (E2a loop; window length and receipt outcome open) |
+| M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`; dispatched calls get "outcome unknown, not re-run"; nothing runs until the user acts | tested (E2a) |
 | M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Rules pinned outside compaction; preferences section in every summary; eval on recall after compaction | planned |
 | M6 | Summary provenance | Untrusted text becomes trusted after summarising | Provenance kept through summaries | planned |
 | M7 | Provider terms | June uses a route the provider does not allow | Official routes only; clause, URL and date recorded in `lab/` | active (rule) |
@@ -147,3 +147,7 @@ expensive to retrofit.
   absent from vault, config and receipts (tested). K7 added, active: HTTPS
   with webpki roots, no redirects, no retries, timeouts. M8 added, active:
   refusals never become saved replies.
+- 2026-12-12: E2a adds the pure loop in `june-agent`, tested with a faux
+  provider, randomized runs over every prefix, and a live qwen3 8B run in
+  Ollama; the daemon does not run it yet. T5, T7 and M9 tested; T4
+  concurrency, M3 turn limit and M4 tested with their defaults open.

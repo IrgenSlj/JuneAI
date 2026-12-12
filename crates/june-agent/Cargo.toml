@@ -1,0 +1,13 @@
+[package]
+name = "june-agent"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "june_agent"
+path = "src/lib.rs"
+
+[dependencies]
+june-llm = { path = "../june-llm" }
+serde_json.workspace = true
