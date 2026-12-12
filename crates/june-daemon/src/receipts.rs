@@ -72,11 +72,9 @@ fn quarantine_path(root: &Path, file: &str) -> PathBuf {
 
 async fn quarantine(root: &Path, file: &str, fragment: &[u8]) -> io::Result<()> {
     let path = quarantine_path(root, file);
-    let relative = path
-        .strip_prefix(root)
-        .unwrap_or(&path)
-        .to_string_lossy()
-        .into_owned();
+    // Forward slashes on every OS: `vault::join` drops any part holding a
+    // backslash, so a Windows-style name would resolve to the vault root.
+    let relative = vault::relative_path(root, &path);
     vault::write_bytes(root, &relative, fragment).await?;
     eprintln!(
         "june: recovered a torn receipt tail in {file}; the partial last line was moved to {relative}",
