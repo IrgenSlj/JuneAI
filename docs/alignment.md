@@ -133,3 +133,6 @@ expensive to retrofit.
   Everything else is planned and waits for the sandbox.
 - 2026-12-12: Law and records group (L1-L6) from lab 012. O4 and W1
   extended. L2 is a gap: receipts carry an unsalted payload hash until E3.
+- 2026-12-12: E1a moves provider streams into `june-llm`. A cut stream ends
+  in an error and never becomes a saved reply, as before. Oversized events
+  and tool arguments end the stream as malformed instead of growing memory.

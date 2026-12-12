@@ -260,6 +260,7 @@ dependencies = [
  "hyper",
  "hyper-util",
  "june-core",
+ "june-llm",
  "percent-encoding",
  "serde",
  "serde_json",
@@ -267,6 +268,13 @@ dependencies = [
  "time",
  "tokio",
  "uuid",
+]
+
+[[package]]
+name = "june-llm"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

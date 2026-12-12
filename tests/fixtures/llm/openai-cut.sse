@@ -1,0 +1,3 @@
+data: {"id":"chatcmpl-cut","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"role":"assistant","content":"Cut off"},"finish_reason":null}]}
+
+data: {"id":"chatcmpl-cut","object":"chat.completion.chunk","model":"test","choices":[{"index":0,"delta":{"content":" mid-ev

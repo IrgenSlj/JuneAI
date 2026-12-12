@@ -11,7 +11,7 @@ use http::{header::HOST, HeaderValue, Method, Request, StatusCode, Uri};
 use http_body_util::Full;
 use hyper::body::Incoming;
 use hyper_util::rt::TokioIo;
-use june_core::{ProviderProtocol, Usage};
+use june_llm::{Protocol, Usage};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::net::TcpStream;
@@ -41,7 +41,7 @@ pub struct Route {
 #[derive(Clone, Debug)]
 pub struct Preset {
     pub route: Route,
-    pub protocol: ProviderProtocol,
+    pub protocol: Protocol,
     pub base_url: String,
     pub needs_key: bool,
 }
@@ -89,7 +89,7 @@ fn remote(
 pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
     let mut ollama = Preset {
         route: local("ollama", "Ollama (this Mac)", "localhost:11434"),
-        protocol: ProviderProtocol::OpenAiCompatible,
+        protocol: Protocol::OpenAiCompatible,
         base_url: "http://localhost:11434/v1".to_owned(),
         needs_key: false,
     };
@@ -103,7 +103,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
         ollama,
         Preset {
             route: local("lm-studio", "LM Studio (this Mac)", "localhost:1234"),
-            protocol: ProviderProtocol::OpenAiCompatible,
+            protocol: Protocol::OpenAiCompatible,
             base_url: "http://localhost:1234/v1".to_owned(),
             needs_key: false,
         },
@@ -116,7 +116,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "https://developers.openai.com/api/docs/guides/your-data",
                 "api-key",
             ),
-            protocol: ProviderProtocol::OpenAiCompatible,
+            protocol: Protocol::OpenAiCompatible,
             base_url: "https://api.openai.com/v1".to_owned(),
             needs_key: true,
         },
@@ -129,7 +129,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data",
                 "api-key",
             ),
-            protocol: ProviderProtocol::Anthropic,
+            protocol: Protocol::Anthropic,
             base_url: "https://api.anthropic.com/v1".to_owned(),
             needs_key: true,
         },
@@ -142,7 +142,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "https://legal.mistral.ai/terms/commercial-terms-of-service",
                 "api-key",
             ),
-            protocol: ProviderProtocol::OpenAiCompatible,
+            protocol: Protocol::OpenAiCompatible,
             base_url: "https://api.mistral.ai/v1".to_owned(),
             needs_key: true,
         },
@@ -155,7 +155,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "https://openrouter.ai/docs/features/privacy-and-logging",
                 "api-key",
             ),
-            protocol: ProviderProtocol::OpenAiCompatible,
+            protocol: Protocol::OpenAiCompatible,
             base_url: "https://openrouter.ai/api/v1".to_owned(),
             needs_key: true,
         },
@@ -168,7 +168,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "https://opencode.ai/docs/zen",
                 "gateway",
             ),
-            protocol: ProviderProtocol::OpenAiCompatible,
+            protocol: Protocol::OpenAiCompatible,
             base_url: "https://opencode.ai/inference/openai/v1".to_owned(),
             needs_key: true,
         },
@@ -309,7 +309,7 @@ async fn answers(http: &HttpClient, base_url: &str) -> bool {
 pub struct LocalProvider {
     pub route: Route,
     pub base_url: String,
-    pub protocol: ProviderProtocol,
+    pub protocol: Protocol,
 }
 
 impl LocalProvider {
@@ -342,19 +342,14 @@ impl LocalProvider {
     }
 
     /// Start a streamed completion. The caller consumes the response body as SSE.
+    /// Local routes send no credentials.
     pub async fn chat(
         &self,
         http: &HttpClient,
-        model: &str,
-        messages: &Value,
+        request: &june_llm::Request,
     ) -> Result<HttpResponse, String> {
-        let body = serde_json::json!({
-            "model": model,
-            "messages": messages,
-            "stream": true,
-            "stream_options": { "include_usage": true },
-        });
-        http.post_json(&self.endpoint("/chat/completions"), &body)
+        let wire = june_llm::encode(self.protocol, request);
+        http.post_json(&self.endpoint(wire.path), wire.body, &wire.headers)
             .await
     }
 }
@@ -399,12 +394,16 @@ pub struct HttpClient;
 
 impl HttpClient {
     pub async fn get(&self, url: &str) -> Result<HttpResponse, String> {
-        self.request(Method::GET, url, None).await
+        self.request(Method::GET, url, None, &[]).await
     }
 
-    pub async fn post_json(&self, url: &str, body: &Value) -> Result<HttpResponse, String> {
-        let bytes = serde_json::to_vec(body).map_err(|error| error.to_string())?;
-        self.request(Method::POST, url, Some(Bytes::from(bytes)))
+    pub async fn post_json(
+        &self,
+        url: &str,
+        body: Vec<u8>,
+        headers: &[(&'static str, String)],
+    ) -> Result<HttpResponse, String> {
+        self.request(Method::POST, url, Some(Bytes::from(body)), headers)
             .await
     }
 
@@ -413,6 +412,7 @@ impl HttpClient {
         method: Method,
         url: &str,
         body: Option<Bytes>,
+        headers: &[(&'static str, String)],
     ) -> Result<HttpResponse, String> {
         let uri: Uri = url
             .parse()
@@ -456,6 +456,12 @@ impl HttpClient {
             builder = builder.header(
                 http::header::CONTENT_TYPE,
                 HeaderValue::from_static("application/json"),
+            );
+        }
+        for (name, value) in headers {
+            builder = builder.header(
+                *name,
+                HeaderValue::from_str(value).map_err(|error| error.to_string())?,
             );
         }
         let request = builder

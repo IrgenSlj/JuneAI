@@ -5,8 +5,6 @@
 mod canonical;
 mod ids;
 mod receipts;
-mod reply;
-mod sse;
 mod thread;
 mod turn;
 
@@ -16,8 +14,6 @@ pub use receipts::{
     is_receipt_file, make_receipt, payload_hash, verify_receipts, BrokenAt, Receipt, ReceiptDraft,
     VerifyResult, GENESIS_HASH,
 };
-pub use reply::{CompletedReply, ProviderProtocol, ReplyError, ReplyStream, Usage};
-pub use sse::SseDecoder;
 pub use thread::{
     is_imported, next_turn_id, parse_thread, serialize_thread, slugify, thread_path, Role, Thread,
     ThreadFormatError, Turn,

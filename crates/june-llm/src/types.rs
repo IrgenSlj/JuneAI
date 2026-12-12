@@ -1,0 +1,151 @@
+//! The stream vocabulary every provider is normalized into, and the request.
+
+use serde_json::Value;
+use std::fmt;
+
+/// Wire protocol of a provider route.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Protocol {
+    OpenAiCompatible,
+    Anthropic,
+}
+
+/// Token counts as the provider reported them; absent means not reported.
+///
+/// `input_tokens` includes cached tokens on OpenAI-compatible routes and
+/// excludes them on Anthropic, where cache reads and writes are reported
+/// separately.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Usage {
+    pub input_tokens: Option<u64>,
+    pub output_tokens: Option<u64>,
+    pub cache_read_tokens: Option<u64>,
+    pub cache_write_tokens: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StopReason {
+    Stop,
+    Length,
+    ToolUse,
+    Error,
+    Aborted,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Failure {
+    /// The stream ended before its terminal marker.
+    Incomplete,
+    Provider(String),
+    Malformed(String),
+}
+
+impl fmt::Display for Failure {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Incomplete => formatter.write_str("the provider stream ended before completion"),
+            Self::Provider(message) | Self::Malformed(message) => formatter.write_str(message),
+        }
+    }
+}
+
+impl std::error::Error for Failure {}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Part {
+    Text(String),
+    Thinking {
+        text: String,
+        signature: Option<String>,
+    },
+    /// Opaque redacted reasoning; replayed to Anthropic verbatim.
+    RedactedThinking(String),
+    ToolCall {
+        id: String,
+        name: String,
+        arguments: Value,
+        /// The raw argument text when it was not valid JSON at the end;
+        /// `arguments` then holds the best-effort partial parse or `{}`.
+        malformed: Option<String>,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Message {
+    pub parts: Vec<Part>,
+    pub stop: StopReason,
+    pub usage: Usage,
+    pub failure: Option<Failure>,
+}
+
+impl Message {
+    /// The visible text: all text parts, in order.
+    pub fn text(&self) -> String {
+        self.parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+/// One stream event. `index` is the part's index in the final `Message.parts`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Event {
+    Start,
+    Text {
+        index: usize,
+        delta: String,
+    },
+    Thinking {
+        index: usize,
+        delta: String,
+    },
+    ToolCallStart {
+        index: usize,
+        id: String,
+        name: String,
+    },
+    ToolCallDelta {
+        index: usize,
+        delta: String,
+        /// `parse_partial` of the arguments so far.
+        partial: Option<Value>,
+    },
+    ToolCallEnd {
+        index: usize,
+    },
+    Usage(Usage),
+    /// Always the last event, exactly once.
+    Done(Message),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Input {
+    User(String),
+    Assistant(Vec<Part>),
+    ToolResult {
+        call_id: String,
+        name: String,
+        content: String,
+        is_error: bool,
+    },
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct ToolSpec {
+    pub name: String,
+    pub description: String,
+    pub parameters: Value,
+}
+
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Request {
+    pub model: String,
+    pub system: Option<String>,
+    pub messages: Vec<Input>,
+    pub tools: Vec<ToolSpec>,
+    pub max_tokens: Option<u32>,
+}

@@ -11,18 +11,18 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 | Track | State |
 | --- | --- |
-| Engine | Rust daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0 and R1, 2026-12-07 to 12-08). Architecture accepted 2026-12-12. |
+| Engine | Rust daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0 and R1, 2026-12-07 to 12-08). Architecture accepted 2026-12-12. Provider streams go through `june-llm` (E1a, 2026-12-12). |
 | Desk | Not started. Native Rust, decided 2026-12-12; the Svelte UI and the Tauri shell are retired. |
-| Repo | Rust-only since E0 (2026-12-12): two crates, 73 locked packages (was 473), privacy check on Node built-ins. The last TypeScript and Tauri build is tag `workspace-final`. |
+| Repo | Rust-only since E0 (2026-12-12): three crates, 74 locked packages (473 before E0), privacy check on Node built-ins. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Active slice
 
-**E1** and **U0**, in parallel (tables below). E1a, in review: `june-llm`
-with the stream vocabulary, SSE, partial JSON, OpenAI-compatible and
-Anthropic codecs and the faux provider; the daemon streams through it.
-E1b adds HTTPS (rustls, ring, webpki-roots), the Keychain
-(security-framework), a small catalog and real Anthropic turns. U0 builds
-our own renderer only (founder, 2026-12-12).
+**E1** and **U0**, in parallel (tables below). E1a landed 2026-12-12:
+`june-llm` with the stream vocabulary, SSE, partial JSON, OpenAI-compatible
+and Anthropic codecs and the faux provider, with size caps on events and
+tool arguments; the daemon streams through it. E1b, next: HTTPS (rustls,
+ring, webpki-roots), the Keychain (security-framework), a small catalog and
+real Anthropic turns. U0 builds our own renderer only (founder, 2026-12-12).
 
 ## Tracks
 

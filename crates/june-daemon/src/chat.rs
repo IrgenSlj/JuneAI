@@ -11,8 +11,9 @@ use bytes::Bytes;
 use http_body_util::BodyExt;
 use june_core::{
     build_send_plan, is_thread_id, next_turn_id, parse_thread, serialize_thread, thread_path,
-    IdKind, IdState, ReceiptDraft, ReplyError, ReplyStream, Role, SseDecoder, Thread, Turn, Usage,
+    IdKind, IdState, ReceiptDraft, Role, Thread, Turn,
 };
+use june_llm::{Event, Failure, Input, Message, Part, StopReason, Usage};
 use serde_json::{json, Map, Value};
 use tokio::sync::mpsc;
 
@@ -484,8 +485,8 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
     }
 
     // 5. Stream. Only a settled provider response makes a reply.
-    let messages = serde_json::to_value(&plan.messages).expect("messages serialize");
-    let response = match provider.chat(&chat.http, &model, &messages).await {
+    let request = build_request(&model, &plan.messages);
+    let response = match provider.chat(&chat.http, &request).await {
         Ok(response) => response,
         Err(error) => {
             turn_failure(
@@ -505,9 +506,10 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
         return;
     }
 
-    let mut decoder = SseDecoder::new();
-    let mut reply = ReplyStream::new(provider.protocol);
+    let mut decoder = june_llm::decoder(provider.protocol);
+    let mut events = Vec::new();
     let mut last_usage = Usage::default();
+    let mut finished: Option<Message> = None;
     let mut stream_failure: Option<String> = None;
     let mut body = response.body;
 
@@ -530,44 +532,29 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
         let Some(data) = frame.data_ref() else {
             continue;
         };
-        let events = decoder.push(data);
-        match apply_events(&sender, &mut reply, events, &mut last_usage).await {
-            Applied::Ok => {}
-            Applied::ClientGone => return,
-            Applied::ProviderError => {
-                stream_failure = Some(
-                    reply
-                        .failure()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| "provider error".to_owned()),
-                );
-                break;
-            }
+        decoder.push(data, &mut events);
+        if !apply_events(&sender, &mut events, &mut last_usage, &mut finished).await {
+            return;
         }
-        if reply.is_stopped() {
+        if finished.is_some() {
             break;
         }
     }
-    if stream_failure.is_none() && !reply.is_stopped() {
-        let events = decoder.finish();
-        match apply_events(&sender, &mut reply, events, &mut last_usage).await {
-            Applied::Ok => {}
-            Applied::ClientGone => return,
-            Applied::ProviderError => {
-                stream_failure = Some(
-                    reply
-                        .failure()
-                        .map(str::to_owned)
-                        .unwrap_or_else(|| "provider error".to_owned()),
-                );
-            }
+    if stream_failure.is_none() && finished.is_none() {
+        decoder.finish(&mut events);
+        if !apply_events(&sender, &mut events, &mut last_usage, &mut finished).await {
+            return;
         }
     }
     if stream_failure.is_none() {
-        match reply.finish() {
-            Ok(completed) => {
-                let usage = completed.usage();
-                let assistant_text = completed.text().to_owned();
+        match finished {
+            Some(message)
+                if message.failure.is_none()
+                    && matches!(
+                        message.stop,
+                        StopReason::Stop | StopReason::Length | StopReason::ToolUse
+                    ) =>
+            {
                 save_reply(
                     ReplySave {
                         chat: &chat,
@@ -578,15 +565,18 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
                         provider: &provider,
                         model: &model,
                         receipt_seq,
-                        usage,
-                        text: assistant_text,
+                        usage: message.usage,
+                        text: message.text(),
                     },
                     &sender,
                 )
                 .await;
             }
-            Err(ReplyError::Provider(message)) => stream_failure = Some(message),
-            Err(ReplyError::Incomplete) => {
+            Some(Message {
+                failure: Some(Failure::Provider(message) | Failure::Malformed(message)),
+                ..
+            }) => stream_failure = Some(message),
+            _ => {
                 stream_failure = Some(format!(
                     "the stream from {} ended before completion",
                     provider.route.host
@@ -599,48 +589,63 @@ async fn run_turn(run: TurnRun, sender: mpsc::Sender<Bytes>, guard: BusyGuard) {
     }
 }
 
-enum Applied {
-    Ok,
-    ClientGone,
-    ProviderError,
-}
-
-/// Process decoded events. A provider error is carried by the reply stream so
-/// the turn ends without a saved reply; a closed channel means the client left.
-async fn apply_events(
-    sender: &mpsc::Sender<Bytes>,
-    reply: &mut ReplyStream,
-    events: Vec<String>,
-    last_usage: &mut Usage,
-) -> Applied {
-    for data in events {
-        match reply.push_data(&data) {
-            Ok(Some(chunk)) => {
-                let chunk = chunk.to_owned();
-                if !send_frame(sender, &json!({ "type": "text", "text": chunk })).await {
-                    return Applied::ClientGone;
-                }
+/// The send plan as a model request: tool turns are already filtered out and
+/// system turns move to the request's system field.
+fn build_request(model: &str, messages: &[june_core::ChatMessage]) -> june_llm::Request {
+    let mut system: Vec<&str> = Vec::new();
+    let mut inputs = Vec::new();
+    for message in messages {
+        match message.role {
+            Role::User => inputs.push(Input::User(message.content.clone())),
+            Role::Assistant => {
+                inputs.push(Input::Assistant(vec![Part::Text(message.content.clone())]))
             }
-            Ok(None) => {}
-            Err(ReplyError::Provider(_)) => return Applied::ProviderError,
-            Err(ReplyError::Incomplete) => return Applied::ProviderError,
-        }
-        let usage = reply.usage();
-        if usage != *last_usage {
-            *last_usage = usage;
-            let mut frame = providers::usage_json(usage);
-            if let Value::Object(object) = &mut frame {
-                object.insert("type".to_owned(), json!("usage"));
-            }
-            if !send_frame(sender, &frame).await {
-                return Applied::ClientGone;
-            }
-        }
-        if reply.is_stopped() {
-            break;
+            Role::System => system.push(&message.content),
+            Role::Tool => {}
         }
     }
-    Applied::Ok
+    june_llm::Request {
+        model: model.to_owned(),
+        system: (!system.is_empty()).then(|| system.join("\n\n")),
+        messages: inputs,
+        ..june_llm::Request::default()
+    }
+}
+
+/// Forward decoded events to the client. Returns false when the client left.
+async fn apply_events(
+    sender: &mpsc::Sender<Bytes>,
+    events: &mut Vec<Event>,
+    last_usage: &mut Usage,
+    finished: &mut Option<Message>,
+) -> bool {
+    for event in events.drain(..) {
+        match event {
+            Event::Text { delta, .. } => {
+                let sent = send_frame(sender, &json!({ "type": "text", "text": delta })).await;
+                if !sent {
+                    return false;
+                }
+            }
+            Event::Usage(usage) => {
+                let changed = usage.input_tokens != last_usage.input_tokens
+                    || usage.output_tokens != last_usage.output_tokens;
+                *last_usage = usage;
+                if changed {
+                    let mut frame = providers::usage_json(usage);
+                    if let Value::Object(object) = &mut frame {
+                        object.insert("type".to_owned(), json!("usage"));
+                    }
+                    if !send_frame(sender, &frame).await {
+                        return false;
+                    }
+                }
+            }
+            Event::Done(message) => *finished = Some(message),
+            _ => {}
+        }
+    }
+    true
 }
 
 struct ReplySave<'a> {

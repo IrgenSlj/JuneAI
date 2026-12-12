@@ -6,11 +6,16 @@
 //! event. A final event without a closing blank line is still delivered,
 //! because some providers end the stream that way.
 
+/// A pending line or event larger than this ends the stream; it bounds memory
+/// when a provider never sends a line break.
+pub const MAX_PENDING_BYTES: usize = 8 * 1024 * 1024;
+
 #[derive(Default)]
 pub struct SseDecoder {
     buffer: Vec<u8>,
     data: Vec<String>,
     first_line: bool,
+    overflowed: bool,
 }
 
 impl SseDecoder {
@@ -19,21 +24,54 @@ impl SseDecoder {
             buffer: Vec::new(),
             data: Vec::new(),
             first_line: true,
+            overflowed: false,
         }
+    }
+
+    /// True once a pending line or event passed `MAX_PENDING_BYTES`. The
+    /// decoder then drops all input.
+    pub fn overflowed(&self) -> bool {
+        self.overflowed
     }
 
     /// Feed bytes as they arrive; returns whole events completed by this chunk.
     pub fn push(&mut self, chunk: &[u8]) -> Vec<String> {
+        if self.overflowed {
+            return Vec::new();
+        }
         self.buffer.extend_from_slice(chunk);
         self.feed(false)
     }
 
     /// Finish the stream, delivering a final event even without a blank line.
     pub fn finish(&mut self) -> Vec<String> {
+        if self.overflowed {
+            return Vec::new();
+        }
         self.feed(true)
     }
 
     fn feed(&mut self, final_chunk: bool) -> Vec<String> {
+        let mut events = self.feed_lines(final_chunk);
+        let pending = self.buffer.len() + self.data.iter().map(String::len).sum::<usize>();
+        if let Some(big) = events
+            .iter()
+            .position(|event| event.len() > MAX_PENDING_BYTES)
+        {
+            events.truncate(big);
+            self.overflowed = true;
+        }
+        if pending > MAX_PENDING_BYTES {
+            self.overflowed = true;
+        }
+        if self.overflowed {
+            self.buffer = Vec::new();
+            self.data = Vec::new();
+        }
+        events
+    }
+
+    fn feed_lines(&mut self, final_chunk: bool) -> Vec<String> {
         let mut lines = Vec::new();
         let mut cursor = 0;
         while cursor < self.buffer.len() {
@@ -105,6 +143,25 @@ mod tests {
         }
         events.extend(decoder.finish());
         events
+    }
+
+    #[test]
+    fn a_line_or_event_past_the_cap_overflows_and_drops_input() {
+        let mut decoder = SseDecoder::new();
+        assert!(decoder.push(b"data: a\n\n") == ["a"]);
+        let big = vec![b'x'; MAX_PENDING_BYTES + 1];
+        assert!(decoder.push(&big).is_empty());
+        assert!(decoder.overflowed());
+        assert!(decoder.push(b"data: b\n\n").is_empty());
+        assert!(decoder.finish().is_empty());
+
+        // Many short lines make one large event.
+        let mut decoder = SseDecoder::new();
+        let line = format!("data: {}\n", "y".repeat(1023));
+        for _ in 0..(MAX_PENDING_BYTES / 1000 + 2) {
+            decoder.push(line.as_bytes());
+        }
+        assert!(decoder.overflowed());
     }
 
     #[test]
