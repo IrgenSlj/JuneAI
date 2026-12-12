@@ -37,6 +37,7 @@ written as counts and shapes, never quoted text.
 | [008](008-pi-teardown.md) | What should June adopt, change or drop from Pi's agent harness? | Done 2026-12-12: adopt loop, transcript, skills, compaction, durability; change trust model and loop shape |
 | [009](009-agent-systems.md) | What do OpenClaw, Claude Code and the Rust agents teach June? | Done 2026-12-12: one shared skeleton; avoid heartbeat burn, public skill registries, open ports; adopted into [docs](../docs/architecture.md) |
 | [010](010-sandbox.md) | Can full-capability June be proven against a fictional life before safety layers? | Design: VM, fakes, recording proxy, scenario cards; first targets in [alignment.md](../docs/alignment.md) |
+| [011](011-desk-renderer.md) | Can our own winit+softbuffer renderer carry the desk? | Spike built 2026-12-12: 2 direct deps, 464 KiB, first frame about 140 ms, idle CPU 0.0%; proposed adopt, pending the founder's look |
 | [012](012-eu-rules.md) | What do EU rules ask of June's logs and voice? | Done 2026-12-12: Art. 50 disclosure now; receipts to metadata, salted commitments, deletable payloads, tombstones; non-medical purpose; paid tier triggers the CRA |
 
 Results measured on the retired TypeScript reference (tag `workspace-final`)

@@ -16,3 +16,6 @@ lab/private/
 
 # Shared agent research (sources, findings). Local by default.
 research/
+
+# Standalone lab spikes keep their own build output.
+lab/*/target/
