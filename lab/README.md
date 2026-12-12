@@ -39,6 +39,7 @@ written as counts and shapes, never quoted text.
 | [010](010-sandbox.md) | Can full-capability June be proven against a fictional life before safety layers? | Design: VM, fakes, recording proxy, scenario cards; first targets in [alignment.md](../docs/alignment.md) |
 | [011](011-desk-renderer.md) | Can our own winit+softbuffer renderer carry the desk? | Spike built 2026-12-12: 2 direct deps, 464 KiB, first frame about 140 ms, idle CPU 0.0%; proposed adopt, pending the founder's look |
 | [012](012-eu-rules.md) | What do EU rules ask of June's logs and voice? | Done 2026-12-12: Art. 50 disclosure now; receipts to metadata, salted commitments, deletable payloads, tombstones; non-medical purpose; paid tier triggers the CRA |
+| [013](013-local-tool-calls.md) | How do the local Ollama models call tools across rounds? | Done 2026-12-12: qwen3 8B 12 of 12; llama3.2 3B types integers as strings, prints fake calls and invents results from empty ones |
 
 Results measured on the retired TypeScript reference (tag `workspace-final`)
 stay valid as compatibility targets; repeat runtime-specific checks on the

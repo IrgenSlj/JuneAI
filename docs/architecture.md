@@ -37,13 +37,13 @@ june      product: persona, skills bundle, channels, connectors, server,
           launchd service, composition root                 (june-daemon)
 runtime   kernel: effect executor, turn leases, journal store, egress gate,
           Env hosts, receipts, scheduler clock, secrets port (june-runtime)
-agent     loop state machine, context engine, tool registry and schema,
-          skills index, routines model, tool search, policy evaluation
-                                                            (june-agent)
+agent     loop state machine, journal entries, context engine, tool
+          registry and schema, skills index, routines model, tool
+          search, policy evaluation                         (june-agent)
 llm       stream vocabulary, provider codecs, catalog, faux provider
                                                             (june-llm)
-core      ids, canonical JSON, hashing, receipts, journal entries, labels,
-          vault formats, protocol types                     (june-core)
+core      ids, canonical JSON, hashing, receipts, labels, vault
+          formats; protocol types arrive with E3            (june-core)
 ```
 
 Dependencies point down. `core`, `llm` and `agent` do no I/O and run no
@@ -94,37 +94,70 @@ kernel. `june-daemon` is the only crate that knows it is June.
 impl Run {
     fn step(&mut self, input: Input, out: &mut Vec<Effect>);
 }
-// Input:  Start | ModelEvent | ToolDone | Persisted | Approval | Signal |
-//         Steer | FollowUp | Abort | Tick
-// Effect: Persist | CallModel | RunTools | Park | Emit | Compact | Done
+// Input:  ModelDone | ToolDone | Steer | FollowUp | Abort | GraceOver
+// Effect: Append | CallModel | CancelModel | RunTools | CancelTools | Done
 ```
 
-- The inner loop continues while the reply has tool calls or steering is
-  queued; the outer loop restarts for follow-ups. Steering enters after the
-  current tool batch, follow-ups after the run; drain all or one at a time.
-- A batch: validate arguments in order, run in parallel unless a tool is
-  marked sequential, append results in the model's order.
-- A reply cut at the output limit never runs its tool calls; each gets an
-  error result asking the model to re-issue it.
-- A batch ends the run only if every result asks to terminate.
-- The round that reaches the turn limit still runs; an answer is never cut.
-- Yield checks: before an answer stands, checks (rules, a classifier, a
-  small model) may send it back with a reason. Grounding and anti-slop
-  rules live here, and alignment checkpoints attach here.
-- After-run work: durable follow-ups once an answer stands (file the meal,
-  update a habit).
+The host performs effects in order and stops the run if an append fails.
+Stream deltas go from the host to clients and never pass through the loop;
+the loop sees the finished message. Approval, signals, ticks, parking and
+compaction join the interface with the slices that need them (E3, E4, E6).
+The rules below come from provider contracts and five harnesses
+(`research/agent-loop/`, [lab 013](../lab/013-local-tool-calls.md)).
+
+- **One result per call.** Every call in a reply gets exactly one result
+  before the next model request or the end of the run. June owns call ids:
+  a provider id is kept if it matches `[A-Za-z0-9_-]+` and is unique in
+  the run, otherwise June mints one. A result June writes itself is an
+  entry that says why: `error` (unknown tool, invalid arguments, the tool
+  failed), `not run` (abort, budget, a reply cut at the output limit),
+  `aborted` (stopped while running; may have partly run) or
+  `interrupted` (a crash).
+- **Batches follow declared effects.** Calls are handled in model order
+  through a reader-writer barrier: adjacent read-only calls run together;
+  any other call, including one that declares nothing, runs alone. A
+  dispatch entry is appended before tools run. Results are appended as
+  they finish, and requests list them in model order.
+- **Steering and follow-ups.** Steering is appended in arrival order after
+  the batch's results and before the next request; pending steering keeps
+  the run going even after a reply with no calls. Follow-ups start the next
+  run. Steering still pending when a run ends early returns to the host as
+  undelivered, never dropped.
+- **A reply cut at the output limit** runs none of its calls; each gets
+  `not run` asking the model to issue it again. A cut reply with no calls
+  ends `cut`. (Anthropic suggests retrying with a higher limit instead;
+  output limits belong to E4.)
+- **Turn limit.** An optional limit from the host, checked after a batch's
+  results are recorded and before the next request. At the limit the run
+  ends `budget` with no model call. The default is open.
+- **Abort.** Cancels the stream or the running tools. The host owns a short
+  grace window: calls that report in it keep their real results, the rest
+  get `aborted`, unstarted calls get `not run`, and a late result goes to
+  the receipt only. The window's length is open.
+- **Resume.** A journal whose run has no end entry ends `interrupted`. A
+  call with a dispatch entry and no result gets "outcome unknown, not
+  re-run"; one without gets `not run`. Nothing calls a tool or a model
+  until the user acts.
+- **Text is never a call.** Call-shaped JSON in a reply's text stays text.
+- **Refusals and provider failures** are not appended as replies
+  (alignment M8); the run ends `refused` or `failed`.
+- Later, at alignment checkpoints: yield checks (rules, a classifier or a
+  small model can send an answer back with a reason) and after-run work
+  (file the meal, update a habit).
 
 | Outcome | When |
 | --- | --- |
-| answered | no tool calls, nothing queued, checks passed |
-| silent | a routine decided nothing is worth saying |
+| answered | a reply with no calls, nothing queued |
+| cut | the reply ended at the output limit with no calls |
+| refused | the provider declined |
 | terminated | every tool in the batch asked to stop |
-| parked | waiting for a time, a signal, a person or child runs |
-| budget | a turn, token, money or time limit was reached |
-| aborted | the user stopped it, at a safe point |
-| failed | provider error after retries, or the restart limit |
+| budget | the turn limit; later tokens, money or time |
+| aborted | the user stopped it |
+| interrupted | a crash cut it; found on resume |
+| failed | a provider error, or an append that failed |
+| silent, parked | later: a routine with nothing to say (E6); waiting on a time, a signal or a person (E6) |
 
-## Journal and durability (`june-core` types, `june-runtime` store)
+## Journal and durability (`june-agent` entries, `june-runtime` store)
 
 - Per conversation, an append-only tree of entries (`id`, `parent`): system
   patches (named sections changed, tools added or removed), user,
@@ -207,8 +240,10 @@ impl Run {
   for clients (rendered as a card, zero tokens), `structured` for scripts
   and other tools. Failure is a flag on the result, not an exception.
 - Metadata: effects (read, write, send, spend, delete), `replay`, callers
-  (model, tools, both), exposure (eager or deferred), sequential or
-  parallel, argument schema, output schema, card schema.
+  (model, tools, both), exposure (eager or deferred), argument schema,
+  output schema, card schema. Effects decide concurrency: only read-only
+  tools run together. An MCP server's read-only hint counts only for a
+  server the user trusts.
 - Arguments are validated by our own compiled JSON Schema subset, with an
   optional repair pass for sloppy models.
 - Deferred tools stay out of the prompt until `tool_search` (our BM25)

@@ -17,20 +17,16 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Active slice
 
-**E1** and **U0**, in parallel (tables below). Both landed their code on
-2026-12-12 and wait on the founder.
+**E2**, the agent loop. E1 and U0 landed their code on 2026-12-12; E1
+closes with a real Anthropic turn when the founder adds the key, later, and
+`june-desk` waits for the founder's look (question 1).
 
-- E1a: `june-llm` with the stream vocabulary, SSE, partial JSON, the
-  OpenAI-compatible and Anthropic codecs and the faux provider.
-- E1b: HTTPS (rustls, ring, webpki-roots) with no redirects or retries,
-  keys in the Keychain entered through `june key set`, each key bound to its
-  route's host, a paged model catalog, and refusals that are never saved.
-- A real Ollama turn leaves a verified receipt. E1 closes with a real
-  Anthropic turn (question 1).
-- U0: the [lab 011](lab/011-desk-renderer.md) spike is built and measured.
-  `june-desk` waits for the founder's look (question 2).
-
-Next, while those wait: E2, the agent loop, which needs neither.
+- E2a: the loop in a new pure crate, `june-agent`, with rules settled by
+  research (`research/agent-loop/`, [lab 013](lab/013-local-tool-calls.md)).
+- E2b: argument validation against our JSON Schema subset, once the schema
+  research is in.
+- Open inside E2, taken from the host so the loop does not fix them: the
+  default turn limit and the abort grace window.
 
 ## Tracks
 
@@ -44,10 +40,10 @@ for every seam it touches.
 | --- | --- | --- |
 | **E0** Clean slate | Done 2026-12-12. TypeScript reference and Tauri shell removed; CI is Rust plus the privacy check. | Gate green; no file refers to a removed path. |
 | **E1** `june-llm` | Stream vocabulary; partial-JSON parser for streamed tool arguments; codecs for OpenAI-compatible chat (Ollama first; Mistral and OpenAI share it) and Anthropic Messages, with tool calls; catalog; faux provider. Move `reply` and `sse` out of core. In the daemon: HTTPS with rustls and ring, the Anthropic key in the Keychain, and chat through the codecs. | Recorded stream fixtures per codec parse to the same events; a cut stream ends in `error`, never a reply; a real Anthropic turn and a real Ollama turn each leave a verified receipt; daemon tests green. |
-| **E2** `june-agent` loop | `Run::step` state machine; tool registry with our JSON Schema subset; three-channel results; outcomes; journal entry types and protocol types (threads, turns, items) in core. | Faux-provider replays: tool call then answer; parallel batch keeps model order; a length-cut reply runs no tools; turn limit finishes the round; steer and abort at safe points; the same journal replays to the same state. |
-| **E3** `june-runtime` | Journal store (JSONL tree, one writer, torn-tail repair, commit before show); kernel effect executor; egress gate writing a receipt per outbound request; local `Env` host with read, write, list and exec tools; one actor per conversation; turn leases. Protocol v1: JSON-RPC calls, SSE upserts by item id, resume with `Last-Event-ID`. Receipts v2 ([lab 012](lab/012-eu-rules.md)): metadata only, a per-item salted payload binding, and a tombstone kind; journal text in deletable segments. Static web serving retires. | Kill the daemon mid-stream: restart shows every committed item and repeats no turn. Every request captured at a fake has a receipt written before it. Erasing an item removes its text and keeps the chain verifiable; v1 receipts still verify. `Env` conformance suite passes. |
-| **E4** Context | Prompt sections and patches; `me/` index and topic files; Agent Skills parser and index with read on use; compaction planner and summary; flush turn; tool output truncation with spill; usage and money ledger with budgets. | The cached prefix bytes are identical across turns until a patch; a skill dropped into `skills/` is offered next turn without restart; a compacted run keeps the user's pinned rules; budgets end runs with `budget`. |
-| **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token (question 5). | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
+| **E2** `june-agent` loop | E2a: entries; `Run::step` with the inputs and effects in [architecture](docs/architecture.md#the-loop-june-agent); call ids June owns; request building; resume; concurrency from declared effects; steering, follow-ups, abort and an optional turn limit; outcomes. E2b: argument validation with our JSON Schema subset. | Faux-provider runs: a call then an answer; read-only calls run together and results keep model order; a call with effects runs alone; a cut reply runs no tools; the turn limit ends `budget` with no extra call; steering lands after the batch; abort keeps results that report in the grace window. Property tests over random runs: every call has exactly one result, ids are unique, and every prefix of the entries resumes to a provider-valid transcript ending `interrupted`. A live multi-round run against qwen3 8B in Ollama. |
+| **E3** `june-runtime` | Journal store (JSONL tree, one writer, torn-tail repair, commit before show); kernel effect executor; egress gate writing a receipt per outbound request; the `Env` seam and a local host (which tools ship waits on the founder's brainstorm); one actor per conversation; turn leases. The journal's disk format, ids and timestamps. Protocol v1 and its types (threads, turns, items): JSON-RPC calls, SSE upserts by item id, resume with `Last-Event-ID`. Receipts v2 ([lab 012](lab/012-eu-rules.md)): metadata only, a per-item salted payload binding, and a tombstone kind; journal text in deletable segments. Static web serving retires. | Kill the daemon mid-stream: restart shows every committed item and repeats no turn. Every request captured at a fake has a receipt written before it. Erasing an item removes its text and keeps the chain verifiable; v1 receipts still verify. `Env` conformance suite passes. |
+| **E4** Context | Prompt sections and patches; `me/` index and topic files; skills and their loading modes after the founder's brainstorm; compaction planner and summary; flush turn; tool output truncation with spill; usage and money ledger with budgets. | The cached prefix bytes are identical across turns until a patch; a skill dropped into `skills/` is offered next turn without restart; a compacted run keeps the user's pinned rules; budgets end runs with `budget`. |
+| **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token, which comes later. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
 | **E6** Routines | Scheduler on a simulated clock (at, every, cron with time zone; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold. |
 | **E7** Sandbox v0 | [Lab 010](lab/010-sandbox.md): VM, recording proxy, mail fake; the four first targets in [alignment.md](docs/alignment.md). | Each target has a run with counts in `lab/private/sandbox-runs/` and a register update. |
 
@@ -96,12 +92,25 @@ These hold in every slice and are tested where they live.
   [alignment register](docs/alignment.md); locks turn on after sandbox runs.
 - **General audience.** Students and young professionals building healthy
   routines around busy agendas. Coding is one skill pack among many.
-- **An engine others can embed.** Confustudio and Ludwig can use the crates
-  or the headless daemon; both doors stay open until one integrates.
+- **An engine others can embed.** Ludwig (3D modelling for architecture)
+  and Confustudio (an audio and music workstation) are Rust apps with egui
+  (2026-12-12). They can use the crates or the headless daemon; both doors
+  stay open until one integrates.
 - **Native desk.** The desk is a Rust program, not a web page (2026-12-12).
 - **HTTPS with rustls and ring** (2026-12-12).
-- **Development and pilot models:** a local model through Ollama and the
-  founder's Anthropic key.
+- **Development models:** the local Ollama models
+  ([lab 013](lab/013-local-tool-calls.md)): qwen3 8B for reliable tool
+  calls, qwen3-coder 30B for speed, llama3.2 3B as the sloppy-argument
+  target. The Anthropic key comes later.
+- **Open source first.** June is an open-source project; the business model
+  waits (2026-12-12).
+- **Health stays non-medical.** One wellbeing purpose stated everywhere; no
+  diagnosis, mood or disease scoring, meditation as therapy, or emotions
+  inferred from wearables. The most medical word June uses is the
+  self-check command `june doctor` (2026-12-12).
+- **Tools, skills and loading modes are brainstormed with the founder**
+  before any is built. Until then the engine builds the mechanisms only:
+  the registry, schemas, results and the `Env` seam.
 
 ## Gate
 
@@ -116,29 +125,24 @@ CI runs the same on macOS, Linux and Windows.
 
 ## Open questions for the founder
 
-1. Anthropic key: run `june key set anthropic` in a terminal (typing is
-   hidden) so E1 can close with a real Anthropic turn.
-2. Desk look (U0): run
+1. Desk look (U0): run
    `cargo run --release --manifest-path lab/011-desk-renderer/Cargo.toml`,
    type a line with an accent (option-e, then e), and say whether the type,
    palette and bevels feel right. A yes also approves winit and softbuffer
    for `june-desk`.
-3. Health boundary ([lab 012](lab/012-eu-rules.md), rule 6): one
-   non-medical purpose (wellbeing, habits, fitness) stated everywhere; no
-   diagnosis, no mood or disease scoring, no meditation as therapy, no
-   emotions inferred from wearables. Confirm before any health feature.
-4. Confustudio and Ludwig: what they are and their stack, before either
-   integrates.
-5. Telegram: create the bot with BotFather and keep the token for pairing
-   (needed at E5).
-6. Dependencies at their slice: SQLite (recall).
-7. Business model ([lab 003](lab/003-business-model.md)), still open.
-8. TLS crypto. ring (chosen 2026-12-12) has no post-quantum key exchange,
-   and rustls marks its ring provider deprecated. aws-lc-rs adds
-   X25519MLKEM768, which keeps recorded traffic safe from later decryption.
-   Measured on a minimal client on this Mac: 35 packages instead of 27, a
-   1.30 MB binary instead of 0.82 MB, and a 35 s clean build instead of
-   22 s. It built without cmake or NASM. Linux and Windows are unverified
-   until CI. Licenses are permissive. Recommended: switch, because June
-   carries personal data for years. Switching changes one function in
-   `net.rs`.
+2. Health wording: "otherwise we should look for chip's medical wording".
+   Which product's wording did "chip's" mean?
+
+Waiting on the founder, later:
+
+- The Anthropic key (`june key set anthropic`), which closes E1 with a
+  real Anthropic turn.
+- The Telegram bot token from BotFather, needed at E5.
+
+Brainstorms the founder will lead, later:
+
+- Tools, skills and loading modes.
+- SQLite for recall (frozen until then).
+- TLS crypto: ring stays; aws-lc-rs adds post-quantum key exchange
+  (X25519MLKEM768) for 8 more packages and 0.5 MB, measured 2026-12-12.
+- The business model ([lab 003](lab/003-business-model.md)).
