@@ -11,7 +11,8 @@ meditation, people and admin, on a native 1980s-90s desk over a Rust engine. See
 ## Status
 
 Early. The Rust daemon serves a vault and streams a local-model chat turn with
-receipts; the agent engine and the desk are being built in parallel.
+receipts; the agent loop exists as a library and is next wired into the
+daemon; the desk is built in parallel.
 [PLAN.md](PLAN.md) is the order of work; design lives in
 [docs/architecture.md](docs/architecture.md), [docs/rust.md](docs/rust.md) and
 [docs/alignment.md](docs/alignment.md). The last TypeScript build is tag
@@ -31,6 +32,8 @@ cargo run -p june-daemon -- serve       # daemon on loopback
 | Path | Purpose |
 | --- | --- |
 | `crates/june-core` | Portable formats, receipts and ids. |
+| `crates/june-llm` | Provider stream codecs and the faux provider. |
+| `crates/june-agent` | The agent loop, tool calls and argument schemas. |
 | `crates/june-daemon` | The `june` daemon: vault, providers, receipts, local server. |
 | `docs/` | Design. |
 | `lab/` | Experiments and evidence. |

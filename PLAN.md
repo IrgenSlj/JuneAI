@@ -11,9 +11,9 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 | Track | State |
 | --- | --- |
-| Engine | Rust daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0 and R1, 2026-12-07 to 12-08). Architecture accepted 2026-12-12. Provider streams go through `june-llm` (E1a, 2026-12-12). HTTPS, keys in the Keychain, model listing and refusals (E1b, 2026-12-12); a real Ollama turn leaves a verified receipt. |
+| Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. |
 | Desk | Not started. Native Rust, decided 2026-12-12; the Svelte UI and the Tauri shell are retired. |
-| Repo | Rust-only since E0 (2026-12-12): three crates, 102 locked packages (74 before E1b, 473 before E0), privacy check on Node built-ins. The last TypeScript and Tauri build is tag `workspace-final`. |
+| Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Active slice
 

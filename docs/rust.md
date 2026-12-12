@@ -137,11 +137,11 @@ zeroize, webpki-roots, tokio-rustls, security-framework,
 security-framework-sys, core-foundation, core-foundation-sys and bitflags.
 The other 10 are ring's dependency for Windows on ARM: windows-sys 0.52,
 windows-targets and its eight per-target crates, of which that target
-builds one.
+builds one. E2 added only the `june-agent` path crate (103).
 
 rustls has marked its ring provider deprecated since 0.23.48 because ring
 lacks post-quantum key exchange. `net.rs` calls it from one helper until the
-founder picks a provider (PLAN.md, open questions).
+founder's crypto brainstorm (PLAN.md).
 
 | Needs founder approval | Why |
 | --- | --- |

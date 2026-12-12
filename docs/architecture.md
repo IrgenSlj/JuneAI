@@ -54,7 +54,7 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | --- | --- |
 | `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
-| `june-agent` | Created in E2 |
+| `june-agent` | Exists: entries, the loop, request building, resume, argument schemas; the daemon does not run it yet |
 | `june-runtime` | Created in E3 from the journal; daemon persistence moves in |
 | `june-daemon` | Exists: server, vault, receipts, chat; becomes the composition root |
 | `june-desk` | Created in U0: the native desk, a protocol client |
