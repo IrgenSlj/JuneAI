@@ -124,6 +124,8 @@ These hold in every slice and are tested where they live.
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
 cargo test --workspace --locked
+cargo deny check
+node --test tools/
 node tools/privacy-check.mjs
 ```
 

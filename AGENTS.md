@@ -9,7 +9,8 @@ architecture, Rust patterns, features and the alignment register. Check
 
 - Follow [docs/rust.md](docs/rust.md). Pure crates (`june-core`, `june-llm`,
   `june-agent`) do no I/O and run no async runtime. Files, network, SQLite,
-  Keychain and processes live in `june-runtime` and `june-daemon`. Only
+  Keychain and processes live in `june-daemon` today and move to
+  `june-runtime` when E3 creates it. Only
   `june-daemon` knows it is June; the engine stays embeddable.
 - Every effect goes through the kernel: processes and files through the `Env`
   port, every outbound request through the egress gate with a receipt.
@@ -45,3 +46,25 @@ architecture, Rust patterns, features and the alignment register. Check
 - Update the plan with what landed, its evidence, the next unfinished slice,
   and any decision that still needs a founder answer. Use short commit
   messages about the engineering change.
+
+## Commands beyond the gate
+
+```sh
+cargo test -p june-agent --test loop        # one integration test file
+cargo test -p june-llm partial              # tests whose names match
+cargo test -p june-daemon --test agent_live -- --ignored   # live loop; Ollama with qwen3:8b, JUNE_LIVE_MODEL overrides
+cargo run -p june-daemon -- serve --memory-secrets          # daemon on loopback, keys in memory only
+```
+
+Never run `--ignored` workspace-wide: a `secrets.rs` test writes to the real
+login Keychain.
+
+## Where the code holds its contracts
+
+- The loop's host contract (effect order, cancel, grace window) is the doc
+  comment in `crates/june-agent/src/lib.rs`; `Run::step` turns inputs into
+  effects, and codecs turn bytes into `june_llm::Event`s.
+- Tests script models with `june_llm::FauxProvider` and recorded SSE streams
+  in `tests/fixtures/llm/`. The other `tests/fixtures/` files pin formats
+  that existing vaults depend on: breaking one breaks user data.
+- Anything hashed goes through `june_core::canonical_json`.
