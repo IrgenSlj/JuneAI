@@ -13,7 +13,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. |
 | Harness | Workshop rounds 1 and 2 done (2026-12-13). A warm prompt prefix answers in 0.24-0.46 s against 13.7-33.9 s cold (qwen3:8b). The local reader needs a JSON schema to be usable (25/26 valid vs 7/26) and still repeats injected values, so code checks bind payees and flag conflicting amounts and dates; one loaded model slot beats two. |
-| Desk | Not built. Look proposed in lab 014 (2026-12-12): retro monitor, sun moods tied to engine states, four algorithmic residents. Renderer open: egui with wgpu (founder's leaning) or lab 011. |
+| Desk | Not built; a parallel session is building the first UI. June presents as a plain machine: a clean full-screen stage and a rail of small instruments and controls, the light among them (`research/screen-division/`). The desk scene is parked as U4 (founder, 2026-12-13). Renderer open: egui with egui-wgpu (founder's leaning) or lab 011. |
 | Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Next session
@@ -59,10 +59,11 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Renderer and language | The renderer: egui with wgpu (as in Confustudio and Ludwig; a large dependency graph that needs approval) or our own winit and softbuffer renderer (lab 011: 464 KiB, own widgets). Then `crates/june-desk` with the desk language from lab 014: a 2.5D room of baked noise layers relit with the real sun, the monitor and its screens, June's sun and its moods, the residents. A spike on the chosen renderer measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or the residents are off, and within the spike's measured budget when they run; the dependency cost is recorded in [rust.md](docs/rust.md). |
+| **U0** Renderer and screen | The renderer: egui with egui-wgpu (as in Confustudio and Ludwig; a large dependency graph that needs approval; the light and the screen styles need custom wgpu passes) or our own winit and softbuffer renderer (lab 011: 464 KiB, own widgets). Then a pure `june-screen` crate (the catalog, the layout solver, the light's expression engine) and `crates/june-desk`. June presents as a plain machine: one clean full-screen stage holds the work, and a thin rail of small cells holds the instruments (the light, a readout, held items) and the display and playful controls. June splits the stage once when a task needs it; dense layouts only on request. Templates per task kind keep the person's adjustments; the instruments emulate display physics (`research/screen-division/`). A spike on the chosen renderer measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; focus is the default layout; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Before E3 lands it runs against recorded event streams. | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U3** Setup | Models and keys, Telegram pairing, routines list and budgets. | A new user reaches a first answer and a paired phone without a terminal. |
+| **U4** Desk scene (parked) | Parked by the founder on 2026-12-13, kept for later: the lab 014 scene around the screen (a room relit by the real sun, the monitor casing, the residents), drawn by `june-desk`. | The founder reopens it; no code before then. |
 
 ## Invariants
 
@@ -133,9 +134,9 @@ own commit. Watch the CI run after every push before calling a slice done.
 
 ## Open questions for the founder
 
-1. Desk look and renderer (U0): pick from the lab 014
-   boards, and choose egui with wgpu (matches the sister apps; approves a
-   large dependency graph) or the lab 011 renderer
+1. Renderer (U0): egui with egui-wgpu (matches the sister apps; the light
+   and screen styles need custom wgpu passes; approves a large dependency
+   graph) or the lab 011 renderer
    (`cargo run --release --manifest-path lab/011-desk-renderer/Cargo.toml`;
    winit and softbuffer, our own widgets).
 2. Health wording: "otherwise we should look for chip's medical wording".
@@ -156,6 +157,18 @@ own commit. Watch the CI run after every push before calling a slice done.
    history, lab 011 built before the egui leaning, and a reviewer's blind
    critique; done when at most three changes land): run it now, fold it
    into the workshop, or postpone it?
+8. Screen division (`research/screen-division/`): are the stage panes and
+   rail cells enough for your tasks, and which playful controls do you
+   want; the rail along the bottom or a side; does June announce a new
+   layout or just make it; the light's colour (a warm black-body range,
+   not HAL's red) and whether it ever grows beyond the rail lamp.
+9. Instruction graph (`research/harness-workshop/r3-instruction-graph.md`):
+   linked Markdown nodes from core to task, model overlays, and tests that
+   prune rules a newer model no longer needs. Adopt it, piloted on screen
+   division? Who writes library nodes?
+10. Mail and models (round 2): may a cloud model ever read mail? May June
+    pull qwen3.5:9b and gemma4:12b (6-8 GB each) and re-pull gemma4:e4b and
+    e2b?
 
 Waiting on the founder, later:
 
