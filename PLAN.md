@@ -24,6 +24,10 @@ since E0, the CI history (Windows red 2026-12-09 to 12-12; the clippy gap in
 the [gate](#gate)), lab 011 built before the founder leaned to egui,
 the `research/` notes, and session stats from `/chart`. Record the
 outcome as edits here and in [AGENTS.md](AGENTS.md).
+Ask the founder first what hurt most, and have a reviewer agent write
+its critique without seeing ours, to limit self-review bias. Done when
+at most three changes have landed (a rule, a check or a tool), each
+tied to its evidence.
 
 Then **E3**: a sharpen pass on its scope, then code. E2 (the agent loop and
 argument validation, `june-agent`) landed 2026-12-12; the daemon does not
