@@ -12,27 +12,25 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Track | State |
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. |
+| Harness | Workshop round 1 done (2026-12-13): four research tracks and a local probe. On qwen3:8b here, a warm prompt prefix answers in 0.24-0.46 s against 13.7-33.9 s cold. |
 | Desk | Not built. Look proposed in lab 014 (2026-12-12): retro monitor, sun moods tied to engine states, four algorithmic residents. Renderer open: egui with wgpu (founder's leaning) or lab 011. |
 | Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Next session
 
-Start fresh with a **retrospective and a critique** before any code, so the
-engineering improves: what went well, what was slow or reworked, which
-rules helped or got in the way, and what changes for E3. Inputs: the git log
-since E0, the CI history (Windows red 2026-12-09 to 12-12; the clippy gap,
-closed by the toolchain pin on 2026-12-13), lab 011 built before the founder
-leaned to egui, the `research/` notes, and session stats from `/chart`.
-Record the outcome as edits here and in [AGENTS.md](AGENTS.md).
-Ask the founder first what hurt most, and have a reviewer agent write
-its critique without seeing ours, to limit self-review bias. Done when
-at most three changes have landed (a rule, a check or a tool), each
-tied to its evidence.
+Founder direction (2026-12-13): engineer June's own harness for a person's
+complex, repeated life and work tasks, not for coding, as a workshop
+(think, analyse, question, propose, test). Inference integration is
+secondary. Round 1 is in `research/harness-workshop/` (conclusion at the
+top): task-shaped state, procedures verified then compiled, a quarantined
+reader with trusted recipients, a stable prompt prefix, and rare, rule-based
+approvals. Round 2 needs the founder's answers to questions 4-7, then runs
+the cheap local tests listed there.
 
-Then **E3**: a sharpen pass on its scope, then code. E2 (the agent loop and
-argument validation, `june-agent`) landed 2026-12-12; the daemon does not
-run it yet. E1 closes with a real Anthropic turn once the founder adds the
-key. The desk waits for the founder's pick (question 1).
+E3's scope gets its sharpen pass after round 2, because the workshop decides
+what the kernel holds (task state, outbox, procedures). The retrospective
+planned for this session waits on question 7. E1 closes with a real
+Anthropic turn once the founder adds the key. The desk waits for question 1.
 
 ## Tracks
 
@@ -147,6 +145,17 @@ own commit. Watch the CI run after every push before calling a slice done.
    (Codex waits 100 ms). And retries: at most 2 per request, backoff
    0.5-8 s, and a provider's `retry-after` honoured up to 60 s before the
    run fails and asks you (`research/agent-loop/r1-providers.md`).
+4. The first benchmark: five tasks you actually repeat in life and work,
+   each with how often, which apps or data it touches, and what "done"
+   means. Real data stays in `lab/private/`; tests use synthetic copies.
+5. The unit of work: task-first (a task owns its goal, state, deadline and
+   conversations) or chat-first.
+6. Autonomy: once you approve a procedure, may June run it unattended up to
+   the outbox, with you approving only what leaves the Mac?
+7. The retrospective planned for this session (git log since E0, the CI
+   history, lab 011 built before the egui leaning, and a reviewer's blind
+   critique; done when at most three changes land): run it now, fold it
+   into the workshop, or postpone it?
 
 Waiting on the founder, later:
 
