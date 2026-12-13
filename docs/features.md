@@ -154,6 +154,8 @@ All the same size and weight; none is the default.
 | Feature | What it does | Origin | Phase |
 | --- | --- | --- | --- |
 | The desk | An original 1980s-90s desk drawn by a native Rust renderer: day page, cards, drawers, a clock | J | E |
+| Moods without a face | June's sun shows nine moods, each a real engine state; never a feeling without a state, never to push | J | E |
+| A living desk | Light follows the real sun; four residents (flock, slime-mould threads, a culture, a sun clock) fed by on-device signals; they rest, never die, and one switch turns them off | J | E |
 | Cards | Tool results render as index cards from `details`, at zero tokens | P J | E |
 | Type and sound | Bitmap-inspired type, dithered charts, quiet clicks | J | E |
 | One protocol | Threads, turns, items; steer and interrupt; resume after a drop | R | E |

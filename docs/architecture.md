@@ -336,10 +336,14 @@ adapter only if an editor client appears.
 A native Rust client, no web engine. It attaches to the running daemon, or
 starts one as a child the way the retired shell did: a fresh token in the
 environment, the port read from the daemon's first line, and stdin held
-open so the daemon exits with it. It draws its own widgets at pixel scale
-(bitmap-style type, 1-bit and 4-bit palettes, dithering) and redraws only
-on input or protocol events, so an idle desk costs nothing. The renderer is
-chosen by a spike in U0 ([PLAN.md](../PLAN.md)). Cards render from tool
+open so the daemon exits with it. The look is proposed in
+[lab 014](../lab/014-desk-look.md): a 2.5D room whose noise-textured layers
+are baked and relit with the real sun about once a minute, a retro monitor
+whose screen shows what the task needs, June's sun showing moods that map
+to engine states, and small residents. Only those small regions animate,
+and none while hidden or in quiet hours. The renderer, egui with wgpu or
+our own ([lab 011](../lab/011-desk-renderer.md)), is chosen in U0
+([PLAN.md](../PLAN.md)). Cards render from tool
 `details`; the desk never calls a model or touches the vault directly.
 
 ## Embedding June in other apps

@@ -12,24 +12,23 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Track | State |
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. |
-| Desk | Not started. Native Rust, decided 2026-12-12; the Svelte UI and the Tauri shell are retired. |
+| Desk | Not built. Look proposed in [lab 014](lab/014-desk-look.md) (2026-12-12): retro monitor, sun moods tied to engine states, four algorithmic residents. Renderer open: egui with wgpu (founder's leaning) or [lab 011](lab/011-desk-renderer.md). |
 | Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. The last TypeScript and Tauri build is tag `workspace-final`. |
 
-### Active slice
+### Next session
 
-**E2**, the agent loop, landed its code on 2026-12-12 in `june-agent`; the
-daemon does not run it yet. E1 closes with a real Anthropic turn when the
-founder adds the key, later, and `june-desk` waits for the founder's look
-(question 1).
+Start fresh with a **retrospective and a critique** before any code, so the
+engineering improves: what went well, what was slow or reworked, which
+rules helped or got in the way, and what changes for E3. Inputs: the git log
+since E0, the CI history (Windows red 2026-12-09 to 12-12; the clippy gap in
+the [gate](#gate)), lab 011 built before the founder leaned to egui,
+the `research/` notes, and session stats from `/chart`. Record the
+outcome as edits here and in [AGENTS.md](AGENTS.md).
 
-- E2a: the loop, with rules settled by research (`research/agent-loop/`,
-  [lab 013](lab/013-local-tool-calls.md)).
-- E2b: argument validation against our own JSON Schema subset
-  (`research/agent-loop/r2-schema.md`); coercion waits on the local eval.
-- Open inside E2, taken from the host so the loop does not fix them: the
-  default turn limit and the abort grace window (question 3).
-- Next: E3 wires the loop into the daemon through the journal and the
-  kernel. Its scope gets a sharpen pass before any code.
+Then **E3**: a sharpen pass on its scope, then code. E2 (the agent loop and
+argument validation, `june-agent`) landed 2026-12-12; the daemon does not
+run it yet. E1 closes with a real Anthropic turn once the founder adds the
+key. The desk waits for the founder's pick (question 1).
 
 ## Tracks
 
@@ -58,7 +57,7 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Renderer and language | Lab 011 spike: our own pixel renderer (winit and softbuffer, our widgets and bitmap-style type), measured on crates added, binary size, first frame, idle CPU, text input with IME and accents, accessibility and look. Then `crates/june-desk` with the desk language: type, palette, grid, cards, sounds, in an original 1980s-90s spirit. | The founder approves the look on a real screen; idle CPU is zero; the dependency cost is recorded in [rust.md](docs/rust.md). |
+| **U0** Renderer and language | The renderer: egui with wgpu (as in Confustudio and Ludwig; a large dependency graph that needs approval) or our own winit and softbuffer renderer ([lab 011](lab/011-desk-renderer.md): 464 KiB, own widgets). Then `crates/june-desk` with the desk language from [lab 014](lab/014-desk-look.md): a 2.5D room of baked noise layers relit with the real sun, the monitor and its screens, June's sun and its moods, the residents. A spike on the chosen renderer measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or the residents are off, and within the spike's measured budget when they run; the dependency cost is recorded in [rust.md](docs/rust.md). |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Before E3 lands it runs against recorded event streams. | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U3** Setup | Models and keys, Telegram pairing, routines list and budgets. | A new user reaches a first answer and a paired phone without a terminal. |
@@ -124,15 +123,17 @@ cargo test --workspace --locked
 node tools/privacy-check.mjs
 ```
 
-CI runs the same on macOS, Linux and Windows.
+CI runs the same on macOS, Linux and Windows, on current stable Rust. A
+local toolchain behind it misses newer clippy lints, so watch the CI run
+after every push before calling a slice done.
 
 ## Open questions for the founder
 
-1. Desk look (U0): run
-   `cargo run --release --manifest-path lab/011-desk-renderer/Cargo.toml`,
-   type a line with an accent (option-e, then e), and say whether the type,
-   palette and bevels feel right. A yes also approves winit and softbuffer
-   for `june-desk`.
+1. Desk look and renderer (U0): pick from the [lab 014](lab/014-desk-look.md)
+   boards, and choose egui with wgpu (matches the sister apps; approves a
+   large dependency graph) or the lab 011 renderer
+   (`cargo run --release --manifest-path lab/011-desk-renderer/Cargo.toml`;
+   winit and softbuffer, our own widgets).
 2. Health wording: "otherwise we should look for chip's medical wording".
    Which product's wording did "chip's" mean?
 3. Loop defaults: a turn limit in the tens as a runaway backstop (harnesses

@@ -147,7 +147,7 @@ founder's crypto brainstorm (PLAN.md).
 | --- | --- |
 | rusqlite, bundled | FTS5 index; builds SQLite from C |
 | rmcp, or our own JSON-RPC subset | MCP client, decided at the MCP slice |
-| Desk window and pixels: winit and softbuffer | Native desk; prototyped in lab 011 (founder, 2026-12-12); the crate cost is recorded before it enters `june-desk` |
+| Desk renderer: egui with wgpu, or winit and softbuffer | Native desk; egui is the founder's leaning and matches the sister apps; lab 011 measured the second; the crate cost is recorded before either enters `june-desk` |
 
 | Avoided | Instead |
 | --- | --- |

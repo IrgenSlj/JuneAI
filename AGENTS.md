@@ -1,6 +1,6 @@
 # Working on June
 
-Read the [status and active slice in PLAN.md](PLAN.md#status) before editing.
+Read the [status and next step in PLAN.md](PLAN.md#status) before editing.
 `PLAN.md` is the order of work; [docs/](docs/architecture.md) holds the
 architecture, Rust patterns, features and the alignment register. Check
 `git status --short` so you can preserve work from the previous session.
