@@ -5,7 +5,7 @@ alignment, efficiency, performance and customisation
 ([features](docs/features.md)). This file is the order of work. The design
 lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 [Rust patterns](docs/rust.md), [features](docs/features.md) and the
-[alignment register](docs/alignment.md). Evidence lives in the local, untracked `lab/`.
+[alignment register](docs/alignment.md). Evidence lives in `lab/`.
 
 ## Status
 

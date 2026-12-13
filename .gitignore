@@ -8,7 +8,7 @@ out/
 .env.*
 !.env.example
 
-# Private lab material: real exports, conversations, keys. Never committed.
+# Local work.
 lab/
 
 # Local data from the legacy Python June.
