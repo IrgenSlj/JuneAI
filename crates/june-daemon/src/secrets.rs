@@ -199,7 +199,7 @@ impl Default for Keychain {
 #[cfg(target_os = "macos")]
 impl Secrets for Keychain {
     fn get(&self, account: &Account) -> Result<Option<Secret>, SecretsError> {
-        use security_framework::passwords::{generic_password, PasswordOptions};
+        use security_framework::passwords::{PasswordOptions, generic_password};
         let options = PasswordOptions::new_generic_password(self.service, account.as_str());
         match generic_password(options) {
             Ok(bytes) => {

@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::{self, MemorySecrets, Secrets};
-use june_daemon::{key, paths, providers, start, ServerOptions};
+use june_daemon::{ServerOptions, key, paths, providers, start};
 use tokio::io::AsyncReadExt;
 
 const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--memory-secrets]\n       june key set <route> | june key remove <route>\n\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
@@ -225,7 +225,7 @@ async fn run_key(args: &[String], memory_secrets: bool) -> Result<(), String> {
 /// arrives; elsewhere, once Ctrl-C does.
 #[cfg(unix)]
 fn interrupt_listener() -> Result<impl std::future::Future<Output = i32>, String> {
-    use tokio::signal::unix::{signal, SignalKind};
+    use tokio::signal::unix::{SignalKind, signal};
     let make = |kind| signal(kind).map_err(|error| format!("could not watch signals: {error}"));
     let mut interrupt = make(SignalKind::interrupt())?;
     let mut terminate = make(SignalKind::terminate())?;
@@ -257,7 +257,7 @@ fn default_static_dir() -> PathBuf {
 async fn wait_for_signal() {
     #[cfg(unix)]
     {
-        use tokio::signal::unix::{signal, SignalKind};
+        use tokio::signal::unix::{SignalKind, signal};
         if let (Ok(mut interrupt), Ok(mut terminate)) = (
             signal(SignalKind::interrupt()),
             signal(SignalKind::terminate()),

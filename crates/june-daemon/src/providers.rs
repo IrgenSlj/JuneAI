@@ -12,7 +12,7 @@ use june_llm::{ModelInfo, Protocol, Usage};
 use serde::Serialize;
 use serde_json::Value;
 
-use crate::net::{describe, Credential};
+use crate::net::{Credential, describe};
 pub use crate::net::{HttpClient, HttpResponse};
 use crate::secrets::{Account, Secret, Secrets};
 
@@ -94,10 +94,11 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
         needs_key: false,
     };
     if let Some(base_url) = ollama_url
-        && let Some(host) = host_of(base_url) {
-            ollama.route.host = host;
-            ollama.base_url = base_url.to_owned();
-        }
+        && let Some(host) = host_of(base_url)
+    {
+        ollama.route.host = host;
+        ollama.base_url = base_url.to_owned();
+    }
     vec![
         ollama,
         Preset {

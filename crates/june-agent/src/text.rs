@@ -2,7 +2,7 @@
 
 use serde_json::Value;
 
-use crate::schema::{clean, escape_controls, Problem};
+use crate::schema::{Problem, clean, escape_controls};
 
 /// Not run: the reply was cut at the output limit.
 pub const NOT_RUN_CUT: &str =

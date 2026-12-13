@@ -1,6 +1,6 @@
 //! The provider-completion contract, ported from the old reply stream.
 
-use june_llm::{decoder, Event, Failure, Message, Protocol, StopReason};
+use june_llm::{Event, Failure, Message, Protocol, StopReason, decoder};
 use serde_json::Value;
 
 fn sse(data: &Value) -> String {

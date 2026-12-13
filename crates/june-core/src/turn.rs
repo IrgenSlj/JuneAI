@@ -1,7 +1,7 @@
 //! What a send is made of, computed from the thread and the draft itself so
 //! the preview and the real request cannot disagree.
 
-use crate::thread::{is_imported, Role, Thread, Turn};
+use crate::thread::{Role, Thread, Turn, is_imported};
 use serde::Serialize;
 
 /// A chat message in the provider's wire shape.

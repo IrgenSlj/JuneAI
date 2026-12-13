@@ -1,5 +1,5 @@
 use june_agent::schema::Schema;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 
 struct SplitMix64(u64);
 
@@ -190,11 +190,13 @@ fn mutate(rng: &mut SplitMix64, schema: &Value, value: &mut Value, path: &str) -
     }
     if schema.get("type") == Some(&json!("array"))
         && let Value::Array(items) = value
-            && !items.is_empty() && rng.chance(60) {
-                let index = rng.below(items.len() as u64) as usize;
-                let sub = schema["items"].clone();
-                return mutate(rng, &sub, &mut items[index], &format!("{path}/{index}"));
-            }
+        && !items.is_empty()
+        && rng.chance(60)
+    {
+        let index = rng.below(items.len() as u64) as usize;
+        let sub = schema["items"].clone();
+        return mutate(rng, &sub, &mut items[index], &format!("{path}/{index}"));
+    }
     *value = if schema.get("anyOf").is_some() {
         json!([])
     } else {

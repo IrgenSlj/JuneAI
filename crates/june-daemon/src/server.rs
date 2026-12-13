@@ -320,7 +320,7 @@ impl App {
                 return Err(web::HttpError::new(
                     400,
                     "transparency must be quiet, glance or full",
-                ))
+                ));
             }
         };
         config::update_config(&self.config_dir, |config| {
@@ -595,8 +595,10 @@ mod tests {
 
     #[test]
     fn provider_presets_are_available() {
-        assert!(crate::providers::presets(None)
-            .iter()
-            .any(|preset| preset.route.id == "ollama"));
+        assert!(
+            crate::providers::presets(None)
+                .iter()
+                .any(|preset| preset.route.id == "ollama")
+        );
     }
 }

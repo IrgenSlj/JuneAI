@@ -4,7 +4,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use june_core::{make_receipt, Receipt, ReceiptDraft, VerifyResult, GENESIS_HASH};
+use june_core::{GENESIS_HASH, Receipt, ReceiptDraft, VerifyResult, make_receipt};
 use serde_json::Value;
 
 use crate::{clock, vault};
@@ -92,9 +92,10 @@ async fn tail(root: &Path) -> io::Result<(u64, String)> {
             continue;
         };
         if !contents.ends_with(b"\n")
-            && let Some(repaired) = repair_torn_tail(root, &file, &contents).await? {
-                contents = repaired;
-            }
+            && let Some(repaired) = repair_torn_tail(root, &file, &contents).await?
+        {
+            contents = repaired;
+        }
         let Some(last) = last_line(&contents) else {
             continue;
         };

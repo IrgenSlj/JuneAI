@@ -1,7 +1,7 @@
 //! The builder every codec feeds. It owns part indexes, emits the events and
 //! builds the final message, so all providers end in the same shape.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::partial_json::parse_partial;
 use crate::types::{Event, Failure, Message, Part, StopReason, Usage};
@@ -189,12 +189,13 @@ impl Assembler {
             return;
         }
         if let Some(slot) = self.slots.get_mut(index)
-            && !slot.closed {
-                slot.closed = true;
-                if matches!(slot.kind, Kind::Tool { .. }) {
-                    out.push(Event::ToolCallEnd { index });
-                }
+            && !slot.closed
+        {
+            slot.closed = true;
+            if matches!(slot.kind, Kind::Tool { .. }) {
+                out.push(Event::ToolCallEnd { index });
             }
+        }
     }
 
     fn close_all(&mut self, out: &mut Vec<Event>) {

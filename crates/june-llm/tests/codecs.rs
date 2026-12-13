@@ -1,6 +1,6 @@
 //! Fixture-driven codec tests: whole, byte-at-a-time and random chunking.
 
-use june_llm::{decoder, Event, Failure, Message, Part, Protocol, StopReason, Usage};
+use june_llm::{Event, Failure, Message, Part, Protocol, StopReason, Usage, decoder};
 use serde_json::json;
 
 fn fixture(name: &str) -> Vec<u8> {

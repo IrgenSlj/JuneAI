@@ -1,4 +1,4 @@
-use june_core::{parse_thread, ThreadFormatError};
+use june_core::{ThreadFormatError, parse_thread};
 use serde_json::Value;
 
 #[test]

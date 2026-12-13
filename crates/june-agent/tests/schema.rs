@@ -1,5 +1,5 @@
 use june_agent::schema::{Problem, Schema, SchemaError};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 fn compile(schema: Value) -> Schema {
     Schema::compile(&schema).expect("the schema compiles")
@@ -255,9 +255,11 @@ fn objects() {
         "required": ["path", "mode"],
         "additionalProperties": false
     }));
-    assert!(schema
-        .check(&json!({"path": "a", "mode": "text"}))
-        .is_empty());
+    assert!(
+        schema
+            .check(&json!({"path": "a", "mode": "text"}))
+            .is_empty()
+    );
     assert_eq!(
         lines(&schema.check(&json!({"pathh": "a", "mode": "x"}))),
         vec![
@@ -526,9 +528,11 @@ fn compile_errors_name_the_keyword() {
     assert!(rejects(json!([])).message.contains("root"));
     assert!(rejects(json!(true)).message.contains("root"));
     assert!(rejects(json!({"type": ["object"], "additionalProperties": false})).path == "/type");
-    assert!(rejects(json!({"additionalProperties": false}))
-        .message
-        .contains("root"));
+    assert!(
+        rejects(json!({"additionalProperties": false}))
+            .message
+            .contains("root")
+    );
     let e = rejects(json!({"type": "object"}));
     assert_eq!(e.path, "");
     assert_eq!(e.message, "objects must set additionalProperties");

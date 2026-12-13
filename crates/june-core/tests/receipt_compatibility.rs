@@ -1,4 +1,4 @@
-use june_core::{canonical_json, verify_receipts, BrokenAt, VerifyResult};
+use june_core::{BrokenAt, VerifyResult, canonical_json, verify_receipts};
 use serde_json::Value;
 
 const NOVEMBER: &str = include_str!("../../../tests/fixtures/receipts/valid/2026-11.jsonl");

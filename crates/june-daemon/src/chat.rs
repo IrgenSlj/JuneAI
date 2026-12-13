@@ -10,14 +10,14 @@ use std::sync::{Arc, Mutex};
 use bytes::Bytes;
 use http_body_util::BodyExt;
 use june_core::{
-    build_send_plan, is_thread_id, next_turn_id, parse_thread, serialize_thread, thread_path,
-    IdKind, IdState, ReceiptDraft, Role, Thread, Turn,
+    IdKind, IdState, ReceiptDraft, Role, Thread, Turn, build_send_plan, is_thread_id, next_turn_id,
+    parse_thread, serialize_thread, thread_path,
 };
 use june_llm::{Event, Failure, Input, Message, Part, StopReason, Usage};
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
-use crate::net::{describe, HttpClient};
+use crate::net::{HttpClient, describe};
 use crate::providers::{self, Preset, Provider, Route};
 use crate::secrets::{Account, Secrets};
 use crate::{clock, config, receipts, vault, web};
@@ -124,7 +124,7 @@ impl Chat {
                             "{} needs an API key; add one with `june key set {}`",
                             preset.route.name, preset.route.id
                         ),
-                    ))
+                    ));
                 }
                 Err(error) => {
                     return Err(web::HttpError::new(
@@ -133,7 +133,7 @@ impl Chat {
                             "could not read the {} key from {place}: {error}",
                             preset.route.name
                         ),
-                    ))
+                    ));
                 }
             }
         }

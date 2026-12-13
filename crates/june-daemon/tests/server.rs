@@ -1,12 +1,12 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::MemorySecrets;
-use june_daemon::{start, RunningServer, ServerOptions};
+use june_daemon::{RunningServer, ServerOptions, start};
 use serde_json::Value;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
@@ -582,10 +582,12 @@ async fn static_ui_routes_and_traversal() {
     for path in ["/", "/chat", "/settings/models"] {
         let response = get_without_token(fixture.port(), path).await;
         assert_eq!(response.status, 200, "path {path}");
-        assert!(response
-            .headers
-            .get("content-type")
-            .is_some_and(|value| value.contains("text/html")));
+        assert!(
+            response
+                .headers
+                .get("content-type")
+                .is_some_and(|value| value.contains("text/html"))
+        );
         assert!(response.body.contains("<title>June</title>"));
     }
     for path in [
@@ -638,10 +640,12 @@ async fn vault_opens_remembers_and_validates() {
     let file_body = serde_json::json!({ "path": file_path.to_string_lossy() }).to_string();
     let file = post(port, "/api/vault/open", &file_body).await;
     assert_eq!(file.status, 400);
-    assert!(json(&file)["error"]
-        .as_str()
-        .unwrap()
-        .contains("not a folder"));
+    assert!(
+        json(&file)["error"]
+            .as_str()
+            .unwrap()
+            .contains("not a folder")
+    );
 
     let opened = post(port, "/api/vault/open", r#"{"path":"~/June"}"#).await;
     assert_eq!(opened.status, 200);
@@ -794,9 +798,10 @@ async fn turn_streams_and_persists_only_after_saved() {
     assert_eq!(receipts.status, 200);
     let receipts = json(&receipts);
     let arr = receipts.as_array().unwrap();
-    assert!(arr
-        .iter()
-        .any(|r| r["kind"] == "send" && r["seq"] == saved["receipt"]));
+    assert!(
+        arr.iter()
+            .any(|r| r["kind"] == "send" && r["seq"] == saved["receipt"])
+    );
 
     // The label named exactly what the provider actually received, and the
     // assistant turn exists only because the reply reached `saved`.

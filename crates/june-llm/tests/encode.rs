@@ -1,7 +1,7 @@
 //! Golden request bodies for both codecs.
 
-use june_llm::{auth, encode, Auth, Input, Part, Protocol, Request, ToolSpec};
-use serde_json::{json, Value};
+use june_llm::{Auth, Input, Part, Protocol, Request, ToolSpec, auth, encode};
+use serde_json::{Value, json};
 
 fn body(protocol: Protocol, request: &Request) -> Value {
     serde_json::from_slice(&encode(protocol, request).body).expect("body is JSON")

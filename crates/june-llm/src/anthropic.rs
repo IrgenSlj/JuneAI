@@ -4,10 +4,10 @@
 //! temperature, top_p, top_k, document blocks in assistant messages and
 //! citations in user messages, none of which the encoder sends.
 
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 use crate::assembler::Assembler;
-use crate::codec::{ordered_object, Decoder, WireRequest};
+use crate::codec::{Decoder, WireRequest, ordered_object};
 use crate::sse::SseDecoder;
 use crate::types::{Event, Failure, Input, Part, Request, StopReason, Usage};
 

@@ -1,12 +1,12 @@
 mod support;
 
 use june_agent::{
-    resume, text, Config, Effect, Entry, Input, Origin, Outcome, Pending, Reason, ToolEffect,
-    ToolResult,
+    Config, Effect, Entry, Input, Origin, Outcome, Pending, Reason, ToolEffect, ToolResult, resume,
+    text,
 };
 use june_llm::{Failure, Input as Wire, Part, Script, StopReason};
-use serde_json::{json, Value};
-use support::{config, def, ok_tool, Driver, Order, Trigger};
+use serde_json::{Value, json};
+use support::{Driver, Order, Trigger, config, def, ok_tool};
 
 fn call(id: &str, name: &str) -> Part {
     call_with(id, name, json!({}))
@@ -302,11 +302,12 @@ fn abort_without_text_appends_no_assistant() {
     d.hook(Trigger::Model(0), vec![Input::Abort]);
     d.run_all(Input::Prompt("go".into()));
     assert_eq!(outcome(&d), Outcome::Aborted);
-    assert!(!d
-        .run
-        .entries()
-        .iter()
-        .any(|entry| matches!(entry, Entry::Assistant { .. })));
+    assert!(
+        !d.run
+            .entries()
+            .iter()
+            .any(|entry| matches!(entry, Entry::Assistant { .. }))
+    );
 }
 
 #[test]
@@ -332,9 +333,10 @@ fn abort_during_tools_keeps_real_results_and_marks_the_rest() {
     d.hook(Trigger::Tools(0), vec![Input::Abort]);
     d.hook(Trigger::CancelTools, vec![Input::GraceOver]);
     d.run_all(Input::Prompt("go".into()));
-    assert!(d
-        .effects
-        .contains(&Effect::CancelTools(vec!["A".into(), "B".into()])));
+    assert!(
+        d.effects
+            .contains(&Effect::CancelTools(vec!["A".into(), "B".into()]))
+    );
     assert_eq!(outcome(&d), Outcome::Aborted);
     let results: Vec<(String, Option<Reason>, String)> = d
         .run
@@ -454,11 +456,12 @@ fn refusal_and_failure_are_not_appended() {
     );
     d.run_all(Input::Prompt("go".into()));
     assert_eq!(outcome(&d), Outcome::Refused);
-    assert!(!d
-        .run
-        .entries()
-        .iter()
-        .any(|entry| matches!(entry, Entry::Assistant { .. })));
+    assert!(
+        !d.run
+            .entries()
+            .iter()
+            .any(|entry| matches!(entry, Entry::Assistant { .. }))
+    );
 
     let mut d = driver(config(tools()), Vec::new());
     d.run_all(Input::Prompt("go".into()));

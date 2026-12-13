@@ -20,13 +20,13 @@ pub(super) fn root(schema: &Value) -> Result<Node, SchemaError> {
             return fail(
                 "/type",
                 "the root schema must set `type` to exactly \"object\"",
-            )
+            );
         }
         None => {
             return fail(
                 "",
                 "the root schema must be an object with `type` set to \"object\"",
-            )
+            );
         }
     }
     let mut compiler = Compiler { count: 0 };
@@ -163,7 +163,7 @@ impl Compiler {
                             return fail(
                                 &at,
                                 "`$schema` must be the 2020-12 or draft-07 meta-schema",
-                            )
+                            );
                         }
                     }
                 }
@@ -183,7 +183,9 @@ impl Compiler {
                 if !r.properties.iter().any(|(p, _)| p == name) {
                     return fail(
                         &child(path, "required"),
-                        format!("required property \"{name}\" is not in `properties`, so the tool could never be called"),
+                        format!(
+                            "required property \"{name}\" is not in `properties`, so the tool could never be called"
+                        ),
                     );
                 }
             }
@@ -191,16 +193,18 @@ impl Compiler {
         pair(r.min_items, r.max_items, path, "minItems", "maxItems")?;
         pair(r.min_length, r.max_length, path, "minLength", "maxLength")?;
         if let (Some(lo), Some(hi)) = (&r.minimum, &r.maximum)
-            && cmp_numbers(lo, hi) == Ordering::Greater {
-                return fail(path, "`minimum` is greater than `maximum`");
-            }
+            && cmp_numbers(lo, hi) == Ordering::Greater
+        {
+            return fail(path, "`minimum` is greater than `maximum`");
+        }
         if let (Some(lo), Some(hi)) = (&r.exclusive_minimum, &r.exclusive_maximum)
-            && cmp_numbers(lo, hi) == Ordering::Greater {
-                return fail(
-                    path,
-                    "`exclusiveMinimum` is greater than `exclusiveMaximum`",
-                );
-            }
+            && cmp_numbers(lo, hi) == Ordering::Greater
+        {
+            return fail(
+                path,
+                "`exclusiveMinimum` is greater than `exclusiveMaximum`",
+            );
+        }
         Ok(Node::Rules(Box::new(r)))
     }
 

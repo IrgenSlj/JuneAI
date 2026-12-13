@@ -16,8 +16,8 @@ mod sse;
 mod types;
 
 pub use anthropic::DEFAULT_MAX_TOKENS;
-pub use catalog::{list_request, parse_models, ListRequest, ModelInfo, ModelPage};
-pub use codec::{auth, decoder, encode, Auth, Decoder, WireRequest};
+pub use catalog::{ListRequest, ModelInfo, ModelPage, list_request, parse_models};
+pub use codec::{Auth, Decoder, WireRequest, auth, decoder, encode};
 pub use faux::{FauxProvider, Script};
 pub use partial_json::parse_partial;
 pub use sse::SseDecoder;

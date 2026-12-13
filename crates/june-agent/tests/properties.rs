@@ -4,11 +4,11 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use june_agent::{
-    build_request, resume, Config, Effect, Entry, Input, Outcome, ToolEffect, ToolResult,
+    Config, Effect, Entry, Input, Outcome, ToolEffect, ToolResult, build_request, resume,
 };
 use june_llm::{Input as Wire, Part, Request, Script, StopReason, Usage};
 use serde_json::json;
-use support::{def, Driver, ToolFn};
+use support::{Driver, ToolFn, def};
 
 struct SplitMix64(u64);
 

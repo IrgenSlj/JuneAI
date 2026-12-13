@@ -14,7 +14,7 @@ pub mod static_files;
 pub mod vault;
 pub mod web;
 
-pub use server::{start, RunningServer, ServerOptions};
+pub use server::{RunningServer, ServerOptions, start};
 pub use web::HttpError;
 
 pub fn crate_version() -> &'static str {

@@ -4,8 +4,8 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Mutex;
 
-use june_core::{parse_thread, thread_path, Role, Thread, Turn};
-use serde_json::{json, Map, Value};
+use june_core::{Role, Thread, Turn, parse_thread, thread_path};
+use serde_json::{Map, Value, json};
 
 /// The open vault, shared by the HTTP routes and the streaming turn tasks.
 #[derive(Default)]

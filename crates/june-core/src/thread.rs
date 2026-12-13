@@ -169,7 +169,11 @@ fn parse_marker(json: &str, line: usize) -> Result<Turn, ThreadFormatError> {
 
 fn with_body(mut turn: Turn, body: &[&str]) -> Turn {
     let body = match body {
-        ["## User" | "## Assistant" | "## System" | "## Tool", "", rest @ ..] => rest,
+        [
+            "## User" | "## Assistant" | "## System" | "## Tool",
+            "",
+            rest @ ..,
+        ] => rest,
         _ => body,
     };
     let body = body.strip_suffix(&[""]).unwrap_or(body);
