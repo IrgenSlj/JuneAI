@@ -7,14 +7,26 @@ use serde_json::{Map, Value};
 
 static CONFIG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
+/// The config for reading: empty when the file is missing, unreadable or
+/// malformed.
 pub async fn read_config(dir: &Path) -> Map<String, Value> {
+    load_config(dir).await.unwrap_or_default()
+}
+
+/// The config for updating: empty only when the file is missing, so an update
+/// never writes over settings it could not read.
+async fn load_config(dir: &Path) -> std::io::Result<Map<String, Value>> {
     let text = match tokio::fs::read_to_string(dir.join("config.json")).await {
         Ok(text) => text,
-        Err(_) => return Map::new(),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),
+        Err(error) => return Err(error),
     };
     match serde_json::from_str::<Value>(&text) {
-        Ok(Value::Object(map)) => map,
-        _ => Map::new(),
+        Ok(Value::Object(map)) => Ok(map),
+        _ => Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "config.json is not a JSON object; fix or remove it",
+        )),
     }
 }
 
@@ -44,7 +56,7 @@ pub async fn update_config(
     change: impl FnOnce(&mut Map<String, Value>),
 ) -> std::io::Result<Map<String, Value>> {
     let _guard = CONFIG_LOCK.lock().await;
-    let mut config = read_config(dir).await;
+    let mut config = load_config(dir).await?;
     change(&mut config);
     write_config(dir, &config).await?;
     Ok(config)
@@ -149,6 +161,35 @@ mod tests {
         std::fs::write(dir.join("config.json"), "not json").unwrap();
         assert!(read_config(&dir).await.is_empty());
         assert_eq!(read_vault(&dir).await, None);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_update_leaves_a_malformed_config_alone() {
+        let dir = temp_dir();
+        std::fs::create_dir_all(&dir).unwrap();
+        let broken = r#"{"vault":"/Users/ada/June","transparency":"full""#;
+        std::fs::write(dir.join("config.json"), broken).unwrap();
+        assert!(
+            update_vault(&dir, Path::new("/Users/ada/Other"))
+                .await
+                .is_err()
+        );
+        assert!(save_last_choice(&dir, "r", "m").await.is_err());
+        assert_eq!(
+            std::fs::read_to_string(dir.join("config.json")).unwrap(),
+            broken
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_update_creates_a_missing_config() {
+        let dir = temp_dir();
+        save_last_choice(&dir, "r", "m").await.unwrap();
+        let text = std::fs::read_to_string(dir.join("config.json")).unwrap();
+        let value: Value = serde_json::from_str(&text).unwrap();
+        assert_eq!(value["lastChoice"]["route"], "r");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
