@@ -12,7 +12,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Track | State |
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. |
-| Harness | Workshop round 1 done (2026-12-13): four research tracks and a local probe. On qwen3:8b here, a warm prompt prefix answers in 0.24-0.46 s against 13.7-33.9 s cold. |
+| Harness | Workshop rounds 1 and 2 done (2026-12-13). A warm prompt prefix answers in 0.24-0.46 s against 13.7-33.9 s cold (qwen3:8b). The local reader needs a JSON schema to be usable (25/26 valid vs 7/26) and still repeats injected values, so code checks bind payees and flag conflicting amounts and dates; one loaded model slot beats two. |
 | Desk | Not built. Look proposed in lab 014 (2026-12-12): retro monitor, sun moods tied to engine states, four algorithmic residents. Renderer open: egui with wgpu (founder's leaning) or lab 011. |
 | Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI. The last TypeScript and Tauri build is tag `workspace-final`. |
 
@@ -21,16 +21,16 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 Founder direction (2026-12-13): engineer June's own harness for a person's
 complex, repeated life and work tasks, not for coding, as a workshop
 (think, analyse, question, propose, test). Inference integration is
-secondary. Round 1 is in `research/harness-workshop/` (conclusion at the
-top): task-shaped state, procedures verified then compiled, a quarantined
-reader with trusted recipients, a stable prompt prefix, and rare, rule-based
-approvals. Round 2 needs the founder's answers to questions 4-7, then runs
-the cheap local tests listed there.
+secondary. Rounds 1 and 2 are in `research/harness-workshop/` (sharpened
+conclusion at the top).
 
-E3's scope gets its sharpen pass after round 2, because the workshop decides
-what the kernel holds (task state, outbox, procedures). The retrospective
-planned for this session waits on question 7. E1 closes with a real
-Anthropic turn once the founder adds the key. The desk waits for question 1.
+Next: a pure task kernel (task reducer above `Run`, one timer table,
+outbox with two release modes, a step interpreter) tested in a faux world,
+then E3 wires real I/O and splits `june-daemon` with typed JSON config.
+The first faux-world tasks wait on question 4; the default is the morning
+brief and bills. The retrospective waits on question 7. E1 closes with a
+real Anthropic turn once the founder adds the key. The desk waits for
+question 1.
 
 ## Tracks
 
