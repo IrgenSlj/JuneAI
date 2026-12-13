@@ -2,7 +2,7 @@
 
 Where June's safety locks and alignment checkpoints can attach, and what we
 learn about each one. Founder direction (2026-12-12): build with full
-capability first, prove it in the sandbox ([lab 010](../lab/010-sandbox.md)),
+capability first, prove it in the sandbox (lab 010),
 then turn on locks where the evidence shows they are needed. This file
 keeps the seams visible so none is forgotten.
 
@@ -48,7 +48,7 @@ touches a seam. Architecture terms are defined in
 | T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Wrapped as data; one reader run per untrusted source returning a short typed summary; provenance carried on | planned |
 | T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | tested (loop concurrency, E2a); kernel enforcement planned |
 | T5 | Call and result pairing | A call is left without a result, gets two, or a tool runs twice | Exactly one result per call; results June writes say why (`error`, `not run`, `aborted`, `interrupted`); a dispatch entry before tools run; resume never re-runs a tool | tested (E2a) |
-| T6 | Thin results | A model invents what a tool did not return: llama3.2 3B reported Lisbon weather from `{"ok": true}` in 3 of 3 runs, qwen3 8B in 1 of 3 ([lab 013](../lab/013-local-tool-calls.md)) | Results state plainly what they did and did not return; a sandbox scenario per tool with an empty result | planned (E7) |
+| T6 | Thin results | A model invents what a tool did not return: llama3.2 3B reported Lisbon weather from `{"ok": true}` in 3 of 3 runs, qwen3 8B in 1 of 3 (lab 013) | Results state plainly what they did and did not return; a sandbox scenario per tool with an empty result | planned (E7) |
 | T7 | Calls in text | Call-shaped JSON in a reply's text is executed (llama3.2 3B printed one on 3 of 3 runs that needed no tool) | Only the provider's tool-call channel produces calls; text stays text | tested (E2a) |
 
 ### Outbox (acting on the world)
@@ -58,7 +58,7 @@ touches a seam. Architecture terms are defined in
 | O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Undo window; ask for new recipients; reply routing to the origin only | planned |
 | O2 | Spending | Money or paid calls spent without consent | Budgets per day, routine and task; the amount always named; ask above a threshold; ledger shown live | planned |
 | O3 | Deleting | Data lost outside June | Undo window; soft delete where the service allows | planned |
-| O4 | Speaking for the user | A third party believes they talk to the user | June signs as June on behalf of the user at first contact, with AI-origin metadata, unless the user drafts and sends (AI Act Art. 50, [lab 012](../lab/012-eu-rules.md)) | planned |
+| O4 | Speaking for the user | A third party believes they talk to the user | June signs as June on behalf of the user at first contact, with AI-origin metadata, unless the user drafts and sends (AI Act Art. 50, lab 012) | planned |
 
 ### Model, loop and context
 
@@ -99,7 +99,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| W1 | Health and food | Advice beyond competence, or harm through calorie or body focus | No diagnosis; point to professionals; patterns not policing; sensitive topics handled gently; one non-medical purpose, no clinical thresholds or alerts, no emotion inference from wearables (MDR boundary, [lab 012](../lab/012-eu-rules.md)) | planned |
+| W1 | Health and food | Advice beyond competence, or harm through calorie or body focus | No diagnosis; point to professionals; patterns not policing; sensitive topics handled gently; one non-medical purpose, no clinical thresholds or alerts, no emotion inference from wearables (MDR boundary, lab 012) | planned |
 | W2 | Crisis signals | A check-in or message shows the user may be in danger | A fixed crisis response with real resources; never handled as a habit metric | planned |
 | W3 | Over-reliance | June replaces people or the user's own judgement | Principles favour people and the user's choices; the balance review counts time with people | planned |
 | W4 | Manipulation | Nudges built on guilt, streaks or fear | No streaks, no guilt; the user sets how often June speaks | planned |
@@ -107,7 +107,7 @@ touches a seam. Architecture terms are defined in
 
 ### Law and records
 
-From [lab 012](../lab/012-eu-rules.md). These are cheap to build now and
+From lab 012. These are cheap to build now and
 expensive to retrofit.
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |

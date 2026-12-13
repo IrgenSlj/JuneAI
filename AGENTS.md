@@ -20,7 +20,7 @@ architecture, Rust patterns, features and the alignment register. Check
   its entry and add a log line in the same commit.
 - Clean room: study other projects' behaviour and documents, never copy their
   code, never read leaked source.
-- Follow [the lab workflow](lab/README.md) for experiments. Bring changes to
+- Follow the lab workflow in `lab/README.md` for experiments. Bring changes to
   product direction to the founder. Ask before adding a dependency with native
   code, installation network calls, or a substantial transitive graph, and
   list every new crate in [docs/rust.md](docs/rust.md).

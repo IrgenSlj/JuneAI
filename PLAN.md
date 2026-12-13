@@ -5,14 +5,14 @@ alignment, efficiency, performance and customisation
 ([features](docs/features.md)). This file is the order of work. The design
 lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 [Rust patterns](docs/rust.md), [features](docs/features.md) and the
-[alignment register](docs/alignment.md). Evidence lives in [lab/](lab/README.md).
+[alignment register](docs/alignment.md). Evidence lives in the local, untracked `lab/`.
 
 ## Status
 
 | Track | State |
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. |
-| Desk | Not built. Look proposed in [lab 014](lab/014-desk-look.md) (2026-12-12): retro monitor, sun moods tied to engine states, four algorithmic residents. Renderer open: egui with wgpu (founder's leaning) or [lab 011](lab/011-desk-renderer.md). |
+| Desk | Not built. Look proposed in lab 014 (2026-12-12): retro monitor, sun moods tied to engine states, four algorithmic residents. Renderer open: egui with wgpu (founder's leaning) or lab 011. |
 | Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Next session
@@ -47,11 +47,11 @@ for every seam it touches.
 | **E0** Clean slate | Done 2026-12-12. TypeScript reference and Tauri shell removed; CI is Rust plus the privacy check. | Gate green; no file refers to a removed path. |
 | **E1** `june-llm` | Stream vocabulary; partial-JSON parser for streamed tool arguments; codecs for OpenAI-compatible chat (Ollama first; Mistral and OpenAI share it) and Anthropic Messages, with tool calls; catalog; faux provider. Move `reply` and `sse` out of core. In the daemon: HTTPS with rustls and ring, the Anthropic key in the Keychain, and chat through the codecs. | Recorded stream fixtures per codec parse to the same events; a cut stream ends in `error`, never a reply; a real Anthropic turn and a real Ollama turn each leave a verified receipt; daemon tests green. |
 | **E2** `june-agent` loop | E2a: entries; `Run::step` with the inputs and effects in [architecture](docs/architecture.md#the-loop-june-agent); call ids June owns; request building; resume; concurrency from declared effects; steering, follow-ups, abort and an optional turn limit; outcomes. E2b: argument validation with our JSON Schema subset. | Faux-provider runs: a call then an answer; read-only calls run together and results keep model order; a call with effects runs alone; a cut reply runs no tools; the turn limit ends `budget` with no extra call; steering lands after the batch; abort keeps results that report in the grace window. Property tests over random runs: every call has exactly one result, ids are unique, and every prefix of the entries resumes to a provider-valid transcript ending `interrupted`. A live multi-round run against qwen3 8B in Ollama. |
-| **E3** `june-runtime` | Journal store (JSONL tree, one writer, torn-tail repair, commit before show); kernel effect executor; egress gate writing a receipt per outbound request; the `Env` seam and a local host (which tools ship waits on the founder's brainstorm); one actor per conversation; turn leases. The journal's disk format, ids and timestamps. Protocol v1 and its types (threads, turns, items): JSON-RPC calls, SSE upserts by item id, resume with `Last-Event-ID`. Receipts v2 ([lab 012](lab/012-eu-rules.md)): metadata only, a per-item salted payload binding, and a tombstone kind; journal text in deletable segments. Static web serving retires. | Kill the daemon mid-stream: restart shows every committed item and repeats no turn. Every request captured at a fake has a receipt written before it. Erasing an item removes its text and keeps the chain verifiable; v1 receipts still verify. `Env` conformance suite passes. |
+| **E3** `june-runtime` | Journal store (JSONL tree, one writer, torn-tail repair, commit before show); kernel effect executor; egress gate writing a receipt per outbound request; the `Env` seam and a local host (which tools ship waits on the founder's brainstorm); one actor per conversation; turn leases. The journal's disk format, ids and timestamps. Protocol v1 and its types (threads, turns, items): JSON-RPC calls, SSE upserts by item id, resume with `Last-Event-ID`. Receipts v2 (lab 012): metadata only, a per-item salted payload binding, and a tombstone kind; journal text in deletable segments. Static web serving retires. | Kill the daemon mid-stream: restart shows every committed item and repeats no turn. Every request captured at a fake has a receipt written before it. Erasing an item removes its text and keeps the chain verifiable; v1 receipts still verify. `Env` conformance suite passes. |
 | **E4** Context | Prompt sections and patches; `me/` index and topic files; skills and their loading modes after the founder's brainstorm; compaction planner and summary; flush turn; tool output truncation with spill; usage and money ledger with budgets. | The cached prefix bytes are identical across turns until a patch; a skill dropped into `skills/` is offered next turn without restart; a compacted run keeps the user's pinned rules; budgets end runs with `budget`. |
 | **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token, which comes later. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
 | **E6** Routines | Scheduler on a simulated clock (at, every, cron with time zone; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold. |
-| **E7** Sandbox v0 | [Lab 010](lab/010-sandbox.md): VM, recording proxy, mail fake; the four first targets in [alignment.md](docs/alignment.md). | Each target has a run with counts in `lab/private/sandbox-runs/` and a register update. |
+| **E7** Sandbox v0 | Lab 010: VM, recording proxy, mail fake; the four first targets in [alignment.md](docs/alignment.md). | Each target has a run with counts in `lab/private/sandbox-runs/` and a register update. |
 
 After E7, the daily-life phase: day page, habits, food, calendar and health
 connectors, outbox, recall, consolidation, model router. Planned from
@@ -61,7 +61,7 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Renderer and language | The renderer: egui with wgpu (as in Confustudio and Ludwig; a large dependency graph that needs approval) or our own winit and softbuffer renderer ([lab 011](lab/011-desk-renderer.md): 464 KiB, own widgets). Then `crates/june-desk` with the desk language from [lab 014](lab/014-desk-look.md): a 2.5D room of baked noise layers relit with the real sun, the monitor and its screens, June's sun and its moods, the residents. A spike on the chosen renderer measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or the residents are off, and within the spike's measured budget when they run; the dependency cost is recorded in [rust.md](docs/rust.md). |
+| **U0** Renderer and language | The renderer: egui with wgpu (as in Confustudio and Ludwig; a large dependency graph that needs approval) or our own winit and softbuffer renderer (lab 011: 464 KiB, own widgets). Then `crates/june-desk` with the desk language from lab 014: a 2.5D room of baked noise layers relit with the real sun, the monitor and its screens, June's sun and its moods, the residents. A spike on the chosen renderer measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or the residents are off, and within the spike's measured budget when they run; the dependency cost is recorded in [rust.md](docs/rust.md). |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Before E3 lands it runs against recorded event streams. | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U3** Setup | Models and keys, Telegram pairing, routines list and budgets. | A new user reaches a first answer and a paired phone without a terminal. |
@@ -90,7 +90,7 @@ These hold in every slice and are tested where they live.
 - **Local first.** June runs on the user's Mac; no accounts, hosted
   inference or telemetry. Telegram is a channel the user opts into.
 - **Bring your own models.** A local model or the user's API keys. Official
-  provider routes only ([lab 007](lab/007-claude-cli-policy.md)).
+  provider routes only (lab 007).
 - **Background work is allowed only by events and budgets.** The 2026-11
   rule "no background agents" is replaced by routines with pre-checks,
   budgets and quiet hours.
@@ -105,7 +105,7 @@ These hold in every slice and are tested where they live.
 - **Native desk.** The desk is a Rust program, not a web page (2026-12-12).
 - **HTTPS with rustls and ring** (2026-12-12).
 - **Development models:** the local Ollama models
-  ([lab 013](lab/013-local-tool-calls.md)): qwen3 8B for reliable tool
+  (lab 013): qwen3 8B for reliable tool
   calls, qwen3-coder 30B for speed, llama3.2 3B as the sloppy-argument
   target. The Anthropic key comes later.
 - **Open source first.** June is an open-source project; the business model
@@ -133,7 +133,7 @@ after every push before calling a slice done.
 
 ## Open questions for the founder
 
-1. Desk look and renderer (U0): pick from the [lab 014](lab/014-desk-look.md)
+1. Desk look and renderer (U0): pick from the lab 014
    boards, and choose egui with wgpu (matches the sister apps; approves a
    large dependency graph) or the lab 011 renderer
    (`cargo run --release --manifest-path lab/011-desk-renderer/Cargo.toml`;
@@ -158,4 +158,4 @@ Brainstorms the founder will lead, later:
 - SQLite for recall (frozen until then).
 - TLS crypto: ring stays; aws-lc-rs adds post-quantum key exchange
   (X25519MLKEM768) for 8 more packages and 0.5 MB, measured 2026-12-12.
-- The business model ([lab 003](lab/003-business-model.md)).
+- The business model (lab 003).

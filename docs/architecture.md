@@ -1,8 +1,8 @@
 # June architecture
 
-Accepted 2026-12-12. Evidence: [Pi teardown](../lab/008-pi-teardown.md),
-[OpenClaw, Claude Code and Rust agents](../lab/009-agent-systems.md),
-[sandbox](../lab/010-sandbox.md). What June does is in
+Accepted 2026-12-12. Evidence: Pi teardown (lab 008),
+OpenClaw, Claude Code and Rust agents (lab 009),
+sandbox (lab 010). What June does is in
 [features.md](features.md); how the Rust is written is in [rust.md](rust.md);
 where safety locks attach is in [alignment.md](alignment.md); the order of
 work is in [PLAN.md](../PLAN.md).
@@ -104,7 +104,7 @@ Stream deltas go from the host to clients and never pass through the loop;
 the loop sees the finished message. Approval, signals, ticks, parking and
 compaction join the interface with the slices that need them (E3, E4, E6).
 The rules below come from provider contracts and five harnesses
-(`research/agent-loop/`, [lab 013](../lab/013-local-tool-calls.md)).
+(`research/agent-loop/`, lab 013).
 
 - **One result per call.** Every call in a reply gets exactly one result
   before the next model request or the end of the run. June owns call ids:
@@ -337,12 +337,12 @@ A native Rust client, no web engine. It attaches to the running daemon, or
 starts one as a child the way the retired shell did: a fresh token in the
 environment, the port read from the daemon's first line, and stdin held
 open so the daemon exits with it. The look is proposed in
-[lab 014](../lab/014-desk-look.md): a 2.5D room whose noise-textured layers
+lab 014: a 2.5D room whose noise-textured layers
 are baked and relit with the real sun about once a minute, a retro monitor
 whose screen shows what the task needs, June's sun showing moods that map
 to engine states, and small residents. Only those small regions animate,
 and none while hidden or in quiet hours. The renderer, egui with wgpu or
-our own ([lab 011](../lab/011-desk-renderer.md)), is chosen in U0
+our own (lab 011), is chosen in U0
 ([PLAN.md](../PLAN.md)). Cards render from tool
 `details`; the desk never calls a model or touches the vault directly.
 
@@ -389,7 +389,7 @@ folders.
   `tests/fixtures/`, recorded provider streams, fault injection on every
   persistence path, replay tests, a simulated clock for the scheduler.
 - **Sandbox.** A disposable Linux VM with fake services and a recording
-  proxy ([lab 010](../lab/010-sandbox.md)) for full-capability scenarios.
+  proxy (lab 010) for full-capability scenarios.
 - **Release.** One Mac app bundle holding the desk and the daemon, signed
   and notarized when the Apple Developer account exists.
 

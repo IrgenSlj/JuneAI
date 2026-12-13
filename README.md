@@ -36,11 +36,11 @@ cargo run -p june-daemon -- serve       # daemon on loopback
 | `crates/june-agent` | The agent loop, tool calls and argument schemas. |
 | `crates/june-daemon` | The `june` daemon: vault, providers, receipts, local server. |
 | `docs/` | Design. |
-| `lab/` | Experiments and evidence. |
+| `lab/` | Experiments and evidence; local, not tracked. |
 | `tests/fixtures/` | Shared synthetic contracts. |
 | `tools/` | Privacy check and hooks. |
 
-Read [AGENTS.md](AGENTS.md) for repo conventions and [lab/README.md](lab/README.md)
+Read [AGENTS.md](AGENTS.md) for repo conventions and `lab/README.md`
 for experiments. Keep private exports in `lab/private/` and real vaults
 outside the repo. Use GitHub private vulnerability reporting for security
 issues.
