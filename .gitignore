@@ -9,7 +9,7 @@ out/
 !.env.example
 
 # Private lab material: real exports, conversations, keys. Never committed.
-lab/private/
+lab/
 
 # Local data from the legacy Python June.
 .june_memory/
