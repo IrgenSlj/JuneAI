@@ -1,5 +1,7 @@
 //! The June daemon: a loopback HTTP server that owns the vault and serves the UI.
 
+#![forbid(unsafe_code)]
+
 pub mod chat;
 pub mod clock;
 pub mod config;

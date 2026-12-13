@@ -1,0 +1,18 @@
+# Supply-chain checks for `cargo deny check`. The policy is in docs/rust.md.
+
+[advisories]
+yanked = "deny"
+
+[licenses]
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
+exceptions = [
+    # The bundled list of trusted certificates is data under a permissive licence.
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+]
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -9,6 +9,8 @@
 //! `june key set|remove <route>` stores or removes a provider's API key; the
 //! key is read from standard input, never from an argument.
 
+#![forbid(unsafe_code)]
+
 use std::io::{IsTerminal, Read};
 use std::path::PathBuf;
 use std::process::ExitCode;

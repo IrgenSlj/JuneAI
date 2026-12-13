@@ -13,17 +13,17 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. |
 | Desk | Not built. Look proposed in lab 014 (2026-12-12): retro monitor, sun moods tied to engine states, four algorithmic residents. Renderer open: egui with wgpu (founder's leaning) or lab 011. |
-| Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. The last TypeScript and Tauri build is tag `workspace-final`. |
+| Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Next session
 
 Start fresh with a **retrospective and a critique** before any code, so the
 engineering improves: what went well, what was slow or reworked, which
 rules helped or got in the way, and what changes for E3. Inputs: the git log
-since E0, the CI history (Windows red 2026-12-09 to 12-12; the clippy gap in
-the [gate](#gate)), lab 011 built before the founder leaned to egui,
-the `research/` notes, and session stats from `/chart`. Record the
-outcome as edits here and in [AGENTS.md](AGENTS.md).
+since E0, the CI history (Windows red 2026-12-09 to 12-12; the clippy gap,
+closed by the toolchain pin on 2026-12-13), lab 011 built before the founder
+leaned to egui, the `research/` notes, and session stats from `/chart`.
+Record the outcome as edits here and in [AGENTS.md](AGENTS.md).
 Ask the founder first what hurt most, and have a reviewer agent write
 its critique without seeing ours, to limit self-review bias. Done when
 at most three changes have landed (a rule, a check or a tool), each

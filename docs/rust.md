@@ -78,8 +78,9 @@ FTS5 for the vault.
 (ids, durations, sizes, outcomes) to a local ring file. Never message text,
 never keys. `june doctor` reads it.
 
-**13. Safe code.** `#![forbid(unsafe_code)]` in core, llm and agent. FFI
-only through vetted crates (SQLite).
+**13. Safe code.** `#![forbid(unsafe_code)]` in every crate. FFI only through
+vetted crates (SQLite). The workspace lints deny unsafe code; a crate that
+needs it allows it in the smallest scope, with a `// SAFETY:` note per block.
 
 **14. API for embedders.** Public types in core, llm and agent are
 documented and change deliberately. No global state; the host composes.
@@ -118,7 +119,10 @@ real repetition.
 Allowed licenses: MIT, Apache-2.0, BSD, ISC, Zlib, Unicode. No GPL or AGPL in
 shipped code. No install-time network calls. Each new crate is listed here
 with its reason and the number of packages it adds to `Cargo.lock`. The
-pure crates stay at serde-level dependencies.
+pure crates stay at serde-level dependencies. CI runs `cargo deny check`
+(`deny.toml`) for advisories, yanked crates, licenses and sources. One
+exception: webpki-roots, the bundled certificate list, is CDLA-Permissive-2.0,
+a permissive license for data.
 
 | In use | Why |
 | --- | --- |
