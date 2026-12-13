@@ -188,15 +188,13 @@ fn mutate(rng: &mut SplitMix64, schema: &Value, value: &mut Value, path: &str) -
         map.insert("zz_unknown".to_owned(), json!(1));
         return format!("{path}/zz_unknown");
     }
-    if schema.get("type") == Some(&json!("array")) {
-        if let Value::Array(items) = value {
-            if !items.is_empty() && rng.chance(60) {
+    if schema.get("type") == Some(&json!("array"))
+        && let Value::Array(items) = value
+            && !items.is_empty() && rng.chance(60) {
                 let index = rng.below(items.len() as u64) as usize;
                 let sub = schema["items"].clone();
                 return mutate(rng, &sub, &mut items[index], &format!("{path}/{index}"));
             }
-        }
-    }
     *value = if schema.get("anyOf").is_some() {
         json!([])
     } else {

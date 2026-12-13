@@ -190,19 +190,17 @@ impl Compiler {
         }
         pair(r.min_items, r.max_items, path, "minItems", "maxItems")?;
         pair(r.min_length, r.max_length, path, "minLength", "maxLength")?;
-        if let (Some(lo), Some(hi)) = (&r.minimum, &r.maximum) {
-            if cmp_numbers(lo, hi) == Ordering::Greater {
+        if let (Some(lo), Some(hi)) = (&r.minimum, &r.maximum)
+            && cmp_numbers(lo, hi) == Ordering::Greater {
                 return fail(path, "`minimum` is greater than `maximum`");
             }
-        }
-        if let (Some(lo), Some(hi)) = (&r.exclusive_minimum, &r.exclusive_maximum) {
-            if cmp_numbers(lo, hi) == Ordering::Greater {
+        if let (Some(lo), Some(hi)) = (&r.exclusive_minimum, &r.exclusive_maximum)
+            && cmp_numbers(lo, hi) == Ordering::Greater {
                 return fail(
                     path,
                     "`exclusiveMinimum` is greater than `exclusiveMaximum`",
                 );
             }
-        }
         Ok(Node::Rules(Box::new(r)))
     }
 

@@ -91,11 +91,10 @@ async fn tail(root: &Path) -> io::Result<(u64, String)> {
         let Some(mut contents) = vault::read_bytes(root, &file).await? else {
             continue;
         };
-        if !contents.ends_with(b"\n") {
-            if let Some(repaired) = repair_torn_tail(root, &file, &contents).await? {
+        if !contents.ends_with(b"\n")
+            && let Some(repaired) = repair_torn_tail(root, &file, &contents).await? {
                 contents = repaired;
             }
-        }
         let Some(last) = last_line(&contents) else {
             continue;
         };

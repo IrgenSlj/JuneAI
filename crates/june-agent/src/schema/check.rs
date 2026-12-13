@@ -80,8 +80,8 @@ fn check_rules(r: &Rules, value: &Value, path: &str, out: &mut Vec<Problem>, bud
         Value::Number(n) => check_number(r, n, path, out),
         _ => {}
     }
-    if let Some(values) = &r.enumeration {
-        if !values.iter().any(|v| json_eq(v, value)) {
+    if let Some(values) = &r.enumeration
+        && !values.iter().any(|v| json_eq(v, value)) {
             let mut shown: Vec<String> = values.iter().take(MAX_LISTED).map(shown).collect();
             if values.len() > MAX_LISTED {
                 shown.push("...".to_owned());
@@ -93,13 +93,11 @@ fn check_rules(r: &Rules, value: &Value, path: &str, out: &mut Vec<Problem>, bud
             );
             problem(out, path, message);
         }
-    }
-    if let Some(expected) = &r.constant {
-        if !json_eq(expected, value) {
+    if let Some(expected) = &r.constant
+        && !json_eq(expected, value) {
             let message = format!("expected {}, got {}", shown(expected), describe(value));
             problem(out, path, message);
         }
-    }
     for branch in &r.all_of {
         check_node(branch, value, path, out, budget);
     }
@@ -156,24 +154,22 @@ fn check_object(
 
 fn check_array(r: &Rules, items: &[Value], path: &str, out: &mut Vec<Problem>, budget: &mut usize) {
     let len = items.len() as u64;
-    if let Some(min) = r.min_items {
-        if len < min {
+    if let Some(min) = r.min_items
+        && len < min {
             problem(
                 out,
                 path,
                 format!("expected at least {min} items, got {len}"),
             );
         }
-    }
-    if let Some(max) = r.max_items {
-        if len > max {
+    if let Some(max) = r.max_items
+        && len > max {
             problem(
                 out,
                 path,
                 format!("expected at most {max} items, got {len}"),
             );
         }
-    }
     if let Some(node) = &r.items {
         for (index, item) in items.iter().enumerate() {
             check_node(node, item, &format!("{path}/{index}"), out, budget);
@@ -186,47 +182,41 @@ fn check_string(r: &Rules, text: &str, path: &str, out: &mut Vec<Problem>) {
         return;
     }
     let len = text.chars().count() as u64;
-    if let Some(min) = r.min_length {
-        if len < min {
+    if let Some(min) = r.min_length
+        && len < min {
             problem(
                 out,
                 path,
                 format!("expected at least {min} characters, got {len}"),
             );
         }
-    }
-    if let Some(max) = r.max_length {
-        if len > max {
+    if let Some(max) = r.max_length
+        && len > max {
             problem(
                 out,
                 path,
                 format!("expected at most {max} characters, got {len}"),
             );
         }
-    }
 }
 
 fn check_number(r: &Rules, n: &Number, path: &str, out: &mut Vec<Problem>) {
-    if let Some(min) = &r.minimum {
-        if cmp_numbers(n, min) == Ordering::Less {
+    if let Some(min) = &r.minimum
+        && cmp_numbers(n, min) == Ordering::Less {
             problem(out, path, format!("expected at least {min}, got {n}"));
         }
-    }
-    if let Some(min) = &r.exclusive_minimum {
-        if cmp_numbers(n, min) != Ordering::Greater {
+    if let Some(min) = &r.exclusive_minimum
+        && cmp_numbers(n, min) != Ordering::Greater {
             problem(out, path, format!("expected more than {min}, got {n}"));
         }
-    }
-    if let Some(max) = &r.maximum {
-        if cmp_numbers(n, max) == Ordering::Greater {
+    if let Some(max) = &r.maximum
+        && cmp_numbers(n, max) == Ordering::Greater {
             problem(out, path, format!("expected at most {max}, got {n}"));
         }
-    }
-    if let Some(max) = &r.exclusive_maximum {
-        if cmp_numbers(n, max) != Ordering::Less {
+    if let Some(max) = &r.exclusive_maximum
+        && cmp_numbers(n, max) != Ordering::Less {
             problem(out, path, format!("expected less than {max}, got {n}"));
         }
-    }
 }
 
 fn check_union(

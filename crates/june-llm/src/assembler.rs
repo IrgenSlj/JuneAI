@@ -188,14 +188,13 @@ impl Assembler {
         if self.done {
             return;
         }
-        if let Some(slot) = self.slots.get_mut(index) {
-            if !slot.closed {
+        if let Some(slot) = self.slots.get_mut(index)
+            && !slot.closed {
                 slot.closed = true;
                 if matches!(slot.kind, Kind::Tool { .. }) {
                     out.push(Event::ToolCallEnd { index });
                 }
             }
-        }
     }
 
     fn close_all(&mut self, out: &mut Vec<Event>) {

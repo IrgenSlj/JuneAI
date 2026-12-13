@@ -127,9 +127,9 @@ cargo test --workspace --locked
 node tools/privacy-check.mjs
 ```
 
-CI runs the same on macOS, Linux and Windows, on current stable Rust. A
-local toolchain behind it misses newer clippy lints, so watch the CI run
-after every push before calling a slice done.
+CI runs the same on macOS, Linux and Windows, on the toolchain pinned in
+`rust-toolchain.toml`, so local and CI lints match. A toolchain bump is its
+own commit. Watch the CI run after every push before calling a slice done.
 
 ## Open questions for the founder
 

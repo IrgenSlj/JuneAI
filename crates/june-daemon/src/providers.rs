@@ -93,12 +93,11 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
         base_url: "http://localhost:11434/v1".to_owned(),
         needs_key: false,
     };
-    if let Some(base_url) = ollama_url {
-        if let Some(host) = host_of(base_url) {
+    if let Some(base_url) = ollama_url
+        && let Some(host) = host_of(base_url) {
             ollama.route.host = host;
             ollama.base_url = base_url.to_owned();
         }
-    }
     vec![
         ollama,
         Preset {

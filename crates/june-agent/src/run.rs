@@ -457,12 +457,11 @@ impl Run {
     }
 
     fn next_request(&mut self, out: &mut Vec<Effect>) {
-        if let Some(limit) = self.config.turn_limit {
-            if self.model_calls >= limit {
+        if let Some(limit) = self.config.turn_limit
+            && self.model_calls >= limit {
                 self.end(Outcome::Budget, out);
                 return;
             }
-        }
         let queue = std::mem::take(&mut self.queue);
         for pending in queue {
             match pending {
