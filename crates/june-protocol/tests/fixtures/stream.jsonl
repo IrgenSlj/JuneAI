@@ -1,0 +1,14 @@
+{"seq":1,"body":{"type":"cue","cue":{"type":"listening"}}}
+{"seq":2,"body":{"type":"upsert","item":{"id":"i1","thread":"t1","turn":"u1","status":"done","kind":{"type":"user_text","text":"What is on today?"}}}}
+{"seq":3,"body":{"type":"cue","cue":{"type":"thinking"}}}
+{"seq":4,"body":{"type":"upsert","item":{"id":"i2","thread":"t1","turn":"u1","status":"streaming","kind":{"type":"thinking"}}}}
+{"seq":5,"body":{"type":"upsert","item":{"id":"i3","thread":"t1","turn":"u1","status":"done","kind":{"type":"run_spec","prompt_id":"p1","nodes":["core","days"],"eager":["calendar_read"],"deferred":["mail_draft"]}}}}
+{"seq":6,"body":{"type":"upsert","item":{"id":"i4","thread":"t1","turn":"u1","status":"done","kind":{"type":"tool_call","call":"c1","name":"calendar_read","arguments":{"day":"today"}}}}}
+{"seq":7,"body":{"type":"cue","cue":{"type":"working","tools":1}}}
+{"seq":8,"body":{"type":"upsert","item":{"id":"i5","thread":"t1","turn":"u1","status":"done","kind":{"type":"tool_result","call":"c1","text":"2 events","is_error":false,"details":{"events":2}}}}}
+{"seq":9,"body":{"type":"upsert","item":{"id":"i6","thread":"t1","turn":"u1","status":"streaming","kind":{"type":"assistant_text","text":"Two things"}}}}
+{"seq":10,"body":{"type":"append","item":"i6","text":": a review at ten and a call at four."}}
+{"seq":11,"body":{"type":"upsert","item":{"id":"i7","thread":"t1","turn":"u1","status":"done","kind":{"type":"held","outbox":"o1","summary":"Reply to the review invite","release":"approve"}}}}
+{"seq":12,"body":{"type":"cue","cue":{"type":"held","count":1}}}
+{"seq":13,"body":{"type":"upsert","item":{"id":"i6","thread":"t1","turn":"u1","status":"done","kind":{"type":"assistant_text","text":"Two things: a review at ten and a call at four."}}}}
+{"seq":14,"body":{"type":"cue","cue":{"type":"idle"}}}

@@ -1,5 +1,11 @@
 [workspace]
-members = ["crates/june-agent", "crates/june-core", "crates/june-daemon", "crates/june-llm"]
+members = [
+    "crates/june-agent",
+    "crates/june-core",
+    "crates/june-daemon",
+    "crates/june-llm",
+    "crates/june-protocol",
+]
 resolver = "3"
 
 [workspace.package]

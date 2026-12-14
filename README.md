@@ -34,6 +34,7 @@ cargo run -p june-daemon -- serve       # daemon on loopback
 | `crates/june-core` | Portable formats, receipts and ids. |
 | `crates/june-llm` | Provider stream codecs and the faux provider. |
 | `crates/june-agent` | The agent loop, tool calls and argument schemas. |
+| `crates/june-protocol` | The client contract: thread items, events, cues and method names. |
 | `crates/june-daemon` | The `june` daemon: vault, providers, receipts, local server. |
 | `docs/` | Design. |
 | `tests/fixtures/` | Shared synthetic contracts. |

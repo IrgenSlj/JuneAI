@@ -1,0 +1,25 @@
+//! The contract between June's engine and its clients: the desk, the CLI,
+//! headless hosts and other apps.
+//!
+//! A client sees a thread as a list of [`Item`]s. The engine sends
+//! [`Event`]s in `seq` order: a full [`Item`] on every change, streamed text
+//! as appends, and a [`Cue`] for its own state. Clients call [`Method`]s.
+//! Every enum has an `Unknown` arm, so an older client keeps working against
+//! a newer engine. Pure data: serde types, no I/O.
+
+#![forbid(unsafe_code)]
+
+mod cue;
+mod event;
+mod ids;
+mod item;
+mod rpc;
+
+pub use cue::{Cue, WaitingOn};
+pub use event::{Event, EventBody};
+pub use ids::{CallId, ItemId, OutboxId, Seq, TaskId, ThreadId, TurnId};
+pub use item::{Item, ItemKind, ItemStatus, ReleaseMode};
+pub use rpc::Method;
+
+/// Protocol version. A change that an older client cannot read bumps it.
+pub const VERSION: u32 = 1;
