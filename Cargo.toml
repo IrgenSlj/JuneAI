@@ -3,6 +3,7 @@ members = [
     "crates/june-agent",
     "crates/june-core",
     "crates/june-daemon",
+    "crates/june-harness",
     "crates/june-llm",
     "crates/june-protocol",
 ]
