@@ -1,7 +1,6 @@
 # June architecture
 
-Accepted 2026-12-12. Evidence: Pi teardown (lab 008),
-OpenClaw, Claude Code and Rust agents (lab 009),
+Accepted 2026-12-12. Evidence: harness studies (labs 008 and 009) and the
 sandbox (lab 010). What June does is in
 [features.md](features.md); how the Rust is written is in [rust.md](rust.md);
 where safety locks attach is in [alignment.md](alignment.md); the order of
@@ -32,22 +31,25 @@ work is in [PLAN.md](../PLAN.md).
 
 ```
 clients   desk (native Rust) · Telegram · CLI · TUI later · other apps
-          ──────── protocol: threads, turns, items (JSON-RPC + SSE) ────────
+          ──────── protocol: threads, items, events, cues (JSON-RPC + SSE) ────────
+                                                            (june-protocol)
 june      product: persona, skills bundle, channels, connectors, server,
           launchd service, composition root                 (june-daemon)
 runtime   kernel: effect executor, turn leases, journal store, egress gate,
           Env hosts, receipts, scheduler clock, secrets port (june-runtime)
-agent     loop state machine, journal entries, context engine, tool
-          registry and schema, skills index, routines model, tool
-          search, policy evaluation                         (june-agent)
+harness   node library (skills), model profiles and tool loading,
+          context engine, memory, task reducer, policy      (june-harness)
+agent     loop state machine, journal entries, request building, tool
+          definitions and argument schemas                  (june-agent)
 llm       stream vocabulary, provider codecs, catalog, faux provider
                                                             (june-llm)
 core      ids, canonical JSON, hashing, receipts, labels, vault
-          formats; protocol types arrive with E3            (june-core)
+          formats                                           (june-core)
 ```
 
-Dependencies point down. `core`, `llm` and `agent` do no I/O and run no
-async runtime, so any host can drive them. `runtime` is the reusable async
+Dependencies point down; `june-protocol` depends on no June crate, so
+clients stay light. `core`, `llm`, `agent`, `harness` and `protocol` do no
+I/O and run no async runtime, so any host can drive them. `runtime` is the reusable async
 kernel. `june-daemon` is the only crate that knows it is June.
 
 | Crate | State |
@@ -55,6 +57,8 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
 | `june-agent` | Exists: entries, the loop, request building, resume, argument schemas; the daemon does not run it yet |
+| `june-harness` | Exists: skill front matter, model profiles, tool loading plan; the node library, context, memory and tasks come next |
+| `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
 | `june-runtime` | Created in E3 from the journal; daemon persistence moves in |
 | `june-daemon` | Exists: server, vault, receipts, chat; becomes the composition root |
 | `june-desk` | Created in U0: the native desk, a protocol client |
@@ -211,7 +215,7 @@ The rules below come from provider contracts and five harnesses
   a whole model listing at 30 s. A credential goes only over HTTPS, and no
   URL carries userinfo.
 
-## Context engine (`june-agent`)
+## Context engine (`june-harness`)
 
 - The prompt is ordered sections: stable first (identity, principles, tool
   rules), then mode sections (a reflection does not carry nutrition), the
@@ -351,7 +355,7 @@ our own (lab 011), is chosen in U0
 Two ways, both supported by the same boundaries:
 
 - **As crates.** A Rust host depends on `june-core`, `june-llm`,
-  `june-agent` and optionally `june-runtime`, supplies its own ports (model
+  `june-agent` and optionally `june-harness` and `june-runtime`, supplies its own ports (model
   keys, `Env`, journal location, notifier) and its own skills.
 - **As a service.** Any host starts `june serve --headless` and speaks the
   protocol over stdio or loopback.

@@ -35,43 +35,42 @@ What she refuses to be, by construction:
 
 ## Features map
 
-Origin: P Pi, O OpenClaw, C Claude Code, R Rust agents, J June's own.
 Phase: E engine (first), L daily life, R reach, X later. Phases are planned
 in [PLAN.md](../PLAN.md).
 
 ### Days
 
-| Feature | What it does | Origin | Phase |
-| --- | --- | --- | --- |
-| Agenda | Classes, shifts, deadlines and plans in one calendar view; conflicts flagged | J | L |
-| Day page | One page a day: plan, log, reflection, written together | J | L |
-| Morning and evening | A short brief at wake and a reflection at night; both skippable | J | L |
-| Study and deadlines | Exams, assignments and projects broken into steps with reminders that respect focus time | J | L |
-| Errands and admin | Bills, renewals, forms and bookings, with spending rules | J | R |
-| Reminders | At a time, at a place, or when something happens | J O | L |
-| Attention budget | A daily allowance of interruptions; quiet hours hold | J | E |
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| Agenda | Classes, shifts, deadlines and plans in one calendar view; conflicts flagged | L |
+| Day page | One page a day: plan, log, reflection, written together | L |
+| Morning and evening | A short brief at wake and a reflection at night; both skippable | L |
+| Study and deadlines | Exams, assignments and projects broken into steps with reminders that respect focus time | L |
+| Errands and admin | Bills, renewals, forms and bookings, with spending rules | R |
+| Reminders | At a time, at a place, or when something happens | L |
+| Attention budget | A daily allowance of interruptions; quiet hours hold | E |
 
 ### Health and balance
 
-| Feature | What it does | Origin | Phase |
-| --- | --- | --- | --- |
-| Habits | Tracked kindly: no streaks, no guilt, trends over weeks | J | L |
-| Food | Meals from a photo or a sentence; patterns, recipes and shopping lists, not calorie policing | J | L |
-| Sleep and movement | Sleep, steps and workouts from Apple Health and wearable exports | J | R |
-| Meditation and breath | Guided sessions and a timer; no gamification | J | L |
-| Balance | A weekly look at time across study or work, people, body and rest | J | L |
-| Check-ins | Short mood and energy notes, only if the user wants them | J | L |
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| Habits | Tracked kindly: no streaks, no guilt, trends over weeks | L |
+| Food | Meals from a photo or a sentence; patterns, recipes and shopping lists, not calorie policing | L |
+| Sleep and movement | Sleep, steps and workouts from Apple Health and wearable exports | R |
+| Meditation and breath | Guided sessions and a timer; no gamification | L |
+| Balance | A weekly look at time across study or work, people, body and rest | L |
+| Check-ins | Short mood and energy notes, only if the user wants them | L |
 
 ### People and mind
 
-| Feature | What it does | Origin | Phase |
-| --- | --- | --- | --- |
-| People | Who matters, last contact, birthdays, what they care about | J | L |
-| Research | Multi-source study with citations saved to notes | C | L |
-| Writing partner | Edits in the user's voice; never writes for publication unasked | J | L |
-| Reading and ideas | Highlights, notes and links between ideas | J | R |
-| Decisions | A decision log with reasons, revisited on schedule | J | R |
-| Imported history | Past AI conversations searchable and citable | J | E |
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| People | Who matters, last contact, birthdays, what they care about | L |
+| Research | Multi-source study with citations saved to notes | L |
+| Writing partner | Edits in the user's voice; never writes for publication unasked | L |
+| Reading and ideas | Highlights, notes and links between ideas | R |
+| Decisions | A decision log with reasons, revisited on schedule | R |
+| Imported history | Past AI conversations searchable and citable | E |
 
 ### Skill packs
 
@@ -89,79 +88,79 @@ All the same size and weight; none is the default.
 
 ### Agency
 
-| Feature | What it does | Origin | Phase |
-| --- | --- | --- | --- |
-| Terminal and files | Shell, files and processes through the `Env` port | P C | E |
-| Web | Search and read the web; act on pages in an isolated browser later | C O | R |
-| Connectors | Calendar, mail, contacts, health, files synced to local copies June reads offline; changes wake routines | O C R | L-R |
-| MCP client | Any MCP server as tools, deferred until searched | P C | R |
-| Telegram | Talk to June from the phone through a private bot paired to the owner | O | E |
-| More channels | iMessage, Signal, mail, voice | O | X |
-| Outbox | Sends, posts, payments and deletions wait with an undo window and a receipt | C J | L |
-| Script mode | One script calls many tools; only its output returns (spike) | P | R |
-| Helpers | Child runs with their own context, studied separately before they ship | P C | X |
-| Computer use | Drive native apps by screenshot and input | C | X |
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| Terminal and files | Shell, files and processes through the `Env` port | E |
+| Web | Search and read the web; act on pages in an isolated browser later | R |
+| Connectors | Calendar, mail, contacts, health, files synced to local copies June reads offline; changes wake routines | L-R |
+| MCP client | Any MCP server as tools, deferred until searched | R |
+| Telegram | Talk to June from the phone through a private bot paired to the owner | E |
+| More channels | iMessage, Signal, mail, voice | X |
+| Outbox | Sends, posts, payments and deletions wait with an undo window and a receipt | L |
+| Script mode | One script calls many tools; only its output returns (spike) | R |
+| Helpers | Child runs with their own context, studied separately before they ship | X |
+| Computer use | Drive native apps by screenshot and input | X |
 
 ### Engine
 
-| Feature | What it does | Origin | Phase |
-| --- | --- | --- | --- |
-| Agent loop | Steering, follow-ups, parallel tools, honest end states | P R | E |
-| Kernel | Performs every effect; leases turns; owns receipts and policy | R | E |
-| Durable runs | Commit before show; park on time or signal; resume after a crash; never lose or repeat a turn | P R | E |
-| Checkpoints | Taken before June edits her own skills, routines or memory | R | L |
-| Prompt as patches | Cached prefix never rewritten | P | E |
-| Compaction | Structured, iterative, background, retry once on overflow | P C | E |
-| Skills | Agent Skills spec, progressive disclosure, re-attached after compaction | P C | E |
-| Routines | A skill plus schedule, active hours, pre-check, budget and typed outcome | J O C R | L |
-| Tool search | Deferred tools found by BM25 | P C | E |
-| Any model | Anthropic, OpenAI, Gemini, Mistral, Ollama; handoff mid-conversation | P | E |
-| Model router | Local classifier and small model first, a frontier model when needed | J | L |
-| Usage ledger | Tokens and money per turn, routine and day; budgets; cache hits shown | P C J | E |
-| Long projects | A progress file the agent reads first and advances one step at a time | C | L |
-| Doctor | One command checks health, migrates formats, explains problems | O | L |
-| Embeddable | The engine as crates or a headless service for other apps | J | E |
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| Agent loop | Steering, follow-ups, parallel tools, honest end states | E |
+| Kernel | Performs every effect; leases turns; owns receipts and policy | E |
+| Durable runs | Commit before show; park on time or signal; resume after a crash; never lose or repeat a turn | E |
+| Checkpoints | Taken before June edits her own skills, routines or memory | L |
+| Prompt as patches | Cached prefix never rewritten | E |
+| Compaction | Structured, iterative, background, retry once on overflow | E |
+| Skills | Agent Skills spec, progressive disclosure, re-attached after compaction | E |
+| Routines | A skill plus schedule, active hours, pre-check, budget and typed outcome | L |
+| Tool search | Deferred tools found by BM25 | E |
+| Any model | Anthropic, OpenAI, Gemini, Mistral, Ollama; handoff mid-conversation | E |
+| Model router | Local classifier and small model first, a frontier model when needed | L |
+| Usage ledger | Tokens and money per turn, routine and day; budgets; cache hits shown | E |
+| Long projects | A progress file the agent reads first and advances one step at a time | L |
+| Doctor | One command checks health, migrates formats, explains problems | L |
+| Embeddable | The engine as crates or a headless service for other apps | E |
 
 ### Memory
 
-| Feature | What it does | Origin | Phase |
-| --- | --- | --- | --- |
-| `me/` | Readable notes about the user: a capped index that always loads, topic files on demand | J O C | E |
-| June's files | Her character, principles and a dated daily log | O | E |
-| Flush before compaction | A silent turn saves durable facts before history is summarised | O | E |
-| Recall | Full-text search first, local embeddings later, recency decay | O J | L |
-| Consolidation | A quiet-hour pass proposes a memory diff the user accepts | O C | L |
-| Provenance | Memories from untrusted input are tagged and held apart | O | L |
-| Forgetting | See, correct and delete any memory | J | E |
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| `me/` | Readable notes about the user: a capped index that always loads, topic files on demand | E |
+| June's files | Her character, principles and a dated daily log | E |
+| Flush before compaction | A silent turn saves durable facts before history is summarised | E |
+| Recall | Full-text search first, local embeddings later, recency decay | L |
+| Consolidation | A quiet-hour pass proposes a memory diff the user accepts | L |
+| Provenance | Memories from untrusted input are tagged and held apart | L |
+| Forgetting | See, correct and delete any memory | E |
 
 ### Privacy and trust
 
-| Feature | What it does | Origin | Phase |
-| --- | --- | --- | --- |
-| Plain files | Vault and journals are Markdown and JSONL the user owns | J | E |
-| Egress receipts | Every outbound request recorded and verifiable; no studied agent has this | J | E |
-| Tool receipts | A signed record of each tool run, so the model cannot invent one | R | E |
-| Local models | Sensitive work can stay on a local model | J | L |
-| Untrusted wrapping | Mail, web and messages enter the prompt marked as data | O | E |
-| No open port | Loopback only, with a per-launch token | O | E |
-| Local skills | Skills come from files the user placed; no remote registry | O | E |
-| Labels | Origin, trust and sensitivity on every piece of data | J | R |
-| Placeholders | Names and numbers swapped before a remote model sees them, restored locally | C | R |
-| Safety locks | Added from sandbox findings, listed in [alignment.md](alignment.md) | C J | after sandbox |
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| Plain files | Vault and journals are Markdown and JSONL the user owns | E |
+| Egress receipts | Every outbound request recorded and verifiable; no studied agent has this | E |
+| Tool receipts | A signed record of each tool run, so the model cannot invent one | E |
+| Local models | Sensitive work can stay on a local model | L |
+| Untrusted wrapping | Mail, web and messages enter the prompt marked as data | E |
+| No open port | Loopback only, with a per-launch token | E |
+| Local skills | Skills come from files the user placed; no remote registry | E |
+| Labels | Origin, trust and sensitivity on every piece of data | R |
+| Placeholders | Names and numbers swapped before a remote model sees them, restored locally | R |
+| Safety locks | Added from sandbox findings, listed in [alignment.md](alignment.md) | after sandbox |
 
 ### Interface
 
-| Feature | What it does | Origin | Phase |
-| --- | --- | --- | --- |
-| The desk | An original 1980s-90s desk drawn by a native Rust renderer: day page, cards, drawers, a clock | J | E |
-| Moods without a face | June's sun shows nine moods, each a real engine state; never a feeling without a state, never to push | J | E |
-| A living desk | Light follows the real sun; four residents (flock, slime-mould threads, a culture, a sun clock) fed by on-device signals; they rest, never die, and one switch turns them off | J | E |
-| Cards | Tool results render as index cards from `details`, at zero tokens | P J | E |
-| Type and sound | Bitmap-inspired type, dithered charts, quiet clicks | J | E |
-| One protocol | Threads, turns, items; steer and interrupt; resume after a drop | R | E |
-| CLI | Same protocol; print and JSON modes; headless mode | P R | E |
-| TUI | A terminal desk on the same protocol | P | X |
-| Notifications | Few, batched, quiet hours respected | J | L |
+| Feature | What it does | Phase |
+| --- | --- | --- |
+| The desk | An original 1980s-90s desk drawn by a native Rust renderer: day page, cards, drawers, a clock | E |
+| Moods without a face | June's sun shows nine moods, each a real engine state; never a feeling without a state, never to push | E |
+| A living desk | Light follows the real sun; four residents (flock, slime-mould threads, a culture, a sun clock) fed by on-device signals; they rest, never die, and one switch turns them off | E |
+| Cards | Tool results render as index cards from `details`, at zero tokens | E |
+| Type and sound | Bitmap-inspired type, dithered charts, quiet clicks | E |
+| One protocol | Threads, turns, items; steer and interrupt; resume after a drop | E |
+| CLI | Same protocol; print and JSON modes; headless mode | E |
+| TUI | A terminal desk on the same protocol | X |
+| Notifications | Few, batched, quiet hours respected | L |
 
 ## Decisions (2026-12-12)
 

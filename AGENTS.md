@@ -8,7 +8,7 @@ architecture, Rust patterns, features and the alignment register. Check
 ## Engineering boundaries
 
 - Follow [docs/rust.md](docs/rust.md). Pure crates (`june-core`, `june-llm`,
-  `june-agent`) do no I/O and run no async runtime. Files, network, SQLite,
+  `june-agent`, `june-harness`, `june-protocol`) do no I/O and run no async runtime. Files, network, SQLite,
   Keychain and processes live in `june-daemon` today and move to
   `june-runtime` when E3 creates it. Only
   `june-daemon` knows it is June; the engine stays embeddable.

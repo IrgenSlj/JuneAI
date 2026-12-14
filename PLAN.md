@@ -11,26 +11,36 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 | Track | State |
 | --- | --- |
-| Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. |
+| Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
 | Harness | Workshop rounds 1 and 2 done (2026-12-13). A warm prompt prefix answers in 0.24-0.46 s against 13.7-33.9 s cold (qwen3:8b). The local reader needs a JSON schema to be usable (25/26 valid vs 7/26) and still repeats injected values, so code checks bind payees and flag conflicting amounts and dates; one loaded model slot beats two. |
 | Desk | Not built; a parallel session is building the first UI. June presents as a plain machine: a clean full-screen stage and a rail of small instruments and controls, the light among them (`research/screen-division/`). The desk scene is parked as U4 (founder, 2026-12-13). Renderer open: egui with egui-wgpu (founder's leaning) or lab 011. |
-| Repo | Rust-only since E0 (2026-12-12): four crates, 103 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI. The last TypeScript and Tauri build is tag `workspace-final`. |
+| Repo | Rust-only since E0 (2026-12-12): six crates, 105 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Next session
 
-Founder direction (2026-12-13): engineer June's own harness for a person's
-complex, repeated life and work tasks, not for coding, as a workshop
-(think, analyse, question, propose, test). Inference integration is
-secondary. Rounds 1 and 2 are in `research/harness-workshop/` (sharpened
-conclusion at the top).
+Founder decisions (2026-12-14): chat-first, with an optional task on a
+thread; synthetic routines are the first tests; a library node is a
+`SKILL.md` with a `node.json` beside it; the harness, not the loop, owns
+context assembly, skills, tool loading and policy.
 
-Next: a pure task kernel (task reducer above `Run`, one timer table,
-outbox with two release modes, a step interpreter) tested in a faux world,
-then E3 wires real I/O and splits `june-daemon` with typed JSON config.
-The first faux-world tasks wait on question 4; the default is the morning
-brief and bills. The retrospective waits on question 7. E1 closes with a
-real Anthropic turn once the founder adds the key. The desk waits for
-question 1.
+Next, in order, each slice with its tests:
+
+1. Gate: deny duplicate crate versions and record the package count;
+   remove `hyper-util`, `time`, `futures-util` and `uuid` where small own
+   code does the job.
+2. Protocol: JSON-RPC 2.0 messages and line framing for stdio; recorded
+   event streams for the desk; method params and results.
+3. Harness: `node.json` spec, the node library with merge rules and lints,
+   and compiling a node into a run spec with a stable prompt id.
+4. Harness: context assembly with a stable prefix, the task reducer
+   (timers on wall-clock time, outbox with two release modes), memory
+   compaction planning.
+5. E3: `june-runtime` with the journal, the egress gate, the `Env` port and
+   the `Store` port; the daemon serves the protocol and runs a synthetic
+   routine end to end.
+
+E1 closes with a real Anthropic turn once the founder adds the key. The
+desk builds against `june-protocol` and its recorded streams.
 
 ## Tracks
 
@@ -146,11 +156,11 @@ own commit. Watch the CI run after every push before calling a slice done.
    (Codex waits 100 ms). And retries: at most 2 per request, backoff
    0.5-8 s, and a provider's `retry-after` honoured up to 60 s before the
    run fails and asks you (`research/agent-loop/r1-providers.md`).
-4. The first benchmark: five tasks you actually repeat in life and work,
-   each with how often, which apps or data it touches, and what "done"
-   means. Real data stays in `lab/private/`; tests use synthetic copies.
-5. The unit of work: task-first (a task owns its goal, state, deadline and
-   conversations) or chat-first.
+4. The first benchmark: synthetic routines come first (2026-12-14). Later,
+   five tasks you actually repeat in life and work, each with how often,
+   which apps or data it touches, and what "done" means. Real data stays
+   in `lab/private/`; tests use synthetic copies.
+5. Answered 2026-12-14: chat-first, with an optional task on a thread.
 6. Autonomy: once you approve a procedure, may June run it unattended up to
    the outbox, with you approving only what leaves the Mac?
 7. The retrospective planned for this session (git log since E0, the CI
@@ -164,8 +174,8 @@ own commit. Watch the CI run after every push before calling a slice done.
    not HAL's red) and whether it ever grows beyond the rail lamp.
 9. Instruction graph (`research/harness-workshop/r3-instruction-graph.md`):
    linked Markdown nodes from core to task, model overlays, and tests that
-   prune rules a newer model no longer needs. Adopt it, piloted on screen
-   division? Who writes library nodes?
+   prune rules a newer model no longer needs. The format is answered
+   (2026-12-14: `SKILL.md` plus `node.json`). Who writes library nodes?
 10. Mail and models (round 2): may a cloud model ever read mail? May June
     pull qwen3.5:9b and gemma4:12b (6-8 GB each) and re-pull gemma4:e4b and
     e2b?
