@@ -84,6 +84,7 @@ fn sse(events: &[Value]) -> String {
 fn reply_stream(stop: &str) -> String {
     sse(&[
         json!({"type": "message_start", "message": {"usage": {"input_tokens": 3, "output_tokens": 1}}}),
+        json!({"type": "message_delta", "delta": {}, "usage": {"cache_read_input_tokens": 6, "cache_creation_input_tokens": 0}}),
         json!({"type": "ping"}),
         json!({"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}}),
         json!({"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hello "}}),
@@ -479,10 +480,19 @@ async fn a_remote_turn_sends_the_key_and_saves_the_reply_without_the_key() {
         "{body}"
     );
     assert_eq!(frames.last().unwrap()["type"], "done");
+    let usage = frames
+        .iter()
+        .find(|frame| {
+            frame["type"] == "usage" && frame["outputTokens"] == 1 && frame["cacheReadTokens"] == 6
+        })
+        .unwrap();
+    assert_eq!(usage["cacheWriteTokens"], 0);
 
     let turns = rig.thread_turns(&thread).await;
     assert_eq!(turns.len(), 2);
     assert_eq!(turns[1]["text"], "Hello from the faux");
+    assert_eq!(turns[1]["cacheReadTokens"], 6);
+    assert_eq!(turns[1]["cacheWriteTokens"], 0);
 
     let requests = faux.requests();
     assert_eq!(requests.len(), 1);

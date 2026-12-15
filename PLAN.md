@@ -12,7 +12,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Track | State |
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
-| Harness | Workshop rounds 1 and 2 done (2026-12-13). A warm prompt prefix answers in 0.24-0.46 s against 13.7-33.9 s cold (qwen3:8b). The local reader needs a JSON schema to be usable (25/26 valid vs 7/26) and still repeats injected values, so code checks bind payees and flag conflicting amounts and dates; one loaded model slot beats two. |
+| Harness | The pure crate has scoped tool selection, prompt identity, foreground compaction with source references, an MCP wire codec and a bounded tool scripting VM. A synthetic replay joins the last three. The daemon streams and persists provider-reported cache counters. The run-spec compiler, E3 driver and live capability wiring are next. |
 | Desk | Not built; a parallel session is building the first UI. June presents as a plain machine: a clean full-screen stage and a rail of small instruments and controls, the light among them (`research/screen-division/`). The desk scene is parked as U4 (founder, 2026-12-13). Renderer open: egui with egui-wgpu (founder's leaning) or lab 011. |
 | Repo | Rust-only since E0 (2026-12-12): six crates, 105 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI. The last TypeScript and Tauri build is tag `workspace-final`. |
 
@@ -33,28 +33,34 @@ and delegation. Ludwig supplies the self-contained CAD harness and keeps
 its editor and document writer usable with AI off. Use Confustudio's
 existing control dispatcher as the second specialist host in the lab.
 
-The [development spec](docs/harness-development.md) defines crate ownership,
-the prompt compiler and the experiments for the next session. Work in this
-order:
+Tonight’s target is a synthetic June morning brief compiled and replayed
+through the existing agent loop and an in-memory E3 driver. Use the
+[implementation sequence](docs/harness-development.md#first-development-session)
+and the fixture outcomes already specified there.
 
-1. Agree on three synthetic fixture outcomes. Compile one June mode and
-   one specialist skill into a run spec with a stable prompt ID. Add
-   compiler vectors for deterministic order, conflicts and grants.
-2. Start E3 with a small in-memory effect driver. Replay one June routine
-   and prove a failed append stops dispatch. Adopt Ludwig's newly scoped
-   document port and Confustudio's dry host preview in the driver. Run
-   the three fixtures offline through the shared engine in the lab.
-3. Add a task checkpoint and a bounded stale-scope recovery case. Follow
-   with the journal, egress gate and the `Env` and `Store` ports. Include
-   model discovery and local readiness probes in the egress conformance
-   cases. Exercise a paired live-model variant after the offline checks.
+1. **Compiler.** Parse a minimal versioned node manifest, resolve the explicit
+   selection, use the fixed-tool selector, and emit the existing agent config
+   with a stable prompt ID. Prove deterministic order and rejection of an
+   unavailable required tool.
+2. **Offline driver.** Run the brief with a fake clock and `FauxProvider`.
+   Prove an append failure stops dispatch, a quiet fixture makes zero model
+   calls, and a final answer cannot mark a task complete without its check.
+3. **If the first replay is green.** Pass the drawing and tempo previews
+   through the same driver. Exercise one parked approval, a stale target,
+   and at most one re-inspection. Host-owned checks decide the outcome.
+4. **Capability wiring.** Run the existing
+   `cargo test -p june-harness --test capability_replay --locked` baseline.
+   Adapt it to the common driver with the fake agenda server. Only after
+   the file-backed and egress tests pass, wire foreground compaction and
+   one configured MCP transport. Drive scripts through the same tool
+   dispatcher and compare provider cache counters on matched runs.
 
-JSON-RPC 2.0 framing and method types can proceed alongside the in-process
-fixture for the desk. Memory compaction, timers and outbox modes follow
-the first recoverable task. Dependency cleanup is a separate slice. The
-gate currently warns on duplicate versions. Audit the remaining
-per-target graph before denying them and remove utility crates where the
-replacement preserves their behavior.
+The next unfinished E3 slice is the journal and egress migration. Prove one
+crash/reopen path and gate inference, discovery and readiness before using
+the new runtime on a real model route. Protocol framing can proceed against
+recorded streams. See [capability wiring](docs/harness-development.md#capability-wiring)
+for the budget, approval, provenance and cache checks. Audit duplicate
+dependencies as a separate slice.
 
 E1 closes with a real Anthropic turn once the founder adds the key. The
 desk builds against `june-protocol` and its recorded streams.
@@ -72,8 +78,8 @@ for every seam it touches.
 | **E0** Clean slate | Done 2026-12-12. TypeScript reference and Tauri shell removed; CI is Rust plus the privacy check. | Gate green; no file refers to a removed path. |
 | **E1** `june-llm` | Stream vocabulary; partial-JSON parser for streamed tool arguments; codecs for OpenAI-compatible chat (Ollama first; Mistral and OpenAI share it) and Anthropic Messages, with tool calls; catalog; faux provider. Move `reply` and `sse` out of core. In the daemon: HTTPS with rustls and ring, the Anthropic key in the Keychain, and chat through the codecs. | Recorded stream fixtures per codec parse to the same events; a cut stream ends in `error`, never a reply; a real Anthropic turn and a real Ollama turn each leave a verified receipt; daemon tests green. |
 | **E2** `june-agent` loop | E2a: entries; `Run::step` with the inputs and effects in [architecture](docs/architecture.md#the-loop-june-agent); call ids June owns; request building; resume; concurrency from declared effects; steering, follow-ups, abort and an optional turn limit; outcomes. E2b: argument validation with our JSON Schema subset. | Faux-provider runs: a call then an answer; read-only calls run together and results keep model order; a call with effects runs alone; a cut reply runs no tools; the turn limit ends `budget` with no extra call; steering lands after the batch; abort keeps results that report in the grace window. Property tests over random runs: every call has exactly one result, ids are unique, and every prefix of the entries resumes to a provider-valid transcript ending `interrupted`. A live multi-round run against qwen3 8B in Ollama. |
-| **E3** `june-runtime` | Journal store (JSONL tree, one writer, torn-tail repair, commit before show); kernel effect executor; egress gate writing a receipt per outbound request; the `Env` seam and a local host (which tools ship waits on the founder's brainstorm); one actor per conversation; turn leases. The journal's disk format, ids and timestamps. Protocol v1 and its types (threads, turns, items): JSON-RPC calls, SSE upserts by item id, resume with `Last-Event-ID`. Receipts v2 (lab 012): metadata only, a per-item salted payload binding, and a tombstone kind; journal text in deletable segments. Static web serving retires. | Kill the daemon mid-stream: restart shows every committed item and repeats no turn. Every request captured at a fake has a receipt written before it. Erasing an item removes its text and keeps the chain verifiable; v1 receipts still verify. `Env` conformance suite passes. |
-| **E4** Context | Prompt sections and patches; `me/` index and topic files; skills and their loading modes after the founder's brainstorm; compaction planner and summary; flush turn; tool output truncation with spill; usage and money ledger with budgets. | The cached prefix bytes are identical across turns until a patch; a skill dropped into `skills/` is offered next turn without restart; a compacted run keeps the user's pinned rules; budgets end runs with `budget`. |
+| **E3** `june-runtime` | Ordered driver and one task checkpoint first. Then JSONL journal with one writer and torn-tail repair, `Env` and journal ports, the receipt-before-send gate, and one active owner per conversation. Protocol v1 projects committed items and resumes by sequence. Receipts v2 keep metadata, a per-item salted payload binding and tombstones. Journal text lives in deletable segments. | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
+| **E4** Context and tools | Wire stable-prefix measurements, model context/output caps, usage and money limits, and provenance-aware foreground compaction. Integrate one named MCP server through the kernel. Run the bounded tool scripting VM through the same dispatcher. | A compacted run keeps pinned rules, approvals and source references. A synthetic agenda server proves scoped discovery, validated dispatch, receipts and refusal. Scripts can organise results under fuel and call limits. Compare total cost, cache use and time per verified result. |
 | **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token, which comes later. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
 | **E6** Routines | Scheduler on a simulated clock (at, every, cron with time zone; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold. |
 | **E7** Sandbox v0 | Lab 010: VM, recording proxy, mail fake; the four first targets in [alignment.md](docs/alignment.md). | Each target has a run with counts in `lab/private/sandbox-runs/` and a register update. |
@@ -141,9 +147,9 @@ These hold in every slice and are tested where they live.
   diagnosis, mood or disease scoring, meditation as therapy, or emotions
   inferred from wearables. The most medical word June uses is the
   self-check command `june doctor` (2026-12-12).
-- **Tools, skills and loading modes are brainstormed with the founder**
-  before any is built. Until then the engine builds the mechanisms only:
-  the registry, schemas, results and the `Env` seam.
+- **Default tools, skill packs and loading modes** are chosen with the
+  founder. The engine can exercise its mechanisms with synthetic tools,
+  explicit skills and a bounded host before picking what ships.
 
 ## Gate
 
@@ -169,11 +175,9 @@ own commit. Watch the CI run after every push before calling a slice done.
    winit and softbuffer, our own widgets).
 2. Health wording: "otherwise we should look for chip's medical wording".
    Which product's wording did "chip's" mean?
-3. Loop defaults: a turn limit in the tens as a runaway backstop (harnesses
-   range from 10 to 1000), and an abort grace window of a few seconds
-   (Codex waits 100 ms). And retries: at most 2 per request, backoff
-   0.5-8 s, and a provider's `retry-after` honoured up to 60 s before the
-   run fails and asks you (`research/agent-loop/r1-providers.md`).
+3. Production loop defaults: choose the turn limit, abort grace, and retry
+   policy after measuring fixture rounds and host cancellation. E3 uses
+   explicit fixture limits and tests that each actual send has a receipt.
 4. The first benchmark: synthetic routines come first (2026-12-14). Later,
    five tasks you actually repeat in life and work, each with how often,
    which apps or data it touches, and what "done" means. Real data stays

@@ -59,9 +59,9 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
 | `june-agent` | Exists: entries, the loop, request building, resume, argument schemas; the daemon does not run it yet |
-| `june-harness` | Exists: skill front matter, model profiles, tool loading plan; the node library, context, memory and tasks come next |
+| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec and tool scripting VM. Manifest compilation and durable task wiring come next. |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
-| `june-runtime` | Created in E3 from the journal; daemon persistence moves in |
+| `june-runtime` | Introduced in E3 with the effect driver. The file-backed journal and daemon egress migrate after offline replay. |
 | `june-daemon` | Exists: server, vault, receipts, chat; becomes the composition root |
 | `june-desk` | Created in U0: the native desk, a protocol client |
 
@@ -89,9 +89,9 @@ kernel. `june-daemon` is the only crate that knows it is June.
   one model, thinking blocks are replayed unchanged and history stays
   append-only: Anthropic accepts a thinking block only in the conversation
   that produced it, so compaction must not rewrite the prefix it replays.
-- Cache affinity: a stable provider session id per conversation; warming
-  only when expected savings exceed the cost; summary calls skip cache
-  writes.
+- Keep the reusable prefix stable across requests. Measure cache reuse
+  for each supported provider before tuning session settings. The daemon
+  reports observed cache reads and writes with the saved turn.
 - A faux provider with scripted replies drives every engine test.
 
 ## The loop (`june-agent`)
@@ -166,28 +166,22 @@ The rules below come from provider contracts and five harnesses
 
 ## Journal and durability (`june-agent` entries, `june-runtime` store)
 
-- Per conversation, an append-only tree of entries (`id`, `parent`): system
-  patches (named sections changed, tools added or removed), user,
-  assistant, tool result, compaction, branch summary, reset with a handoff
-  note, and custom kinds. Replaying system entries yields the current prompt
-  and tool set. Branches live in the same journal.
-- Documents beside the entries, changed in the same commit: agent config
-  (model, thinking, offered tools, instructions, turn limit), live state
-  (streaming reply, running tools, retries), inbox, usage and money, and a
-  small key-value store for scripts.
+- Start with a linear append-only journal per conversation. Record an entry
+  ID and parent ID, the run’s prompt identity and model, and enough state
+  to restore committed items and task checkpoints. A first branch can later
+  point at an earlier entry without changing existing IDs.
 - Commit before show. Partial text and tool output commit about every 100
   ms and reach disk within about 1 s; a crash loses at most that window.
 - One writer per journal. Torn tails are repaired the way receipts already
   are. Markdown threads stay the readable record of visible turns; SQLite
   is a rebuildable index of journals, memory and connector data.
-- Durable tasks with checkpoints can park on a time, a signal (approval,
-  webhook, message) or child runs, holding no process. Idempotency keys
-  are recorded before external calls; tools declare `replay: never | safe`;
-  a task cut off five times ends instead of looping; submissions dedupe by
-  request id.
-- A runner claims a queued turn with a lease and heartbeat, so a crash never
-  loses or repeats a turn. A scheduled fire's id derives from the routine
-  and its time slot, so it runs once.
+- Start with an approval checkpoint that holds no active run. Deduplicate
+  submissions by request ID. Record the dispatch ID before any external
+  mutation. Reconcile unknown outcomes at the owner on reopen. A fresh
+  attempt can follow confirmed host state or a host idempotency guarantee.
+- One in-process owner drives each active conversation. Consider leases
+  when the durable scheduler needs them. A scheduled fire’s ID derives
+  from the routine and its time slot.
 - Before June edits her own skills, routines or memory, the kernel takes a
   checkpoint the user can restore.
 
@@ -198,14 +192,15 @@ The rules below come from provider contracts and five harnesses
   park, emit to clients, compact.
 - **Env.** Files, processes and local resources. Processes run from an argv
   with no shell unless asked, with output tagged by stream, a timeout and a
-  byte budget. Hosts: this Mac, the sandbox VM, a remote machine; each
-  passes one conformance suite.
-- **Egress gate.** Every outbound request (models, Telegram, connectors,
-  web) passes one gate that records a receipt before sending: destination,
-  purpose, label, payload hash, prior hash. Record-and-allow today.
-- **Receipts.** The existing hash chain covers egress. Tool runs get a
-  signed receipt (HMAC over tool, arguments, result and time, key in the
-  Keychain), so the model cannot claim a run that never happened.
+  byte budget. The local host and lab VM use the same conformance suite.
+- **Egress gate.** Every outbound request passes one gate that records a
+  receipt before sending. E3 migrates inference, model discovery and
+  readiness probes first. Telegram, connectors and web use this port when
+  added. The existing receipt path is active for chat.
+- **Receipts.** The existing hash chain covers egress. For local tool
+  completion use the committed dispatch/result pair and host evidence.
+  Consider signed tool receipts when an integration needs independent
+  verification across an authority boundary.
 - **Secrets.** Keychain on the Mac (service `ai.june.app`, one account per
   route), a file store in the sandbox. A key enters through `june key set`
   on hidden standard input and leaves only as a header to its own route's
@@ -222,34 +217,32 @@ The rules below come from provider contracts and five harnesses
 - [Harness development](harness-development.md) defines the first
   compiler slice: June mode, host procedure, deliverable and a scoped
   tool set compiled before the loop starts.
-- The prompt is ordered sections: stable first (identity, principles, tool
-  rules), then mode sections (a reflection does not carry nutrition), the
-  skills index and the memory index. Volatile facts such as the time go in
-  the user turn, never in a section, so the cached prefix survives.
-- Freeze the compiled plan during a run. Journal instruction or tool set
-  changes at the next run boundary. A compaction or reset may start from
-  a new baseline.
+- Compile stable identity, rules, selected procedures and ordered tool
+  specs before a run. A prompt ID identifies that projection. Time,
+  observations and current targets go in the dynamic context. A skills
+  catalog or memory index can be added when a task needs discovery.
+- Freeze the compiled plan during a run. Journal a new prompt ID when
+  instructions or offered tools change at the next run boundary.
 - Budget the output reservation, instruction and tool cost, and recent
   history against the selected model's measured context capacity. Set
   compaction thresholds per profile after measuring the fixture runs.
-- Compaction cuts only at user or assistant messages, summarises in a fixed
-  structure (goal, preferences, progress, decisions, next steps, critical
-  context), feeds the previous summary forward, splits an oversized turn
-  into two summaries, and on a context-overflow error compacts and retries
-  once. Raw entries stay in the journal.
-- A silent flush turn saves durable facts to memory before compaction.
-  Skills in use are re-attached after it within a token budget.
-- Leaving a branch writes a short branch summary into the new one.
-- Tool output keeps head and tail within a budget; the full text spills to
-  a file the result names, and the notice says how to ask a narrower
-  question. Images are oriented and resized to the model's limits.
+- Bound tool output first. Keep evidence references for narrower reads
+  and add scope-bound, deletable spills when the host needs them.
+- Foreground compaction cuts at a completed conversation or tool-batch
+  boundary. Keep recent history, the task checkpoint, selected skill
+  scope and pinned rules. Summarise older context with evidence references
+  and their provenance. The journal keeps the raw entries subject to
+  erasure. Try one overflow recovery only after a compacted request fits
+  its budget. Measure cost across both attempts.
+- Memory promotion is a separate, user-governed action. It can reuse
+  verified evidence already produced during a run.
 - Untrusted content (mail, web, messages) enters wrapped as data.
 
 ## Tools (`june-agent` registry, `june-runtime` execution)
 
 - A result has three channels: `content` for the model (terse), `details`
-  for clients (rendered as a card, zero tokens), `structured` for scripts
-  and other tools. Failure is a flag on the result, not an exception.
+  for clients (rendered as a card, zero tokens), and `structured` for
+  host checks. Failure travels as a typed result.
 - Metadata: effects (read, write, send, spend, delete), `replay`, callers
   (model, tools, both), exposure (eager or deferred), argument schema,
   output schema, card schema. Effects decide concurrency: only read-only
@@ -261,29 +254,26 @@ The rules below come from provider contracts and five harnesses
   build. A call that fails gets an error result listing every problem by
   path, then the arguments it sent; nothing is coerced or repaired yet
   (lossless coercion waits on the local eval).
-- Deferred tools stay out of the prompt until `tool_search` (our BM25)
-  loads them; loaded tools stay on that branch.
-- Script mode (one script calls many tools, only its output returns) is a
-  spike: our own small pipeline language against boa and starlark, scored
-  against tool search alone in the sandbox.
+- The first compiler emits a fixed tool set from node requests, installed
+  definitions, live grants and task restrictions. Compare authorised
+  deferred search against that fixed baseline when a larger catalog
+  creates measured cost or selection problems.
+- Native tools, MCP and script subcalls use the same dispatcher. The
+  harness parses MCP and executes bounded script bytecode as pure state.
+  The VM yields one tool intent at a time with an identity for its result.
+  It can branch, loop and transform JSON using the compiled tool scope.
+  The kernel owns dispatch, disk and network effects.
 
 ## Skills, routines and extensions
 
-Cheapest first:
-
-1. **Skills**: Agent Skills spec. Offer relevant names and descriptions;
-   load `SKILL.md` on use and linked files on need; `/skill:name`
-   forces one. Coding, cooking and smart-home are skill packs like any
-   other.
-2. **Prompt templates**: Markdown with arguments.
-3. **Routines**: a skill plus a schedule, active hours, a pre-check, a
-   budget and a typed outcome (below).
-4. **MCP servers**: tools from any MCP server, deferred until searched.
-5. **WASM components**: after a spike, for third-party code (wasmi).
-6. **First-party Rust**: connectors and core tools.
-
-Reload swaps code in place; running calls finish on the old code. Skills
-come from files the user placed; there is no remote registry.
+First-party Rust adapters supply core tools. Local Agent Skills provide
+selected `SKILL.md` procedures with `node.json` metadata. A later skill
+catalog can disclose names and brief descriptions before loading supporting
+resources on demand. New file revisions apply at the next run boundary.
+Routines add a schedule, active hours, a pre-check, a budget and a typed
+outcome. Start MCP integration with one vetted server and a synthetic
+workflow. See [capability wiring](harness-development.md#capability-wiring)
+for the transport, approvals and conformance cases.
 
 ## Memory
 
@@ -379,7 +369,7 @@ folders.
   me/            MEMORY.md index and topic files
   june/          character.md, principles.md, log/YYYY-MM-DD.md
   threads/       visible conversations as Markdown (existing format)
-  journals/      machine record per conversation, JSONL entry tree
+  journals/      machine record per conversation, append-only JSONL
   skills/        Agent Skills folders
   routines/      routine files
   notes/ plans/  as before

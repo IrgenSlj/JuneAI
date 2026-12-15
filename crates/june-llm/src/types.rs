@@ -151,3 +151,40 @@ pub struct Request {
     pub tools: Vec<ToolSpec>,
     pub max_tokens: Option<u32>,
 }
+
+impl Request {
+    /// Does this request preserve the earlier provider input as a logical
+    /// prefix? Compare only within the same route, account and codec options.
+    /// Provider-reported usage remains the evidence of a cache read.
+    pub fn extends_prefix(&self, earlier: &Self) -> bool {
+        self.model == earlier.model
+            && self.system == earlier.system
+            && self.tools == earlier.tools
+            && self.max_tokens == earlier.max_tokens
+            && self.messages.starts_with(&earlier.messages)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn prefix_reuse_requires_identical_history_and_stable_configuration() {
+        let earlier = Request {
+            model: "fixture".into(),
+            system: Some("Evidence first".into()),
+            messages: vec![Input::User("Morning brief".into())],
+            ..Request::default()
+        };
+        let mut next = earlier.clone();
+        next.messages
+            .push(Input::Assistant(vec![Part::Text("Ready".into())]));
+        assert!(next.extends_prefix(&earlier));
+        next.messages[0] = Input::User("Compacted history".into());
+        assert!(!next.extends_prefix(&earlier));
+        next.messages[0] = earlier.messages[0].clone();
+        next.model = "different".into();
+        assert!(!next.extends_prefix(&earlier));
+    }
+}

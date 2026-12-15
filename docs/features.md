@@ -93,12 +93,12 @@ All the same size and weight; none is the default.
 | Terminal and files | Shell, files and processes through the `Env` port | E |
 | Web | Search and read the web; act on pages in an isolated browser later | R |
 | Connectors | Calendar, mail, contacts, health, files synced to local copies June reads offline; changes wake routines | L-R |
-| MCP client | Any MCP server as tools, deferred until searched | R |
+| MCP client | Configured servers supply scoped tools through the same dispatcher | E |
+| Tool scripts | Bounded general-purpose scripts combine scoped tools and return a small result | E |
 | Telegram | Talk to June from the phone through a private bot paired to the owner | E |
 | More channels | iMessage, Signal, mail, voice | X |
 | Outbox | Sends, posts, payments and deletions wait with an undo window and a receipt | L |
-| Script mode | One script calls many tools; only its output returns (spike) | R |
-| Helpers | Child runs with their own context, studied separately before they ship | X |
+| Helpers | A scoped child run, conditional on a verified improvement over one run | X |
 | Computer use | Drive native apps by screenshot and input | X |
 
 ### Engine
@@ -106,14 +106,14 @@ All the same size and weight; none is the default.
 | Feature | What it does | Phase |
 | --- | --- | --- |
 | Agent loop | Steering, follow-ups, parallel tools, honest end states | E |
-| Kernel | Performs every effect; leases turns; owns receipts and policy | E |
+| Kernel | Drives effects with one active owner per conversation and owns receipts and policy execution | E |
 | Durable runs | Commit before show; park on time or signal; resume after a crash; never lose or repeat a turn | E |
 | Checkpoints | Taken before June edits her own skills, routines or memory | L |
-| Prompt as patches | Cached prefix never rewritten | E |
-| Compaction | Structured, iterative, background, retry once on overflow | E |
+| Stable prompt | Compiled instructions and tool schemas have a stable ID for the run | E |
+| Compaction | Foreground when context fills. Preserve constraints, verified progress and source provenance. | E |
 | Skills | Agent Skills spec, progressive disclosure, re-attached after compaction | E |
 | Routines | A skill plus schedule, active hours, pre-check, budget and typed outcome | L |
-| Tool search | Deferred tools found by BM25 | E |
+| Tool search | Deferred discovery if it beats a fixed scoped set on larger catalogs | R |
 | Any model | Anthropic, OpenAI, Gemini, Mistral, Ollama; handoff mid-conversation | E |
 | Model router | Local classifier and small model first, a frontier model when needed | L |
 | Usage ledger | Tokens and money per turn, routine and day; budgets; cache hits shown | E |
@@ -127,7 +127,7 @@ All the same size and weight; none is the default.
 | --- | --- | --- |
 | `me/` | Readable notes about the user: a capped index that always loads, topic files on demand | E |
 | June's files | Her character, principles and a dated daily log | E |
-| Flush before compaction | A silent turn saves durable facts before history is summarised | E |
+| Memory promotion | Propose verified facts for user-governed memory after running the task | L |
 | Recall | Full-text search first, local embeddings later, recency decay | L |
 | Consolidation | A quiet-hour pass proposes a memory diff the user accepts | L |
 | Provenance | Memories from untrusted input are tagged and held apart | L |

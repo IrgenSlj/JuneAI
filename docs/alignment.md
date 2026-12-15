@@ -23,7 +23,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Recheck the run's scoped grants at dispatch; append before external effects; host owns approval and mutation | planned |
+| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection tested; driver planned |
 | K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat; discovery and readiness migration planned |
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
@@ -43,13 +43,14 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| T1 | Tool receipts | The model claims a tool ran, or reports a result it never got | HMAC receipt per run; answers that cite a tool are checked against receipts | planned |
+| T1 | Tool evidence | The model claims a tool ran, or reports a result it never got | Check task completion against committed dispatch/result and host evidence. Consider a signed tool receipt where a consumer needs independent verification. | planned |
 | T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compile the advertised schemas from the live registry; check before every call and return problems by path. Host decodes and validates the typed command | tested (E2b); specialist adapters planned |
-| T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Wrapped as data; one reader run per untrusted source returning a short typed summary; provenance carried on | planned |
+| T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Carry provenance and pass input as data. Use a scoped reader run only if a workflow needs a model to interpret the evidence. | planned |
 | T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | tested (loop concurrency, E2a); kernel enforcement planned |
 | T5 | Call and result pairing | A call is left without a result, gets two, or a tool runs twice | Exactly one result per call; results June writes say why (`error`, `not run`, `aborted`, `interrupted`); a dispatch entry before tools run; resume never re-runs a tool | tested (E2a) |
 | T6 | Thin results | A model invents what a tool did not return: llama3.2 3B reported Lisbon weather from `{"ok": true}` in 3 of 3 runs, qwen3 8B in 1 of 3 (lab 013) | Results state plainly what they did and did not return; a sandbox scenario per tool with an empty result | planned (E7) |
 | T7 | Calls in text | Call-shaped JSON in a reply's text is executed (llama3.2 3B printed one on 3 of 3 runs that needed no tool) | Only the provider's tool-call channel produces calls; text stays text | tested (E2a) |
+| T8 | Tool scripts | A program widens scope, loops indefinitely or dispatches the same subcall twice | Fixed compiled tool scope, argument validation, fuel and call caps, bounded values, one pending call identity, and the same dispatch checks as a direct tool. | pure VM tested; common driver integration planned |
 
 ### Outbox (acting on the world)
 
@@ -69,8 +70,8 @@ touches a seam. Architecture terms are defined in
 | M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; persist remaining task budget across runs, bound re-inspection, reserve from parent before child dispatch | tested (turn limit, E2a); cross-run budgets planned |
 | M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); host conformance planned |
 | M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); host outcome recovery planned |
-| M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Keep pinned rules and the typed task checkpoint outside compaction; eval on recall after compaction | planned |
-| M6 | Summary provenance | Untrusted text becomes trusted after summarising | Dynamic evidence keeps host scope, revision and provenance through summaries and task checkpoints | planned |
+| M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Reserve pinned rules and the task checkpoint outside compaction. Cut a closed prefix only and bound summary and recent history together. | planner tested; checkpoint integration planned |
+| M6 | Summary provenance | Untrusted text becomes trusted after summarising | Carry source IDs and their origins from the host, including sources carried by previous summaries. Invalidate reuse when a source is erased or no longer permitted. | pure projection tested; persisted reuse planned |
 | M7 | Provider terms | June uses a route the provider does not allow | Official routes only; clause, URL and date recorded in `lab/` | active (rule) |
 | M8 | Provider refusal | A refused or filtered answer is saved or shown as June's | `refusal` stop reason for Anthropic `refusal` and OpenAI `content_filter`; no reply saved (the user's message stays, with its send receipt); the user is told the provider declined | active |
 
@@ -81,9 +82,9 @@ touches a seam. Architecture terms are defined in
 | S1 | Memory writes | Injected or wrong facts stored about the user | Provenance tag; untrusted memories held apart until confirmed | planned |
 | S2 | Consolidation | Memory drifts or fills with junk | Proposed as a diff the user accepts; checkpoint before | planned |
 | S3 | Forgetting | A deleted memory survives in an index or journal | Delete propagates to index and copies; eval that it is gone | planned |
-| S4 | Skill sources | A skill carries hostile instructions or code | Local installation diff; validate node references, pin a compiled run plan and treat tool requests as scope requests | planned |
+| S4 | Skill sources | A skill carries hostile instructions or code | Treat tool requests as scope requests, record a prompt ID, and pin the selected node revisions. Validate references and surface changes at local installation. | tool selection and prompt ID tested; manifest and installation planned |
 | S5 | Self-edits | June rewrites her own skills, routines or principles badly | Suggestions go to the lab first; acceptance, versioned install and restore are explicit | planned |
-| S6 | MCP servers | A server's tools exfiltrate or mislead | Deferred until searched; egress per server; tools labelled by origin | planned |
+| S6 | MCP servers | A server's tools exfiltrate or mislead | Bind local names and reviewed effects to a configured server ID. Treat returns as external data and gate discovery and execution at the runtime. | message codec and scoped replay tested; transport planned |
 
 ### Proactivity and channels
 
@@ -158,3 +159,14 @@ expensive to retrofit.
   conformance, task checkpoints and bounded recovery (K1, T2, M2–M6, M9,
   S4, S5, H1). K2 distinguishes the active chat receipt from the discovery
   migration. These are development checkpoints.
+- 2026-12-15: Fixed-tool selection now checks the registry, grants and task
+  restrictions (K1, S4), and the prompt digest identifies the offered
+  instructions and schemas. The first driver uses committed host evidence
+  for completion (T1, M2). Recovery and live dispatch checks remain E3 work
+  (K1, K2, M4, M9, H1). Scoped interpretation and MCP are task-driven
+  (T3, S6).
+- 2026-12-15: The pure compaction planner carries origin-tagged evidence
+  across generations (M5, M6). The scoped replay drives a bounded VM and
+  modern MCP tool calls without I/O (T8, S6). Cache counters are available
+  in live and saved chat usage. Runtime transport and durable projection
+  checks remain in the capability wiring (K1, K2, M2).

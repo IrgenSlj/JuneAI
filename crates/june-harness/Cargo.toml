@@ -14,5 +14,8 @@ name = "june_harness"
 path = "src/lib.rs"
 
 [dependencies]
+june-agent = { path = "../june-agent" }
+june-core = { path = "../june-core" }
+june-llm = { path = "../june-llm" }
 serde.workspace = true
 serde_json.workspace = true

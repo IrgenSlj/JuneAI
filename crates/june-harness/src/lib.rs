@@ -1,9 +1,11 @@
-//! The harness turns a node library and a model profile into what one run
-//! loads. It is pure: the host passes bytes in and does all I/O.
-//!
-//! - [`node`]: the `SKILL.md` front matter parser.
-//! - [`model`]: model profiles and the tool loading plan.
+//! Pure context, tool scope and workflow logic. The host supplies bytes,
+//! preserves provenance and executes requested effects.
 #![forbid(unsafe_code)]
 
+pub mod compaction;
+pub mod mcp;
 pub mod model;
 pub mod node;
+pub mod prompt;
+pub mod scope;
+pub mod script;

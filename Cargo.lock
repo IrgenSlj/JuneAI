@@ -336,6 +336,9 @@ dependencies = [
 name = "june-harness"
 version = "0.1.0"
 dependencies = [
+ "june-agent",
+ "june-core",
+ "june-llm",
  "serde",
  "serde_json",
 ]

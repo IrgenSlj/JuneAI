@@ -444,14 +444,22 @@ impl Provider {
 
 /// The `usage` frame's optional keys, so the UI sees only what was reported.
 pub fn usage_json(usage: Usage) -> Value {
+    Value::Object(usage_fields(usage))
+}
+
+pub(crate) fn usage_fields(usage: Usage) -> serde_json::Map<String, Value> {
     let mut object = serde_json::Map::new();
-    if let Some(input) = usage.input_tokens {
-        object.insert("inputTokens".to_owned(), Value::from(input));
+    for (name, count) in [
+        ("inputTokens", usage.input_tokens),
+        ("outputTokens", usage.output_tokens),
+        ("cacheReadTokens", usage.cache_read_tokens),
+        ("cacheWriteTokens", usage.cache_write_tokens),
+    ] {
+        if let Some(count) = count {
+            object.insert(name.to_owned(), Value::from(count));
+        }
     }
-    if let Some(output) = usage.output_tokens {
-        object.insert("outputTokens".to_owned(), Value::from(output));
-    }
-    Value::Object(object)
+    object
 }
 #[cfg(test)]
 mod tests {

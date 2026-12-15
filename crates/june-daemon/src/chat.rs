@@ -747,18 +747,12 @@ async fn apply_events(
                     return false;
                 }
             }
-            Event::Usage(usage) => {
-                let changed = usage.input_tokens != last_usage.input_tokens
-                    || usage.output_tokens != last_usage.output_tokens;
+            Event::Usage(usage) if usage != *last_usage => {
                 *last_usage = usage;
-                if changed {
-                    let mut frame = providers::usage_json(usage);
-                    if let Value::Object(object) = &mut frame {
-                        object.insert("type".to_owned(), json!("usage"));
-                    }
-                    if !send_frame(sender, &frame).await {
-                        return false;
-                    }
+                let mut frame = providers::usage_json(usage);
+                frame["type"] = json!("usage");
+                if !send_frame(sender, &frame).await {
+                    return false;
                 }
             }
             Event::Done(message) => *finished = Some(message),
@@ -819,16 +813,10 @@ async fn save_reply(save: ReplySave<'_>, sender: &mpsc::Sender<Bytes>) {
         }
     };
     let assistant_id = next_turn_id(&current);
-    let mut meta = Map::new();
+    let mut meta = providers::usage_fields(usage);
     meta.insert("route".to_owned(), json!(provider.route.id));
     meta.insert("receipt".to_owned(), json!(receipt_seq));
     meta.insert("notes".to_owned(), json!([]));
-    if let Some(input) = usage.input_tokens {
-        meta.insert("inputTokens".to_owned(), json!(input));
-    }
-    if let Some(output) = usage.output_tokens {
-        meta.insert("outputTokens".to_owned(), json!(output));
-    }
     let assistant = Turn {
         id: assistant_id.clone(),
         role: Role::Assistant,

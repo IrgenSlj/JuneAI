@@ -52,16 +52,17 @@ a small carry buffer, never buffered whole. Bounded channels give
 backpressure.
 
 **7. Concurrency.** The native composition root owns the Tokio runtime.
-The reusable runtime crate executes effects on it. One actor per
-conversation owns its run, journal writer and live state, fed by a bounded inbox.
-Tools run as tasks joined in the model's order. Cancellation is a token
-checked at safe points; every external call has a timeout. Actors share
-nothing except through the kernel.
+One owner per conversation drives its run, writer and live state through
+a bounded inbox once a real async adapter needs it. Tool results reach the
+model in call order. Cancellation is checked at safe points, and every
+external call has a timeout.
 
 **8. Durability.** Atomic writes (temp file, fsync, rename, fsync the
 directory). Append-only JSONL with torn-tail repair. One writer per file.
-Leases with heartbeats. Idempotency keys recorded before external calls.
-Deterministic ids for scheduled work. Checkpoints before self-edits.
+Record request IDs before external calls and reconcile uncertain outcomes
+at the owner. Start with one active owner. Evaluate leases with the durable
+scheduler if another claimant can act on the same queued work. Use
+deterministic IDs for scheduled work and checkpoints before self-edits.
 
 **9. Canonical bytes.** Canonical JSON and SHA-256 already exist; HMAC is
 built on them. Anything hashed or signed goes through one canonical encoder.
@@ -72,8 +73,8 @@ Skills compatible), cron, TZif time zones from the system database,
 iCalendar and vCard, Telegram updates. Each has fixtures and randomized
 tests driven by our own small PRNG.
 
-**11. Search.** Our own BM25 for tool search and small corpora; SQLite
-FTS5 for the vault.
+**11. Search.** Measure a fixed tool set before adding deferred search.
+Consider BM25 for small corpora and SQLite FTS5 for the vault.
 
 **12. Observability without content.** A small recorder of spans and counts
 (ids, durations, sizes, outcomes) to a local ring file. Never message text,
@@ -148,6 +149,11 @@ windows-targets and its eight per-target crates, of which that target
 builds one. E2 added only the `june-agent` path crate (103), and the protocol and
 harness path crates made 105.
 
+The harness uses existing workspace paths for agent tool definitions,
+core prompt digests and LLM wire types. MCP parsing and script bytecode
+use the existing serde and JSON dependencies. The lockfile stays at
+105 packages.
+
 rustls has marked its ring provider deprecated since 0.23.48 because ring
 lacks post-quantum key exchange. `net.rs` calls it from one helper until the
 founder's crypto brainstorm (PLAN.md).
@@ -155,7 +161,7 @@ founder's crypto brainstorm (PLAN.md).
 | Needs founder approval | Why |
 | --- | --- |
 | rusqlite, bundled | FTS5 index; builds SQLite from C |
-| rmcp, or our own JSON-RPC subset | MCP client, decided at the MCP slice |
+| Additional MCP libraries | Reassess if one integration needs unsupported protocol features |
 | Desk renderer: egui with wgpu, or winit and softbuffer | Native desk; egui is the founder's leaning and matches the sister apps; lab 011 measured the second; the crate cost is recorded before either enters `june-desk` |
 
 | Avoided | Instead |
@@ -163,7 +169,7 @@ founder's crypto brainstorm (PLAN.md).
 | anyhow, thiserror | hand-written error enums |
 | reqwest | hyper, already present |
 | sqlx, tantivy | rusqlite and FTS5 |
-| wasmtime, rquickjs | wasmi if WASM plugins arrive; script mode is a spike |
+| Native third-party extension runtimes | Scoped tool dispatch, pure bytecode, and typed host adapters |
 | tauri, webviews | the native Rust desk |
 | slint | not permissively licensed |
 | chrono, chrono-tz | `time` plus our own TZif reader |

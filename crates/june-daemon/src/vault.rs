@@ -402,8 +402,16 @@ fn turn_json(turn: &Turn) -> Value {
         if let Some(route) = meta.get("route").and_then(Value::as_str) {
             object.insert("route".to_string(), json!(route));
         }
-        if let Some(receipt) = meta.get("receipt").filter(|value| value.is_number()) {
-            object.insert("receipt".to_string(), receipt.clone());
+        for field in [
+            "receipt",
+            "inputTokens",
+            "outputTokens",
+            "cacheReadTokens",
+            "cacheWriteTokens",
+        ] {
+            if let Some(value) = meta.get(field).filter(|value| value.is_number()) {
+                object.insert(field.to_owned(), value.clone());
+            }
         }
     }
     object.insert("text".to_string(), json!(turn.text));
