@@ -11,7 +11,12 @@ exceptions = [
 ]
 
 [bans]
-multiple-versions = "warn"
+multiple-versions = "deny"
+skip = [
+    # ring, the TLS crypto backend, pins older versions than the rest of the graph.
+    { crate = "getrandom@0.2.17", reason = "ring; uuid pulls 0.4 until G2 removes it" },
+    { crate = "windows-sys@0.52.0", reason = "ring on Windows; tokio's graph pulls 0.61" },
+]
 
 [sources]
 unknown-registry = "deny"

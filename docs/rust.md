@@ -125,9 +125,11 @@ Allowed licenses: MIT, Apache-2.0, BSD, ISC, Zlib, Unicode. No GPL or AGPL in
 shipped code. No install-time network calls. Each new crate is listed here
 with its reason and the number of packages it adds to `Cargo.lock`. The
 pure crates stay at serde-level dependencies. CI runs `cargo deny check`
-(`deny.toml`) for advisories, yanked crates, licenses and sources. One
-exception: webpki-roots, the bundled certificate list, is CDLA-Permissive-2.0,
-a permissive license for data.
+(`deny.toml`) for advisories, yanked crates, licenses, sources and a
+second version of any crate. One license exception: webpki-roots, the
+bundled certificate list, is CDLA-Permissive-2.0, a permissive license for
+data. Two duplicate versions are allowed, both older ones pinned by ring:
+getrandom 0.2 and windows-sys 0.52.
 
 | In use | Why |
 | --- | --- |
@@ -146,13 +148,12 @@ zeroize, webpki-roots, tokio-rustls, security-framework,
 security-framework-sys, core-foundation, core-foundation-sys and bitflags.
 The other 10 are ring's dependency for Windows on ARM: windows-sys 0.52,
 windows-targets and its eight per-target crates, of which that target
-builds one. E2 added only the `june-agent` path crate (103), and the protocol and
-harness path crates made 105.
+builds one. E2 added only the `june-agent` path crate (103), the protocol and
+harness path crates made 105, and `june-runtime` 106.
 
 The harness uses existing workspace paths for agent tool definitions,
 core prompt digests and LLM wire types. MCP parsing and script bytecode
-use the existing serde and JSON dependencies. The lockfile stays at
-105 packages.
+use the existing serde and JSON dependencies and add no packages.
 
 rustls has marked its ring provider deprecated since 0.23.48 because ring
 lacks post-quantum key exchange. `net.rs` calls it from one helper until the
