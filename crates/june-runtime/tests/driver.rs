@@ -1,10 +1,13 @@
 //! The driver runs the synthetic nodes in `june-harness/tests/fixtures/` with
-//! a scripted model, fake tools, deterministic checks and a fake clock, and
-//! a fake host that edits a note only through an approved preview.
+//! a scripted model, fake tools behind the tool router, deterministic checks
+//! and a fake clock, and a fake host that edits a note only through an
+//! approved preview.
 
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use common::TempDir;
@@ -12,7 +15,9 @@ use june_agent::{Entry, Reason, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::{Host, Library, Model, compile};
 use june_harness::task::{Approval, Checks, Commit, Input, Open, Outcome, Record, Task, resume};
 use june_llm::{Event, FauxProvider, Part, Script, StopReason, ToolSpec};
-use june_runtime::{Command, Disk, Driver, Error, Fault, Journal, Memory, Opened, Receipts};
+use june_runtime::{
+    Answer, Command, Disk, Driver, Error, Fault, Journal, Memory, Opened, Receipts, Tools,
+};
 use serde_json::{Value, json};
 
 macro_rules! node_files {
@@ -118,15 +123,13 @@ struct Note {
 }
 
 impl Note {
-    fn preview(&self, call_id: String) -> Input {
-        let approval = Approval {
-            call_id,
+    fn preview(&self) -> Answer {
+        Answer::Proposed {
+            result: ToolResult::ok("Previewed the plan; nothing is applied yet."),
             proposal: format!("plan@{}", self.revision),
             target: "note:week".into(),
             revision: self.revision,
-        };
-        let result = ToolResult::ok("Previewed the plan; nothing is applied yet.");
-        Input::Proposed { result, approval }
+        }
     }
 
     fn park(&mut self, approval: Approval) -> Option<Input> {
@@ -150,12 +153,13 @@ impl Note {
 }
 
 /// The owner a daemon will be, with fake work: it performs each command
-/// and feeds the result back. A tool without a result never answers.
+/// and feeds the result back. A call to a tool in `running` never answers.
 struct Owner<J> {
     driver: Driver<J, Receipts>,
     faux: FauxProvider,
-    results: BTreeMap<&'static str, Value>,
-    note: Option<Note>,
+    tools: Tools,
+    running: BTreeSet<&'static str>,
+    note: Option<Arc<Mutex<Note>>>,
     executed: Vec<String>,
     inbox: VecDeque<Input>,
     outcome: Option<Outcome>,
@@ -171,7 +175,8 @@ impl<J: Journal> Owner<J> {
         Self {
             driver: Driver::new(task(target), journal, gate, GRACE),
             faux: FauxProvider::new(replies),
-            results: BTreeMap::new(),
+            tools: Tools::new(),
+            running: BTreeSet::new(),
             note: None,
             executed: Vec::new(),
             inbox: VecDeque::new(),
@@ -182,6 +187,16 @@ impl<J: Journal> Owner<J> {
 
     fn start(&mut self, request: Option<&str>) -> Result<(), Error> {
         self.send(start(request))
+    }
+
+    /// Grants `name` as a tool that answers every call with `value`.
+    fn answer(&mut self, name: &str, value: Value) {
+        self.tools.add(name, move |_: &june_agent::Call| {
+            Answer::Done(ToolResult {
+                structured: Some(value.clone()),
+                ..ToolResult::ok("ok")
+            })
+        });
     }
 
     /// Delivers `input` and every result it leads to.
@@ -218,28 +233,19 @@ impl<J: Journal> Owner<J> {
             Command::RunTools(calls) => {
                 for call in calls {
                     self.executed.push(call.name.clone());
-                    if let Some(note) = &self.note
-                        && call.name == "notes.search"
-                    {
-                        self.inbox.push_back(note.preview(call.id));
-                    } else if let Some(value) = self.results.get(call.name.as_str()) {
-                        let result = ToolResult {
-                            structured: Some(value.clone()),
-                            ..ToolResult::ok("ok")
-                        };
-                        let call_id = call.id;
-                        self.inbox.push_back(Input::ToolDone { call_id, result });
+                    if !self.running.contains(call.name.as_str()) {
+                        self.inbox.push_back(self.tools.run(call));
                     }
                 }
             }
             Command::Check(checks) => self.inbox.push_back(Input::Checked(run_checks(&checks))),
             Command::Park(approval) => {
-                let note = self.note.as_mut().expect("only the note previews");
-                self.inbox.extend(note.park(approval));
+                let decided = self.note().park(approval);
+                self.inbox.extend(decided);
             }
             Command::Commit(approval) => {
-                let note = self.note.as_mut().expect("only the note previews");
-                self.inbox.push_back(note.commit(&approval));
+                let committed = self.note().commit(&approval);
+                self.inbox.push_back(committed);
             }
             Command::CancelModel | Command::CancelTools(_) => {}
             Command::Done(outcome) => self.outcome = Some(outcome),
@@ -250,8 +256,12 @@ impl<J: Journal> Owner<J> {
         self.faux.requests().len()
     }
 
-    fn note(&self) -> &Note {
-        self.note.as_ref().unwrap()
+    fn note(&self) -> MutexGuard<'_, Note> {
+        self.note
+            .as_ref()
+            .expect("only the note previews")
+            .lock()
+            .unwrap()
     }
 }
 
@@ -275,8 +285,8 @@ fn start(request: Option<&str>) -> Input {
 fn brief<J: Journal>(journal: J, events: Value) -> Owner<J> {
     let reply = Script::text("09:00 Stand-up [e1], then 15:00 Review [e2]. High of 17.");
     let mut owner = Owner::new("morning-brief", journal, vec![reply]);
-    owner.results.insert("calendar.list", events);
-    owner.results.insert("weather.get", json!({"high": 17}));
+    owner.answer("calendar.list", events);
+    owner.answer("weather.get", json!({"high": 17}));
     owner
 }
 
@@ -404,7 +414,7 @@ fn a_failed_commit_of_a_model_tool_call_runs_nothing() {
     };
     let journal = Memory::failing(Fault::Lost, dispatch);
     let mut owner = Owner::new("week-planning", journal, vec![search]);
-    owner.results.insert("notes.search", json!([]));
+    owner.answer("notes.search", json!([]));
     assert!(matches!(
         owner.start(Some("Plan my week.")),
         Err(Error::Journal(_))
@@ -424,7 +434,7 @@ fn a_failed_commit_of_a_model_tool_call_runs_nothing() {
 #[test]
 fn an_abort_closes_a_hung_data_call_when_the_grace_window_ends() {
     let mut owner = brief(Memory::new(), two_events());
-    owner.results.remove("weather.get");
+    owner.running.insert("weather.get");
     owner.start(None).unwrap();
     assert_eq!(owner.driver.deadline(), None);
     owner.tick(Duration::from_secs(5)).unwrap();
@@ -500,7 +510,7 @@ fn a_journal_reopened_after_a_dispatch_closes_the_call_as_interrupted() {
     let dir = TempDir::new();
     let path = dir.join("brief.jsonl");
     let mut owner = brief(Disk::create(&path).unwrap(), two_events());
-    owner.results.remove("calendar.list");
+    owner.running.insert("calendar.list");
     owner.start(None).unwrap();
     assert_eq!(owner.executed, ["calendar.list"]);
     // June stops while the calendar call runs.
@@ -532,14 +542,14 @@ fn a_journal_reopened_after_a_dispatch_closes_the_call_as_interrupted() {
 #[test]
 fn every_prefix_of_a_journal_resumes_to_a_closed_task() {
     let mut planning = Owner::new("week-planning", Memory::new(), search_then_answer());
-    planning.results.insert("notes.search", json!([]));
+    planning.answer("notes.search", json!([]));
     planning.start(Some("Plan my week.")).unwrap();
     let mut brief = brief(Memory::new(), two_events());
     brief.start(None).unwrap();
 
     let mut edited = editor(Memory::new(), vec![search("c1"), search("c2")]);
-    edited.note.as_mut().unwrap().decisions = [true, true].into();
-    edited.note.as_mut().unwrap().drift = [true, false].into();
+    edited.note().decisions = [true, true].into();
+    edited.note().drift = [true, false].into();
     edited.start(Some("Plan my week.")).unwrap();
     assert_eq!(edited.outcome, Some(Outcome::Complete));
 
@@ -592,7 +602,7 @@ fn search_then_answer() -> Vec<Script> {
 #[test]
 fn every_model_request_has_a_receipt_before_it_leaves() {
     let mut owner = Owner::new("week-planning", Memory::new(), search_then_answer());
-    owner.results.insert("notes.search", json!([]));
+    owner.answer("notes.search", json!([]));
     owner.start(Some("Plan my week.")).unwrap();
     assert_eq!(owner.outcome, Some(Outcome::Complete));
     assert_eq!(owner.model_calls(), 2);
@@ -608,7 +618,7 @@ fn a_failed_receipt_sends_nothing_and_the_task_resumes_interrupted() {
     };
     let gate = Receipts::failing(after_a_tool);
     let mut owner = Owner::gated("week-planning", Memory::new(), gate, search_then_answer());
-    owner.results.insert("notes.search", json!([]));
+    owner.answer("notes.search", json!([]));
     let error = owner.start(Some("Plan my week.")).err().unwrap();
     assert!(matches!(error, Error::Receipt(_)), "{error}");
     assert!(error.to_string().starts_with("nothing was sent"), "{error}");
@@ -680,12 +690,52 @@ fn journal_receipt_refusal_and_provider_failures_stay_distinct() {
     );
 }
 
+#[test]
+fn a_grant_withdrawn_after_compiling_is_refused_before_the_tool_runs() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    let mut owner = Owner::new("week-planning", Memory::new(), search_then_answer());
+    owner
+        .tools
+        .add("notes.search", move |_: &june_agent::Call| {
+            counted.fetch_add(1, Ordering::SeqCst);
+            Answer::Done(ToolResult::ok("ok"))
+        });
+    // The person withdraws the grant the task was compiled with.
+    owner.tools.revoke("notes.search");
+    owner.start(Some("Plan my week.")).unwrap();
+    let offered = |request: &june_llm::Request| {
+        let search = |tool: &ToolSpec| tool.name == "notes.search";
+        request.tools.iter().any(search)
+    };
+    assert!(offered(&owner.faux.requests()[0]));
+    assert_eq!(owner.executed, ["notes.search"]);
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        0,
+        "the tool never sees the call"
+    );
+    let refused = |r: &Record| {
+        matches!(r, Record::Run(Entry::Result { call_id, result, reason: None, .. })
+            if call_id == "c1" && result.is_error && result.content.contains("not granted"))
+    };
+    assert!(owner.records().iter().any(refused));
+    assert_eq!(owner.outcome, Some(Outcome::Complete));
+}
+
 fn editor<J: Journal>(journal: J, replies: Vec<Script>) -> Owner<J> {
     let mut owner = Owner::new("week-planning", journal, replies);
-    owner.note = Some(Note {
+    let note = Arc::new(Mutex::new(Note {
         revision: 3,
         ..Note::default()
-    });
+    }));
+    let host = Arc::clone(&note);
+    owner
+        .tools
+        .add("notes.search", move |_: &june_agent::Call| {
+            host.lock().unwrap().preview()
+        });
+    owner.note = Some(note);
     owner
 }
 
@@ -713,7 +763,9 @@ fn a_preview_waits_parked_and_an_approval_commits_it_once() {
 
     owner.send(Input::Decided(true)).unwrap();
     assert_eq!(owner.outcome, Some(Outcome::Complete));
-    assert_eq!((owner.note().applied, owner.note().revision), (1, 4));
+    let note = owner.note();
+    assert_eq!((note.applied, note.revision), (1, 4));
+    drop(note);
     assert_eq!(
         owner.records()[parked..parked + 2],
         [
@@ -724,7 +776,7 @@ fn a_preview_waits_parked_and_an_approval_commits_it_once() {
     assert!(resume(owner.records()).is_empty());
 
     let mut declined = editor(Memory::new(), vec![search("c1")]);
-    declined.note.as_mut().unwrap().decisions = [false].into();
+    declined.note().decisions = [false].into();
     declined.start(Some("Plan my week.")).unwrap();
     assert_eq!(declined.outcome, Some(Outcome::Open(Open::Declined)));
     assert_eq!(declined.note().applied, 0);
@@ -763,12 +815,14 @@ fn nothing_is_shown_or_applied_before_its_record_is_durable() {
 #[test]
 fn a_note_changed_while_waiting_is_inspected_again_once() {
     let mut owner = editor(Memory::new(), vec![search("c1"), search("c2")]);
-    owner.note.as_mut().unwrap().decisions = [true, true].into();
-    owner.note.as_mut().unwrap().drift = [true, false].into();
+    owner.note().decisions = [true, true].into();
+    owner.note().drift = [true, false].into();
     owner.start(Some("Plan my week.")).unwrap();
     assert_eq!(owner.outcome, Some(Outcome::Complete));
     assert_eq!(owner.model_calls(), 2);
-    assert_eq!((owner.note().applied, owner.note().revision), (1, 5));
+    let note = owner.note();
+    assert_eq!((note.applied, note.revision), (1, 5));
+    drop(note);
     let june_llm::Input::User(prompt) = &owner.faux.requests()[1].messages[0] else {
         panic!("a fresh run starts with the prompt")
     };
@@ -794,8 +848,8 @@ fn a_note_changed_while_waiting_is_inspected_again_once() {
     );
 
     let mut owner = editor(Memory::new(), vec![search("c1"), search("c2")]);
-    owner.note.as_mut().unwrap().decisions = [true, true].into();
-    owner.note.as_mut().unwrap().drift = [true, true].into();
+    owner.note().decisions = [true, true].into();
+    owner.note().drift = [true, true].into();
     owner.start(Some("Plan my week.")).unwrap();
     assert_eq!(
         owner.outcome,
