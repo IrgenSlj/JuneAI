@@ -5,7 +5,10 @@
 //! secrets port. A key goes only to its preset's host: `check_key_binding`
 //! refuses anything else before a request is built.
 
+use std::future::{Future, poll_fn};
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use june_llm::{ModelInfo, Protocol, Usage};
@@ -253,6 +256,27 @@ struct ProviderInfo<'a> {
     running: Option<bool>,
 }
 
+/// Polls the futures together and returns their outputs in order.
+async fn join_all<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F::Output> {
+    let mut futures: Vec<Pin<Box<F>>> = futures.into_iter().map(Box::pin).collect();
+    let mut outputs: Vec<Option<F::Output>> = futures.iter().map(|_| None).collect();
+    poll_fn(|cx| {
+        for (future, output) in futures.iter_mut().zip(&mut outputs) {
+            if output.is_none()
+                && let Poll::Ready(value) = future.as_mut().poll(cx)
+            {
+                *output = Some(value);
+            }
+        }
+        if outputs.iter().all(Option::is_some) {
+            Poll::Ready(outputs.iter_mut().filter_map(Option::take).collect())
+        } else {
+            Poll::Pending
+        }
+    })
+    .await
+}
+
 /// All routes: the local ones are probed together, and a remote one is ready
 /// when its key is stored.
 pub async fn provider_infos(
@@ -260,7 +284,7 @@ pub async fn provider_infos(
     presets: &[Preset],
     secrets: &Arc<dyn Secrets>,
 ) -> Vec<Value> {
-    let probes = futures_util::future::join_all(presets.iter().map(|preset| async move {
+    let probes = join_all(presets.iter().map(|preset| async move {
         if preset.route.kind == "local" {
             answers(http, &preset.base_url).await
         } else {
@@ -464,6 +488,29 @@ pub(crate) fn usage_fields(usage: Usage) -> serde_json::Map<String, Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn join_all_keeps_input_order_when_later_futures_finish_first() {
+        let delays = [3, 0, 1];
+        let outputs = join_all(
+            delays
+                .iter()
+                .enumerate()
+                .map(|(index, &yields)| async move {
+                    for _ in 0..yields {
+                        tokio::task::yield_now().await;
+                    }
+                    index
+                }),
+        )
+        .await;
+        assert_eq!(outputs, [0, 1, 2]);
+        assert!(
+            join_all(std::iter::empty::<std::future::Ready<()>>())
+                .await
+                .is_empty()
+        );
+    }
 
     #[tokio::test]
     async fn probes_a_loopback_model_list() {

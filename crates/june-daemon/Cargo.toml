@@ -29,7 +29,6 @@ hyper = { version = "1", default-features = false, features = ["http1", "server"
 hyper-util = { version = "0.1", default-features = false, features = ["tokio", "http1", "client-legacy"] }
 http-body-util = "0.1"
 http-body = "1"
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
 percent-encoding = "2"
 time = { version = "0.3", default-features = false, features = ["std"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "signal", "time", "sync", "fs", "io-std", "io-util"] }

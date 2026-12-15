@@ -1,14 +1,15 @@
 //! Small HTTP helpers shared by the daemon's routes.
 
 use std::convert::Infallible;
+use std::pin::Pin;
+use std::task::{Context, Poll};
 
 use bytes::Bytes;
-use futures_util::stream;
 use http::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
 use http::{Response, StatusCode};
-use http_body::Frame;
+use http_body::{Body, Frame};
 use http_body_util::combinators::BoxBody;
-use http_body_util::{BodyExt, Full, StreamBody};
+use http_body_util::{BodyExt, Full};
 use hyper::body::Incoming;
 use tokio::sync::mpsc::Receiver;
 
@@ -117,14 +118,26 @@ pub fn error_response(status: StatusCode, message: &str) -> Resp {
     json_response(status, &serde_json::json!({ "error": message }))
 }
 
+/// A body that sends each event as it arrives and ends when the sender
+/// closes.
+struct Events(Receiver<Bytes>);
+
+impl Body for Events {
+    type Data = Bytes;
+    type Error = Infallible;
+
+    fn poll_frame(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
+        self.0
+            .poll_recv(cx)
+            .map(|bytes| bytes.map(|bytes| Ok(Frame::data(bytes))))
+    }
+}
+
 pub fn sse_response(events: Receiver<Bytes>) -> Resp {
-    let stream = stream::unfold(events, |mut events| async move {
-        events
-            .recv()
-            .await
-            .map(|bytes| (Ok::<_, Infallible>(Frame::data(bytes)), events))
-    });
-    let mut response = Response::new(StreamBody::new(stream).boxed());
+    let mut response = Response::new(Events(events).boxed());
     response.headers_mut().insert(
         CONTENT_TYPE,
         HeaderValue::from_static("text/event-stream; charset=utf-8"),
