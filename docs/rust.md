@@ -114,7 +114,7 @@ real repetition.
 | Daemon idle CPU | near zero; no polling loops |
 | Cold start to ready | under 200 ms |
 | Overhead per streamed token | under 1 ms |
-| Journal append, p99 | under 5 ms with fsync |
+| Journal commit (one group, one sync), p99 | under 15 ms with `F_FULLFSYNC` on an Apple SSD (measured 9-15 ms, 2026-12-15); count syncs per run, not appends |
 | Vault search, p95 | under 100 ms |
 | Desk first frame | under 150 ms |
 | Desk idle CPU | zero; redraw only on input or events |

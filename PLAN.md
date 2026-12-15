@@ -12,14 +12,14 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Track | State |
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); the daemon does not run it yet. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
-| Harness | The pure crate has scoped tool selection, prompt identity, foreground compaction with source references, an MCP wire codec and a bounded tool scripting VM. A synthetic replay joins the last three. The daemon streams and persists provider-reported cache counters. The run-spec compiler, E3 driver and live capability wiring are next. |
+| Harness | The pure crate has scoped tool selection, prompt identity, foreground compaction with source references, an MCP wire codec and a bounded tool scripting VM. A synthetic replay joins the last three. The daemon streams and persists provider-reported cache counters. Next: node library and compiler (H1, H2), task reducer (H3), then the E3 driver (R0). |
 | Desk | Not built; a parallel session is building the first UI. June presents as a plain machine: a clean full-screen stage and a rail of small instruments and controls, the light among them (`research/screen-division/`). The desk scene is parked as U4 (founder, 2026-12-13). Renderer open: egui with egui-wgpu (founder's leaning) or lab 011. |
 | Repo | Rust-only since E0 (2026-12-12): six crates, 105 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 On 2026-12-15 the local integration experiment replayed checked CAD and
 audio previews through one June loop. The harness simulated approval and
-used the hosts' existing revision checks and undo. The harness compiler
-and durable run driver are the next implementation work.
+used the hosts' existing revision checks and undo. The session review the
+same day made this file the only sequence of work.
 
 ### Next session
 
@@ -33,34 +33,29 @@ and delegation. Ludwig supplies the self-contained CAD harness and keeps
 its editor and document writer usable with AI off. Use Confustudio's
 existing control dispatcher as the second specialist host in the lab.
 
-Tonight’s target is a synthetic June morning brief compiled and replayed
-through the existing agent loop and an in-memory E3 driver. Use the
-[implementation sequence](docs/harness-development.md#first-development-session)
-and the fixture outcomes already specified there.
+Founder answers (2026-12-15, session review): `node.json` keeps the rich
+shape of lab 017 (parents, uses, rules, tools, caveats, budget, defaults,
+steps, tests); the journal keeps full durability with a
+[per-commit budget](docs/rust.md#performance-budgets); this session
+also takes the dependency cuts; the replays may change Ludwig and
+Confustudio, with no push there without asking. The retrospective
+(question 7) is folded into this review.
 
-1. **Compiler.** Parse a minimal versioned node manifest, resolve the explicit
-   selection, use the fixed-tool selector, and emit the existing agent config
-   with a stable prompt ID. Prove deterministic order and rejection of an
-   unavailable required tool.
-2. **Offline driver.** Run the brief with a fake clock and `FauxProvider`.
-   Prove an append failure stops dispatch, a quiet fixture makes zero model
-   calls, and a final answer cannot mark a task complete without its check.
-3. **If the first replay is green.** Pass the drawing and tempo previews
-   through the same driver. Exercise one parked approval, a stale target,
-   and at most one re-inspection. Host-owned checks decide the outcome.
-4. **Capability wiring.** Run the existing
-   `cargo test -p june-harness --test capability_replay --locked` baseline.
-   Adapt it to the common driver with the fake agenda server. Only after
-   the file-backed and egress tests pass, wire foreground compaction and
-   one configured MCP transport. Drive scripts through the same tool
-   dispatcher and compare provider cache counters on matched runs.
+Slices in order. Each is one commit with the gate green and CI watched.
+The [harness contracts](docs/harness-development.md) hold the detail.
 
-The next unfinished E3 slice is the journal and egress migration. Prove one
-crash/reopen path and gate inference, discovery and readiness before using
-the new runtime on a real model route. Protocol framing can proceed against
-recorded streams. See [capability wiring](docs/harness-development.md#capability-wiring)
-for the budget, approval, provenance and cache checks. Audit duplicate
-dependencies as a separate slice.
+| Slice | Work | Done when |
+| --- | --- | --- |
+| **H1** Node spec and library | `node::spec`: closed serde types for `node.json` with `schema: 1`. `node::library`: pair each directory's `SKILL.md` and `node.json`; the front-matter name is the node ID and a content hash the revision; reject duplicate IDs, missing parents or uses, cycles, a second core node and unknown fields. | The six lab 017 drafts, corrected, load as a synthetic fixture library; each graph error has a failing vector. |
+| **H2** Compile | Ancestors first, ties by node ID. Caveats, allowed tools and budget merge by meet; denied tools by union; the nearest default wins; rules and tests union by ID with explicit overrides. Lint a value the meet drops and an empty meet. Resolve check names and step variables. Emit a `RunSpec` with the agent `Config`, `PromptId`, node revisions, caveats, budget, steps and checks. | Reverse load order gives the same prompt ID and a rule edit changes it; the morning brief stays at `ask` with a lint; a required step tool outside the grant fails with its node ID. |
+| **H3** Task reducer | Pure machine over data steps (tool call, bind, for each), the model step with a `when` guard, and named checks. Closed states. It emits its own journal records before each effect, as the loop does. | An empty calendar ends `silent` with no model step; an answer whose check fails leaves the task open; bindings resolve in step order. |
+| **R0** Driver | Create `june-runtime`: one synchronous driver over `Journal`, `Model` and `Host` ports, shared by tests and the future daemon owner. Group commit: write consecutive appends and sync once before the next effect. A journal error poisons the driver. Time is an input and the driver reports its next deadline (grace window). In-memory journal with fault injection. | The morning brief runs end to end with `FauxProvider` and a fake clock; the quiet case makes zero model calls; a failure at `Dispatched` gives zero host executions and resumes `interrupted`; an initial append failure gives zero model calls; syncs per run are counted. |
+| **G1** Duplicate guard | `cargo deny` bans multiple versions except the two known duplicates; record the package count. | Gate green. |
+| **G2** Dependency cuts | Replace `time` with own UTC formatting, the hyper-util adapter, `futures-util` `join_all` and `uuid` with own code; one commit each. | The lock shrinks; receipt and thread fixtures are unchanged. |
+| **R1** Journal file | Versioned record codec with fixtures; one JSONL file per conversation, one writer, one `sync_data` per group, torn-tail repair, reopen. | A kill between write and sync loses only the open group; reopening after `Dispatched` resumes `interrupted` with no execution. |
+| **R2** Receipt gate | The egress gate wraps the model port; a failed receipt stops the drive like a failed append. | A fake receiver sees a receipt before every request; append, receipt, refusal and provider failures stay distinct to the client. |
+| **X1** Specialist replays | Drive the Ludwig drawing and Confustudio tempo previews through the driver; one parked approval, a stale target, at most one re-inspection. | Both pass; the three revisions and outcomes are recorded in the lab. |
+| **E4** Capability wiring | [Capability wiring](docs/harness-development.md#capability-wiring): compaction, one MCP transport, scripts through the dispatcher, cache counters. | The acceptance column there. |
 
 E1 closes with a real Anthropic turn once the founder adds the key. The
 desk builds against `june-protocol` and its recorded streams.
@@ -185,10 +180,9 @@ own commit. Watch the CI run after every push before calling a slice done.
 5. Answered 2026-12-14: chat-first, with an optional task on a thread.
 6. Autonomy: once you approve a procedure, may June run it unattended up to
    the outbox, with you approving only what leaves the Mac?
-7. The retrospective planned for this session (git log since E0, the CI
-   history, lab 011 built before the egui leaning, and a reviewer's blind
-   critique; done when at most three changes land): run it now, fold it
-   into the workshop, or postpone it?
+7. Answered 2026-12-15: the retrospective is folded into the session
+   review; its changes are the single sequence above and the per-commit
+   journal budget.
 8. Screen division (`research/screen-division/`): are the stage panes and
    rail cells enough for your tasks, and which playful controls do you
    want; the rail along the bottom or a side; does June announce a new

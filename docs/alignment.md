@@ -170,3 +170,8 @@ expensive to retrofit.
   modern MCP tool calls without I/O (T8, S6). Cache counters are available
   in live and saved chat usage. Runtime transport and durable projection
   checks remain in the capability wiring (K1, K2, M2).
+- 2026-12-15: The session review fixes the order of work in PLAN.md. Node
+  caveats and tools merge by meet, so a child only narrows (K1, S4). The
+  driver commits each group of appends before its effect and stops on a
+  failed sync instead of retrying (M9). Task completion needs every named
+  check (M2); an empty pre-check ends the task silently.

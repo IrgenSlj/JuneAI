@@ -85,22 +85,36 @@ the user’s grants and the other the task’s allowed tools. The implemented
 grant, matching target and host validation at dispatch. The separate
 loading planner’s ten-tool threshold remains an experiment variable.
 
-Use a closed manifest with a schema version, node ID and revision, node
-kind, explicit dependencies by ID and revision, required and optional
-tool names, and named check references. Supply selected roots in code for
-the fixture. Reuse the existing front-matter parser for `SKILL.md`. Resolve
-dependencies first and break independent ties by node ID. Reject malformed
-or incompatible versions, missing nodes, cycles, duplicate IDs and multiple
-nodes for a singleton slot. Defer selectors in the manifest and resource
-discovery until a fixture needs them.
+A node is a directory with `SKILL.md` and `node.json`. The manifest is
+closed (unknown fields fail) and carries `schema: 1`, a kind (core,
+domain, specialist, skill, procedure, task), parents, uses, rules, tools
+(allow and deny), caveats (effects, data classes, autonomy, egress), a
+budget (turns, tokens, money, wall time), defaults, data steps and named
+tests. The front-matter name is the node ID; a hash of both files is its
+revision. There is one core node.
 
-Return an owned `RunSpec` with `june_agent::Config`, `PromptId`, selected
-node revisions and check references. Use one system string and call
-[`PromptId::from_config`](../crates/june-harness/src/prompt.rs) to hash it
-with the ordered wire tool specs. Record the model, grant and fixture separately
-for replay and auditing. A revision or selection of the host’s live target
-belongs with dynamic evidence. Changing the compiled node selection can
-change the prompt ID. Provider-side cache use still needs measurement.
+Merging follows the target's ancestors, parents first, ties by node ID:
+
+- Caveats, allowed tools and budget merge by meet, so a child only
+  narrows. A value a child asks for that the meet drops is a lint; an
+  empty meet is an error. Denied tools are the union.
+- Defaults come from the nearest node; two parents disagreeing is an
+  error unless the child sets the value.
+- Rules and tests are the union by ID; a child replaces a parent's rule
+  only with an explicit `overrides`.
+- `uses` names other nodes; they must exist and form no cycle. They add
+  nothing to the prompt until a skill-loading tool exists.
+- A tool named by a data step is required; others are optional. Every
+  step variable must come from defaults, the host's declared variables or
+  an earlier step's binding. Every test name must exist in the host's
+  check registry, so a typo cannot disable completion.
+
+`compile` returns an owned `RunSpec`: the agent `Config` with one system
+string (each node's body and rules in merge order) and the selected tools,
+its `PromptId`, the node revisions, merged caveats, budget and defaults,
+the steps and the check names. Record the model, grant and fixture
+separately for replay and auditing. A revision or selection of the host's
+live target belongs with dynamic evidence.
 
 | Compiler vector | Required result |
 | --- | --- |
@@ -108,7 +122,8 @@ change the prompt ID. Provider-side cache use still needs measurement.
 | Change active host target or host revision | Same compiled prefix and new dynamic observation |
 | Change an instruction or schema description | New prompt ID on the next compilation |
 | Request a tool outside the host grant | Tool absent; a required tool makes compilation fail with its node ID |
-| Unknown required node or version, conflicting singleton, cycle | Typed error before the loop starts |
+| Unknown node, second core node, cycle, unknown check or variable | Typed error before the loop starts |
+| A child widens autonomy or tools | Meet keeps the parent's value; lint names the node and field |
 
 Example fixture compositions:
 
@@ -120,12 +135,24 @@ Example fixture compositions:
 
 ## First effect driver
 
-Create `crates/june-runtime` for the common driver and a memory-store test.
-Start with a single run and a reusable `Vec<Effect>`. The first entry point
-can take one `Input` and execute that step’s effects through a fake host.
-Queue model and tool completions as subsequent inputs. Reuse `Run::new`,
-`Run::step`, `Entry`, `Effect` and `FauxProvider` to keep the state machine
-in one place. Add async ports when the first real adapter needs them.
+Create `crates/june-runtime` with one synchronous driver that the tests
+and the future daemon owner share. It owns the task and its run, calls
+the `Journal` port itself, and hands model and tool work to the `Model`
+and `Host` ports as commands; their completions come back as inputs.
+Time is an input too: the driver reports its next deadline (the grace
+window) and the owner wakes it then. A blocking commit runs on a thread
+that may block, never on an async worker. Reuse `Run::step`, `Entry`,
+`Effect` and `FauxProvider`, so the loop stays in one place.
+
+Group commit: the driver writes consecutive `Append` records and syncs
+once before it performs the next effect, which keeps "committed before
+dispatched" and turns six syncs of a one-tool run into four. A journal
+error poisons the driver: it never retries a sync, stops, and recovery
+reopens the journal and resumes from the committed records
+([research](https://www.usenix.org/conference/atc20/presentation/rebello)).
+Failures reach the client on three channels: persistence (journal or
+receipt), a typed host refusal as a tool result, and a provider failure
+as the model's outcome.
 
 | Effect or transition | Driver obligation |
 | --- | --- |
@@ -249,22 +276,15 @@ accepted checkpoint becomes engineering work.
 
 ## First development session
 
+The order of slices is in [PLAN.md](../PLAN.md#next-session). The two
+specialist replays (X1) use the sibling checkouts:
+
 | Checkout | First change | Proof |
 | --- | --- | --- |
-| June | Finish manifest and run-spec compiler, then add the in-memory E3 driver for the morning brief with an injected clock. Save the first task checkpoint if the initial replay is green. | Deterministic prompt ID under different file enumeration, scoped tools, failed append stops dispatch, one quiet case with zero model calls. |
 | Ludwig | Build on the scoped, bounded 2D port at `3f92e99`. Feed the checked line through the E3 driver. | Sheet switch and stale revision cases, dry preview, host approval, reopened length and one-step undo. |
 | Confustudio | Compose a tempo inspection and preview over `confu-control` in the lab. Use the existing test project and dispatcher. | Preview is dry. A stale base or changed session invalidates approval; an approved edit and undo use existing control commands. |
 
-1. Run `cargo test -p june-harness --locked`. Add the manifest parser and the
-   compiler vectors beside the scoped-tool tests.
-2. Run the quiet and nonquiet June fixtures through `cargo test -p june-runtime --locked`
-   once E3 exists. Record the first output and dispatch failure. This is the
-   minimum useful stopping point tonight.
-3. Use the existing ignored integration workspace for the two native previews.
-   The replay command is `cargo test --offline --locked --manifest-path lab/scripts/ludwig-harness-probe/Cargo.toml`.
-   Once both pass through the new driver, park one approval and re-inspect a stale
-   target once. Record the three repo revisions and exact outcomes.
-
-The next step after that is the first durable cut and the capability wiring
-above. Run the full gate before committing. Add a live comparison after
-the file-backed and egress tests pass.
+The replay command is `cargo test --offline --locked --manifest-path lab/scripts/ludwig-harness-probe/Cargo.toml`.
+Record the three repo revisions and exact outcomes in the lab. Run the
+full gate before committing. Add a live comparison after the file-backed
+and egress tests pass.

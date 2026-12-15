@@ -172,6 +172,10 @@ The rules below come from provider contracts and five harnesses
   point at an earlier entry without changing existing IDs.
 - Commit before show. Partial text and tool output commit about every 100
   ms and reach disk within about 1 s; a crash loses at most that window.
+- The driver writes the appends that guard an effect as one group and
+  syncs once before performing the effect. On Apple targets std's sync is
+  `F_FULLFSYNC`, the only call that survives power loss. A failed sync is
+  never retried: the driver stops and recovery reopens the journal.
 - One writer per journal. Torn tails are repaired the way receipts already
   are. Markdown threads stay the readable record of visible turns; SQLite
   is a rebuildable index of journals, memory and connector data.
