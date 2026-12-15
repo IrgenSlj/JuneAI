@@ -9,3 +9,4 @@ pub mod node;
 pub mod prompt;
 pub mod scope;
 pub mod script;
+pub mod task;

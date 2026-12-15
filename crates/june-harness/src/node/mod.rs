@@ -5,7 +5,7 @@ pub mod frontmatter;
 pub mod library;
 pub mod spec;
 #[cfg(test)]
-mod testing;
+pub(crate) mod testing;
 
 pub use compile::{Bounds, CompileError, Host, Lint, Model, RunSpec, compile};
 pub use frontmatter::{FrontMatter, NodeError, parse};

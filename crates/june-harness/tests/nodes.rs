@@ -1,13 +1,15 @@
-//! The synthetic node library in `tests/fixtures/nodes/`.
+//! The synthetic node library in `tests/fixtures/nodes/`, compiled and
+//! run as tasks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use june_agent::{ToolDef, ToolEffect};
+use june_agent::{Entry, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::spec::Autonomy;
 use june_harness::node::{CompileError, Host, Library, Lint, Model, RunSpec, compile};
 use june_harness::scope::ScopeError;
-use june_llm::ToolSpec;
-use serde_json::json;
+use june_harness::task::{Effect, Input, Open, Outcome, Record, Task};
+use june_llm::{Message, Part, StopReason, ToolSpec, Usage};
+use serde_json::{Value, json};
 
 macro_rules! node_files {
     ($($id:literal),*) => {
@@ -62,11 +64,11 @@ fn fixture_library_loads_in_any_file_order() {
     }
 }
 
-fn tool(name: &str, effect: ToolEffect) -> ToolDef {
+fn tool(name: &str, effect: ToolEffect, properties: Value) -> ToolDef {
     let spec = ToolSpec {
         name: name.into(),
         description: format!("Synthetic {name}."),
-        parameters: json!({"type": "object", "additionalProperties": false}),
+        parameters: json!({"type": "object", "properties": properties, "additionalProperties": false}),
     };
     ToolDef::new(spec, vec![effect]).unwrap()
 }
@@ -85,12 +87,28 @@ struct World {
 impl World {
     fn new() -> Self {
         let registry = vec![
-            tool("bank.pay", ToolEffect::Spend),
-            tool("bills.list", ToolEffect::Read),
-            tool("calendar.list", ToolEffect::Read),
-            tool("notes.search", ToolEffect::Read),
-            tool("outbox.hold", ToolEffect::Write),
-            tool("weather.get", ToolEffect::Read),
+            tool("bank.pay", ToolEffect::Spend, json!({})),
+            tool(
+                "bills.list",
+                ToolEffect::Read,
+                json!({"days": {"type": "integer"}}),
+            ),
+            tool(
+                "calendar.list",
+                ToolEffect::Read,
+                json!({"from": {"type": "string"}, "to": {"type": "string"}}),
+            ),
+            tool("notes.search", ToolEffect::Read, json!({})),
+            tool(
+                "outbox.hold",
+                ToolEffect::Write,
+                json!({"summary": {"type": "string"}}),
+            ),
+            tool(
+                "weather.get",
+                ToolEffect::Read,
+                json!({"city": {"type": "string"}}),
+            ),
         ];
         let granted = registry.iter().map(|t| t.spec().name.clone()).collect();
         World {
@@ -205,4 +223,171 @@ fn a_missing_grant_or_variable_fails_with_its_source() {
             }),
         ])
     );
+}
+
+fn feed(task: &mut Task, input: Input) -> Vec<Effect> {
+    let mut out = Vec::new();
+    task.step(input, &mut out);
+    out
+}
+
+fn start(task: &mut Task) -> Vec<Effect> {
+    let variables: BTreeMap<String, Value> = [
+        ("home_city".to_owned(), json!("Lisbon")),
+        ("today".to_owned(), json!("2026-12-15")),
+    ]
+    .into();
+    feed(
+        task,
+        Input::Start {
+            variables,
+            request: None,
+        },
+    )
+}
+
+fn done(call_id: &str, structured: Value) -> Input {
+    Input::ToolDone {
+        call_id: call_id.into(),
+        result: ToolResult {
+            structured: Some(structured),
+            ..ToolResult::ok("ok")
+        },
+    }
+}
+
+fn calls(effects: &[Effect]) -> Vec<(&str, &Value)> {
+    effects
+        .iter()
+        .filter_map(|effect| match effect {
+            Effect::RunTools(calls) => Some(calls),
+            _ => None,
+        })
+        .flatten()
+        .map(|call| (call.name.as_str(), &call.arguments))
+        .collect()
+}
+
+fn ended(effects: &[Effect]) -> Option<&Outcome> {
+    effects.iter().find_map(|effect| match effect {
+        Effect::Done(outcome) => Some(outcome),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_morning_brief_reads_then_writes_and_waits_on_its_checks() {
+    let mut task = Task::new(World::new().compile(&FILES, "morning-brief").unwrap());
+    let out = start(&mut task);
+    assert_eq!(
+        calls(&out),
+        [(
+            "calendar.list",
+            &json!({"from": "2026-12-15", "to": "2026-12-15"})
+        )]
+    );
+    let events = json!([
+        {"id": "e2", "at": "15:00", "title": "Review"},
+        {"id": "e1", "at": "09:00", "title": "Stand-up <b>"},
+    ]);
+    let out = feed(&mut task, done("events", events));
+    assert_eq!(calls(&out), [("weather.get", &json!({"city": "Lisbon"}))]);
+
+    let out = feed(&mut task, done("weather", json!({"high": 17})));
+    let prompt = out
+        .iter()
+        .find_map(|effect| match effect {
+            Effect::Append(Record::Run(Entry::User { text, .. })) => Some(text.as_str()),
+            _ => None,
+        })
+        .unwrap();
+    let events_at = prompt.find("<events>").unwrap();
+    assert!(events_at < prompt.find("<weather>").unwrap());
+    assert!(prompt.contains("Stand-up \\u003cb>"), "{prompt}");
+    assert!(out.iter().any(|e| matches!(e, Effect::CallModel(_))));
+
+    let reply = Input::ModelDone(Message {
+        parts: vec![Part::Text("09:00 Stand-up [e1], 15:00 Review [e2].".into())],
+        stop: StopReason::Stop,
+        usage: Usage::default(),
+        failure: None,
+    });
+    let out = feed(&mut task, reply);
+    let Some(Effect::Check(checks)) = out.last() else {
+        panic!("{out:?}")
+    };
+    assert_eq!(
+        checks.names,
+        [
+            "brief-cites-events",
+            "brief-under-120-words",
+            "cites-results"
+        ]
+    );
+    assert_eq!(checks.bindings["weather"], json!({"high": 17}));
+    for (check, passed) in [
+        ("cites-results", true),
+        ("brief-cites-events", false),
+        ("brief-under-120-words", true),
+    ] {
+        let out = feed(
+            &mut task,
+            Input::Checked {
+                check: check.into(),
+                passed,
+            },
+        );
+        let again = Input::Checked {
+            check: check.into(),
+            passed,
+        };
+        assert!(feed(&mut task, again).is_empty(), "one report per check");
+        if let Some(outcome) = ended(&out) {
+            assert_eq!(
+                outcome,
+                &Outcome::Open(Open::Checks(vec!["brief-cites-events".into()]))
+            );
+        }
+    }
+    assert!(task.is_done());
+}
+
+#[test]
+fn an_empty_calendar_ends_the_brief_silently_without_a_model_call() {
+    let mut task = Task::new(World::new().compile(&FILES, "morning-brief").unwrap());
+    let mut effects = start(&mut task);
+    effects.extend(feed(&mut task, done("events", json!([]))));
+    effects.extend(feed(&mut task, done("weather", json!({"high": 17}))));
+    assert_eq!(ended(&effects), Some(&Outcome::Silent));
+    assert!(!effects.iter().any(|e| matches!(e, Effect::CallModel(_))));
+    assert!(matches!(
+        effects.last(),
+        Some(Effect::Done(Outcome::Silent))
+    ));
+}
+
+#[test]
+fn bills_are_held_one_at_a_time_with_typed_arguments() {
+    let mut task = Task::new(World::new().compile(&FILES, "bills").unwrap());
+    let out = start(&mut task);
+    assert_eq!(calls(&out), [("bills.list", &json!({"days": 7}))]);
+    let due = json!([
+        {"payee": "Water", "amount": "21.40", "due": "2026-12-18"},
+        {"payee": "Power", "amount": "64.10", "due": "2026-12-20"},
+    ]);
+    let out = feed(&mut task, done("due", due));
+    assert_eq!(
+        calls(&out),
+        [(
+            "outbox.hold",
+            &json!({"summary": "Water 21.40 due 2026-12-18"})
+        )]
+    );
+    let out = feed(&mut task, done("hold.0", json!(null)));
+    assert_eq!(calls(&out).len(), 1);
+    let out = feed(&mut task, done("hold.1", json!(null)));
+    let Some(Effect::Check(checks)) = out.last() else {
+        panic!("{out:?}")
+    };
+    assert_eq!(checks.answer, "", "a procedure without a model step");
 }

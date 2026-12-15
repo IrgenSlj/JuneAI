@@ -122,6 +122,23 @@ the steps and the check names. Record the model, grant and fixture
 separately for replay and auditing. A revision or selection of the host's
 live target belongs with dynamic evidence.
 
+[`task::Task`](../crates/june-harness/src/task.rs) runs one `RunSpec`
+without I/O. The host starts it with its variables and the person's
+message. Data steps run first. Each step fills its arguments from earlier
+bindings, host variables and defaults (a lone placeholder keeps its JSON
+type), checks them against the tool schema and records the batch before
+dispatch. `for_each` runs read-only calls as one batch and other calls
+one at a time, and binds the results in item order. A missing value, a
+`for_each` over a non-array, an invalid argument or a failed call leaves
+the task open before the next call. If the model step's `when` binding
+is not an array with items, the task ends `silent` with no model call.
+Otherwise the step runs the agent loop on the message and its input
+bindings, each as JSON in a tag of its own name; with neither, the task
+stays open. The task is complete only when every named check passes. A
+run that ends without an answer, or a failed check, leaves the task
+open. `task::resume` closes an unfinished task as
+interrupted, as the loop's `resume` does.
+
 | Compiler vector | Required result |
 | --- | --- |
 | Reverse input file order | Same prompt bytes, schema order and ID |
@@ -228,14 +245,14 @@ handling can follow interoperability evidence.
 
 - The run is a short execution unit. A durable task records its goal,
   completed checks, evidence references, approved and pending work,
-  remaining budget and the reason it is waiting. Start with a pure reducer
-  and one parked checkpoint that can be reopened in a fixture. Use a
-  closed enum for task states and events. Keep typed variant data for
-  approval, stale scope and completion. Park after recording results for
-  the current tool batch. Resume by creating a fresh run against the
-  saved checkpoint and current host grants. A run can finish with
-  `Answered` while the task stays open. Mark the task complete when its
-  required host or runtime checks pass.
+  remaining budget and the reason it is waiting. The pure reducer is
+  `task::Task`, with closed enums for its inputs, records and outcomes;
+  add one parked checkpoint that can be reopened in a fixture. Keep typed
+  variant data for approval, stale scope and completion. Park after
+  recording results for the current tool batch. Resume by creating a
+  fresh run against the saved checkpoint and current host grants. A run
+  can finish with `Answered` while the task stays open. Mark the task
+  complete when its required host or runtime checks pass.
 - Durable deduplication belongs beside the owner of the mutation. The
   [first durable cut](#first-durable-cut) defines recovery and its fault
   tests. [Idempotent requests and late arrivals](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)

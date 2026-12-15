@@ -43,7 +43,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| T1 | Tool evidence | The model claims a tool ran, or reports a result it never got | Check task completion against committed dispatch/result and host evidence. Consider a signed tool receipt where a consumer needs independent verification. | planned |
+| T1 | Tool evidence | The model claims a tool ran, or reports a result it never got | Check task completion against committed dispatch/result and host evidence. Consider a signed tool receipt where a consumer needs independent verification. | task records each data-step dispatch and result before binding (tested); completion against them planned |
 | T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compile the advertised schemas from the live registry; check before every call and return problems by path. Host decodes and validates the typed command | tested (E2b); specialist adapters planned |
 | T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Carry provenance and pass input as data. Use a scoped reader run only if a workflow needs a model to interpret the evidence. | planned |
 | T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | tested (loop concurrency, E2a); kernel enforcement planned |
@@ -66,7 +66,7 @@ touches a seam. Architecture terms are defined in
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Labels and budgets decide routing; the router's choice is recorded | planned |
-| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; predicates planned |
+| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; a task completes only when every named check passes (tested); predicates planned |
 | M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; persist remaining task budget across runs, bound re-inspection, reserve from parent before child dispatch | tested (turn limit, E2a); cross-run budgets planned |
 | M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); host conformance planned |
 | M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); host outcome recovery planned |
@@ -180,3 +180,8 @@ expensive to retrofit.
   merges its ancestors by meet, drops tools whose effects exceed the
   caveats, requires step tools, and resolves check names against the
   host (K1, S4, M2).
+- 2026-12-15: A pure task reducer runs a compiled node: data steps record
+  their dispatch and results before binding, an empty `when` binding ends
+  the task silent with no model call, and the task completes only when
+  every named check passes; otherwise it stays open with a typed reason
+  (T1, M2).

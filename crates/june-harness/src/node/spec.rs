@@ -378,7 +378,7 @@ fn check(spec: &NodeSpec) -> Result<(), SpecError> {
 }
 
 /// The name `for_each` binds to each element.
-const ITEM: &str = "item";
+pub(crate) const ITEM: &str = "item";
 
 /// A binding or placeholder segment: `[a-z0-9_]+`.
 fn is_name(name: &str) -> bool {

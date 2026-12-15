@@ -620,73 +620,8 @@ fn effect_of(effect: ToolEffect) -> Effect {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::node::testing::{CORE, Files};
-    use june_llm::ToolSpec;
+    use crate::node::testing::{CORE, Files, Fixture, core, names, node};
     use serde_json::json;
-
-    fn tool(name: &str, effect: ToolEffect) -> ToolDef {
-        let spec = ToolSpec {
-            name: name.into(),
-            description: name.into(),
-            parameters: json!({"type": "object", "additionalProperties": false}),
-        };
-        ToolDef::new(spec, vec![effect]).unwrap()
-    }
-
-    fn names(names: &[&str]) -> BTreeSet<String> {
-        names.iter().map(|n| (*n).to_owned()).collect()
-    }
-
-    struct Fixture {
-        registry: Vec<ToolDef>,
-        granted: BTreeSet<String>,
-        variables: BTreeSet<String>,
-        checks: BTreeSet<String>,
-    }
-
-    impl Fixture {
-        fn new() -> Self {
-            Fixture {
-                registry: vec![
-                    tool("a", ToolEffect::Read),
-                    tool("b", ToolEffect::Read),
-                    tool("w", ToolEffect::Write),
-                ],
-                granted: names(&["a", "b", "w"]),
-                variables: names(&["today"]),
-                checks: names(&["ok"]),
-            }
-        }
-
-        fn compile(&self, files: &Files, target: &str) -> Result<RunSpec, Vec<CompileError>> {
-            let library = files.load().unwrap();
-            let host = Host {
-                registry: &self.registry,
-                granted: &self.granted,
-                variables: &self.variables,
-                checks: &self.checks,
-            };
-            let model = Model {
-                name: "m",
-                max_tokens: Some(512),
-            };
-            compile(&library, target, model, host)
-        }
-    }
-
-    fn node(manifest: Value) -> String {
-        let mut value = json!({"schema": 1, "kind": "domain", "parents": ["core"]});
-        let object = value.as_object_mut().unwrap();
-        object.extend(manifest.as_object().unwrap().clone());
-        value.to_string()
-    }
-
-    fn core(extra: Value) -> String {
-        let mut value: Value = serde_json::from_str(CORE).unwrap();
-        let object = value.as_object_mut().unwrap();
-        object.extend(extra.as_object().unwrap().clone());
-        value.to_string()
-    }
 
     fn lint(node: &str, field: &'static str) -> Lint {
         Lint {
