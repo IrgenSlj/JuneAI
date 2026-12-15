@@ -11,7 +11,6 @@ use http::{HeaderValue, Method, Request, StatusCode};
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
-use hyper_util::rt::TokioIo;
 use june_core::is_thread_id;
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
@@ -19,7 +18,7 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 
-use crate::net::HttpClient;
+use crate::net::{HttpClient, Io};
 use crate::providers::Preset;
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
@@ -134,7 +133,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
                             async move { Ok::<_, Infallible>(app.handle(request).await) }
                         });
                         let _ = http1::Builder::new()
-                            .serve_connection(TokioIo::new(stream), service)
+                            .serve_connection(Io::new(stream), service)
                             .await;
                     });
                 }

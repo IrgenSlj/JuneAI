@@ -14,14 +14,17 @@
 //! Defence in depth: a credential is refused over plain http, and a URL with a
 //! user name or password is refused always.
 
+use std::io;
+use std::pin::Pin;
 use std::sync::Arc;
+use std::task::{Context, Poll, ready};
 use std::time::Duration;
 
 use bytes::Bytes;
 use http::{HeaderValue, Method, Request, StatusCode, Uri, header::HOST};
 use http_body_util::Full;
 use hyper::body::Incoming;
-use hyper_util::rt::TokioIo;
+use hyper::rt::ReadBufCursor;
 use june_llm::Auth;
 use rustls::pki_types::{CertificateDer, ServerName};
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -351,7 +354,7 @@ async fn send<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
+    let (mut sender, connection) = hyper::client::conn::http1::handshake(Io::new(stream))
         .await
         .map_err(|error| format!("could not talk to {host}: {error}"))?;
     tokio::spawn(async move {
@@ -369,11 +372,96 @@ where
     })
 }
 
+/// A tokio stream as hyper's I/O. Reads copy through a scratch buffer,
+/// zeroed once per connection: hyper's zero-copy read needs unsafe code,
+/// which the workspace forbids.
+pub struct Io<T> {
+    inner: T,
+    scratch: Box<[u8]>,
+}
+
+impl<T> Io<T> {
+    pub fn new(inner: T) -> Self {
+        Self {
+            inner,
+            scratch: vec![0; 16 * 1024].into_boxed_slice(),
+        }
+    }
+}
+
+impl<T: AsyncRead + Unpin> hyper::rt::Read for Io<T> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        mut buf: ReadBufCursor<'_>,
+    ) -> Poll<io::Result<()>> {
+        let this = self.get_mut();
+        let len = buf.remaining().min(this.scratch.len());
+        let mut read = tokio::io::ReadBuf::new(&mut this.scratch[..len]);
+        ready!(Pin::new(&mut this.inner).poll_read(cx, &mut read))?;
+        buf.put_slice(read.filled());
+        Poll::Ready(Ok(()))
+    }
+}
+
+impl<T: AsyncWrite + Unpin> hyper::rt::Write for Io<T> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().inner).poll_write(cx, buf)
+    }
+
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        bufs: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        Pin::new(&mut self.get_mut().inner).poll_write_vectored(cx, bufs)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.inner.is_write_vectored()
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.get_mut().inner).poll_shutdown(cx)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn io_reads_past_its_scratch_buffer_in_order() {
+        let data: Vec<u8> = (0..40_000_u32).map(|i| (i % 251) as u8).collect();
+        let (mut writer, reader) = tokio::io::duplex(64 * 1024);
+        writer.write_all(&data).await.unwrap();
+        drop(writer);
+        let mut io = Io::new(reader);
+        let mut storage = vec![0; 50_000];
+        let mut buf = hyper::rt::ReadBuf::new(&mut storage);
+        loop {
+            let before = buf.filled().len();
+            std::future::poll_fn(|cx| {
+                hyper::rt::Read::poll_read(Pin::new(&mut io), cx, buf.unfilled())
+            })
+            .await
+            .unwrap();
+            if buf.filled().len() == before {
+                break;
+            }
+        }
+        assert_eq!(buf.filled(), &data[..]);
+    }
 
     const CA: &[u8] = include_bytes!("../tests/fixtures/tls/ca.der");
     const LEAF: &[u8] = include_bytes!("../tests/fixtures/tls/localhost.der");

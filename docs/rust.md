@@ -134,7 +134,7 @@ data. One duplicate version is allowed: ring pins windows-sys 0.52.
 | --- | --- |
 | serde, serde_json | data and wire formats |
 | sha2, ryu-js, unicode-normalization | hashing and canonical JSON |
-| tokio, hyper, http, http-body(-util), hyper-util, bytes | async runtime and HTTP (daemon) |
+| tokio, hyper, http, http-body(-util), bytes | async runtime and HTTP (daemon) |
 | percent-encoding, time | small daemon utilities |
 | rustls, tokio-rustls, webpki-roots (E1b, 2026-12-12) | HTTPS to providers and Telegram; HTTP/1.1; Mozilla roots compiled in, the same on every OS; the sandbox adds its test root by config |
 | ring (E1b) | rustls crypto backend; builds C and assembly |
@@ -151,8 +151,9 @@ builds one. E2 added only the `june-agent` path crate (103), the protocol and
 harness path crates made 105, and `june-runtime` 106. G2 removed uuid
 and the nine packages it pulled (96): random ids come from the crypto
 provider's system generator. An own SSE body and `join_all` replaced
-the direct futures-util use, which took slab (95); hyper-util still pulls
-futures-util.
+the direct futures-util use, which took slab (95). An own tokio-to-hyper
+I/O adapter replaced hyper-util, which took futures-util, tower-service
+and tracing with it (88).
 
 The harness uses existing workspace paths for agent tool definitions,
 core prompt digests and LLM wire types. MCP parsing and script bytecode
