@@ -11,7 +11,7 @@ use june_agent::{Entry, Reason, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::{Host, Library, Model, compile};
 use june_harness::task::{Checks, Input, Open, Outcome, Record, Task, resume};
 use june_llm::{Event, FauxProvider, Part, Script, StopReason, ToolSpec};
-use june_runtime::{Command, Disk, Driver, Error, Fault, Journal, Memory, Opened};
+use june_runtime::{Command, Disk, Driver, Error, Fault, Journal, Memory, Opened, Receipts};
 use serde_json::{Value, json};
 
 macro_rules! node_files {
@@ -106,7 +106,7 @@ fn run_checks(checks: &Checks) -> BTreeMap<String, bool> {
 /// The owner a daemon will be, with fake work: it performs each command
 /// and feeds the result back. A tool without a result never answers.
 struct Owner<J> {
-    driver: Driver<J>,
+    driver: Driver<J, Receipts>,
     faux: FauxProvider,
     results: BTreeMap<&'static str, Value>,
     executed: Vec<String>,
@@ -117,8 +117,12 @@ struct Owner<J> {
 
 impl<J: Journal> Owner<J> {
     fn new(target: &str, journal: J, replies: Vec<Script>) -> Self {
+        Self::gated(target, journal, Receipts::new(), replies)
+    }
+
+    fn gated(target: &str, journal: J, gate: Receipts, replies: Vec<Script>) -> Self {
         Self {
-            driver: Driver::new(task(target), journal, GRACE),
+            driver: Driver::new(task(target), journal, gate, GRACE),
             faux: FauxProvider::new(replies),
             results: BTreeMap::new(),
             executed: Vec::new(),
@@ -155,6 +159,9 @@ impl<J: Journal> Owner<J> {
     fn perform(&mut self, command: Command) {
         match command {
             Command::CallModel(request) => {
+                // The receipt for this request was written before it left.
+                let sent = self.faux.requests().len();
+                assert_eq!(self.driver.gate().admitted().get(sent), Some(&request));
                 let Some(Event::Done(message)) = self.faux.respond(&request).pop() else {
                     panic!("faux ends with done")
                 };
@@ -381,7 +388,8 @@ fn an_abort_closes_a_hung_data_call_when_the_grace_window_ends() {
 #[test]
 fn a_model_abort_sets_no_deadline() {
     let secs = Duration::from_secs;
-    let mut driver = Driver::new(task("week-planning"), Memory::new(), GRACE);
+    let gate = Receipts::new();
+    let mut driver = Driver::new(task("week-planning"), Memory::new(), gate, GRACE);
     let mut out = Vec::new();
     driver
         .step(start(Some("Plan my week.")), secs(0), &mut out)
@@ -459,18 +467,7 @@ fn a_journal_reopened_after_a_dispatch_closes_the_call_as_interrupted() {
 /// every prefix of a journal must resume to an end with no call left open.
 #[test]
 fn every_prefix_of_a_journal_resumes_to_a_closed_task() {
-    let search = Script {
-        parts: vec![Part::ToolCall {
-            id: "c1".into(),
-            name: "notes.search".into(),
-            arguments: json!({}),
-            malformed: None,
-        }],
-        stop: StopReason::ToolUse,
-        ..Script::text("")
-    };
-    let replies = vec![search, Script::text("Two priorities.")];
-    let mut planning = Owner::new("week-planning", Memory::new(), replies);
+    let mut planning = Owner::new("week-planning", Memory::new(), search_then_answer());
     planning.results.insert("notes.search", json!([]));
     planning.start(Some("Plan my week.")).unwrap();
     let mut brief = brief(Memory::new(), two_events());
@@ -503,4 +500,109 @@ fn every_prefix_of_a_journal_resumes_to_a_closed_task() {
             assert!(dispatched.is_subset(&finished), "cut at {cut}");
         }
     }
+}
+
+fn search_then_answer() -> Vec<Script> {
+    let search = Script {
+        parts: vec![Part::ToolCall {
+            id: "c1".into(),
+            name: "notes.search".into(),
+            arguments: json!({}),
+            malformed: None,
+        }],
+        stop: StopReason::ToolUse,
+        ..Script::text("")
+    };
+    vec![search, Script::text("Two priorities.")]
+}
+
+#[test]
+fn every_model_request_has_a_receipt_before_it_leaves() {
+    let mut owner = Owner::new("week-planning", Memory::new(), search_then_answer());
+    owner.results.insert("notes.search", json!([]));
+    owner.start(Some("Plan my week.")).unwrap();
+    assert_eq!(owner.outcome, Some(Outcome::Complete));
+    assert_eq!(owner.model_calls(), 2);
+    assert_eq!(owner.driver.gate().admitted(), owner.faux.requests());
+}
+
+#[test]
+fn a_failed_receipt_sends_nothing_and_the_task_resumes_interrupted() {
+    // The second request carries the search result; its receipt fails.
+    let after_a_tool = |request: &june_llm::Request| {
+        let result = |input: &june_llm::Input| matches!(input, june_llm::Input::ToolResult { .. });
+        request.messages.iter().any(result)
+    };
+    let gate = Receipts::failing(after_a_tool);
+    let mut owner = Owner::gated("week-planning", Memory::new(), gate, search_then_answer());
+    owner.results.insert("notes.search", json!([]));
+    let error = owner.start(Some("Plan my week.")).err().unwrap();
+    assert!(matches!(error, Error::Receipt(_)), "{error}");
+    assert!(error.to_string().starts_with("nothing was sent"), "{error}");
+    assert_eq!(owner.model_calls(), 1);
+    assert_eq!(owner.executed, ["notes.search"]);
+    assert_eq!(owner.driver.gate().admitted().len(), 1);
+    // The search result was committed before the receipt was asked for.
+    let committed =
+        |r: &Record| matches!(r, Record::Run(Entry::Result { call_id, .. }) if call_id == "c1");
+    assert!(owner.records().iter().any(committed));
+    assert_eq!(
+        resume(owner.records()),
+        [
+            Record::Run(Entry::End(june_agent::Outcome::Interrupted)),
+            Record::End(Outcome::Open(Open::Interrupted)),
+        ]
+    );
+    assert!(matches!(owner.send(Input::Abort), Err(Error::Poisoned)));
+}
+
+#[test]
+fn journal_receipt_refusal_and_provider_failures_stay_distinct() {
+    let any = |_: &[Record]| true;
+    let mut journal = Owner::new("week-planning", Memory::failing(Fault::Lost, any), vec![]);
+    let journal = journal.start(Some("Plan my week.")).err().unwrap();
+    assert!(matches!(journal, Error::Journal(_)), "{journal}");
+
+    let gate = Receipts::failing(|_| true);
+    let mut receipt = Owner::gated("week-planning", Memory::new(), gate, vec![]);
+    let receipt = receipt.start(Some("Plan my week.")).err().unwrap();
+    assert!(matches!(receipt, Error::Receipt(_)), "{receipt}");
+    assert_ne!(journal.to_string(), receipt.to_string());
+
+    // A call outside the granted tools is refused as a result and never
+    // reaches the host; the run goes on.
+    let mut replies = search_then_answer();
+    let Part::ToolCall { name, .. } = &mut replies[0].parts[0] else {
+        unreachable!()
+    };
+    *name = "files.delete".into();
+    let mut refusal = Owner::new("week-planning", Memory::new(), replies);
+    refusal.start(Some("Plan my week.")).unwrap();
+    assert!(refusal.executed.is_empty());
+    let refused = |r: &Record| {
+        matches!(
+            r,
+            Record::Run(Entry::Result {
+                reason: Some(Reason::Rejected),
+                ..
+            })
+        )
+    };
+    assert!(refusal.records().iter().any(refused));
+    assert_eq!(refusal.outcome, Some(Outcome::Complete));
+
+    let failed = Script {
+        stop: StopReason::Error,
+        ..Script::text("")
+    };
+    let mut provider = Owner::new("week-planning", Memory::new(), vec![failed]);
+    provider.start(Some("Plan my week.")).unwrap();
+    let Some(Outcome::Open(Open::Run(june_agent::Outcome::Failed(failure)))) = provider.outcome
+    else {
+        panic!("{:?}", provider.outcome)
+    };
+    assert!(
+        matches!(failure, june_llm::Failure::Provider(_)),
+        "{failure:?}"
+    );
 }

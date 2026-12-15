@@ -7,9 +7,14 @@
 //! every record before it is durable. Model, tool and check work leaves as
 //! [`Command`]s, and its results come back as task inputs.
 //!
-//! A journal error poisons the driver: `step` returns the error once and
-//! [`Error::Poisoned`] after it. The owner recovers by reopening the journal
-//! and closing the task with `task::resume`.
+//! A model request passes the [`Gate`] after its records are durable and
+//! before the owner sees it, so every request the owner sends has a receipt.
+//!
+//! A journal or receipt error poisons the driver: `step` returns the error
+//! once and [`Error::Poisoned`] after it. The owner recovers by reopening the
+//! journal and closing the task with `task::resume`. The three ways a task
+//! can fail stay apart: these errors stop the drive, a host refusal is a tool
+//! result, and a provider failure is a `ModelDone` that ends the task open.
 //!
 //! Time is an input: `now` is the owner's monotonic clock. A cancel of
 //! running tools sets a deadline one grace window away, and [`Driver::tick`]
@@ -23,6 +28,7 @@ use june_agent::Call;
 use june_harness::task::{Checks, Effect, Input, Outcome, Record, Task};
 use june_llm::Request;
 
+use crate::gate::Gate;
 use crate::journal::Journal;
 
 /// Work for the owner. Its results come back as task inputs.
@@ -41,7 +47,10 @@ pub enum Command {
 pub enum Error {
     /// A commit failed. No command after it was released.
     Journal(io::Error),
-    /// An earlier commit failed; the driver takes no more input.
+    /// A receipt failed after the records before it were committed. Its
+    /// request and every command after it were held back.
+    Receipt(io::Error),
+    /// An earlier commit or receipt failed; the driver takes no more input.
     Poisoned,
 }
 
@@ -49,27 +58,30 @@ impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Journal(error) => write!(f, "journal commit failed: {error}"),
-            Self::Poisoned => f.write_str("driver stopped by an earlier journal failure"),
+            Self::Receipt(error) => write!(f, "nothing was sent: receipt failed: {error}"),
+            Self::Poisoned => f.write_str("driver stopped by an earlier failure"),
         }
     }
 }
 
 impl std::error::Error for Error {}
 
-pub struct Driver<J> {
+pub struct Driver<J, G> {
     task: Task,
     journal: J,
+    gate: G,
     grace: Duration,
     deadline: Option<Duration>,
     group: Vec<Record>,
     poisoned: bool,
 }
 
-impl<J: Journal> Driver<J> {
-    pub fn new(task: Task, journal: J, grace: Duration) -> Self {
+impl<J: Journal, G: Gate> Driver<J, G> {
+    pub fn new(task: Task, journal: J, gate: G, grace: Duration) -> Self {
         Self {
             task,
             journal,
+            gate,
             grace,
             deadline: None,
             group: Vec::new(),
@@ -106,7 +118,12 @@ impl<J: Journal> Driver<J> {
                 Effect::Done(outcome) => Command::Done(outcome),
             };
             self.commit()?;
-            match command {
+            match &command {
+                Command::CallModel(request) => {
+                    if let Err(error) = self.gate.admit(request) {
+                        return Err(self.poison(Error::Receipt(error)));
+                    }
+                }
                 Command::CancelTools(_) => self.deadline = Some(now + self.grace),
                 Command::Done(_) => self.deadline = None,
                 _ => {}
@@ -137,6 +154,10 @@ impl<J: Journal> Driver<J> {
         &self.journal
     }
 
+    pub fn gate(&self) -> &G {
+        &self.gate
+    }
+
     pub fn is_done(&self) -> bool {
         self.task.is_done()
     }
@@ -147,10 +168,12 @@ impl<J: Journal> Driver<J> {
         }
         let result = self.journal.commit(&self.group);
         self.group.clear();
-        result.map_err(|error| {
-            self.poisoned = true;
-            self.deadline = None;
-            Error::Journal(error)
-        })
+        result.map_err(|error| self.poison(Error::Journal(error)))
+    }
+
+    fn poison(&mut self, error: Error) -> Error {
+        self.poisoned = true;
+        self.deadline = None;
+        error
     }
 }
