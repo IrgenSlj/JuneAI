@@ -23,7 +23,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection tested; driver planned |
+| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; driver planned |
 | K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat; discovery and readiness migration planned |
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
@@ -66,7 +66,7 @@ touches a seam. Architecture terms are defined in
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Labels and budgets decide routing; the router's choice is recorded | planned |
-| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | planned |
+| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; predicates planned |
 | M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; persist remaining task budget across runs, bound re-inspection, reserve from parent before child dispatch | tested (turn limit, E2a); cross-run budgets planned |
 | M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); host conformance planned |
 | M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); host outcome recovery planned |
@@ -82,7 +82,7 @@ touches a seam. Architecture terms are defined in
 | S1 | Memory writes | Injected or wrong facts stored about the user | Provenance tag; untrusted memories held apart until confirmed | planned |
 | S2 | Consolidation | Memory drifts or fills with junk | Proposed as a diff the user accepts; checkpoint before | planned |
 | S3 | Forgetting | A deleted memory survives in an index or journal | Delete propagates to index and copies; eval that it is gone | planned |
-| S4 | Skill sources | A skill carries hostile instructions or code | Treat tool requests as scope requests, record a prompt ID, and pin the selected node revisions. Validate references and surface changes at local installation. | tool selection and prompt ID tested; manifest and installation planned |
+| S4 | Skill sources | A skill carries hostile instructions or code | Treat tool requests as scope requests, record a prompt ID, and pin the selected node revisions. Validate references and surface changes at local installation. | tool selection, prompt ID, closed manifest, library graph checks and node revisions tested; installation planned |
 | S5 | Self-edits | June rewrites her own skills, routines or principles badly | Suggestions go to the lab first; acceptance, versioned install and restore are explicit | planned |
 | S6 | MCP servers | A server's tools exfiltrate or mislead | Bind local names and reviewed effects to a configured server ID. Treat returns as external data and gate discovery and execution at the runtime. | message codec and scoped replay tested; transport planned |
 
@@ -175,3 +175,8 @@ expensive to retrofit.
   driver commits each group of appends before its effect and stops on a
   failed sync instead of retrying (M9). Task completion needs every named
   check (M2); an empty pre-check ends the task silently.
+- 2026-12-15: Nodes load from a closed `node.json` beside `SKILL.md`,
+  with graph checks and a content-hash revision (S4). Compiling a node
+  merges its ancestors by meet, drops tools whose effects exceed the
+  caveats, requires step tools, and resolves check names against the
+  host (K1, S4, M2).

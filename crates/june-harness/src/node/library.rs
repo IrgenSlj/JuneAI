@@ -344,48 +344,7 @@ fn node(dir: &str, files: (Option<&str>, Option<&str>)) -> Result<Node, Vec<Libr
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn skill(name: &str) -> String {
-        format!("---\nname: {name}\ndescription: Test node {name}.\n---\n\n# {name}\n")
-    }
-
-    const CORE: &str = r#"{"schema": 1, "kind": "core",
-        "tools": {"allow": ["a", "b"]},
-        "caveats": {"effects": ["read"], "data": ["notes"], "autonomy": "ask", "egress": ["local"]},
-        "budget": {"turns": 4, "tokens": 1000, "usd_micros": 0, "wall_s": 60}}"#;
-
-    fn child(kind: &str, parents: &[&str], uses: &[&str]) -> String {
-        let uses: Vec<String> = uses
-            .iter()
-            .map(|u| format!(r#"{{"node": "{u}"}}"#))
-            .collect();
-        format!(
-            r#"{{"schema": 1, "kind": "{kind}", "parents": {parents:?}, "uses": [{}]}}"#,
-            uses.join(",")
-        )
-    }
-
-    struct Files(Vec<(String, String)>);
-
-    impl Files {
-        fn new() -> Self {
-            Files(Vec::new())
-        }
-        fn node(mut self, id: &str, manifest: &str) -> Self {
-            self.0.push((format!("nodes/{id}/SKILL.md"), skill(id)));
-            self.0
-                .push((format!("nodes/{id}/node.json"), manifest.to_owned()));
-            self
-        }
-        fn load(&self) -> Result<Library, Vec<LibraryError>> {
-            let files: Vec<(&str, &str)> = self
-                .0
-                .iter()
-                .map(|(p, t)| (p.as_str(), t.as_str()))
-                .collect();
-            Library::load(&files)
-        }
-    }
+    use crate::node::testing::{CORE, Files, child, skill};
 
     #[test]
     fn lineage_puts_parents_first_and_ties_in_id_order() {

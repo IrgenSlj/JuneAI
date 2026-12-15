@@ -93,21 +93,27 @@ budget (turns, tokens, money, wall time), defaults, data steps and named
 tests. The front-matter name is the node ID; a hash of both files is its
 revision. There is one core node.
 
-Merging follows the target's ancestors, parents first, ties by node ID:
+[`node::compile`](../crates/june-harness/src/node/compile.rs) merges
+the target's ancestors, parents first, ties by node ID. Each node merges
+after its own parents:
 
 - Caveats, allowed tools and budget merge by meet, so a child only
-  narrows. A value a child asks for that the meet drops is a lint; an
-  empty meet is an error. Denied tools are the union.
+  narrows. A value a child asks for that the meet drops is a lint; a
+  non-empty request that meets to nothing is an error. Denied tools are
+  the union.
 - Defaults come from the nearest node; two parents disagreeing is an
   error unless the child sets the value.
-- Rules and tests are the union by ID; a child replaces a parent's rule
-  only with an explicit `overrides`.
+- Rules and tests are the union by ID. A child replaces a rule of its own
+  ancestors only with an explicit `overrides`, and only once.
 - `uses` names other nodes; they must exist and form no cycle. They add
   nothing to the prompt until a skill-loading tool exists.
-- A tool named by a data step is required; others are optional. Every
-  step variable must come from defaults, the host's declared variables or
-  an earlier step's binding. Every test name must exist in the host's
-  check registry, so a typo cannot disable completion.
+- Steps come from the target. A tool a step names is required; other
+  allowed tools are optional. A tool whose declared effects exceed the
+  merged effects is never offered. Every step variable must come from
+  defaults, the host's declared variables or an earlier step's binding,
+  and a binding cannot reuse a default's or host variable's name. Every
+  test name must exist in the host's check registry, so a typo cannot
+  disable completion.
 
 `compile` returns an owned `RunSpec`: the agent `Config` with one system
 string (each node's body and rules in merge order) and the selected tools,
