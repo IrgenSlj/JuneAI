@@ -135,7 +135,7 @@ data. One duplicate version is allowed: ring pins windows-sys 0.52.
 | serde, serde_json | data and wire formats |
 | sha2, ryu-js, unicode-normalization | hashing and canonical JSON |
 | tokio, hyper, http, http-body(-util), bytes | async runtime and HTTP (daemon) |
-| percent-encoding, time | small daemon utilities |
+| percent-encoding | URL encoding (daemon) |
 | rustls, tokio-rustls, webpki-roots (E1b, 2026-12-12) | HTTPS to providers and Telegram; HTTP/1.1; Mozilla roots compiled in, the same on every OS; the sandbox adds its test root by config |
 | ring (E1b) | rustls crypto backend; builds C and assembly |
 | security-framework (E1b, macOS only) | Keychain; bindings, no C build |
@@ -153,7 +153,7 @@ and the nine packages it pulled (96): random ids come from the crypto
 provider's system generator. An own SSE body and `join_all` replaced
 the direct futures-util use, which took slab (95). An own tokio-to-hyper
 I/O adapter replaced hyper-util, which took futures-util, tower-service
-and tracing with it (88).
+and tracing with it (88). Own UTC formatting replaced `time` (83).
 
 The harness uses existing workspace paths for agent tool definitions,
 core prompt digests and LLM wire types. MCP parsing and script bytecode
@@ -177,7 +177,7 @@ founder's crypto brainstorm (PLAN.md).
 | Native third-party extension runtimes | Scoped tool dispatch, pure bytecode, and typed host adapters |
 | tauri, webviews | the native Rust desk |
 | slint | not permissively licensed |
-| chrono, chrono-tz | `time` plus our own TZif reader |
+| chrono, chrono-tz, time | our own UTC formatting and, later, TZif reader |
 | serde_yaml, toml | our own YAML subset for front matter |
 | clap | our own small argument parser |
 | proptest | our own randomized tests |
