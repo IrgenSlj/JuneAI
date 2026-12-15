@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "kind": "procedure",
+  "parents": ["days"],
+  "uses": [{"node": "bills"}],
+  "rules": [{"id": "brief-length", "text": "At most 120 words."}],
+  "tools": {"allow": ["calendar.list", "weather.get"]},
+  "caveats": {"effects": ["read"], "data": ["calendar"], "autonomy": "unattended"},
+  "budget": {"turns": 4, "tokens": 8000, "wall_s": 60},
+  "defaults": {"at": "07:30"},
+  "steps": [
+    {"id": "events", "tool": "calendar.list", "args": {"from": "{today}", "to": "{today}"}, "bind": "events"},
+    {"id": "weather", "tool": "weather.get", "args": {"city": "{home_city}"}, "bind": "weather"},
+    {"id": "write", "model": true, "inputs": ["events", "weather"], "when": "events"}
+  ],
+  "tests": ["brief-under-120-words", "brief-cites-events"]
+}

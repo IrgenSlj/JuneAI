@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "kind": "domain",
+  "parents": ["core"],
+  "rules": [{"id": "free-evenings", "text": "Do not propose filling an empty evening."}],
+  "tools": {"allow": ["calendar.list", "notes.search", "weather.get"]},
+  "caveats": {"effects": ["read", "write"], "data": ["calendar", "notes"]},
+  "budget": {"turns": 12, "tokens": 20000, "wall_s": 120},
+  "defaults": {"day_start": "07:00"}
+}

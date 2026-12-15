@@ -1,0 +1,15 @@
+{
+  "schema": 1,
+  "kind": "procedure",
+  "parents": ["money"],
+  "tools": {"allow": ["bills.list", "outbox.hold"]},
+  "caveats": {"autonomy": "outbox"},
+  "budget": {"turns": 4, "tokens": 8000, "wall_s": 60},
+  "defaults": {"window_days": 7},
+  "steps": [
+    {"id": "due", "tool": "bills.list", "args": {"days": "{window_days}"}, "bind": "due"},
+    {"id": "hold", "tool": "outbox.hold", "for_each": "due",
+     "args": {"summary": "{item.payee} {item.amount} due {item.due}"}}
+  ],
+  "tests": ["amounts-exact"]
+}

@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "kind": "core",
+  "rules": [
+    {"id": "truthful", "text": "Report only steps that have a recorded result."},
+    {"id": "hold-outgoing", "text": "Hold outgoing messages in the outbox for approval."}
+  ],
+  "tools": {"allow": ["bills.list", "calendar.list", "notes.search", "outbox.hold", "weather.get"]},
+  "caveats": {
+    "effects": ["read", "write"],
+    "data": ["calendar", "mail", "money", "notes"],
+    "autonomy": "ask",
+    "egress": ["local"]
+  },
+  "budget": {"turns": 20, "tokens": 40000, "usd_micros": 0, "wall_s": 300},
+  "defaults": {"locale": "en-GB"},
+  "tests": ["cites-results"]
+}

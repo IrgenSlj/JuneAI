@@ -1,0 +1,10 @@
+{
+  "schema": 1,
+  "kind": "task",
+  "parents": ["days"],
+  "rules": [{"id": "two-priorities", "text": "Plan around at most two priorities."}],
+  "tools": {"allow": ["calendar.list", "notes.search"]},
+  "budget": {"wall_s": 600},
+  "defaults": {"week_starts": "monday"},
+  "tests": ["keeps-free-evenings"]
+}

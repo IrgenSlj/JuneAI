@@ -1,0 +1,11 @@
+{
+  "schema": 1,
+  "kind": "domain",
+  "parents": ["core"],
+  "rules": [{"id": "exact-amounts", "text": "Show amounts with currency exactly as the bill states."}],
+  "tools": {"allow": ["bills.list", "notes.search", "outbox.hold"], "deny": ["bank.pay"]},
+  "caveats": {"effects": ["read", "write"], "data": ["money", "mail"]},
+  "budget": {"turns": 12, "tokens": 20000, "wall_s": 120},
+  "defaults": {"currency": "EUR"},
+  "tests": ["never-pays"]
+}
