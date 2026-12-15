@@ -124,7 +124,7 @@ expensive to retrofit.
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| H1 | Specialist hosts (Confustudio, Ludwig) | A host skips a lock June relies on or a stale target is edited | June runs the loop, hosts own command scope and writes. Replay session mismatch, stale revision, approval and AI-off behavior against each existing writer | approval park, stale revision and one re-inspection tested against a fake host; replays against each writer next |
+| H1 | Specialist hosts (Confustudio, Ludwig) | A host skips a lock June relies on or a stale target is edited | June runs the loop, hosts own command scope and writes. Replay session mismatch, stale revision, approval and AI-off behavior against each existing writer | approval park, stale revision, one re-inspection, refusals and a reopened session replayed through the driver against both writers; an adapter binds an approval to the host session and revision; AI-off next |
 
 ## First sandbox targets
 
@@ -202,3 +202,7 @@ expensive to retrofit.
   after its record is durable and the decision is recorded before the host
   commits; a stale target gets one re-inspection, and a task reopened while
   parked awaits the same preview (K1, M3, M9, H1).
+- 2026-12-15: Ludwig and Confustudio previews replayed through the driver
+  with one adapter each and no June type change. A reopened Confustudio
+  project restarts at the same revision, so an adapter checks the host
+  session as well as the revision (H1).

@@ -312,14 +312,21 @@ accepted checkpoint becomes engineering work.
 ## First development session
 
 The order of slices is in [PLAN.md](../PLAN.md#next-session). The two
-specialist replays (X1b) use the sibling checkouts:
+specialist replays (X1b) run on exports of committed revisions, never on
+the sibling working trees:
 
 | Checkout | First change | Proof |
 | --- | --- | --- |
-| Ludwig | Build on the scoped, bounded 2D port at `3f92e99`. Feed the checked line through the E3 driver. | Sheet switch and stale revision cases, dry preview, host approval, reopened length and one-step undo. |
+| Ludwig | Feed the checked line from the scoped, bounded 2D port through the E3 driver. | Sheet switch and stale revision cases, dry preview, host approval, reopened length and one-step undo. |
 | Confustudio | Compose a tempo inspection and preview over `confu-control` in the lab. Use the existing test project and dispatcher. | Preview is dry. A stale base or changed session invalidates approval; an approved edit and undo use existing control commands. |
 
-The replay command is `cargo test --offline --locked --manifest-path lab/scripts/ludwig-harness-probe/Cargo.toml`.
+A host adapter maps the host's preview to `Proposed`, its revision check
+to `Commit::Stale` and its other refusals to `Commit::Refused`. It binds
+an approval to the host session as well as the revision: a host that
+reopens a document can restart at the same revision number.
+
+Pin with `lab/scripts/ludwig-harness-probe/pin.sh`, then replay with
+`cargo test --offline --locked --manifest-path lab/scripts/ludwig-harness-probe/Cargo.toml`.
 Record the three repo revisions and exact outcomes in the lab. Run the
 full gate before committing. Add a live comparison after the file-backed
 and egress tests pass.
