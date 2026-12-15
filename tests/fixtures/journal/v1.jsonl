@@ -1,0 +1,43 @@
+{"prompt_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","request":"What is on today?","target":"morning-brief","type":"started","v":1,"variables":{"home_city":"Lisbon","today":"2026-12-15"}}
+{"prompt_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","target":"week-planning","type":"started","v":1,"variables":{}}
+{"calls":[{"arguments":{"from":"2026-12-15","to":"2026-12-16"},"id":"events.0","name":"calendar.list"},{"arguments":{"from":"2026-12-15","to":"2026-12-17"},"id":"events.1","name":"calendar.list"}],"step":"events","type":"dispatched","v":1}
+{"call_id":"events.0","result":{"content":"2 events","details":{"card":"events"},"is_error":false,"structured":[{"id":"e1"},0.1,1.0715660391465826e-75],"terminate":true},"type":"result","v":1}
+{"call_id":"events.1","reason":"rejected","result":{"content":"not run","is_error":true,"terminate":false},"type":"result","v":1}
+{"call_id":"events.1","reason":"not_run","result":{"content":"not run","is_error":true,"terminate":false},"type":"result","v":1}
+{"call_id":"events.1","reason":"aborted","result":{"content":"not run","is_error":true,"terminate":false},"type":"result","v":1}
+{"call_id":"events.1","reason":"interrupted","result":{"content":"not run","is_error":true,"terminate":false},"type":"result","v":1}
+{"entry":{"origin":"prompt","text":"Plan my week.","type":"user"},"type":"run","v":1}
+{"entry":{"origin":"steer","text":"Plan my week.","type":"user"},"type":"run","v":1}
+{"entry":{"origin":"follow_up","text":"Plan my week.","type":"user"},"type":"run","v":1}
+{"entry":{"parts":[{"signature":"sig","text":"Check the notes.","type":"thinking"},{"text":"Then the calendar.","type":"thinking"},{"data":"opaque","type":"redacted_thinking"},{"text":"Looking.","type":"text"},{"arguments":{"query":"week"},"id":"call_1","name":"notes.search","type":"tool_call"},{"arguments":{},"id":"call_2","malformed":"{\"query\":","name":"notes.search","type":"tool_call"}],"stop":"tool_use","type":"assistant","usage":{"cache_read_tokens":1000,"cache_write_tokens":0,"input_tokens":1200,"output_tokens":80}},"type":"run","v":1}
+{"entry":{"parts":[{"text":"Done.","type":"text"}],"stop":"stop","type":"assistant","usage":{}},"type":"run","v":1}
+{"entry":{"parts":[{"text":"Done.","type":"text"}],"stop":"length","type":"assistant","usage":{}},"type":"run","v":1}
+{"entry":{"parts":[{"text":"Done.","type":"text"}],"stop":"refusal","type":"assistant","usage":{}},"type":"run","v":1}
+{"entry":{"parts":[{"text":"Done.","type":"text"}],"stop":"error","type":"assistant","usage":{}},"type":"run","v":1}
+{"entry":{"parts":[{"text":"Done.","type":"text"}],"stop":"aborted","type":"assistant","usage":{}},"type":"run","v":1}
+{"entry":{"call_ids":["call_1","call_2"],"type":"dispatched"},"type":"run","v":1}
+{"entry":{"call_id":"call_1","name":"notes.search","result":{"content":"3 notes","is_error":false,"structured":null,"terminate":false},"type":"result"},"type":"run","v":1}
+{"entry":{"call_id":"call_2","name":"notes.search","reason":"aborted","result":{"content":"aborted","is_error":true,"terminate":false},"type":"result"},"type":"run","v":1}
+{"entry":{"outcome":{"type":"answered"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"type":"cut"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"type":"refused"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"type":"terminated"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"type":"budget"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"type":"aborted"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"type":"interrupted"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"failure":{"type":"incomplete"},"type":"failed"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"failure":{"message":"rate limited","type":"provider"},"type":"failed"},"type":"end"},"type":"run","v":1}
+{"entry":{"outcome":{"failure":{"message":"bad frame","type":"malformed"},"type":"failed"},"type":"end"},"type":"run","v":1}
+{"check":"cites-results","passed":true,"type":"checked","v":1}
+{"check":"under-120-words","passed":false,"type":"checked","v":1}
+{"outcome":{"type":"complete"},"type":"end","v":1}
+{"outcome":{"type":"silent"},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"names":["cites-results","under-120-words"],"type":"checks"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"path":"home_city","step":"weather","type":"missing"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"name":"events","step":"days","type":"not_array"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"call_id":"events.0","step":"events","type":"invalid"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"call_id":"weather","step":"weather","type":"failed"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"type":"empty_prompt"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"outcome":{"type":"budget"},"type":"run"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"type":"aborted"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"type":"interrupted"}},"type":"end","v":1}

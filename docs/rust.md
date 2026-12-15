@@ -132,7 +132,7 @@ data. One duplicate version is allowed: ring pins windows-sys 0.52.
 
 | In use | Why |
 | --- | --- |
-| serde, serde_json | data and wire formats |
+| serde, serde_json | data and wire formats; `float_roundtrip` so journal numbers read back exact |
 | sha2, ryu-js, unicode-normalization | hashing and canonical JSON |
 | tokio, hyper, http, http-body(-util), bytes | async runtime and HTTP (daemon) |
 | percent-encoding | URL encoding (daemon) |

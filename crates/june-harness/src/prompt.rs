@@ -36,6 +36,12 @@ impl PromptId {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// Reads back a digest recorded with [`as_str`](Self::as_str).
+    pub fn parse(digest: &str) -> Option<Self> {
+        let hex = |byte: u8| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte);
+        (digest.len() == 64 && digest.bytes().all(hex)).then(|| Self(digest.to_owned()))
+    }
 }
 
 #[cfg(test)]
@@ -69,7 +75,10 @@ mod tests {
             turn_limit: Some(2),
         };
         let original = PromptId::from_config(&config);
-        assert_eq!(original.as_str().len(), 64);
+        assert_eq!(PromptId::parse(original.as_str()), Some(original.clone()));
+        let upper = original.as_str().to_uppercase();
+        assert_eq!(PromptId::parse(&upper), None);
+        assert_eq!(PromptId::parse(&original.as_str()[1..]), None);
         config.model = "fixture-other".into();
         config.turn_limit = Some(3);
         config.max_tokens = Some(250);

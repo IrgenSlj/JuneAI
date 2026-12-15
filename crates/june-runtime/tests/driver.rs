@@ -1,14 +1,17 @@
 //! The driver runs the synthetic nodes in `june-harness/tests/fixtures/` with
 //! a scripted model, fake tools, deterministic checks and a fake clock.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::Duration;
 
+use common::TempDir;
 use june_agent::{Entry, Reason, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::{Host, Library, Model, compile};
 use june_harness::task::{Checks, Input, Open, Outcome, Record, Task, resume};
 use june_llm::{Event, FauxProvider, Part, Script, StopReason, ToolSpec};
-use june_runtime::{Command, Driver, Error, Fault, Memory};
+use june_runtime::{Command, Disk, Driver, Error, Fault, Journal, Memory, Opened};
 use serde_json::{Value, json};
 
 macro_rules! node_files {
@@ -102,8 +105,8 @@ fn run_checks(checks: &Checks) -> BTreeMap<String, bool> {
 
 /// The owner a daemon will be, with fake work: it performs each command
 /// and feeds the result back. A tool without a result never answers.
-struct Owner {
-    driver: Driver<Memory>,
+struct Owner<J> {
+    driver: Driver<J>,
     faux: FauxProvider,
     results: BTreeMap<&'static str, Value>,
     executed: Vec<String>,
@@ -112,8 +115,8 @@ struct Owner {
     now: Duration,
 }
 
-impl Owner {
-    fn new(target: &str, journal: Memory, replies: Vec<Script>) -> Self {
+impl<J: Journal> Owner<J> {
+    fn new(target: &str, journal: J, replies: Vec<Script>) -> Self {
         Self {
             driver: Driver::new(task(target), journal, GRACE),
             faux: FauxProvider::new(replies),
@@ -179,7 +182,9 @@ impl Owner {
     fn model_calls(&self) -> usize {
         self.faux.requests().len()
     }
+}
 
+impl Owner<Memory> {
     fn records(&self) -> &[Record] {
         self.driver.journal().records()
     }
@@ -196,7 +201,7 @@ fn start(request: Option<&str>) -> Input {
     }
 }
 
-fn brief(journal: Memory, events: Value) -> Owner {
+fn brief<J: Journal>(journal: J, events: Value) -> Owner<J> {
     let reply = Script::text("09:00 Stand-up [e1], then 15:00 Review [e2]. High of 17.");
     let mut owner = Owner::new("morning-brief", journal, vec![reply]);
     owner.results.insert("calendar.list", events);
@@ -400,4 +405,102 @@ fn a_model_abort_sets_no_deadline() {
         .unwrap();
     let aborted = Outcome::Open(Open::Run(june_agent::Outcome::Aborted));
     assert_eq!(out, [Command::Done(aborted)]);
+}
+
+#[test]
+fn the_morning_brief_reads_back_from_its_journal_file() {
+    let dir = TempDir::new();
+    let path = dir.join("brief.jsonl");
+    let mut owner = brief(Disk::create(&path).unwrap(), two_events());
+    owner.start(None).unwrap();
+    assert_eq!(owner.outcome, Some(Outcome::Complete));
+    drop(owner);
+
+    let mut memory = brief(Memory::new(), two_events());
+    memory.start(None).unwrap();
+    let opened = Disk::open(&path).unwrap();
+    assert_eq!(opened.records, memory.records());
+    assert_eq!(opened.dropped, 0);
+}
+
+#[test]
+fn a_journal_reopened_after_a_dispatch_closes_the_call_as_interrupted() {
+    let dir = TempDir::new();
+    let path = dir.join("brief.jsonl");
+    let mut owner = brief(Disk::create(&path).unwrap(), two_events());
+    owner.results.remove("calendar.list");
+    owner.start(None).unwrap();
+    assert_eq!(owner.executed, ["calendar.list"]);
+    // June stops while the calendar call runs.
+    drop(owner);
+
+    let Opened {
+        mut disk, records, ..
+    } = Disk::open(&path).unwrap();
+    assert!(matches!(records.last(), Some(Record::Dispatched { step, .. }) if step == "events"));
+    let closing = resume(&records);
+    assert!(
+        matches!(
+            &closing[..],
+            [
+                Record::Result { call_id, reason: Some(Reason::Interrupted), .. },
+                Record::End(Outcome::Open(Open::Interrupted)),
+            ] if call_id == "events"
+        ),
+        "{closing:?}"
+    );
+    disk.commit(&closing).unwrap();
+    drop(disk);
+    let records = Disk::open(&path).unwrap().records;
+    assert!(resume(&records).is_empty());
+}
+
+/// A kill can keep any whole-line prefix of the group being written, so
+/// every prefix of a journal must resume to an end with no call left open.
+#[test]
+fn every_prefix_of_a_journal_resumes_to_a_closed_task() {
+    let search = Script {
+        parts: vec![Part::ToolCall {
+            id: "c1".into(),
+            name: "notes.search".into(),
+            arguments: json!({}),
+            malformed: None,
+        }],
+        stop: StopReason::ToolUse,
+        ..Script::text("")
+    };
+    let replies = vec![search, Script::text("Two priorities.")];
+    let mut planning = Owner::new("week-planning", Memory::new(), replies);
+    planning.results.insert("notes.search", json!([]));
+    planning.start(Some("Plan my week.")).unwrap();
+    let mut brief = brief(Memory::new(), two_events());
+    brief.start(None).unwrap();
+
+    for owner in [&planning, &brief] {
+        let records = owner.records();
+        assert!(matches!(records.last(), Some(Record::End(_))));
+        for cut in 1..=records.len() {
+            let prefix = &records[..cut];
+            let closed = [prefix, &resume(prefix)].concat();
+            assert!(resume(&closed).is_empty(), "cut at {cut}");
+            assert!(matches!(closed.last(), Some(Record::End(_))));
+            let mut dispatched = BTreeSet::new();
+            let mut finished = BTreeSet::new();
+            for record in &closed {
+                match record {
+                    Record::Dispatched { calls, .. } => {
+                        dispatched.extend(calls.iter().map(|call| call.id.as_str()));
+                    }
+                    Record::Run(Entry::Dispatched { call_ids }) => {
+                        dispatched.extend(call_ids.iter().map(String::as_str));
+                    }
+                    Record::Result { call_id, .. } | Record::Run(Entry::Result { call_id, .. }) => {
+                        finished.insert(call_id.as_str());
+                    }
+                    _ => {}
+                }
+            }
+            assert!(dispatched.is_subset(&finished), "cut at {cut}");
+        }
+    }
 }

@@ -193,7 +193,10 @@ The host runs nothing, and the committed prefix resumes `interrupted`.
 A result or reply that shared the failed group is lost with it, so
 resume closes that call as interrupted too. An initial commit failure
 makes zero model calls. With a good store the morning brief completes
-in five syncs, and an empty calendar in three with no model call.
+in five syncs, and an empty calendar in three with no model call. Over
+the journal file ([`Disk`](../crates/june-runtime/src/disk.rs)) the brief
+reads back record for record, and a journal reopened after the
+calendar's `Dispatched` resumes `interrupted` without running the call.
 
 ## First durable cut
 

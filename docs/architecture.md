@@ -61,7 +61,7 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-agent` | Exists: entries, the loop, request building, resume, argument schemas; the daemon does not run it yet |
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
-| `june-runtime` | Exists: the effect driver with group commit over a journal port, and an in-memory journal. The file-backed journal and daemon egress come next. |
+| `june-runtime` | Exists: the effect driver with group commit over a journal port, an in-memory journal, and the JSONL journal file with its record codec. The receipt gate and daemon egress come next. |
 | `june-daemon` | Exists: server, vault, receipts, chat; becomes the composition root |
 | `june-desk` | Created in U0: the native desk, a protocol client |
 
@@ -176,8 +176,10 @@ The rules below come from provider contracts and five harnesses
   syncs once before performing the effect. On Apple targets std's sync is
   `F_FULLFSYNC`, the only call that survives power loss. A failed sync is
   never retried: the driver stops and recovery reopens the journal.
-- One writer per journal. Torn tails are repaired the way receipts already
-  are. Markdown threads stay the readable record of visible turns; SQLite
+- One writer per journal, held by a file lock. Each record is one JSON
+  line that carries its format version. Bytes after the last newline
+  belong to a commit that never returned, so reopening cuts them; a
+  damaged complete line fails closed. Markdown threads stay the readable record of visible turns; SQLite
   is a rebuildable index of journals, memory and connector data.
 - Start with an approval checkpoint that holds no active run. Deduplicate
   submissions by request ID. Record the dispatch ID before any external
