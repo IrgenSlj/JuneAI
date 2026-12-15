@@ -11,8 +11,10 @@ work is in [PLAN.md](../PLAN.md).
 1. **Sans-I/O core.** Codecs, the agent loop, the compaction planner and the
    scheduler are pure state machines: inputs in, effects out. The runtime
    performs the effects. Every run replays from its journal in a test.
-2. **The journal is the state.** Nothing is shown before it is committed.
-   Clients, recovery, receipts and evals all read the same entries.
+2. **Durable state has an owner.** The run journal records dispatch and
+   recovery. Markdown is the readable vault record and receipts record
+   egress. A specialist host owns its document and committed edits. A
+   transient preview and a saved result have distinct states.
 3. **The kernel owns every effect.** The loop only asks. A small kernel
    performs, leases turns, writes receipts and owns policy. Files and
    processes go through one `Env` port, network through one egress gate.
@@ -217,15 +219,19 @@ The rules below come from provider contracts and five harnesses
 
 ## Context engine (`june-harness`)
 
+- [Harness development](harness-development.md) defines the first
+  compiler slice: June mode, host procedure, deliverable and a scoped
+  tool set compiled before the loop starts.
 - The prompt is ordered sections: stable first (identity, principles, tool
   rules), then mode sections (a reflection does not carry nutrition), the
   skills index and the memory index. Volatile facts such as the time go in
   the user turn, never in a section, so the cached prefix survives.
-- Changes are appended as patches, never rewritten. After a compaction or
-  reset a full baseline is written once.
-- Budgets per model: reserve 16k, keep about 20k recent, start a background
-  compaction about 32k early, overrides for small local windows, and a
-  ceiling below any provider's long-context price step.
+- Freeze the compiled plan during a run. Journal instruction or tool set
+  changes at the next run boundary. A compaction or reset may start from
+  a new baseline.
+- Budget the output reservation, instruction and tool cost, and recent
+  history against the selected model's measured context capacity. Set
+  compaction thresholds per profile after measuring the fixture runs.
 - Compaction cuts only at user or assistant messages, summarises in a fixed
   structure (goal, preferences, progress, decisions, next steps, critical
   context), feeds the previous summary forward, splits an oversized turn
@@ -265,8 +271,8 @@ The rules below come from provider contracts and five harnesses
 
 Cheapest first:
 
-1. **Skills**: Agent Skills spec. Name and description always in the
-   prompt; `SKILL.md` read on use; linked files on need; `/skill:name`
+1. **Skills**: Agent Skills spec. Offer relevant names and descriptions;
+   load `SKILL.md` on use and linked files on need; `/skill:name`
    forces one. Coding, cooking and smart-home are skill packs like any
    other.
 2. **Prompt templates**: Markdown with arguments.
@@ -350,15 +356,17 @@ our own (lab 011), is chosen in U0
 ([PLAN.md](../PLAN.md)). Cards render from tool
 `details`; the desk never calls a model or touches the vault directly.
 
-## Embedding June in other apps
+## Integrating specialist hosts
 
-Two ways, both supported by the same boundaries:
+June owns the user conversation and delegates specialist work. Hosts own
+their open documents, native commands and manual workflows. The
+[harness development spec](harness-development.md) defines how the
+independent apps exercise the same loop in the lab.
 
-- **As crates.** A Rust host depends on `june-core`, `june-llm`,
-  `june-agent` and optionally `june-harness` and `june-runtime`, supplies its own ports (model
-  keys, `Env`, journal location, notifier) and its own skills.
-- **As a service.** Any host starts `june serve --headless` and speaks the
-  protocol over stdio or loopback.
+- **As crates.** A native composition drives the pure loop and compiler
+  with app-specific tools and the runtime ports needed for that run.
+- **As a service.** June's client protocol exposes threads and run control.
+  A specialist adapter uses its host's command surface.
 
 No global state; the host composes everything. Product pieces (persona,
 wellness skills, desk UI, Telegram) stay in `june-daemon` and the skill
@@ -399,6 +407,5 @@ folders.
 
 ## Evals
 
-Faux-provider replays for the loop; sandbox scenarios for behaviour; loadout
-comparisons (tool search against script mode) for tokens; skill lift (the
-same task with and without a skill); cost per useful outcome per routine.
+Use [lab experiments and outcome checks](harness-development.md#lab-to-engineering)
+to turn reproducible failures into contract tests in the owning crate.

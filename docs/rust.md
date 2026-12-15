@@ -51,8 +51,9 @@ parsers borrow with `&[u8]` and `Cow`; streams are processed in chunks with
 a small carry buffer, never buffered whole. Bounded channels give
 backpressure.
 
-**7. Concurrency.** One tokio runtime, in the daemon only. One actor per
-conversation owns its run, journal writer and live state, fed by an inbox.
+**7. Concurrency.** The native composition root owns the Tokio runtime.
+The reusable runtime crate executes effects on it. One actor per
+conversation owns its run, journal writer and live state, fed by a bounded inbox.
 Tools run as tasks joined in the model's order. Cancellation is a token
 checked at safe points; every external call has a timeout. Actors share
 nothing except through the kernel.
@@ -84,7 +85,10 @@ needs it allows it in the smallest scope, with a `// SAFETY:` note per block.
 
 **14. API for embedders.** Public types in core, llm and agent are
 documented and change deliberately. No global state; the host composes.
-Optional pieces sit behind features.
+Optional pieces sit behind features. Keep the two specialist adapters
+independent of the engine, and prove a shared API in the
+[cross-repo harness fixtures](harness-development.md#code-ownership-and-reuse)
+before generalizing it. Check feature graphs per target.
 
 **15. Style.** rustfmt; clippy with warnings as errors; docs on public
 items; split modules past about 800 lines; macros only when they remove

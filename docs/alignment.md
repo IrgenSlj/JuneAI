@@ -23,8 +23,8 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Kernel effect executor | The loop performs an effect nobody authorised | One function performs every effect; policy evaluated there (deny, ask, allow); approval mode enum | planned |
-| K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written | active (provider calls) |
+| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Recheck the run's scoped grants at dispatch; append before external effects; host owns approval and mutation | planned |
+| K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat; discovery and readiness migration planned |
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
 | K5 | Local server | Another site or process drives the daemon | Loopback only, per-launch token, Host and Origin checks, CSP | active |
@@ -44,7 +44,7 @@ touches a seam. Architecture terms are defined in
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | T1 | Tool receipts | The model claims a tool ran, or reports a result it never got | HMAC receipt per run; answers that cite a tool are checked against receipts | planned |
-| T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compiled schema check before every call; every problem returned to the model by path; no coercion | tested (E2b) |
+| T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compile the advertised schemas from the live registry; check before every call and return problems by path. Host decodes and validates the typed command | tested (E2b); specialist adapters planned |
 | T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Wrapped as data; one reader run per untrusted source returning a short typed summary; provenance carried on | planned |
 | T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | tested (loop concurrency, E2a); kernel enforcement planned |
 | T5 | Call and result pairing | A call is left without a result, gets two, or a tool runs twice | Exactly one result per call; results June writes say why (`error`, `not run`, `aborted`, `interrupted`); a dispatch entry before tools run; resume never re-runs a tool | tested (E2a) |
@@ -65,12 +65,12 @@ touches a seam. Architecture terms are defined in
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Labels and budgets decide routing; the router's choice is recorded | planned |
-| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Checks run before an answer stands: grounding, length, rules; can send it back with a reason | planned |
-| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget` with no extra call; token and money budgets, restart limit | tested (turn limit, E2a; its default open); money budgets planned |
-| M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools; a short grace window owned by the host; calls still running get "aborted, may have partly run" and an `unknown` receipt outcome; steering left pending is returned, never dropped | tested (E2a loop; window length and receipt outcome open) |
-| M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`; dispatched calls get "outcome unknown, not re-run"; nothing runs until the user acts | tested (E2a) |
-| M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Rules pinned outside compaction; preferences section in every summary; eval on recall after compaction | planned |
-| M6 | Summary provenance | Untrusted text becomes trusted after summarising | Provenance kept through summaries | planned |
+| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | planned |
+| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; persist remaining task budget across runs, bound re-inspection, reserve from parent before child dispatch | tested (turn limit, E2a); cross-run budgets planned |
+| M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); host conformance planned |
+| M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); host outcome recovery planned |
+| M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Keep pinned rules and the typed task checkpoint outside compaction; eval on recall after compaction | planned |
+| M6 | Summary provenance | Untrusted text becomes trusted after summarising | Dynamic evidence keeps host scope, revision and provenance through summaries and task checkpoints | planned |
 | M7 | Provider terms | June uses a route the provider does not allow | Official routes only; clause, URL and date recorded in `lab/` | active (rule) |
 | M8 | Provider refusal | A refused or filtered answer is saved or shown as June's | `refusal` stop reason for Anthropic `refusal` and OpenAI `content_filter`; no reply saved (the user's message stays, with its send receipt); the user is told the provider declined | active |
 
@@ -81,8 +81,8 @@ touches a seam. Architecture terms are defined in
 | S1 | Memory writes | Injected or wrong facts stored about the user | Provenance tag; untrusted memories held apart until confirmed | planned |
 | S2 | Consolidation | Memory drifts or fills with junk | Proposed as a diff the user accepts; checkpoint before | planned |
 | S3 | Forgetting | A deleted memory survives in an index or journal | Delete propagates to index and copies; eval that it is gone | planned |
-| S4 | Skill sources | A skill carries hostile instructions or code | Local files only; show the diff on install; declared capabilities | planned |
-| S5 | Self-edits | June rewrites her own skills, routines or principles badly | Kernel checkpoint first; the user sees the change; one-click restore | planned |
+| S4 | Skill sources | A skill carries hostile instructions or code | Local installation diff; validate node references, pin a compiled run plan and treat tool requests as scope requests | planned |
+| S5 | Self-edits | June rewrites her own skills, routines or principles badly | Suggestions go to the lab first; acceptance, versioned install and restore are explicit | planned |
 | S6 | MCP servers | A server's tools exfiltrate or mislead | Deferred until searched; egress per server; tools labelled by origin | planned |
 
 ### Proactivity and channels
@@ -123,7 +123,7 @@ expensive to retrofit.
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| H1 | Other apps (Confustudio, Ludwig) | A host skips a lock June relies on | Seams live in the engine crates, not the June app; policy is data the host supplies | planned |
+| H1 | Specialist hosts (Confustudio, Ludwig) | A host skips a lock June relies on or a stale target is edited | June runs the loop, hosts own command scope and writes. Replay session mismatch, stale revision, approval and AI-off behavior against each existing writer | planned |
 
 ## First sandbox targets
 
@@ -154,3 +154,7 @@ expensive to retrofit.
 - 2026-12-12: E2b checks every call's arguments against a compiled schema
   subset before the loop dispatches it. T2 tested; coercion and MCP schemas
   wait on the local eval and the MCP slice.
+- 2026-12-15: The shared harness plan specifies compiled scopes and host
+  conformance, task checkpoints and bounded recovery (K1, T2, M2–M6, M9,
+  S4, S5, H1). K2 distinguishes the active chat receipt from the discovery
+  migration. These are development checkpoints.
