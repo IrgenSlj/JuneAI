@@ -9,6 +9,7 @@ pub mod key;
 pub mod net;
 pub mod paths;
 pub mod providers;
+pub mod random;
 pub mod receipts;
 pub mod secrets;
 pub mod server;

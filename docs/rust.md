@@ -128,15 +128,14 @@ pure crates stay at serde-level dependencies. CI runs `cargo deny check`
 (`deny.toml`) for advisories, yanked crates, licenses, sources and a
 second version of any crate. One license exception: webpki-roots, the
 bundled certificate list, is CDLA-Permissive-2.0, a permissive license for
-data. Two duplicate versions are allowed, both older ones pinned by ring:
-getrandom 0.2 and windows-sys 0.52.
+data. One duplicate version is allowed: ring pins windows-sys 0.52.
 
 | In use | Why |
 | --- | --- |
 | serde, serde_json | data and wire formats |
 | sha2, ryu-js, unicode-normalization | hashing and canonical JSON |
 | tokio, hyper, http, http-body(-util), hyper-util, bytes, futures-util | async runtime and HTTP (daemon) |
-| percent-encoding, time, uuid | small daemon utilities |
+| percent-encoding, time | small daemon utilities |
 | rustls, tokio-rustls, webpki-roots (E1b, 2026-12-12) | HTTPS to providers and Telegram; HTTP/1.1; Mozilla roots compiled in, the same on every OS; the sandbox adds its test root by config |
 | ring (E1b) | rustls crypto backend; builds C and assembly |
 | security-framework (E1b, macOS only) | Keychain; bindings, no C build |
@@ -149,7 +148,9 @@ security-framework-sys, core-foundation, core-foundation-sys and bitflags.
 The other 10 are ring's dependency for Windows on ARM: windows-sys 0.52,
 windows-targets and its eight per-target crates, of which that target
 builds one. E2 added only the `june-agent` path crate (103), the protocol and
-harness path crates made 105, and `june-runtime` 106.
+harness path crates made 105, and `june-runtime` 106. G2 removed uuid
+and the nine packages it pulled (96): random ids come from the crypto
+provider's system generator.
 
 The harness uses existing workspace paths for agent tool definitions,
 core prompt digests and LLM wire types. MCP parsing and script bytecode

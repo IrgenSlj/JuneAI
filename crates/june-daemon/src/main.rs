@@ -104,13 +104,9 @@ async fn run() -> Result<(), String> {
     let environment_token = std::env::var("JUNE_TOKEN")
         .ok()
         .filter(|token| !token.is_empty());
-    let token = environment_token.clone().unwrap_or_else(|| {
-        format!(
-            "{}{}",
-            uuid::Uuid::new_v4().simple(),
-            uuid::Uuid::new_v4().simple()
-        )
-    });
+    let token = environment_token
+        .clone()
+        .unwrap_or_else(june_daemon::random::hex::<32>);
     let static_dir = static_dir
         .map(|directory| paths::absolute(&directory))
         .unwrap_or_else(default_static_dir);

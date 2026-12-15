@@ -67,7 +67,7 @@ fn quarantine_path(root: &Path, file: &str) -> PathBuf {
         .unwrap_or("receipts");
     root.join("receipts")
         .join(".torn")
-        .join(format!("{name}.{}.fragment", uuid::Uuid::new_v4().simple()))
+        .join(format!("{name}.{}.fragment", crate::random::hex::<16>()))
 }
 
 async fn quarantine(root: &Path, file: &str, fragment: &[u8]) -> io::Result<()> {

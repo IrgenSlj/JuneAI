@@ -62,7 +62,7 @@ impl Chat {
     }
 
     fn new_id(&self, kind: IdKind) -> String {
-        let random = uuid::Uuid::new_v4().as_u128() & ((1_u128 << 80) - 1);
+        let random = u128::from_be_bytes(crate::random::bytes()) & ((1_u128 << 80) - 1);
         self.ids
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())

@@ -180,7 +180,7 @@ pub async fn write_bytes(root: &Path, relative: &str, contents: &[u8]) -> io::Re
     let target = join(root, relative);
     let parent = target.parent().unwrap_or(root);
     tokio::fs::create_dir_all(parent).await?;
-    let temporary = parent.join(format!(".june-{}.tmp", uuid::Uuid::new_v4().simple()));
+    let temporary = parent.join(format!(".june-{}.tmp", crate::random::hex::<16>()));
     let write = async {
         use tokio::io::AsyncWriteExt;
         let mut file = tokio::fs::OpenOptions::new()

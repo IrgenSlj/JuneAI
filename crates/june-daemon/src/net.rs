@@ -130,7 +130,7 @@ impl HttpResponse {
 /// post-quantum key exchange; the provider choice is an open founder question
 /// in PLAN.md.
 #[allow(deprecated)]
-fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
+pub(crate) fn crypto_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
