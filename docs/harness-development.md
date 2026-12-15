@@ -311,7 +311,7 @@ accepted checkpoint becomes engineering work.
 
 ## First development session
 
-The order of slices is in [PLAN.md](../PLAN.md#next-session). The two
+The order of slices is in [PLAN.md](../PLAN.md#next-in-order). The two
 specialist replays (X1b) run on exports of committed revisions, never on
 the sibling working trees:
 
