@@ -9,6 +9,9 @@
 //!
 //! A model request passes the [`Gate`] after its records are durable and
 //! before the owner sees it, so every request the owner sends has a receipt.
+//! A preview reaches the person only after its `Parked` record is durable,
+//! and the host's commit only after the `Decided` record is. The commit is a
+//! local host action and needs no receipt.
 //!
 //! A journal or receipt error poisons the driver: `step` returns the error
 //! once and [`Error::Poisoned`] after it. The owner recovers by reopening the
@@ -25,7 +28,7 @@ use std::time::Duration;
 use std::{fmt, io};
 
 use june_agent::Call;
-use june_harness::task::{Checks, Effect, Input, Outcome, Record, Task};
+use june_harness::task::{Approval, Checks, Effect, Input, Outcome, Record, Task};
 use june_llm::Request;
 
 use crate::gate::Gate;
@@ -39,6 +42,10 @@ pub enum Command {
     RunTools(Vec<Call>),
     CancelTools(Vec<String>),
     Check(Checks),
+    /// Show the preview; the person's decision comes back as `Decided`.
+    Park(Approval),
+    /// Have the host apply the approved preview at its revision.
+    Commit(Approval),
     /// The task ended, and its `End` record is durable.
     Done(Outcome),
 }
@@ -115,6 +122,8 @@ impl<J: Journal, G: Gate> Driver<J, G> {
                 Effect::RunTools(calls) => Command::RunTools(calls),
                 Effect::CancelTools(ids) => Command::CancelTools(ids),
                 Effect::Check(checks) => Command::Check(checks),
+                Effect::Park(approval) => Command::Park(approval),
+                Effect::Commit(approval) => Command::Commit(approval),
                 Effect::Done(outcome) => Command::Done(outcome),
             };
             self.commit()?;

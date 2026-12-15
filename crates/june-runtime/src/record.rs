@@ -4,15 +4,16 @@
 //! types can change without changing what journals on disk hold. Each line
 //! carries its format version in `"v"`, and a reader refuses a version it
 //! does not know. Optional fields are left out when absent and unknown
-//! fields are ignored, so adding an optional field needs no new version;
-//! any other change does. `tests/fixtures/journal/` pins every shape.
+//! fields are ignored, so adding an optional field needs no new version.
+//! Nor does adding a type: an older reader refuses its line by name. Any
+//! other change does. `tests/fixtures/journal/` pins every shape.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Open, Outcome, Record};
+use june_harness::task::{Approval, Commit, Open, Outcome, Record};
 use june_llm::{Failure, Part, StopReason, Usage};
 use serde_json::{Map, Value};
 
@@ -108,8 +109,33 @@ fn record_object(record: &Record) -> Object {
         Record::Checked { check, passed } => Object::tagged("checked")
             .with("check", check.as_str())
             .with("passed", *passed),
+        Record::Parked(approval) => {
+            Object::tagged("parked").with("approval", approval_value(approval))
+        }
+        Record::Decided { approved } => Object::tagged("decided").with("approved", *approved),
+        Record::Committed(commit) => {
+            Object::tagged("committed").with("commit", commit_value(commit))
+        }
         Record::End(outcome) => Object::tagged("end").with("outcome", outcome_value(outcome)),
     }
+}
+
+fn approval_value(approval: &Approval) -> Value {
+    Object::plain()
+        .with("call_id", approval.call_id.as_str())
+        .with("proposal", approval.proposal.as_str())
+        .with("target", approval.target.as_str())
+        .with("revision", approval.revision)
+        .into()
+}
+
+fn commit_value(commit: &Commit) -> Value {
+    match commit {
+        Commit::Done { revision } => Object::tagged("done").with("revision", *revision),
+        Commit::Stale { revision } => Object::tagged("stale").with("revision", *revision),
+        Commit::Refused { code } => Object::tagged("refused").with("code", code.as_str()),
+    }
+    .into()
 }
 
 fn call(call: &Call) -> Value {
@@ -246,6 +272,12 @@ fn open_value(open: &Open) -> Value {
         Open::Run(outcome) => Object::tagged("run").with("outcome", run_outcome(outcome)),
         Open::Aborted => Object::tagged("aborted"),
         Open::Interrupted => Object::tagged("interrupted"),
+        Open::Declined => Object::tagged("declined"),
+        Open::Stale { revision } => Object::tagged("stale").with("revision", *revision),
+        Open::Refused { code } => Object::tagged("refused").with("code", code.as_str()),
+        Open::Awaiting(approval) => {
+            Object::tagged("awaiting").with("approval", approval_value(approval))
+        }
     }
     .into()
 }
@@ -398,7 +430,36 @@ fn record(fields: &Fields) -> Result<Record, Error> {
             check: fields.string("check")?,
             passed: fields.bool("passed")?,
         },
+        "parked" => Record::Parked(approval_from(&fields.object("approval", "approval")?)?),
+        "decided" => Record::Decided {
+            approved: fields.bool("approved")?,
+        },
+        "committed" => Record::Committed(commit_from(&fields.object("commit", "commit")?)?),
         "end" => Record::End(outcome_from(&fields.object("outcome", "outcome")?)?),
+        other => return Err(fields.unknown("type", other)),
+    })
+}
+
+fn approval_from(fields: &Fields) -> Result<Approval, Error> {
+    Ok(Approval {
+        call_id: fields.string("call_id")?,
+        proposal: fields.string("proposal")?,
+        target: fields.string("target")?,
+        revision: fields.u64("revision")?,
+    })
+}
+
+fn commit_from(fields: &Fields) -> Result<Commit, Error> {
+    Ok(match fields.kind()? {
+        "done" => Commit::Done {
+            revision: fields.u64("revision")?,
+        },
+        "stale" => Commit::Stale {
+            revision: fields.u64("revision")?,
+        },
+        "refused" => Commit::Refused {
+            code: fields.string("code")?,
+        },
         other => return Err(fields.unknown("type", other)),
     })
 }
@@ -559,6 +620,14 @@ fn open_from(fields: &Fields) -> Result<Open, Error> {
         "run" => Open::Run(run_outcome_from(&fields.object("outcome", "outcome")?)?),
         "aborted" => Open::Aborted,
         "interrupted" => Open::Interrupted,
+        "declined" => Open::Declined,
+        "stale" => Open::Stale {
+            revision: fields.u64("revision")?,
+        },
+        "refused" => Open::Refused {
+            code: fields.string("code")?,
+        },
+        "awaiting" => Open::Awaiting(approval_from(&fields.object("approval", "approval")?)?),
         other => return Err(fields.unknown("type", other)),
     })
 }

@@ -185,6 +185,8 @@ as the model's outcome.
 | `CallModel` | Apply fixture limits and pass the request to the fake. On the real path, obtain a receipt for each attempt before invoking the network adapter. Deliver one terminal `ModelDone`, including after cancellation. |
 | `RunTools` | Require the dispatch entry to be committed. Check the current grant and host target. A refused call yields one typed adapter result. A successful call reaches the owning host. Complete each started call once. |
 | `CancelModel` and `CancelTools` | Signal cancellation and retain completed results during the host’s bounded grace window. Drive `GraceOver` if the tool batch is still outstanding. Scope, approval and cancellation are rechecked before a write commits. |
+| `Park` | The `Parked` record is committed. Show the preview to the person, through the host or June, and deliver the decision as `Decided`; reopened while parked, the task ends `awaiting` with the same preview. |
+| `Commit` | The approval is committed. The host applies the preview only at its revision and answers `Committed`: done, stale with the current revision, or refused with its code. A local host action needs no egress receipt. |
 | `Done` | The terminal entry is already committed. Publish the outcome and carry forward pending input. The task check can leave the task open while the run ends. |
 
 The driver tests inject a failure at the commit that holds a
@@ -252,13 +254,17 @@ handling can follow interoperability evidence.
 - The run is a short execution unit. A durable task records its goal,
   completed checks, evidence references, approved and pending work,
   remaining budget and the reason it is waiting. The pure reducer is
-  `task::Task`, with closed enums for its inputs, records and outcomes;
-  add one parked checkpoint that can be reopened in a fixture. Keep typed
-  variant data for approval, stale scope and completion. Park after
-  recording results for the current tool batch. Resume by creating a
-  fresh run against the saved checkpoint and current host grants. A run
-  can finish with `Answered` while the task stays open. Mark the task
-  complete when its required host or runtime checks pass.
+  `task::Task`, with closed enums for its inputs, records and outcomes.
+  A model-step preview parks it with typed variant data for approval,
+  stale scope and completion; a parked journal reopens to `awaiting`.
+  Park after recording results for the current tool batch: a batch of
+  previews stops the run, and a preview beside other calls parks when
+  the run ends, since a run stops only when every result asks it to.
+  A later preview replaces an earlier one; `Parked` names the call it
+  keeps. Resume by creating a fresh run against the saved checkpoint
+  and current host grants. A run can finish with `Answered` while the
+  task stays open. Mark the task complete when its required host or
+  runtime checks pass.
 - Durable deduplication belongs beside the owner of the mutation. The
   [first durable cut](#first-durable-cut) defines recovery and its fault
   tests. [Idempotent requests and late arrivals](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)
@@ -306,7 +312,7 @@ accepted checkpoint becomes engineering work.
 ## First development session
 
 The order of slices is in [PLAN.md](../PLAN.md#next-session). The two
-specialist replays (X1) use the sibling checkouts:
+specialist replays (X1b) use the sibling checkouts:
 
 | Checkout | First change | Proof |
 | --- | --- | --- |

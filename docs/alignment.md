@@ -23,7 +23,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; the driver releases a command only after its records commit (tested in memory) |
+| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; the driver releases a command only after its records commit (tested in memory); a preview is shown only after its `Parked` record commits and the host commits only after the `Decided` record does (tested) |
 | K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat and for task model requests at the driver gate (tested); discovery and readiness migration planned |
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
@@ -67,9 +67,9 @@ touches a seam. Architecture terms are defined in
 | --- | --- | --- | --- | --- |
 | M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Labels and budgets decide routing; the router's choice is recorded | planned |
 | M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; a task completes only when every named check passes (tested); predicates planned |
-| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; persist remaining task budget across runs, bound re-inspection, reserve from parent before child dispatch | tested (turn limit, E2a); cross-run budgets planned |
+| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; persist remaining task budget across runs, bound re-inspection, reserve from parent before child dispatch | tested (turn limit, E2a); a stale commit gets one re-inspection run (tested); cross-run budgets planned |
 | M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); host conformance planned |
-| M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); a failed commit stops the driver and the task resumes `interrupted` with no execution (tested in memory), and so does a task reopened from its journal file after a dispatch (tested); host outcome recovery planned |
+| M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); a failed commit stops the driver and the task resumes `interrupted` with no execution (tested in memory), and so does a task reopened from its journal file after a dispatch (tested); a task reopened while parked awaits the same preview, and an approved commit with no recorded answer resumes `interrupted` (tested); host outcome recovery planned |
 | M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Reserve pinned rules and the task checkpoint outside compaction. Cut a closed prefix only and bound summary and recent history together. | planner tested; checkpoint integration planned |
 | M6 | Summary provenance | Untrusted text becomes trusted after summarising | Carry source IDs and their origins from the host, including sources carried by previous summaries. Invalidate reuse when a source is erased or no longer permitted. | pure projection tested; persisted reuse planned |
 | M7 | Provider terms | June uses a route the provider does not allow | Official routes only; clause, URL and date recorded in `lab/` | active (rule) |
@@ -124,7 +124,7 @@ expensive to retrofit.
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| H1 | Specialist hosts (Confustudio, Ludwig) | A host skips a lock June relies on or a stale target is edited | June runs the loop, hosts own command scope and writes. Replay session mismatch, stale revision, approval and AI-off behavior against each existing writer | planned |
+| H1 | Specialist hosts (Confustudio, Ludwig) | A host skips a lock June relies on or a stale target is edited | June runs the loop, hosts own command scope and writes. Replay session mismatch, stale revision, approval and AI-off behavior against each existing writer | approval park, stale revision and one re-inspection tested against a fake host; replays against each writer next |
 
 ## First sandbox targets
 
@@ -198,3 +198,7 @@ expensive to retrofit.
   records are durable and before the owner can send it; a failed receipt
   sends nothing and stops the drive apart from journal, refusal and
   provider failures (K2).
+- 2026-12-15: A model-step preview parks the task. The preview is shown
+  after its record is durable and the decision is recorded before the host
+  commits; a stale target gets one re-inspection, and a task reopened while
+  parked awaits the same preview (K1, M3, M9, H1).

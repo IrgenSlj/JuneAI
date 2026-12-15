@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Open, Outcome, Record};
+use june_harness::task::{Approval, Commit, Open, Outcome, Record};
 use june_llm::{Failure, Part, StopReason, Usage};
 use june_runtime::record::{decode, encode};
 use serde_json::{Value, json};
@@ -188,6 +188,32 @@ fn every_shape() -> Vec<Record> {
         Open::Run(RunOutcome::Budget),
         Open::Aborted,
         Open::Interrupted,
+    ];
+    records.extend(open.map(|why| Record::End(Outcome::Open(why))));
+    let approval = Approval {
+        call_id: s("c4"),
+        proposal: s("preview-7"),
+        target: s("sheet:Studio A"),
+        revision: 12,
+    };
+    records.push(Record::Parked(approval.clone()));
+    records.push(Record::Decided { approved: true });
+    records.push(Record::Decided { approved: false });
+    let commits = [
+        Commit::Done { revision: 13 },
+        Commit::Stale { revision: 14 },
+        Commit::Refused {
+            code: s("stale_revision"),
+        },
+    ];
+    records.extend(commits.map(Record::Committed));
+    let open = [
+        Open::Declined,
+        Open::Stale { revision: 14 },
+        Open::Refused {
+            code: s("forbidden"),
+        },
+        Open::Awaiting(approval),
     ];
     records.extend(open.map(|why| Record::End(Outcome::Open(why))));
     records

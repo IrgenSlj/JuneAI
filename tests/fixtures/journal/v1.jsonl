@@ -41,3 +41,13 @@
 {"outcome":{"type":"open","why":{"outcome":{"type":"budget"},"type":"run"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"type":"aborted"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"type":"interrupted"}},"type":"end","v":1}
+{"approval":{"call_id":"c4","proposal":"preview-7","revision":12,"target":"sheet:Studio A"},"type":"parked","v":1}
+{"approved":true,"type":"decided","v":1}
+{"approved":false,"type":"decided","v":1}
+{"commit":{"revision":13,"type":"done"},"type":"committed","v":1}
+{"commit":{"revision":14,"type":"stale"},"type":"committed","v":1}
+{"commit":{"code":"stale_revision","type":"refused"},"type":"committed","v":1}
+{"outcome":{"type":"open","why":{"type":"declined"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"revision":14,"type":"stale"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"code":"forbidden","type":"refused"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"approval":{"call_id":"c4","proposal":"preview-7","revision":12,"target":"sheet:Studio A"},"type":"awaiting"}},"type":"end","v":1}

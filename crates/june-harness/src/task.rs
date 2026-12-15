@@ -21,6 +21,16 @@
 //!   check reported twice or not asked for is ignored. Checks are
 //!   deterministic and have no cancel: after an abort their results are
 //!   ignored.
+//! - A model tool call whose host reply is a dry preview comes back as
+//!   `Proposed` with its [`Approval`]; a later preview in the run replaces
+//!   it. A batch of previews stops the run; beside other calls, the model
+//!   sees the batch first. When the run ends answered or stopped, the task
+//!   appends `Parked` before `Park` and waits for `Decided`. An
+//!   approval is appended as `Decided` before `Commit`; the host applies the
+//!   preview only at the approved revision and answers with `Committed`.
+//!   A stale answer starts one fresh run with the first prompt and the
+//!   stale facts; a second ends the task `Stale`. Abort while parked ends
+//!   the task; while committing, the host's answer is recorded first.
 //! - `Append(Record::End)` precedes `Done`. Inputs that do not fit the
 //!   state are ignored and produce no effects.
 
@@ -31,7 +41,7 @@ use june_agent::{
     ToolDef, ToolResult, text,
 };
 use june_llm::{Message, Part, Request};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 use crate::node::RunSpec;
 use crate::node::spec::{Arg, ITEM, Piece, Step, Template, ToolStep};
@@ -56,6 +66,42 @@ pub enum Input {
     Abort,
     /// The host's abort grace window closed.
     GraceOver,
+    /// The result of the model's call `approval.call_id`: a dry preview
+    /// that waits for the person. A data-step call cannot propose; there
+    /// this counts as `ToolDone`.
+    Proposed {
+        result: ToolResult,
+        approval: Approval,
+    },
+    /// The person's decision on the parked preview.
+    Decided(bool),
+    /// The host's answer to `Commit`.
+    Committed(Commit),
+}
+
+/// A host's dry preview that waits for the person's decision. The host owns
+/// the edit: it applies `proposal` only while `target` is at `revision`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Approval {
+    /// The model's call that made the preview.
+    pub call_id: String,
+    /// The host's handle for the previewed change.
+    pub proposal: String,
+    /// What the change edits, such as a sheet or a session.
+    pub target: String,
+    /// The target's revision when the preview was made.
+    pub revision: u64,
+}
+
+/// The host's answer to a commit.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Commit {
+    /// Applied; the target is now at `revision`.
+    Done { revision: u64 },
+    /// The target changed since the preview, so nothing was applied.
+    Stale { revision: u64 },
+    /// Refused for another reason, with the host's code.
+    Refused { code: String },
 }
 
 /// What the task asks the host to do, in order.
@@ -67,6 +113,10 @@ pub enum Effect {
     RunTools(Vec<Call>),
     CancelTools(Vec<String>),
     Check(Checks),
+    /// Show the preview and wait for the person's decision.
+    Park(Approval),
+    /// Ask the host to apply the approved preview.
+    Commit(Approval),
     Done(Outcome),
 }
 
@@ -105,6 +155,13 @@ pub enum Record {
         check: String,
         passed: bool,
     },
+    /// The model step ended with a preview that waits for a decision.
+    Parked(Approval),
+    /// Written before an approved preview goes to the host.
+    Decided {
+        approved: bool,
+    },
+    Committed(Commit),
     End(Outcome),
 }
 
@@ -151,6 +208,18 @@ pub enum Open {
     Aborted,
     /// June stopped during the task; see [`resume`].
     Interrupted,
+    /// The person declined the preview.
+    Declined,
+    /// The target changed again after the one re-inspection.
+    Stale {
+        revision: u64,
+    },
+    /// The host refused the commit with this code.
+    Refused {
+        code: String,
+    },
+    /// June stopped while this preview waited for a decision.
+    Awaiting(Approval),
 }
 
 /// One task: a compiled node from its start to its outcome.
@@ -162,12 +231,28 @@ pub struct Task {
     /// The step that runs next, or is running.
     next: usize,
     state: State,
+    /// The model step's first prompt, kept for a re-inspection.
+    first_prompt: String,
+    /// A preview made in the running model step.
+    pending: Option<Approval>,
+    reinspected: bool,
 }
 
 enum State {
     Idle,
     Steps(Batches),
     Model(Box<Run>),
+    /// A preview waits for the person's decision.
+    Parked {
+        approval: Approval,
+        answer: String,
+    },
+    /// The host is applying an approved preview.
+    Committing {
+        approval: Approval,
+        answer: String,
+        aborting: bool,
+    },
     Checks {
         waiting: BTreeSet<String>,
         failed: BTreeSet<String>,
@@ -195,6 +280,9 @@ impl Task {
             bindings: BTreeMap::new(),
             next: 0,
             state: State::Idle,
+            first_prompt: String::new(),
+            pending: None,
+            reinspected: false,
         }
     }
 
@@ -227,6 +315,12 @@ impl Task {
                 State::Steps(_) => self.grace_over(out),
                 _ => self.drive(RunInput::GraceOver, out),
             },
+            Input::Proposed { result, approval } => match self.state {
+                State::Steps(_) => self.step_done(approval.call_id, result, out),
+                _ => self.proposed(result, approval, out),
+            },
+            Input::Decided(approved) => self.decided(approved, out),
+            Input::Committed(commit) => self.committed(commit, out),
         }
     }
 
@@ -499,9 +593,98 @@ impl Task {
         if prompt.is_empty() {
             return self.finish(Outcome::Open(Open::EmptyPrompt), out);
         }
+        self.first_prompt.clone_from(&prompt);
+        self.run(prompt, out);
+    }
+
+    fn run(&mut self, prompt: String, out: &mut Vec<Effect>) {
         let run = Run::new(self.spec.config.clone(), Vec::new());
         self.state = State::Model(Box::new(run));
         self.drive(RunInput::Prompt(prompt), out);
+    }
+
+    /// Takes the preview of an open model call as its result, asking the
+    /// run to stop after the batch. A preview of any other call is ignored.
+    fn proposed(&mut self, result: ToolResult, approval: Approval, out: &mut Vec<Effect>) {
+        let State::Model(run) = &self.state else {
+            return;
+        };
+        let id = approval.call_id.as_str();
+        let entries = run.entries();
+        let dispatched = entries.iter().any(
+            |e| matches!(e, Entry::Dispatched { call_ids } if call_ids.iter().any(|c| c == id)),
+        );
+        let finished = entries
+            .iter()
+            .any(|e| matches!(e, Entry::Result { call_id, .. } if call_id == id));
+        if !dispatched || finished {
+            return;
+        }
+        let call_id = approval.call_id.clone();
+        self.pending = Some(approval);
+        let result = ToolResult {
+            terminate: true,
+            ..result
+        };
+        self.drive(RunInput::ToolDone { call_id, result }, out);
+    }
+
+    fn park(&mut self, approval: Approval, answer: String, out: &mut Vec<Effect>) {
+        out.push(Effect::Append(Record::Parked(approval.clone())));
+        out.push(Effect::Park(approval.clone()));
+        self.state = State::Parked { approval, answer };
+    }
+
+    fn decided(&mut self, approved: bool, out: &mut Vec<Effect>) {
+        let State::Parked { approval, answer } = &self.state else {
+            return;
+        };
+        let (approval, answer) = (approval.clone(), answer.clone());
+        out.push(Effect::Append(Record::Decided { approved }));
+        if !approved {
+            return self.finish(Outcome::Open(Open::Declined), out);
+        }
+        out.push(Effect::Commit(approval.clone()));
+        self.state = State::Committing {
+            approval,
+            answer,
+            aborting: false,
+        };
+    }
+
+    fn committed(&mut self, commit: Commit, out: &mut Vec<Effect>) {
+        let State::Committing {
+            approval,
+            answer,
+            aborting,
+        } = &self.state
+        else {
+            return;
+        };
+        let (approval, answer, aborting) = (approval.clone(), answer.clone(), *aborting);
+        out.push(Effect::Append(Record::Committed(commit.clone())));
+        if aborting {
+            return self.finish(Outcome::Open(Open::Aborted), out);
+        }
+        match commit {
+            Commit::Done { .. } => self.check(answer, out),
+            Commit::Stale { revision } if !self.reinspected => {
+                self.reinspected = true;
+                let stale = json!({
+                    "target": approval.target,
+                    "previewed_revision": approval.revision,
+                    "current_revision": revision,
+                });
+                let stale = stale.to_string().replace('<', "\\u003c");
+                let prompt = format!(
+                    "{}\n\n<stale>\n{stale}\n</stale>\n\n{STALE}",
+                    self.first_prompt
+                );
+                self.run(prompt, out);
+            }
+            Commit::Stale { revision } => self.finish(Outcome::Open(Open::Stale { revision }), out),
+            Commit::Refused { code } => self.finish(Outcome::Open(Open::Refused { code }), out),
+        }
     }
 
     /// Feeds the model step's run and passes its effects on.
@@ -524,14 +707,17 @@ impl Task {
     }
 
     fn ended(&mut self, outcome: RunOutcome, out: &mut Vec<Effect>) {
-        if outcome != RunOutcome::Answered {
-            return self.finish(Outcome::Open(Open::Run(outcome)), out);
-        }
         let answer = match &self.state {
             State::Model(run) => answer(run.entries()),
             _ => String::new(),
         };
-        self.check(answer, out);
+        match (outcome, self.pending.take()) {
+            (RunOutcome::Answered | RunOutcome::Terminated, Some(approval)) => {
+                self.park(approval, answer, out)
+            }
+            (RunOutcome::Answered, None) => self.check(answer, out),
+            (outcome, _) => self.finish(Outcome::Open(Open::Run(outcome)), out),
+        }
     }
 
     fn check(&mut self, answer: String, out: &mut Vec<Effect>) {
@@ -587,6 +773,8 @@ impl Task {
                 }
             }
             State::Model(_) => self.drive(RunInput::Abort, out),
+            State::Parked { .. } => self.finish(Outcome::Open(Open::Aborted), out),
+            State::Committing { aborting, .. } => *aborting = true,
             State::Idle | State::Done => {}
         }
     }
@@ -616,6 +804,10 @@ impl Task {
         out.push(Effect::Done(outcome));
     }
 }
+
+/// Follows the stale facts in a re-inspection prompt.
+const STALE: &str = "The target changed after your preview, so nothing was applied. \
+Inspect it again and preview the change on the current target.";
 
 /// The text of the last model reply.
 fn answer(entries: &[Entry]) -> String {
@@ -647,6 +839,9 @@ pub fn resume(records: &[Record]) -> Vec<Record> {
     let open = &records[start..];
     if open.is_empty() {
         return Vec::new();
+    }
+    if let Some(Record::Parked(approval)) = open.last() {
+        return vec![Record::End(Outcome::Open(Open::Awaiting(approval.clone())))];
     }
     let finished: BTreeSet<&str> = open
         .iter()
@@ -1090,5 +1285,294 @@ mod tests {
                 Record::End(Outcome::Open(Open::Interrupted)),
             ]
         );
+    }
+
+    fn calls(ids: &[(&str, &str)]) -> Input {
+        let parts = ids
+            .iter()
+            .map(|(id, name)| Part::ToolCall {
+                id: (*id).into(),
+                name: (*name).into(),
+                arguments: json!({}),
+                malformed: None,
+            })
+            .collect();
+        Input::ModelDone(Message {
+            parts,
+            stop: StopReason::ToolUse,
+            usage: Usage::default(),
+            failure: None,
+        })
+    }
+
+    fn approval(call_id: &str, revision: u64) -> Approval {
+        Approval {
+            call_id: call_id.into(),
+            proposal: format!("p{revision}"),
+            target: "sheet".into(),
+            revision,
+        }
+    }
+
+    fn proposed(call_id: &str, revision: u64) -> Input {
+        Input::Proposed {
+            result: ToolResult::ok("previewed"),
+            approval: approval(call_id, revision),
+        }
+    }
+
+    /// A task with one check, parked on the preview of call `c1` at revision 3.
+    fn parked() -> Task {
+        let mut task = new_task(json!({"kind": "task", "tests": ["ok"]}));
+        start(&mut task, Some("Shorten the line."));
+        feed(&mut task, calls(&[("c1", "w")]));
+        feed(&mut task, proposed("c1", 3));
+        task
+    }
+
+    #[test]
+    fn a_preview_parks_the_task_and_an_approved_commit_goes_to_the_checks() {
+        let mut task = new_task(json!({"kind": "task", "tests": ["ok"]}));
+        start(&mut task, Some("Shorten the line."));
+        feed(&mut task, calls(&[("c1", "w")]));
+        assert!(feed(&mut task, proposed("c2", 3)).is_empty(), "not a call");
+        let out = feed(&mut task, proposed("c1", 3));
+        assert!(matches!(
+            &out[0],
+            Effect::Append(Record::Run(Entry::Result { call_id, result, .. })) if call_id == "c1" && result.terminate
+        ));
+        assert_eq!(
+            out[1..],
+            [
+                Effect::Append(Record::Run(Entry::End(RunOutcome::Terminated))),
+                Effect::Append(Record::Parked(approval("c1", 3))),
+                Effect::Park(approval("c1", 3)),
+            ]
+        );
+        assert!(feed(&mut task, Input::Committed(Commit::Done { revision: 4 })).is_empty());
+        let out = feed(&mut task, Input::Decided(true));
+        assert_eq!(
+            out,
+            [
+                Effect::Append(Record::Decided { approved: true }),
+                Effect::Commit(approval("c1", 3)),
+            ]
+        );
+        assert!(feed(&mut task, Input::Decided(true)).is_empty());
+        let out = feed(&mut task, Input::Committed(Commit::Done { revision: 4 }));
+        assert_eq!(
+            out[0],
+            Effect::Append(Record::Committed(Commit::Done { revision: 4 }))
+        );
+        assert!(matches!(&out[1], Effect::Check(checks) if checks.names == ["ok"]));
+        let out = feed(&mut task, Input::Checked([("ok".to_owned(), true)].into()));
+        assert_eq!(ended(&out), Some(&Outcome::Complete));
+    }
+
+    #[test]
+    fn a_declined_refused_or_aborted_preview_leaves_the_task_open() {
+        let mut task = parked();
+        let out = feed(&mut task, Input::Decided(false));
+        assert_eq!(out[0], Effect::Append(Record::Decided { approved: false }));
+        assert_eq!(ended(&out), Some(&Outcome::Open(Open::Declined)));
+        assert!(!out.iter().any(|e| matches!(e, Effect::Commit(_))));
+
+        let mut task = parked();
+        feed(&mut task, Input::Decided(true));
+        let code = "forbidden".to_owned();
+        let out = feed(
+            &mut task,
+            Input::Committed(Commit::Refused { code: code.clone() }),
+        );
+        assert_eq!(ended(&out), Some(&Outcome::Open(Open::Refused { code })));
+
+        let mut task = parked();
+        let out = feed(&mut task, Input::Abort);
+        assert_eq!(ended(&out), Some(&Outcome::Open(Open::Aborted)));
+        assert!(feed(&mut task, Input::Decided(true)).is_empty());
+
+        let mut task = parked();
+        feed(&mut task, Input::Decided(true));
+        assert!(
+            feed(&mut task, Input::Abort).is_empty(),
+            "the commit is out"
+        );
+        let out = feed(&mut task, Input::Committed(Commit::Done { revision: 4 }));
+        assert_eq!(
+            out[0],
+            Effect::Append(Record::Committed(Commit::Done { revision: 4 }))
+        );
+        assert_eq!(ended(&out), Some(&Outcome::Open(Open::Aborted)));
+    }
+
+    #[test]
+    fn a_stale_commit_reinspects_once_with_the_first_prompt() {
+        let mut task = parked();
+        feed(&mut task, Input::Decided(true));
+        let out = feed(&mut task, Input::Committed(Commit::Stale { revision: 5 }));
+        assert_eq!(
+            out[0],
+            Effect::Append(Record::Committed(Commit::Stale { revision: 5 }))
+        );
+        let Effect::Append(Record::Run(Entry::User { text, .. })) = &out[1] else {
+            panic!("{out:?}")
+        };
+        assert!(text.starts_with("Shorten the line.\n\n<stale>\n"), "{text}");
+        assert!(text.contains(r#""current_revision":5,"previewed_revision":3,"target":"sheet""#));
+        assert!(text.ends_with(STALE));
+        assert!(matches!(out.last(), Some(Effect::CallModel(_))));
+
+        feed(&mut task, calls(&[("c2", "w")]));
+        let out = feed(&mut task, proposed("c2", 5));
+        assert_eq!(out.last(), Some(&Effect::Park(approval("c2", 5))));
+        feed(&mut task, Input::Decided(true));
+        let out = feed(&mut task, Input::Committed(Commit::Stale { revision: 6 }));
+        assert_eq!(
+            ended(&out),
+            Some(&Outcome::Open(Open::Stale { revision: 6 }))
+        );
+        assert!(!out.iter().any(|e| matches!(e, Effect::CallModel(_))));
+    }
+
+    #[test]
+    fn a_preview_beside_other_calls_parks_when_the_run_ends() {
+        let mut task = new_task(json!({"kind": "task"}));
+        start(&mut task, Some("Shorten the line."));
+        feed(&mut task, calls(&[("c1", "w"), ("c2", "a")]));
+        feed(&mut task, proposed("c1", 3));
+        let out = feed(&mut task, done("c2", json!("read")));
+        assert!(matches!(out.last(), Some(Effect::CallModel(_))));
+        let out = feed(
+            &mut task,
+            reply("Shortened in the preview.", StopReason::Stop),
+        );
+        assert_eq!(out.last(), Some(&Effect::Park(approval("c1", 3))));
+        feed(&mut task, Input::Decided(true));
+        let out = feed(&mut task, Input::Committed(Commit::Done { revision: 4 }));
+        assert_eq!(ended(&out), Some(&Outcome::Complete));
+
+        let mut failed = new_task(json!({"kind": "task"}));
+        start(&mut failed, Some("Shorten the line."));
+        feed(&mut failed, calls(&[("c1", "w"), ("c2", "a")]));
+        feed(&mut failed, proposed("c1", 3));
+        feed(&mut failed, done("c2", json!("read")));
+        let out = feed(&mut failed, reply("No.", StopReason::Refusal));
+        assert_eq!(
+            ended(&out),
+            Some(&Outcome::Open(Open::Run(RunOutcome::Refused)))
+        );
+        assert!(!out.iter().any(|e| matches!(e, Effect::Park(_))));
+    }
+
+    #[test]
+    fn a_data_step_cannot_propose() {
+        let manifest = json!({"steps": [{"id": "one", "tool": "a", "bind": "found"}]});
+        let mut task = new_task(manifest.clone());
+        let mut twin = new_task(manifest);
+        start(&mut task, None);
+        start(&mut twin, None);
+        let result = ToolResult::ok("previewed");
+        let out = feed(
+            &mut task,
+            Input::Proposed {
+                result: result.clone(),
+                approval: approval("one", 3),
+            },
+        );
+        let call_id = "one".to_owned();
+        assert_eq!(out, feed(&mut twin, Input::ToolDone { call_id, result }));
+        assert!(!out.iter().any(|e| matches!(e, Effect::Park(_))));
+    }
+
+    #[test]
+    fn a_later_preview_replaces_an_earlier_one_and_only_a_running_call_can_propose() {
+        let mut task = new_task(json!({"kind": "task"}));
+        start(&mut task, Some("Shorten both lines."));
+        let out = feed(&mut task, calls(&[("c1", "w"), ("c2", "w")]));
+        assert!(matches!(out.last(), Some(Effect::RunTools(group)) if group.len() == 1));
+        assert!(feed(&mut task, proposed("c2", 3)).is_empty(), "c2 waits");
+        let out = feed(&mut task, proposed("c1", 3));
+        assert!(matches!(out.last(), Some(Effect::RunTools(group)) if group[0].id == "c2"));
+        assert!(feed(&mut task, proposed("c1", 9)).is_empty(), "c1 is done");
+        let out = feed(&mut task, proposed("c2", 4));
+        assert_eq!(
+            out[out.len() - 2..],
+            [
+                Effect::Append(Record::Parked(approval("c2", 4))),
+                Effect::Park(approval("c2", 4)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_preview_that_lands_after_an_abort_is_not_parked() {
+        let mut task = new_task(json!({"kind": "task"}));
+        start(&mut task, Some("Shorten the line."));
+        feed(&mut task, calls(&[("c1", "w")]));
+        let out = feed(&mut task, Input::Abort);
+        assert!(out.iter().any(|e| matches!(e, Effect::CancelTools(_))));
+        let out = feed(&mut task, proposed("c1", 3));
+        assert_eq!(
+            ended(&out),
+            Some(&Outcome::Open(Open::Run(RunOutcome::Aborted)))
+        );
+        assert!(!out.iter().any(|e| matches!(e, Effect::Park(_))));
+    }
+
+    #[test]
+    fn resume_keeps_a_parked_preview_and_interrupts_an_unanswered_commit() {
+        let mut task = new_task(json!({"kind": "task"}));
+        let mut effects = start(&mut task, Some("Shorten the line."));
+        effects.extend(feed(&mut task, calls(&[("c1", "w")])));
+        effects.extend(feed(&mut task, proposed("c1", 3)));
+        let mut records: Vec<Record> = effects
+            .into_iter()
+            .filter_map(|effect| match effect {
+                Effect::Append(record) => Some(record),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            resume(&records),
+            [Record::End(Outcome::Open(Open::Awaiting(approval(
+                "c1", 3
+            ))))]
+        );
+        records.push(Record::Decided { approved: true });
+        assert_eq!(
+            resume(&records),
+            [Record::End(Outcome::Open(Open::Interrupted))],
+            "the commit may have applied; the host's revision tells"
+        );
+
+        let mut task = new_task(json!({"kind": "task"}));
+        let mut records = Vec::new();
+        let mut keep = |effects: Vec<Effect>| {
+            records.extend(effects.into_iter().filter_map(|effect| match effect {
+                Effect::Append(record) => Some(record),
+                _ => None,
+            }));
+            resume(&records)
+        };
+        keep(start(&mut task, Some("Shorten the line.")));
+        keep(feed(&mut task, calls(&[("c1", "w")])));
+        keep(feed(&mut task, proposed("c1", 3)));
+        keep(feed(&mut task, Input::Decided(true)));
+        let cut = Record::End(Outcome::Open(Open::Interrupted));
+        let stale = Input::Committed(Commit::Stale { revision: 5 });
+        assert_eq!(
+            keep(feed(&mut task, stale)),
+            [
+                Record::Run(Entry::End(RunOutcome::Interrupted)),
+                cut.clone()
+            ],
+            "only the fresh run is closed"
+        );
+        let mid_run = keep(feed(&mut task, calls(&[("c2", "w")])));
+        assert!(matches!(
+            &mid_run[0],
+            Record::Run(Entry::Result { call_id, .. }) if call_id == "c2"
+        ));
+        assert_eq!(mid_run.last(), Some(&cut));
     }
 }
