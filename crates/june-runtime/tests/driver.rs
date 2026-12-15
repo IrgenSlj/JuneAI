@@ -1,0 +1,403 @@
+//! The driver runs the synthetic nodes in `june-harness/tests/fixtures/` with
+//! a scripted model, fake tools, deterministic checks and a fake clock.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::time::Duration;
+
+use june_agent::{Entry, Reason, ToolDef, ToolEffect, ToolResult};
+use june_harness::node::{Host, Library, Model, compile};
+use june_harness::task::{Checks, Input, Open, Outcome, Record, Task, resume};
+use june_llm::{Event, FauxProvider, Part, Script, StopReason, ToolSpec};
+use june_runtime::{Command, Driver, Error, Fault, Memory};
+use serde_json::{Value, json};
+
+macro_rules! node_files {
+    ($($id:literal),*) => {
+        &[$(
+            (concat!($id, "/SKILL.md"), include_str!(concat!("../../june-harness/tests/fixtures/nodes/", $id, "/SKILL.md"))),
+            (concat!($id, "/node.json"), include_str!(concat!("../../june-harness/tests/fixtures/nodes/", $id, "/node.json"))),
+        )*]
+    };
+}
+
+const FILES: &[(&str, &str)] = node_files!(
+    "bills",
+    "core",
+    "days",
+    "money",
+    "morning-brief",
+    "week-planning"
+);
+
+const GRACE: Duration = Duration::from_secs(2);
+
+fn tool(name: &str, properties: Value) -> ToolDef {
+    let spec = ToolSpec {
+        name: name.into(),
+        description: format!("Synthetic {name}."),
+        parameters: json!({"type": "object", "properties": properties, "additionalProperties": false}),
+    };
+    ToolDef::new(spec, vec![ToolEffect::Read]).unwrap()
+}
+
+fn task(target: &str) -> Task {
+    let registry = [
+        tool(
+            "calendar.list",
+            json!({"from": {"type": "string"}, "to": {"type": "string"}}),
+        ),
+        tool("notes.search", json!({})),
+        tool("weather.get", json!({"city": {"type": "string"}})),
+    ];
+    let set =
+        |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| n.to_string()).collect() };
+    let granted = set(&["calendar.list", "notes.search", "weather.get"]);
+    let variables = set(&["home_city", "today"]);
+    let checks = set(&[
+        "brief-cites-events",
+        "brief-under-120-words",
+        "cites-results",
+        "keeps-free-evenings",
+    ]);
+    let host = Host {
+        registry: &registry,
+        granted: &granted,
+        variables: &variables,
+        checks: &checks,
+    };
+    let model = Model {
+        name: "m",
+        max_tokens: Some(512),
+    };
+    let library = Library::load(FILES).unwrap();
+    Task::new(compile(&library, target, model, host).unwrap())
+}
+
+/// Every event ID appears in the answer, earliest event first.
+fn cites_events(answer: &str, events: &Value) -> bool {
+    let mut events: Vec<&Value> = events.as_array().into_iter().flatten().collect();
+    events.sort_by_key(|event| event["at"].as_str());
+    let at: Option<Vec<usize>> = events
+        .iter()
+        .map(|event| answer.find(&format!("[{}]", event["id"].as_str()?)))
+        .collect();
+    at.is_some_and(|at| at.is_sorted())
+}
+
+fn run_checks(checks: &Checks) -> BTreeMap<String, bool> {
+    let answer = checks.answer.as_str();
+    let events = checks.bindings.get("events").unwrap_or(&Value::Null);
+    let results = checks.names.iter().map(|name| {
+        let passed = match name.as_str() {
+            "brief-cites-events" => cites_events(answer, events),
+            "brief-under-120-words" => answer.split_whitespace().count() <= 120,
+            "cites-results" => !answer.contains("[]"),
+            "keeps-free-evenings" => !answer.contains("evening"),
+            other => panic!("unknown check {other}"),
+        };
+        (name.clone(), passed)
+    });
+    results.collect()
+}
+
+/// The owner a daemon will be, with fake work: it performs each command
+/// and feeds the result back. A tool without a result never answers.
+struct Owner {
+    driver: Driver<Memory>,
+    faux: FauxProvider,
+    results: BTreeMap<&'static str, Value>,
+    executed: Vec<String>,
+    inbox: VecDeque<Input>,
+    outcome: Option<Outcome>,
+    now: Duration,
+}
+
+impl Owner {
+    fn new(target: &str, journal: Memory, replies: Vec<Script>) -> Self {
+        Self {
+            driver: Driver::new(task(target), journal, GRACE),
+            faux: FauxProvider::new(replies),
+            results: BTreeMap::new(),
+            executed: Vec::new(),
+            inbox: VecDeque::new(),
+            outcome: None,
+            now: Duration::ZERO,
+        }
+    }
+
+    fn start(&mut self, request: Option<&str>) -> Result<(), Error> {
+        self.send(start(request))
+    }
+
+    /// Delivers `input` and every result it leads to.
+    fn send(&mut self, input: Input) -> Result<(), Error> {
+        self.inbox.push_back(input);
+        while let Some(input) = self.inbox.pop_front() {
+            let mut out = Vec::new();
+            let result = self.driver.step(input, self.now, &mut out);
+            out.into_iter().for_each(|command| self.perform(command));
+            result?;
+        }
+        Ok(())
+    }
+
+    fn tick(&mut self, now: Duration) -> Result<(), Error> {
+        self.now = now;
+        let mut out = Vec::new();
+        let result = self.driver.tick(now, &mut out);
+        out.into_iter().for_each(|command| self.perform(command));
+        result
+    }
+
+    fn perform(&mut self, command: Command) {
+        match command {
+            Command::CallModel(request) => {
+                let Some(Event::Done(message)) = self.faux.respond(&request).pop() else {
+                    panic!("faux ends with done")
+                };
+                self.inbox.push_back(Input::ModelDone(message));
+            }
+            Command::RunTools(calls) => {
+                for call in calls {
+                    self.executed.push(call.name.clone());
+                    if let Some(value) = self.results.get(call.name.as_str()) {
+                        let result = ToolResult {
+                            structured: Some(value.clone()),
+                            ..ToolResult::ok("ok")
+                        };
+                        let call_id = call.id;
+                        self.inbox.push_back(Input::ToolDone { call_id, result });
+                    }
+                }
+            }
+            Command::Check(checks) => self.inbox.push_back(Input::Checked(run_checks(&checks))),
+            Command::CancelModel | Command::CancelTools(_) => {}
+            Command::Done(outcome) => self.outcome = Some(outcome),
+        }
+    }
+
+    fn model_calls(&self) -> usize {
+        self.faux.requests().len()
+    }
+
+    fn records(&self) -> &[Record] {
+        self.driver.journal().records()
+    }
+}
+
+fn start(request: Option<&str>) -> Input {
+    let variables = [
+        ("home_city".to_owned(), json!("Lisbon")),
+        ("today".to_owned(), json!("2026-12-15")),
+    ];
+    Input::Start {
+        variables: variables.into(),
+        request: request.map(str::to_owned),
+    }
+}
+
+fn brief(journal: Memory, events: Value) -> Owner {
+    let reply = Script::text("09:00 Stand-up [e1], then 15:00 Review [e2]. High of 17.");
+    let mut owner = Owner::new("morning-brief", journal, vec![reply]);
+    owner.results.insert("calendar.list", events);
+    owner.results.insert("weather.get", json!({"high": 17}));
+    owner
+}
+
+fn two_events() -> Value {
+    json!([
+        {"id": "e2", "at": "15:00", "title": "Review"},
+        {"id": "e1", "at": "09:00", "title": "Stand-up"},
+    ])
+}
+
+fn dispatches_weather(group: &[Record]) -> bool {
+    group
+        .iter()
+        .any(|record| matches!(record, Record::Dispatched { step, .. } if step == "weather"))
+}
+
+#[test]
+fn the_morning_brief_completes_in_one_sync_per_wait() {
+    let mut owner = brief(Memory::new(), two_events());
+    owner.start(None).unwrap();
+    assert_eq!(owner.outcome, Some(Outcome::Complete));
+    assert_eq!(owner.executed, ["calendar.list", "weather.get"]);
+    assert_eq!(owner.model_calls(), 1);
+    // One sync before each data call, the model call, the checks and the end.
+    assert_eq!(owner.driver.journal().commits(), 5);
+    assert!(owner.driver.is_done());
+    assert_eq!(
+        owner.records().last(),
+        Some(&Record::End(Outcome::Complete))
+    );
+    assert!(resume(owner.records()).is_empty());
+}
+
+#[test]
+fn an_empty_calendar_ends_silently_without_a_model_call() {
+    let mut owner = brief(Memory::new(), json!([]));
+    owner.start(None).unwrap();
+    assert_eq!(owner.outcome, Some(Outcome::Silent));
+    assert_eq!(owner.model_calls(), 0);
+    assert_eq!(owner.driver.journal().commits(), 3);
+}
+
+#[test]
+fn a_failed_dispatch_commit_runs_nothing_and_resumes_interrupted() {
+    // A lost group takes the calendar result with it; a kept one leaves the
+    // weather call dispatched. Either way it never runs.
+    for (fault, open_call) in [(Fault::Lost, "events"), (Fault::Kept, "weather")] {
+        let mut owner = brief(Memory::failing(fault, dispatches_weather), two_events());
+        assert!(matches!(owner.start(None), Err(Error::Journal(_))));
+        assert_eq!(owner.executed, ["calendar.list"], "weather never runs");
+        assert_eq!(owner.model_calls(), 0);
+        assert!(matches!(owner.send(Input::Abort), Err(Error::Poisoned)));
+        assert_eq!(owner.driver.deadline(), None);
+        assert!(matches!(owner.tick(GRACE), Err(Error::Poisoned)));
+        let closing = resume(owner.records());
+        assert!(
+            matches!(
+                &closing[..],
+                [
+                    Record::Result { call_id, reason: Some(Reason::Interrupted), .. },
+                    Record::End(Outcome::Open(Open::Interrupted)),
+                ] if call_id == open_call
+            ),
+            "{fault:?}: {closing:?}"
+        );
+    }
+}
+
+#[test]
+fn a_failed_end_commit_releases_no_outcome() {
+    let ends = |group: &[Record]| group.iter().any(|r| matches!(r, Record::End(_)));
+    for fault in [Fault::Lost, Fault::Kept] {
+        let mut owner = brief(Memory::failing(fault, ends), two_events());
+        assert!(matches!(owner.start(None), Err(Error::Journal(_))));
+        assert_eq!(owner.outcome, None, "{fault:?}");
+        // A kept end is found on reopening; a lost one leaves the checks open.
+        let closing = resume(owner.records());
+        match fault {
+            Fault::Kept => assert!(closing.is_empty()),
+            Fault::Lost => assert_eq!(closing, [Record::End(Outcome::Open(Open::Interrupted))]),
+        }
+    }
+}
+
+#[test]
+fn a_failed_first_commit_makes_no_model_call() {
+    let reply = Script::text("Two priorities.");
+    let journal = Memory::failing(Fault::Lost, |_| true);
+    let mut owner = Owner::new("week-planning", journal, vec![reply]);
+    assert!(matches!(
+        owner.start(Some("Plan my week.")),
+        Err(Error::Journal(_))
+    ));
+    assert_eq!(owner.model_calls(), 0);
+    assert!(owner.records().is_empty());
+    assert!(resume(owner.records()).is_empty());
+
+    let reply = Script::text("Two priorities, free evenings kept.");
+    let mut owner = Owner::new("week-planning", Memory::new(), vec![reply]);
+    owner.start(Some("Plan my week.")).unwrap();
+    assert_eq!(owner.model_calls(), 1);
+    assert_eq!(
+        owner.outcome,
+        Some(Outcome::Open(Open::Checks(vec![
+            "keeps-free-evenings".into()
+        ])))
+    );
+}
+
+#[test]
+fn a_failed_commit_of_a_model_tool_call_runs_nothing() {
+    let search = Script {
+        parts: vec![Part::ToolCall {
+            id: "c1".into(),
+            name: "notes.search".into(),
+            arguments: json!({}),
+            malformed: None,
+        }],
+        stop: StopReason::ToolUse,
+        ..Script::text("")
+    };
+    let dispatch = |group: &[Record]| {
+        let dispatched = |r: &Record| matches!(r, Record::Run(Entry::Dispatched { .. }));
+        group.iter().any(dispatched)
+    };
+    let journal = Memory::failing(Fault::Lost, dispatch);
+    let mut owner = Owner::new("week-planning", journal, vec![search]);
+    owner.results.insert("notes.search", json!([]));
+    assert!(matches!(
+        owner.start(Some("Plan my week.")),
+        Err(Error::Journal(_))
+    ));
+    assert!(owner.executed.is_empty());
+    // The reply shared the failed group, so the run resumes after the prompt.
+    assert_eq!(owner.driver.journal().commits(), 1);
+    assert_eq!(
+        resume(owner.records()),
+        [
+            Record::Run(Entry::End(june_agent::Outcome::Interrupted)),
+            Record::End(Outcome::Open(Open::Interrupted)),
+        ]
+    );
+}
+
+#[test]
+fn an_abort_closes_a_hung_data_call_when_the_grace_window_ends() {
+    let mut owner = brief(Memory::new(), two_events());
+    owner.results.remove("weather.get");
+    owner.start(None).unwrap();
+    assert_eq!(owner.driver.deadline(), None);
+    owner.tick(Duration::from_secs(5)).unwrap();
+    assert_eq!(owner.outcome, None, "no deadline before a cancel");
+
+    owner.now = Duration::from_secs(10);
+    owner.send(Input::Abort).unwrap();
+    assert_eq!(owner.driver.deadline(), Some(Duration::from_secs(12)));
+    owner.now = Duration::from_secs(11);
+    owner.send(Input::Abort).unwrap();
+    owner.tick(Duration::from_secs(11)).unwrap();
+    assert_eq!(owner.outcome, None, "still inside the window");
+    assert_eq!(owner.driver.deadline(), Some(Duration::from_secs(12)));
+
+    owner.tick(Duration::from_secs(12)).unwrap();
+    assert_eq!(owner.outcome, Some(Outcome::Open(Open::Aborted)));
+    assert_eq!(owner.driver.deadline(), None);
+    assert!(owner.records().iter().any(|record| matches!(
+        record,
+        Record::Result { call_id, reason: Some(Reason::Aborted), .. } if call_id == "weather"
+    )));
+    assert!(resume(owner.records()).is_empty());
+}
+
+#[test]
+fn a_model_abort_sets_no_deadline() {
+    let secs = Duration::from_secs;
+    let mut driver = Driver::new(task("week-planning"), Memory::new(), GRACE);
+    let mut out = Vec::new();
+    driver
+        .step(start(Some("Plan my week.")), secs(0), &mut out)
+        .unwrap();
+    let [Command::CallModel(request)] = &out[..] else {
+        panic!("one model call: {out:?}")
+    };
+    let mut faux = FauxProvider::new(vec![Script::text("Half a plan.")]);
+    let Some(Event::Done(message)) = faux.respond(request).pop() else {
+        panic!("faux ends with done")
+    };
+
+    out.clear();
+    driver.step(Input::Abort, secs(5), &mut out).unwrap();
+    assert_eq!(out, [Command::CancelModel]);
+    assert_eq!(driver.deadline(), None);
+
+    out.clear();
+    driver
+        .step(Input::ModelDone(message), secs(6), &mut out)
+        .unwrap();
+    let aborted = Outcome::Open(Open::Run(june_agent::Outcome::Aborted));
+    assert_eq!(out, [Command::Done(aborted)]);
+}

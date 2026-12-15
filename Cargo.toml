@@ -6,6 +6,7 @@ members = [
     "crates/june-harness",
     "crates/june-llm",
     "crates/june-protocol",
+    "crates/june-runtime",
 ]
 resolver = "3"
 

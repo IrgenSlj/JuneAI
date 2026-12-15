@@ -134,7 +134,8 @@ the task open before the next call. If the model step's `when` binding
 is not an array with items, the task ends `silent` with no model call.
 Otherwise the step runs the agent loop on the message and its input
 bindings, each as JSON in a tag of its own name; with neither, the task
-stays open. The task is complete only when every named check passes. A
+stays open. The task is complete only when every named check passes;
+the host returns the results in one input, so one sync covers them. A
 run that ends without an answer, or a failed check, leaves the task
 open. `task::resume` closes an unfinished task as
 interrupted, as the loop's `resume` does.
@@ -158,18 +159,19 @@ Example fixture compositions:
 
 ## First effect driver
 
-Create `crates/june-runtime` with one synchronous driver that the tests
-and the future daemon owner share. It owns the task and its run, calls
-the `Journal` port itself, and hands model and tool work to the `Model`
-and `Host` ports as commands; their completions come back as inputs.
-Time is an input too: the driver reports its next deadline (the grace
-window) and the owner wakes it then. A blocking commit runs on a thread
+[`june_runtime::Driver`](../crates/june-runtime/src/driver.rs) is the
+one synchronous driver that the tests and the future daemon owner share.
+It owns the task and its run and calls the `Journal` port itself; model,
+tool and check work leaves as commands, and completions come back as
+inputs. Time is an input too: the driver reports its next deadline (the
+grace window) and the owner wakes it then. A blocking commit runs on a thread
 that may block, never on an async worker. Reuse `Run::step`, `Entry`,
 `Effect` and `FauxProvider`, so the loop stays in one place.
 
 Group commit: the driver writes consecutive `Append` records and syncs
-once before it performs the next effect, which keeps "committed before
-dispatched" and turns six syncs of a one-tool run into four. A journal
+once before it releases the next command, and commits the appends that
+end a step before it returns. That keeps "committed before dispatched"
+and turns six syncs of a one-tool run into four. A journal
 error poisons the driver: it never retries a sync, stops, and recovery
 reopens the journal and resumes from the committed records
 ([research](https://www.usenix.org/conference/atc20/presentation/rebello)).
@@ -179,18 +181,19 @@ as the model's outcome.
 
 | Effect or transition | Driver obligation |
 | --- | --- |
-| `Append` | Call the journal first. A failed append ends the driving attempt. Discard the advanced in-memory run and recover from the last committed entries with `june_agent::resume`. |
+| `Append` | Call the journal first. A failed commit poisons the driver. Discard the advanced in-memory task and recover from the committed records with `task::resume`. |
 | `CallModel` | Apply fixture limits and pass the request to the fake. On the real path, obtain a receipt for each attempt before invoking the network adapter. Deliver one terminal `ModelDone`, including after cancellation. |
 | `RunTools` | Require the dispatch entry to be committed. Check the current grant and host target. A refused call yields one typed adapter result. A successful call reaches the owning host. Complete each started call once. |
 | `CancelModel` and `CancelTools` | Signal cancellation and retain completed results during the host’s bounded grace window. Drive `GraceOver` if the tool batch is still outstanding. Scope, approval and cancellation are rechecked before a write commits. |
 | `Done` | The terminal entry is already committed. Publish the outcome and carry forward pending input. The task check can leave the task open while the run ends. |
 
-Inject the first failure at `Entry::Dispatched`, after a scripted model
-requests a tool. Reload the committed prefix and assert a `NotRun`
-result, an `Interrupted` run and zero host executions. Test an initial
-append failure separately to show zero model calls. Repeat with the same
-fixture and a good store to show an actual read and a verified terminal
-result.
+The driver tests inject a failure at the commit that holds a
+`Dispatched` record, both for a data step and for a model's tool call.
+The host runs nothing, and the committed prefix resumes `interrupted`.
+A result or reply that shared the failed group is lost with it, so
+resume closes that call as interrupted too. An initial commit failure
+makes zero model calls. With a good store the morning brief completes
+in five syncs, and an empty calendar in three with no model call.
 
 ## First durable cut
 

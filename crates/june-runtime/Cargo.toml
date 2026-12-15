@@ -1,0 +1,22 @@
+[package]
+name = "june-runtime"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lints]
+workspace = true
+
+[lib]
+name = "june_runtime"
+path = "src/lib.rs"
+
+[dependencies]
+june-agent = { path = "../june-agent" }
+june-harness = { path = "../june-harness" }
+june-llm = { path = "../june-llm" }
+
+[dev-dependencies]
+serde_json.workspace = true

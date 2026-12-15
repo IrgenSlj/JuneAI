@@ -359,6 +359,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "june-runtime"
+version = "0.1.0"
+dependencies = [
+ "june-agent",
+ "june-harness",
+ "june-llm",
+ "serde_json",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

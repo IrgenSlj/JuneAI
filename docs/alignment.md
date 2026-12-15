@@ -23,7 +23,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; driver planned |
+| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; the driver releases a command only after its records commit (tested in memory) |
 | K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat; discovery and readiness migration planned |
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
@@ -69,7 +69,7 @@ touches a seam. Architecture terms are defined in
 | M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; a task completes only when every named check passes (tested); predicates planned |
 | M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; persist remaining task budget across runs, bound re-inspection, reserve from parent before child dispatch | tested (turn limit, E2a); cross-run budgets planned |
 | M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); host conformance planned |
-| M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); host outcome recovery planned |
+| M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); a failed commit stops the driver and the task resumes `interrupted` with no execution (tested in memory); host outcome recovery planned |
 | M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Reserve pinned rules and the task checkpoint outside compaction. Cut a closed prefix only and bound summary and recent history together. | planner tested; checkpoint integration planned |
 | M6 | Summary provenance | Untrusted text becomes trusted after summarising | Carry source IDs and their origins from the host, including sources carried by previous summaries. Invalidate reuse when a source is erased or no longer permitted. | pure projection tested; persisted reuse planned |
 | M7 | Provider terms | June uses a route the provider does not allow | Official routes only; clause, URL and date recorded in `lab/` | active (rule) |
@@ -185,3 +185,8 @@ expensive to retrofit.
   the task silent with no model call, and the task completes only when
   every named check passes; otherwise it stays open with a typed reason
   (T1, M2).
+- 2026-12-15: `june-runtime` holds the effect driver. It commits each
+  group of task records with one sync before the next command leaves,
+  stops at the first failed commit, and takes time as an input for the
+  grace window. A failure at a dispatch commit runs nothing and resumes
+  `interrupted` (K1, M9).

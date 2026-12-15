@@ -325,30 +325,32 @@ fn the_morning_brief_reads_then_writes_and_waits_on_its_checks() {
         ]
     );
     assert_eq!(checks.bindings["weather"], json!({"high": 17}));
-    for (check, passed) in [
-        ("cites-results", true),
-        ("brief-cites-events", false),
-        ("brief-under-120-words", true),
-    ] {
-        let out = feed(
-            &mut task,
-            Input::Checked {
-                check: check.into(),
-                passed,
-            },
-        );
-        let again = Input::Checked {
-            check: check.into(),
-            passed,
-        };
-        assert!(feed(&mut task, again).is_empty(), "one report per check");
-        if let Some(outcome) = ended(&out) {
-            assert_eq!(
-                outcome,
-                &Outcome::Open(Open::Checks(vec!["brief-cites-events".into()]))
-            );
-        }
-    }
+    let checked = |pairs: &[(&str, bool)]| {
+        let results = pairs
+            .iter()
+            .map(|(name, passed)| (name.to_string(), *passed));
+        Input::Checked(results.collect())
+    };
+    let out = feed(
+        &mut task,
+        checked(&[("cites-results", true), ("unknown", false)]),
+    );
+    assert_eq!(out.len(), 1, "one record, and the task still waits");
+    let out = feed(
+        &mut task,
+        checked(&[
+            ("brief-cites-events", false),
+            ("brief-under-120-words", true),
+            ("cites-results", false),
+        ]),
+    );
+    assert_eq!(out.len(), 4, "two records, the end and done");
+    assert_eq!(
+        ended(&out),
+        Some(&Outcome::Open(Open::Checks(vec![
+            "brief-cites-events".into()
+        ])))
+    );
     assert!(task.is_done());
 }
 

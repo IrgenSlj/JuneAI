@@ -59,9 +59,9 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
 | `june-agent` | Exists: entries, the loop, request building, resume, argument schemas; the daemon does not run it yet |
-| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec and tool scripting VM. Manifest compilation and durable task wiring come next. |
+| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
-| `june-runtime` | Introduced in E3 with the effect driver. The file-backed journal and daemon egress migrate after offline replay. |
+| `june-runtime` | Exists: the effect driver with group commit over a journal port, and an in-memory journal. The file-backed journal and daemon egress come next. |
 | `june-daemon` | Exists: server, vault, receipts, chat; becomes the composition root |
 | `june-desk` | Created in U0: the native desk, a protocol client |
 

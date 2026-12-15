@@ -17,8 +17,10 @@
 //!   that finishes and sends `GraceOver` when its window closes. During
 //!   the model step it goes to the run.
 //! - `Check` asks the host to run the named checks on the answer and the
-//!   bindings; each comes back as one `Checked`. Checks are deterministic
-//!   and have no cancel: after an abort their results are ignored.
+//!   bindings. Results come back in `Checked`, all at once or in parts; a
+//!   check reported twice or not asked for is ignored. Checks are
+//!   deterministic and have no cancel: after an abort their results are
+//!   ignored.
 //! - `Append(Record::End)` precedes `Done`. Inputs that do not fit the
 //!   state are ignored and produce no effects.
 
@@ -49,10 +51,8 @@ pub enum Input {
         call_id: String,
         result: ToolResult,
     },
-    Checked {
-        check: String,
-        passed: bool,
-    },
+    /// Check results by name: true when the check passed.
+    Checked(BTreeMap<String, bool>),
     Abort,
     /// The host's abort grace window closed.
     GraceOver,
@@ -221,7 +221,7 @@ impl Task {
                 _ => self.drive(RunInput::ToolDone { call_id, result }, out),
             },
             Input::ModelDone(message) => self.drive(RunInput::ModelDone(message), out),
-            Input::Checked { check, passed } => self.checked(check, passed, out),
+            Input::Checked(results) => self.checked(results, out),
             Input::Abort => self.abort(out),
             Input::GraceOver => match self.state {
                 State::Steps(_) => self.grace_over(out),
@@ -549,19 +549,21 @@ impl Task {
         }));
     }
 
-    fn checked(&mut self, check: String, passed: bool, out: &mut Vec<Effect>) {
+    fn checked(&mut self, results: BTreeMap<String, bool>, out: &mut Vec<Effect>) {
         let State::Checks { waiting, failed } = &mut self.state else {
             return;
         };
-        if !waiting.remove(&check) {
-            return;
-        }
-        out.push(Effect::Append(Record::Checked {
-            check: check.clone(),
-            passed,
-        }));
-        if !passed {
-            failed.insert(check);
+        for (check, passed) in results {
+            if !waiting.remove(&check) {
+                continue;
+            }
+            out.push(Effect::Append(Record::Checked {
+                check: check.clone(),
+                passed,
+            }));
+            if !passed {
+                failed.insert(check);
+            }
         }
         if !waiting.is_empty() {
             return;
@@ -929,10 +931,7 @@ mod tests {
         assert_eq!(checks.names, ["ok"]);
         assert_eq!(checks.answer, "Done.");
         assert!(!task.is_done());
-        let check = |passed| Input::Checked {
-            check: "ok".into(),
-            passed,
-        };
+        let check = |passed| Input::Checked([("ok".to_owned(), passed)].into());
         let out = feed(&mut task, check(false));
         assert_eq!(
             ended(&out),
