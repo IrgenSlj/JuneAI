@@ -16,7 +16,7 @@ use june_harness::task::{Meter, Task, history};
 use june_runtime::Tools;
 use serde_json::Value;
 use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
 use crate::chat::Chat;
 use crate::live::Hub;
@@ -26,13 +26,41 @@ use crate::web::HttpError;
 
 /// The interrupt switch of each conversation with a running task.
 #[derive(Default)]
-pub struct Running(Mutex<HashMap<String, watch::Sender<bool>>>);
+pub struct Running {
+    switches: Mutex<HashMap<String, watch::Sender<bool>>>,
+    /// Woken as each task lets go of its conversation.
+    ended: Notify,
+}
 
 impl Running {
     fn switches(&self) -> std::sync::MutexGuard<'_, HashMap<String, watch::Sender<bool>>> {
-        self.0
+        self.switches
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn end(&self, id: &str) {
+        self.switches().remove(id);
+        self.ended.notify_waiters();
+    }
+
+    /// Asks every running task to stop and returns once each has written
+    /// its thread, so a closing daemon loses no turn.
+    pub async fn stop_all(&self) {
+        loop {
+            let mut ended = std::pin::pin!(self.ended.notified());
+            ended.as_mut().enable();
+            {
+                let switches = self.switches();
+                if switches.is_empty() {
+                    return;
+                }
+                for switch in switches.values() {
+                    switch.send_replace(true);
+                }
+            }
+            ended.await;
+        }
     }
 
     /// Asks the task running on conversation `id` to stop.
@@ -181,7 +209,7 @@ pub async fn start(
         }
         // The switch goes before the journal's lock, so a later start
         // never finds this task's switch.
-        running.switches().remove(&id);
+        running.end(&id);
         drop(conversation);
     });
     Ok(())

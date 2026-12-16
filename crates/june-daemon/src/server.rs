@@ -53,6 +53,7 @@ pub struct RunningServer {
     shutdown: Arc<Notify>,
     task: Option<JoinHandle<()>>,
     vault: Arc<vault::VaultState>,
+    running: Arc<tasks::Running>,
 }
 
 impl RunningServer {
@@ -65,6 +66,7 @@ impl RunningServer {
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
+        self.running.stop_all().await;
         self.vault.close();
     }
 }
@@ -127,6 +129,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         options.http,
         options.presets,
     ));
+    let running = Arc::<tasks::Running>::default();
     let app = Arc::new(App {
         token: options.token,
         static_dir,
@@ -136,7 +139,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         allowed_hosts,
         vault: vault.clone(),
         chat,
-        running: Arc::default(),
+        running: running.clone(),
         live: Arc::default(),
         statics: Mutex::new(HashMap::new()),
         log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),
@@ -173,6 +176,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         shutdown,
         task: Some(task),
         vault,
+        running,
     })
 }
 

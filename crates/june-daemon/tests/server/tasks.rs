@@ -334,3 +334,41 @@ async fn a_task_that_continues_sends_the_conversations_earlier_turns() {
         (Some(true), Some(2))
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_closing_daemon_stops_its_tasks_and_writes_their_threads_first() {
+    let fixture = ProviderFixture::new(stalled_provider().await).await;
+    let port = fixture.open_vault().await;
+    let (id, route) = library(&fixture);
+    assert_eq!(post(port, &route, &start("reply")).await.status, 202);
+    let mut events = Stream::get(port, &format!("/api/threads/{id}/events"), None).await;
+    assert_eq!(
+        lines(&mut events, 3).await[2],
+        "upsert 3.live Streaming reply: Nothing"
+    );
+
+    let ProviderFixture {
+        _root,
+        vault,
+        server,
+    } = fixture;
+    server.close().await;
+    let (_, _, thread) = june_daemon::vault::find_thread_file(&vault, &id)
+        .await
+        .expect("the thread is written before the daemon closes");
+    let turns: Vec<_> = thread
+        .turns
+        .iter()
+        .map(|turn| {
+            let status = turn.meta.as_ref().and_then(|meta| meta.get("status"));
+            (turn.text.as_str(), status.and_then(Value::as_str))
+        })
+        .collect();
+    assert_eq!(
+        turns,
+        [
+            ("What is due today?", None),
+            ("Nothing", Some("interrupted"))
+        ]
+    );
+}
