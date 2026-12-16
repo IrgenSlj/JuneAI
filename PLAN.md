@@ -13,7 +13,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); since R3 the daemon runs it in a task's model step. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
 | Harness | The pure crate holds node manifests and their library, the compiler, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b). |
-| Desk | Not built. Renderer: egui with egui-wgpu (founder, 2026-12-16). Round 4 of the look is back from Claude Design (lab 027, a delta on round 3): the eye's states, controls and motion frozen; a soft glint that is never white; a chameleon lens in the colour behind the eye; the orange JUNE logo with the eye's core as its sun; three palette families (ceramic, smoked amber, observatory) beside the ten period screens; a desk-calendar cell. The desk scene and Telegram come last. |
+| Desk | Not built. Renderer: egui with egui-wgpu (founder, 2026-12-16). Round 4 of the look (lab 027) was reviewed on 2026-12-16 (lab 028): its maths is ready and frozen, and `june-screen` holds OKLab colour, contrast and the lens spring (U0b). Not ready: the eye is not yet many-coloured, the logo's sun is not its iris, 18 of 45 measured text and graphic samples fail WCAG AA, and the rail mixes six materials. These went to round 5 (lab 029), with black, the terminal and the period screens recast as moments. The desk scene and Telegram come last. |
 | Repo | Rust-only since E0 (2026-12-12): eight crates, 84 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI, which since G1 fails on a second version of a crate. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
@@ -27,12 +27,16 @@ Confustudio for audio, each usable with AI off; the replays may change
 those repositories, but nothing is pushed there without asking
 (2026-12-15). The founder's UI ideas of 2026-12-15 went to Claude Design
 round 3 (2026-12-16), and round 4 came back the same day (lab 027); two
-others wait on question 8.
+others wait on question 8. The founder's review of 2026-12-16 made colour
+the everyday look and black a moment (product decisions), and sent the
+eye's colour, the logo's sun, the palette's contrast and one look for every
+screen to round 5 (labs 028, 029).
 
 The founder's first preview is `june chat --vault DIR`, on Ollama
 qwen3 8B by default (P1b).
 
-Next: the slices below, in order.
+Next: the slices below, in order. The founder pastes lab 029 into Claude
+Design; its complete design file unblocks U0d and U0e.
 
 ### Landed
 
@@ -55,6 +59,7 @@ One commit each; the tests are the evidence and the
 | **E3c** Tasks over HTTP (2026-12-16) | A task started against a held fake upstream shows the request, then the reply; a second start while it runs gets 409; an unknown target gets 400 and writes no journal; the one receipt verifies. |
 | **E3d1** Interrupt (2026-12-16) | An interrupt while a fake upstream holds a reply open ends the task with one aborted reply and `Run(Aborted)`, and the next start is accepted within a few milliseconds. |
 | **U0a** Eye model (2026-12-16) | `june-screen`, 16 tests: each spring channel within 2% at its settle time without overshoot; gaze peaks at 1.07 to 1.09 at 1 and 16 ms ticks; blinks at least 1.2 s apart over 40 seeds, which fails with the floor removed; every cue maps as tabled. An hour-long servo tick went from 98 ms to 12 µs. |
+| **U0b** Colour (2026-12-16) | `june-screen::colour`, 7 tests: the sRGB primaries land on the published OKLab values within 5e-4; 4,096 grid colours round-trip exactly; black and white mix to `#636363`, which an sRGB mix fails; `#767676` passes 4.5:1 on white and `#777777` does not; each lens channel follows the closed-form spring within 1e-9 at 1 and 16 ms ticks with no overshoot; a new surface mid-move moves under 0.02 a frame; reduce motion cuts. |
 | **P1a** Conversation history (2026-12-16) | With `"continue": true` a second turn over HTTP sends the first turn and its reply upstream and both receipts verify; ignoring the flag fails it; a task on another node is left out; a malformed flag is a 400. |
 | **P1b** Chat preview (2026-12-16) | Against a scripted upstream `june chat` prints the prompt, `· thinking` and the streamed reply, and the second request carries user, assistant, user, which fails with `continue` off. A stop mid-reply ends the task open `Aborted`, which fails with the interrupt removed. Live on qwen3 8B the second turn answered from the first and both receipts verify. |
 | **E3f** Receipts v2 (2026-12-16) | The RFC 4231 cases pass; a salted line continues the format 1 fixture chain to five verified receipts. In the daemon the unsalted hash appears nowhere, the chain verifies with the salt deleted, and a fresh salt does not reproduce the old MAC; dropping the salt write fails the binding test. |
@@ -81,8 +86,11 @@ split one that keeps being re-read.
 | Slice | Work | Done when |
 | --- | --- | --- |
 | **P1c** Vault lock | The daemon holds an exclusive OS lock on the vault it serves and moves it when `/api/vault/open` switches vaults, so a second daemon, `june chat` included, is refused in plain words. Today the receipt append lock is in-process only, so two daemons on one vault could interleave the hash chain, against the invariant of one writable daemon per vault. | A second daemon on the same vault is refused and the first keeps serving; once the first exits, or is killed, a new one opens the vault; switching vaults frees the old one. |
+| **P1d** Readable record | Tasks write the thread Markdown of their visible turns, as the legacy turn does: today the task path, `june chat` included, writes only `journals/<id>.jsonl`, against "Markdown threads stay the readable record". `june chat --resume` continues the vault's last conversation; today every run starts a new one. | After a two-turn `june chat` the thread file parses and holds both turns, its ids and receipt hashes match the journal, and deleting `.june/` loses nothing; `--resume` sends the earlier turns, and fails without it. |
+| **U0c** First window | `crates/june-desk`: egui with egui-wgpu, one window, the stage in one family and the eye from `june-screen` frames in a first wgpu shader, fed by a conversation's event stream (a running daemon or a recorded stream). | The eye follows every cue of a recorded stream; idle CPU is 0.0% over 60 s once settled and while hidden; first frame time and the package count are recorded in [rust.md](docs/rust.md); the founder sees it on a real screen. |
 | **M1** Local model choice | `/research` the smallest local model whose tool calling and skill loading come close enough to the frontier pattern to judge the harness, in 32 GB shared with parallel sessions; reuse labs 013 and 018. The harness's ceiling is judged on a frontier model through the API-key route. | A ranked short list with sizes and measured tool-call results on the brief and the chat node; the founder approves any pull. |
 | **E3g** Erasure | Deleting a conversation crypto-shreds, then tombstones it (alignment L3, `research/harness-infra/q3-storage.md`): remove its salt, its journal and its thread Markdown, then append a tombstone receipt naming it. Check the `.june/` state for leftover text first. | The chain still verifies, v1 chains included; nothing of the conversation's text remains in the vault outside rebuildable state; its receipts can no longer be matched to the deleted bodies. |
+| **P1e** One turn path | Retire the legacy streamed turn (`send_turn` in `chat.rs`, the TypeScript-parity path) once P1d gives tasks the readable record; move its tests to the task path. | The daemon has one model-turn path; every former turn test passes through tasks; `chat.rs` is under 400 lines. |
 
 Calls run one at a time until a measured latency asks for parallel reads.
 Before a specialist node is tracked, the closed `data` caveat needs a class
@@ -118,7 +126,10 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the display styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, the layout solver and the style catalogue; `crates/june-desk` draws them. The look follows Claude Design round 4 (lab 027) on round 3's base (lab 026), from the founder's comments of 2026-12-15 and 2026-12-16: lively colour beyond terminal themes, with a few terminal touches kept; the eye in palette colours with a lens reflection and a closing mechanism, controlled by the loop at all times, minimised in the rail, in a stage corner, or big and central; the loop subdivides the stage on demand into panes of text, media, charts, ASCII or textures, one clean surface by default; a calendar replaces the radar, and personal cells (health, interests, family, projects, travel) appear only once granted. Round 4 adds the lens colour as a target per placement, eased in OKLab over 800 ms, and its glint and chameleon shading are checked against its reference renderer within one 8-bit step. A spike measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye follows every cue of a recorded event stream and never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
+| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 029). Frozen in round 4 and ready: the eleven states, controls and motion; the glint; the lens spring; the 2 s family cross-fade that waits 1.5 s after a key; tile glaze and grain; pane rules; the logo's motion. Slices: U0a and U0b landed, U0c is next, U0d to U0f wait on round 5. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
+| **U0d** Palette | Tokens from round 5's complete design file. Every colour pair a screen uses is listed with its role and checked: text 4.5:1, large text and graphics 3:1 (WCAG 2.x). Secondary ink is solved per tile, the largest mix up to 0.38 that keeps 4.5:1. Families by time of day with a pin. | The contrast test passes in every family, and fails on smoked amber with the fixed 0.38 mix (measured 3.8 to 4.3 in lab 028). |
+| **U0e** The eye in colour | Round 2's seven kelvin states become round 4's eleven, and kelvin becomes the iris's palette colours per state and family. Never white (OKLab chroma at least 0.05) and never red (hue at least 45 degrees) hold for the core and the glint; the chameleon takes housing and blades; the lens colour eases with U0b's spring per placement. The shader matches `reference/eye.c` within one 8-bit step, and the logo's sun is the same iris. | The colour rules hold for every state, family and lens as tests; the shader matches the reference renderer; every cue of a recorded stream maps as tabled. |
+| **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Before E3 lands it runs against recorded event streams. | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U3** Setup | Models and keys, routines list and budgets; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
@@ -171,6 +182,14 @@ These hold in every slice and are tested where they live.
   separate integration path.
 - **Native desk.** The desk is a Rust program, not a web page (2026-12-12),
   drawn with egui and egui-wgpu, as in the sister apps (2026-12-16).
+- **Colour by default, black for moments** (founder, 2026-12-16). The
+  eye, in many colours, is the central element, and the logo's sun is its
+  iris. Every screen shares one look in lively palette colour, with some
+  terminal or ASCII touches. Night (the black eye), the console for
+  debugging June, the split stage and the period screens as share filters
+  or a chosen look are moments with a trigger.
+- **An accessible palette.** Text keeps WCAG 2.x 4.5:1 against its surface,
+  large text and graphics 3:1, in every family, checked by a test (U0d).
 - **HTTPS with rustls and ring** (2026-12-12).
 - **Development models:** the local Ollama models
   (lab 013): qwen3 8B for reliable tool
@@ -228,12 +247,16 @@ own commit. Watch the CI run after every push before calling a slice done.
    EU AI Act limits on emotion recognition. "Western behaviour borders" and
    "loyalty to the owner" need wording and an order against safety. The
    user's clock is engineering and joins E6.
-9. Look, round 4 (lab 027): the families by time of day with a pin (as
-   built) or one family always? The chameleon lens everywhere but the
-   period screens, or on the rail only? Any retired style (plain, riso,
-   dusk, tiles) kept for a single pane? Which personal cell ships first,
-   and is time outside the right measure for health? Teletext font:
-   Bedstead (CC0) or Pixelify Sans?
+9. Look, after round 4 (labs 027, 028): the founder answered the role of
+   black, the terminal and the period screens (moments, 2026-12-16). Still
+   open: the chameleon on housing and blades only (proposed in round 5), or
+   on the rail only? Any retired style (plain, riso, dusk, tiles) kept for a
+   single pane? Which personal cell ships first, and is time outside the
+   right measure for health? Teletext font: Bedstead (CC0) or Pixelify
+   Sans?
+10. Round 5 (lab 029): paste the prompt into Claude Design and bring back
+   its folder. It asks for one complete design file, which ends the missing
+   round 3 file.
 
 Waiting on the founder, later:
 

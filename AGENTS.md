@@ -10,9 +10,9 @@ architecture, Rust patterns, features and the alignment register. Check
 - Follow [docs/rust.md](docs/rust.md). Pure crates (`june-core`, `june-llm`,
   `june-agent`, `june-harness`, `june-protocol`, `june-screen`) do no I/O and
   run no async runtime. Files, network, SQLite, Keychain and processes live
-  in `june-daemon` today and move to
-  `june-runtime` when E3 creates it. Only
-  `june-daemon` knows it is June; the engine stays embeddable.
+  in `june-runtime` (journal file, `Env` port, MCP children) and
+  `june-daemon` (the rest). Only `june-daemon` knows it is June; the engine
+  stays embeddable.
 - Every effect goes through the kernel: processes and files through the `Env`
   port, every outbound request through the egress gate with a receipt.
 - Treat Markdown and receipts as authoritative. SQLite is rebuildable.

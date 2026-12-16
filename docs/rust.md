@@ -156,6 +156,10 @@ I/O adapter replaced hyper-util, which took futures-util, tower-service
 and tracing with it (88). Own UTC formatting replaced `time` (83). The
 `june-screen` path crate (U0a) makes 84.
 
+The desk renderer is egui with egui-wgpu (founder, 2026-12-16); its
+package count is recorded here when `june-desk` takes it, and the eye and
+the display styles stay our own wgpu shaders.
+
 The harness uses existing workspace paths for agent tool definitions,
 core prompt digests and LLM wire types. MCP parsing and script bytecode
 use the existing serde and JSON dependencies and add no packages.
@@ -168,7 +172,6 @@ founder's crypto brainstorm (PLAN.md).
 | --- | --- |
 | rusqlite, bundled | FTS5 index; builds SQLite from C |
 | Additional MCP libraries | Reassess if one integration needs unsupported protocol features |
-| Desk renderer: egui with wgpu, or winit and softbuffer | Native desk; egui is the founder's leaning and matches the sister apps; lab 011 measured the second; the crate cost is recorded before either enters `june-desk` |
 
 | Avoided | Instead |
 | --- | --- |
