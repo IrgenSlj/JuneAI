@@ -281,6 +281,7 @@ dependencies = [
  "june-agent",
  "june-harness",
  "june-llm",
+ "june-protocol",
  "serde",
  "serde_json",
 ]

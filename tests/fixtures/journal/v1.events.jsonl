@@ -1,0 +1,24 @@
+{"seq":4294967296,"body":{"type":"upsert","item":{"id":"1.0","thread":"t1","turn":"1","status":"done","kind":{"type":"user_text","text":"What is on today?"}}}}
+{"seq":12884901888,"body":{"type":"upsert","item":{"id":"3.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"events.0","name":"calendar.list","arguments":{"from":"2026-12-15","to":"2026-12-16"}}}}}
+{"seq":12884901889,"body":{"type":"upsert","item":{"id":"3.1","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"events.1","name":"calendar.list","arguments":{"from":"2026-12-15","to":"2026-12-17"}}}}}
+{"seq":17179869184,"body":{"type":"upsert","item":{"id":"4.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_result","call":"events.0","text":"2 events","is_error":false,"details":{"card":"events"}}}}}
+{"seq":21474836480,"body":{"type":"upsert","item":{"id":"5.0","thread":"t1","turn":"2","status":"failed","kind":{"type":"tool_result","call":"events.1","text":"not run","is_error":true}}}}
+{"seq":25769803776,"body":{"type":"upsert","item":{"id":"6.0","thread":"t1","turn":"2","status":"failed","kind":{"type":"tool_result","call":"events.1","text":"not run","is_error":true}}}}
+{"seq":30064771072,"body":{"type":"upsert","item":{"id":"7.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"tool_result","call":"events.1","text":"not run","is_error":true}}}}
+{"seq":34359738368,"body":{"type":"upsert","item":{"id":"8.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"tool_result","call":"events.1","text":"not run","is_error":true}}}}
+{"seq":42949672960,"body":{"type":"upsert","item":{"id":"10.0","thread":"t1","turn":"2","status":"done","kind":{"type":"user_text","text":"Plan my week."}}}}
+{"seq":47244640256,"body":{"type":"upsert","item":{"id":"11.0","thread":"t1","turn":"2","status":"done","kind":{"type":"user_text","text":"Plan my week."}}}}
+{"seq":51539607552,"body":{"type":"upsert","item":{"id":"12.0","thread":"t1","turn":"2","status":"done","kind":{"type":"thinking","text":"Check the notes."}}}}
+{"seq":51539607553,"body":{"type":"upsert","item":{"id":"12.1","thread":"t1","turn":"2","status":"done","kind":{"type":"thinking","text":"Then the calendar."}}}}
+{"seq":51539607554,"body":{"type":"upsert","item":{"id":"12.2","thread":"t1","turn":"2","status":"done","kind":{"type":"thinking"}}}}
+{"seq":51539607555,"body":{"type":"upsert","item":{"id":"12.3","thread":"t1","turn":"2","status":"done","kind":{"type":"assistant_text","text":"Looking."}}}}
+{"seq":51539607556,"body":{"type":"upsert","item":{"id":"12.4","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"call_1","name":"notes.search","arguments":{"query":"week"}}}}}
+{"seq":51539607557,"body":{"type":"upsert","item":{"id":"12.5","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"call_2","name":"notes.search","arguments":{}}}}}
+{"seq":55834574848,"body":{"type":"upsert","item":{"id":"13.0","thread":"t1","turn":"2","status":"done","kind":{"type":"assistant_text","text":"Done."}}}}
+{"seq":60129542144,"body":{"type":"upsert","item":{"id":"14.0","thread":"t1","turn":"2","status":"done","kind":{"type":"assistant_text","text":"Done."}}}}
+{"seq":64424509440,"body":{"type":"upsert","item":{"id":"15.0","thread":"t1","turn":"2","status":"failed","kind":{"type":"assistant_text","text":"Done."}}}}
+{"seq":68719476736,"body":{"type":"upsert","item":{"id":"16.0","thread":"t1","turn":"2","status":"failed","kind":{"type":"assistant_text","text":"Done."}}}}
+{"seq":73014444032,"body":{"type":"upsert","item":{"id":"17.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"assistant_text","text":"Done."}}}}
+{"seq":81604378624,"body":{"type":"upsert","item":{"id":"19.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_result","call":"call_1","text":"3 notes","is_error":false}}}}
+{"seq":85899345920,"body":{"type":"upsert","item":{"id":"20.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"tool_result","call":"call_2","text":"aborted","is_error":true}}}}
+{"seq":94489280512,"body":{"type":"upsert","item":{"id":"22.0","thread":"t1","turn":"2","status":"done","kind":{"type":"notice","code":"summary","text":"searched notes: 3 found"}}}}
