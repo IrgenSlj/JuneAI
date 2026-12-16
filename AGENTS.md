@@ -75,8 +75,9 @@ defaults: break one when it clearly costs more than it saves, and say why in you
 leads; their word beats these rules and any tool default.
 
 - **Work.** One step at a time, each with a done-when test that passes before the step counts.
-  Commit to `main` and push each green step. No versions, tags or releases unless the owner asks.
-  Work on through the plan alone; stop when a talk with the owner would serve better than a guess.
+  Commit to `main` and push each green step, then go on: read CI once when the next step starts,
+  never wait on it. No versions, tags or releases unless the owner asks. Work on through the plan
+  alone; stop when a talk with the owner would serve better than a guess.
 - **Context.** Compact or clear between steps, with the next step as the hand-off; split a step
   that outgrows that. Read by address (search, then the range); keep reads and output small.
 - **Effort.** High. One level up only to retry a verified failure, best after a compaction or
