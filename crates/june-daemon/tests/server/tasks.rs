@@ -259,3 +259,78 @@ async fn an_interrupt_mid_reply_aborts_the_task_and_frees_the_conversation() {
         Some(&Record::End(Outcome::Open(Open::Run(RunOutcome::Aborted))))
     );
 }
+
+/// Reads `stream` until the conversation's cue says it is idle.
+async fn until_idle(stream: &mut Stream) {
+    while lines(stream, 1).await[0] != "cue Idle" {}
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_task_that_continues_sends_the_conversations_earlier_turns() {
+    let reply = |text: &str| ScriptedTurn {
+        chunks: vec![text.to_string()],
+        complete: true,
+    };
+    let (url, upstream) = fake_provider_scripted(vec![reply("Hello, Ada."), reply("Ada.")]).await;
+    let fixture = ProviderFixture::new(url).await;
+    let port = fixture.open_vault().await;
+    let (id, route) = library(&fixture);
+    let body = |request: &str, more: Value| {
+        let mut body = serde_json::json!({
+            "route": "ollama", "model": "m", "target": "reply", "request": request
+        });
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        body.to_string()
+    };
+
+    let first = post(port, &route, &body("I am Ada.", serde_json::json!({}))).await;
+    assert_eq!(first.status, 202, "{}", first.body);
+    let mut events = Stream::get(port, &format!("/api/threads/{id}/events"), None).await;
+    until_idle(&mut events).await;
+
+    let wrong = body("Who am I?", serde_json::json!({ "continue": "yes" }));
+    assert_eq!(post(port, &route, &wrong).await.status, 400);
+    let next = body("Who am I?", serde_json::json!({ "continue": true }));
+    let began = std::time::Instant::now();
+    loop {
+        let started = post(port, &route, &next).await;
+        if started.status == 202 {
+            break;
+        }
+        assert_eq!(started.status, 409, "{}", started.body);
+        assert!(
+            began.elapsed() < Duration::from_secs(5),
+            "the first task let go"
+        );
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    until_idle(&mut events).await;
+
+    let requests = upstream.await.unwrap();
+    let turns: Vec<(String, String)> = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] != "system")
+        .map(|message| {
+            let role = message["role"].as_str().unwrap().to_string();
+            (role, message["content"].as_str().unwrap().to_string())
+        })
+        .collect();
+    let turn = |role: &str, text: &str| (role.to_string(), text.to_string());
+    assert_eq!(
+        turns,
+        [
+            turn("user", "I am Ada."),
+            turn("assistant", "Hello, Ada."),
+            turn("user", "Who am I?"),
+        ]
+    );
+    let verified = json(&post(port, "/api/receipts/verify", "{}").await);
+    assert_eq!(
+        (verified["ok"].as_bool(), verified["count"].as_u64()),
+        (Some(true), Some(2))
+    );
+}

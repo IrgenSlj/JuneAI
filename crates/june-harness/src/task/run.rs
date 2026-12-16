@@ -34,7 +34,7 @@ impl Task {
         if let Some(open) = self.over(0) {
             return self.finish(Outcome::Open(open), out);
         }
-        let run = Run::new(self.spec.config.clone(), Vec::new());
+        let run = Run::new(self.spec.config.clone(), self.history.clone());
         self.state = State::Model(Box::new(run));
         self.drive(RunInput::Prompt(prompt), out);
     }
@@ -51,7 +51,7 @@ impl Task {
             return;
         };
         let id = approval.call_id.as_str();
-        let entries = run.entries();
+        let entries = &run.entries()[self.history.len()..];
         let dispatched = entries.iter().any(
             |e| matches!(e, Entry::Dispatched { call_ids } if call_ids.iter().any(|c| c == id)),
         );
@@ -156,7 +156,7 @@ impl Task {
 
     fn ended(&mut self, outcome: RunOutcome, out: &mut Vec<Effect>) {
         let answer = match &self.state {
-            State::Model(run) => answer(run.entries()),
+            State::Model(run) => answer(&run.entries()[self.history.len()..]),
             _ => String::new(),
         };
         let overrun = self.overrun.take();

@@ -41,6 +41,9 @@
 //!   when it runs out. Model and tool work stops as on `Abort`, and the
 //!   task ends open on the wall limit. A parked preview, a commit and the
 //!   checks go on, but no request follows.
+//! - A task made [`Task::continuing`] starts each model run with the
+//!   conversation's earlier entries; only its own entries are journaled,
+//!   and its answer and previews come from its own run.
 //! - `Append(Record::End)` precedes `Done`. Inputs that do not fit the
 //!   state are ignored and produce no effects.
 
@@ -56,10 +59,12 @@ use crate::prompt::PromptId;
 
 mod budget;
 mod data;
+mod history;
 mod resume;
 mod run;
 
 pub use budget::{Charge, Limit, Meter, Spent};
+pub use history::history;
 pub use resume::resume;
 
 /// What the host tells a task.
@@ -252,6 +257,8 @@ pub enum Open {
 pub struct Task {
     spec: RunSpec,
     meter: Meter,
+    /// The conversation's earlier entries that each model run starts from.
+    history: Vec<Entry>,
     variables: BTreeMap<String, Value>,
     request: Option<String>,
     bindings: BTreeMap<String, Value>,
@@ -312,6 +319,7 @@ impl Task {
         Self {
             spec,
             meter,
+            history: Vec::new(),
             variables: BTreeMap::new(),
             request: None,
             bindings: BTreeMap::new(),
@@ -326,6 +334,13 @@ impl Task {
             overrun: None,
             expired: false,
         }
+    }
+
+    /// Starts each model run with `history`, the closed entries of the
+    /// conversation's earlier tasks (see [`history`]).
+    pub fn continuing(mut self, history: Vec<Entry>) -> Self {
+        self.history = history;
+        self
     }
 
     /// The node's wall time in seconds.

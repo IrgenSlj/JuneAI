@@ -210,8 +210,8 @@ pub fn journal_path(root: &Path, id: &str) -> PathBuf {
 /// One conversation's journal, held for as long as the value lives.
 pub struct Conversation {
     disk: Disk,
-    /// How many records the journal holds.
-    records: u64,
+    /// Every record the journal holds.
+    records: Vec<Record>,
     recovered: Option<Outcome>,
     /// The journal ends inside a task: parked, or stopped by an error.
     open: bool,
@@ -227,7 +227,7 @@ impl Conversation {
         }
         let Opened {
             mut disk,
-            records,
+            mut records,
             dropped,
         } = take(&journal_path(root, id)).map_err(|error| match error.kind() {
             io::ErrorKind::WouldBlock => {
@@ -245,9 +245,10 @@ impl Conversation {
             Some(Record::End(outcome)) => Some(outcome.clone()),
             _ => None,
         };
+        records.extend(closing);
         Ok(Self {
             disk,
-            records: (records.len() + closing.len()) as u64,
+            records,
             recovered,
             open: false,
         })
@@ -256,6 +257,11 @@ impl Conversation {
     /// How opening closed a task a crash had left unfinished.
     pub fn recovered(&self) -> Option<&Outcome> {
         self.recovered.as_ref()
+    }
+
+    /// Every record of the conversation, closed.
+    pub fn records(&self) -> &[Record] {
+        &self.records
     }
 
     /// Runs `task` until it ends or parks. An error stops it where it is;
@@ -282,7 +288,7 @@ impl Conversation {
             interrupted,
         } = ports;
         let epoch = Instant::now();
-        let journal = Counted {
+        let journal = Kept {
             disk: &mut self.disk,
             records: &mut self.records,
         };
@@ -319,7 +325,7 @@ impl Conversation {
                     // the count here.
                     Command::CallModel(request) => {
                         let until = driver.deadline().map(|at| epoch + at);
-                        let live = Some(*driver.journal().records);
+                        let live = Some(driver.journal().records.len() as u64);
                         inbox.push_back(Input::ModelDone(model.complete(&request, until, live)));
                     }
                     // June's own summary: clients see none of it.
@@ -347,16 +353,16 @@ impl Conversation {
     }
 }
 
-/// A conversation's journal, counting the records committed to it.
-struct Counted<'a> {
+/// A conversation's journal, keeping the records committed to it.
+struct Kept<'a> {
     disk: &'a mut Disk,
-    records: &'a mut u64,
+    records: &'a mut Vec<Record>,
 }
 
-impl Journal for Counted<'_> {
+impl Journal for Kept<'_> {
     fn commit(&mut self, records: &[Record]) -> io::Result<()> {
         self.disk.commit(records)?;
-        *self.records += records.len() as u64;
+        self.records.extend_from_slice(records);
         Ok(())
     }
 }

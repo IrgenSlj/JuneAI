@@ -2,7 +2,9 @@
 //! for the chosen model, takes the conversation's journal and runs the task
 //! on a blocking thread through the owner, with the vault's receipt log as
 //! its gate. One task runs per conversation; its items reach clients on the
-//! conversation's event stream. An interrupt turns the task's switch on.
+//! conversation's event stream. With `"continue": true` the task carries
+//! the conversation's earlier turns on the same node. An interrupt turns
+//! the task's switch on.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
@@ -10,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use june_harness::node::{Host, Library, Model as Profile, compile};
-use june_harness::task::{Meter, Task};
+use june_harness::task::{Meter, Task, history};
 use june_runtime::Tools;
 use serde_json::Value;
 use tokio::runtime::Handle;
@@ -54,6 +56,8 @@ struct Start {
     target: String,
     request: Option<String>,
     variables: BTreeMap<String, Value>,
+    /// The task carries the earlier turns of the conversation on its node.
+    continues: bool,
 }
 
 impl Start {
@@ -69,12 +73,18 @@ impl Start {
             Some(Value::Object(map)) => map.clone().into_iter().collect(),
             Some(_) => return Err(HttpError::new(400, "variables must be an object")),
         };
+        let continues = match body.get("continue") {
+            None => false,
+            Some(Value::Bool(flag)) => *flag,
+            Some(_) => return Err(HttpError::new(400, "continue must be true or false")),
+        };
         Ok(Self {
             route,
             model,
             target,
             request: text("request"),
             variables,
+            continues,
         })
     }
 }
@@ -121,8 +131,6 @@ pub async fn start(
         protocol: provider.protocol,
         price: None,
     };
-    let task = Task::new(spec, meter);
-
     let (held, path) = (root.clone(), id.clone());
     let conversation = tokio::task::spawn_blocking(move || Conversation::open(&held, &path))
         .await
@@ -134,6 +142,10 @@ pub async fn start(
             io::ErrorKind::InvalidInput => HttpError::new(400, error.to_string()),
             _ => HttpError::internal(error),
         })?;
+    let mut task = Task::new(spec, meter);
+    if start.continues {
+        task = task.continuing(history(conversation.records(), &start.target));
+    }
     let (switch, interrupt) = watch::channel(false);
     running.switches().insert(id.clone(), switch);
     let handle = Handle::current();
