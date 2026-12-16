@@ -5,6 +5,7 @@
 
 mod disk;
 mod driver;
+pub mod env;
 mod gate;
 mod journal;
 pub mod record;

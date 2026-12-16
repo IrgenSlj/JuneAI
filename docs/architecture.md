@@ -61,7 +61,7 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
-| `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, and the `script` tool, whose subcalls go through that router. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
+| `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
 | `june-daemon` | Exists: server, vault, receipts, chat; becomes the composition root |
 | `june-desk` | Created in U0: the native desk, a protocol client |
 

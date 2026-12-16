@@ -35,9 +35,9 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| E1 | Process execution | A destructive or exfiltrating command | Command rules with match and no-match examples; argv without a shell by default; OS sandbox (Seatbelt) per process | planned |
+| E1 | Process execution | A destructive or exfiltrating command | Command rules with match and no-match examples; argv without a shell by default; OS sandbox (Seatbelt) per process | argv with no shell and only the given environment tested (`Env` port, E4e); command rules and sandbox planned |
 | E2 | File writes | Overwrites or deletes outside June's folders | Write roots; checkpoint before overwrite; deletes go to a trash June can restore | planned |
-| E3 | Resource use | A runaway process or output flood | Timeout and byte budget per call (part of the `Env` contract) | planned |
+| E3 | Resource use | A runaway process or output flood | Timeout and byte budget per call (part of the `Env` contract) | a line bound and a receive timeout tested (`Env` port, E4e); whole-call budgets planned |
 
 ### Tools and results
 
@@ -233,3 +233,7 @@ expensive to retrofit.
   one bounded summary of its oldest completed replies, never the latest
   and never a user message, and records it with the covered call ids; a
   failed summary records nothing (M5).
+- 2026-12-16: The `Env` process port starts a child from an argv with no
+  shell and only the environment it is given, drops its stderr, bounds
+  each line it sends back and times out a silent child; dropping the
+  process kills it (E1, E3).
