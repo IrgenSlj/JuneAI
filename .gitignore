@@ -16,3 +16,4 @@ lab/
 
 # Shared agent research (sources, findings). Local by default.
 research/
+/.claude/worktrees/

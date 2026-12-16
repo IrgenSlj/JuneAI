@@ -122,7 +122,7 @@ the steps and the check names. Record the model, grant and fixture
 separately for replay and auditing. A revision or selection of the host's
 live target belongs with dynamic evidence.
 
-[`task::Task`](../crates/june-harness/src/task.rs) runs one `RunSpec`
+[`task::Task`](../crates/june-harness/src/task/mod.rs) runs one `RunSpec`
 without I/O. The host starts it with its variables and the person's
 message. Data steps run first. Each step fills its arguments from earlier
 bindings, host variables and defaults (a lone placeholder keeps its JSON

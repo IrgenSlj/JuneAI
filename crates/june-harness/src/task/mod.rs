@@ -1,0 +1,381 @@
+//! The task reducer: a sans-I/O machine that runs one compiled node.
+//!
+//! A task runs its node's data steps in order, then the model step through
+//! the agent loop, then the node's checks. Like the loop it does no I/O and
+//! keeps no clock; a host drives it with [`Task::step`].
+//!
+//! # Host contract
+//!
+//! The loop's contract (see `june_agent`) holds for every effect, and:
+//!
+//! - `Append(Record::Dispatched)` precedes the `RunTools` of a data step.
+//!   Data-step calls and model tool calls both come back as `ToolDone`. A
+//!   data call's id is its step ID, or `{step}.{index}` under `for_each`;
+//!   its records stay apart from the run's, whose ids the provider picks.
+//! - `Abort` after `Start` ends the task `Aborted`. During a data step it
+//!   cancels the running calls; as in the loop, the host reports each call
+//!   that finishes and sends `GraceOver` when its window closes. During
+//!   the model step it goes to the run.
+//! - `Check` asks the host to run the named checks on the answer and the
+//!   bindings. Results come back in `Checked`, all at once or in parts; a
+//!   check reported twice or not asked for is ignored. Checks are
+//!   deterministic and have no cancel: after an abort their results are
+//!   ignored.
+//! - A model tool call whose host reply is a dry preview comes back as
+//!   `Proposed` with its [`Approval`]; a later preview in the run replaces
+//!   it. A batch of previews stops the run; beside other calls, the model
+//!   sees the batch first. When the run ends answered or stopped, the task
+//!   appends `Parked` before `Park` and waits for `Decided`. An
+//!   approval is appended as `Decided` before `Commit`; the host applies the
+//!   preview only at the approved revision and answers with `Committed`.
+//!   A stale answer starts one fresh run with the first prompt and the
+//!   stale facts; a second ends the task `Stale`. Abort while parked ends
+//!   the task; while committing, the host's answer is recorded first.
+//! - `Append(Record::End)` precedes `Done`. Inputs that do not fit the
+//!   state are ignored and produce no effects.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+
+use june_agent::{Call, Entry, Input as RunInput, Outcome as RunOutcome, Reason, Run, ToolResult};
+use june_llm::{Message, Request};
+use serde_json::Value;
+
+use crate::node::RunSpec;
+use crate::node::spec::Step;
+use crate::prompt::PromptId;
+
+mod data;
+mod resume;
+mod run;
+
+pub use resume::resume;
+
+/// What the host tells a task.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Input {
+    /// Starts the task with a value for each host variable and the
+    /// person's message, if there is one.
+    Start {
+        variables: BTreeMap<String, Value>,
+        request: Option<String>,
+    },
+    ModelDone(Message),
+    ToolDone {
+        call_id: String,
+        result: ToolResult,
+    },
+    /// Check results by name: true when the check passed.
+    Checked(BTreeMap<String, bool>),
+    Abort,
+    /// The host's abort grace window closed.
+    GraceOver,
+    /// The result of the model's call `approval.call_id`: a dry preview
+    /// that waits for the person. A data-step call cannot propose; there
+    /// this counts as `ToolDone`.
+    Proposed {
+        result: ToolResult,
+        approval: Approval,
+    },
+    /// The person's decision on the parked preview.
+    Decided(bool),
+    /// The host's answer to `Commit`.
+    Committed(Commit),
+}
+
+/// A host's dry preview that waits for the person's decision. The host owns
+/// the edit: it applies `proposal` only while `target` is at `revision`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Approval {
+    /// The model's call that made the preview.
+    pub call_id: String,
+    /// The host's handle for the previewed change.
+    pub proposal: String,
+    /// What the change edits, such as a sheet or a session.
+    pub target: String,
+    /// The target's revision when the preview was made.
+    pub revision: u64,
+}
+
+/// The host's answer to a commit.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Commit {
+    /// Applied; the target is now at `revision`.
+    Done { revision: u64 },
+    /// The target changed since the preview, so nothing was applied.
+    Stale { revision: u64 },
+    /// Refused for another reason, with the host's code.
+    Refused { code: String },
+}
+
+/// What the task asks the host to do, in order.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Effect {
+    Append(Record),
+    CallModel(Request),
+    CancelModel,
+    RunTools(Vec<Call>),
+    CancelTools(Vec<String>),
+    Check(Checks),
+    /// Show the preview and wait for the person's decision.
+    Park(Approval),
+    /// Ask the host to apply the approved preview.
+    Commit(Approval),
+    Done(Outcome),
+}
+
+/// The checks to run once the steps have finished.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Checks {
+    pub names: Vec<String>,
+    /// The run's final text; empty when the node has no model step.
+    pub answer: String,
+    pub bindings: BTreeMap<String, Value>,
+}
+
+/// One journal record of a task.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Record {
+    Started {
+        target: String,
+        prompt_id: PromptId,
+        variables: BTreeMap<String, Value>,
+        request: Option<String>,
+    },
+    /// Written before the calls of one data-step batch go to the host.
+    Dispatched {
+        step: String,
+        calls: Vec<Call>,
+    },
+    /// The one result of one data-step call; `reason` as in `Entry::Result`.
+    Result {
+        call_id: String,
+        result: ToolResult,
+        reason: Option<Reason>,
+    },
+    /// An entry of the model step's run.
+    Run(Entry),
+    Checked {
+        check: String,
+        passed: bool,
+    },
+    /// The model step ended with a preview that waits for a decision.
+    Parked(Approval),
+    /// Written before an approved preview goes to the host.
+    Decided {
+        approved: bool,
+    },
+    Committed(Commit),
+    End(Outcome),
+}
+
+/// How a task ended.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Outcome {
+    /// Every check passed.
+    Complete,
+    /// The model step's guard found nothing to report; no model call ran.
+    Silent,
+    /// The task stays open.
+    Open(Open),
+}
+
+/// Why a task stays open.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Open {
+    /// These checks failed.
+    Checks(Vec<String>),
+    /// A placeholder had no value.
+    Missing {
+        step: String,
+        path: String,
+    },
+    /// A `for_each` name does not hold an array.
+    NotArray {
+        step: String,
+        name: String,
+    },
+    /// A call's arguments do not fit its tool, so it was not dispatched.
+    Invalid {
+        step: String,
+        call_id: String,
+    },
+    /// A data-step call returned an error.
+    Failed {
+        step: String,
+        call_id: String,
+    },
+    /// The model step had no message and no inputs to send.
+    EmptyPrompt,
+    /// The model step's run ended without an answer.
+    Run(RunOutcome),
+    Aborted,
+    /// June stopped during the task; see [`resume`].
+    Interrupted,
+    /// The person declined the preview.
+    Declined,
+    /// The target changed again after the one re-inspection.
+    Stale {
+        revision: u64,
+    },
+    /// The host refused the commit with this code.
+    Refused {
+        code: String,
+    },
+    /// June stopped while this preview waited for a decision.
+    Awaiting(Approval),
+}
+
+/// One task: a compiled node from its start to its outcome.
+pub struct Task {
+    spec: RunSpec,
+    variables: BTreeMap<String, Value>,
+    request: Option<String>,
+    bindings: BTreeMap<String, Value>,
+    /// The step that runs next, or is running.
+    next: usize,
+    state: State,
+    /// The model step's first prompt, kept for a re-inspection.
+    first_prompt: String,
+    /// A preview made in the running model step.
+    pending: Option<Approval>,
+    reinspected: bool,
+}
+
+enum State {
+    Idle,
+    Steps(Batches),
+    Model(Box<Run>),
+    /// A preview waits for the person's decision.
+    Parked {
+        approval: Approval,
+        answer: String,
+    },
+    /// The host is applying an approved preview.
+    Committing {
+        approval: Approval,
+        answer: String,
+        aborting: bool,
+    },
+    Checks {
+        waiting: BTreeSet<String>,
+        failed: BTreeSet<String>,
+    },
+    Done,
+}
+
+/// The calls of one data step. Read-only calls share one batch; the rest
+/// go one at a time, as in the loop.
+struct Batches {
+    /// Every call of the step, in item order.
+    ids: Vec<String>,
+    waiting: VecDeque<Vec<Call>>,
+    running: Vec<String>,
+    results: BTreeMap<String, ToolResult>,
+    aborting: bool,
+}
+
+impl Task {
+    pub fn new(spec: RunSpec) -> Self {
+        Self {
+            spec,
+            variables: BTreeMap::new(),
+            request: None,
+            bindings: BTreeMap::new(),
+            next: 0,
+            state: State::Idle,
+            first_prompt: String::new(),
+            pending: None,
+            reinspected: false,
+        }
+    }
+
+    /// What the data steps have bound so far.
+    pub fn bindings(&self) -> &BTreeMap<String, Value> {
+        &self.bindings
+    }
+
+    /// True once the task has ended.
+    pub fn is_done(&self) -> bool {
+        matches!(self.state, State::Done)
+    }
+
+    /// Feeds one input and pushes the effects it causes onto `out`.
+    pub fn step(&mut self, input: Input, out: &mut Vec<Effect>) {
+        match input {
+            Input::Start { variables, request } => {
+                if matches!(self.state, State::Idle) {
+                    self.start(variables, request, out);
+                }
+            }
+            Input::ToolDone { call_id, result } => match self.state {
+                State::Steps(_) => self.step_done(call_id, result, out),
+                _ => self.drive(RunInput::ToolDone { call_id, result }, out),
+            },
+            Input::ModelDone(message) => self.drive(RunInput::ModelDone(message), out),
+            Input::Checked(results) => self.checked(results, out),
+            Input::Abort => self.abort(out),
+            Input::GraceOver => match self.state {
+                State::Steps(_) => self.grace_over(out),
+                _ => self.drive(RunInput::GraceOver, out),
+            },
+            Input::Proposed { result, approval } => match self.state {
+                State::Steps(_) => self.step_done(approval.call_id, result, out),
+                _ => self.proposed(result, approval, out),
+            },
+            Input::Decided(approved) => self.decided(approved, out),
+            Input::Committed(commit) => self.committed(commit, out),
+        }
+    }
+
+    fn start(
+        &mut self,
+        variables: BTreeMap<String, Value>,
+        request: Option<String>,
+        out: &mut Vec<Effect>,
+    ) {
+        out.push(Effect::Append(Record::Started {
+            target: self.spec.target.clone(),
+            prompt_id: self.spec.prompt_id.clone(),
+            variables: variables.clone(),
+            request: request.clone(),
+        }));
+        self.variables = variables;
+        self.request = request;
+        self.advance(out);
+    }
+
+    /// Runs steps from `next` until one waits on the host or the task ends.
+    fn advance(&mut self, out: &mut Vec<Effect>) {
+        while let Some(step) = self.spec.steps.get(self.next) {
+            match step {
+                Step::Tool(tool) => match self.calls(tool) {
+                    Err(open) => return self.finish(Outcome::Open(open), out),
+                    Ok(calls) if calls.is_empty() => {
+                        if let Some(name) = &tool.bind {
+                            self.bindings.insert(name.clone(), Value::Array(Vec::new()));
+                        }
+                        self.next += 1;
+                    }
+                    Ok(calls) => return self.dispatch(calls, out),
+                },
+                Step::Model(model) => {
+                    let found = |name: &String| matches!(self.bindings.get(name), Some(Value::Array(items)) if !items.is_empty());
+                    if !model.when.as_ref().is_none_or(found) {
+                        return self.finish(Outcome::Silent, out);
+                    }
+                    let prompt = self.prompt(&model.inputs);
+                    return self.start_run(prompt, out);
+                }
+            }
+        }
+        if self.spec.steps.is_empty() {
+            let prompt = self.prompt(&[]);
+            self.start_run(prompt, out);
+        } else {
+            self.check(String::new(), out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
