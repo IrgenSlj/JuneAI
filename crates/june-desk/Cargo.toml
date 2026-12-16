@@ -1,0 +1,30 @@
+[package]
+name = "june-desk"
+version = "0.1.0"
+description = "June's desk: one window with the stage, the rail and the eye, fed by protocol v1 events"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.agora]
+layer = 6
+kind = "machine"
+
+[lints]
+workspace = true
+
+[lib]
+name = "june_desk"
+path = "src/lib.rs"
+
+[[bin]]
+name = "june-desk"
+path = "src/main.rs"
+
+[dependencies]
+june-protocol = { path = "../june-protocol" }
+june-screen = { path = "../june-screen" }
+serde_json.workspace = true
+eframe = { version = "0.38.1", default-features = false, features = ["wgpu_no_default_features", "x11"] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal", "dx12", "vulkan"] }

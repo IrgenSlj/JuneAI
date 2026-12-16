@@ -3,7 +3,7 @@
 //! input and output. Contrast is the WCAG 2.x ratio that palette pairs are
 //! checked against.
 
-use crate::motion::Spring;
+use crate::motion::Spring3;
 
 /// How long the lens takes to reach a new surface colour, in seconds.
 pub const LENS_SETTLE: f64 = 0.8;
@@ -33,19 +33,11 @@ impl Rgb {
     }
 
     pub fn oklab(self) -> Oklab {
-        let [r, g, b] = self.linear();
-        let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
-        let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
-        let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
-        Oklab {
-            l: 0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s,
-            a: 1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s,
-            b: 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s,
-        }
+        Oklab::from_linear(self.linear())
     }
 
     /// Linear sRGB, each channel 0 to 1.
-    pub(crate) fn linear(self) -> [f64; 3] {
+    pub fn linear(self) -> [f64; 3] {
         self.0.map(|v| {
             let v = f64::from(v) / 255.0;
             if v <= 0.040_45 {
@@ -55,6 +47,36 @@ impl Rgb {
             }
         })
     }
+}
+
+/// The light of a black body at `kelvin` as linear sRGB with its largest
+/// channel 1, the eye's light before any tint. The chromaticity is the
+/// Planckian locus as Kang et al. (2002) fit it, from 1,667 to 25,000 K;
+/// a temperature outside that range takes the nearest end.
+pub fn blackbody(kelvin: f64) -> [f64; 3] {
+    let t = kelvin.clamp(1667.0, 25_000.0);
+    let x = if t <= 4000.0 {
+        -0.266_123_9e9 / t.powi(3) - 0.234_358_9e6 / t.powi(2) + 0.877_695_6e3 / t + 0.179_910
+    } else {
+        -3.025_846_9e9 / t.powi(3) + 2.107_037_9e6 / t.powi(2) + 0.222_634_7e3 / t + 0.240_390
+    };
+    let [c3, c2, c1, c0] = if t <= 2222.0 {
+        [-1.106_381_4, -1.348_110_20, 2.185_558_32, -0.202_196_83]
+    } else if t <= 4000.0 {
+        [-0.954_947_6, -1.374_185_93, 2.091_370_15, -0.167_488_67]
+    } else {
+        [3.081_758_0, -5.873_386_70, 3.751_129_97, -0.370_014_83]
+    };
+    let y = ((c3 * x + c2) * x + c1) * x + c0;
+    let (xx, zz) = (x / y, (1.0 - x - y) / y);
+    let rgb = [
+        3.240_454_2 * xx - 1.537_138_5 - 0.498_531_4 * zz,
+        -0.969_266_0 * xx + 1.876_010_8 + 0.041_556_0 * zz,
+        0.055_643_4 * xx - 0.204_025_9 + 1.057_225_2 * zz,
+    ]
+    .map(|v: f64| v.max(0.0));
+    let max = rgb[0].max(rgb[1]).max(rgb[2]);
+    rgb.map(|v| v / max)
 }
 
 /// The WCAG 2.x contrast ratio of two colours, from 1 to 21, in either order.
@@ -114,7 +136,20 @@ impl Oklab {
             .all(|v| (-SLACK..=1.0 + SLACK).contains(v))
     }
 
-    fn linear(self) -> [f64; 3] {
+    /// The colour of linear sRGB `[r, g, b]`, channels not clamped.
+    pub fn from_linear([r, g, b]: [f64; 3]) -> Oklab {
+        let l = (0.412_221_470_8 * r + 0.536_332_536_3 * g + 0.051_445_992_9 * b).cbrt();
+        let m = (0.211_903_498_2 * r + 0.680_699_545_1 * g + 0.107_396_956_6 * b).cbrt();
+        let s = (0.088_302_461_9 * r + 0.281_718_837_6 * g + 0.629_978_700_5 * b).cbrt();
+        Oklab {
+            l: 0.210_454_255_3 * l + 0.793_617_785 * m - 0.004_072_046_8 * s,
+            a: 1.977_998_495_1 * l - 2.428_592_205 * m + 0.450_593_709_9 * s,
+            b: 0.025_904_037_1 * l + 0.782_771_766_2 * m - 0.808_675_766 * s,
+        }
+    }
+
+    /// The colour as linear sRGB, channels not clamped.
+    pub fn linear(self) -> [f64; 3] {
         let l = (self.l + 0.396_337_777_4 * self.a + 0.215_803_757_3 * self.b).powi(3);
         let m = (self.l - 0.105_561_345_8 * self.a - 0.063_854_172_8 * self.b).powi(3);
         let s = (self.l - 0.089_484_177_5 * self.a - 1.291_485_548 * self.b).powi(3);
@@ -130,49 +165,36 @@ impl Oklab {
 /// OKLab channel, as the lens follows the surface behind the eye. Under
 /// reduce motion it cuts to the target.
 #[derive(Clone, Copy, Debug)]
-pub struct ColourSpring {
-    channels: [Spring; 3],
-    settle: f64,
-    cut: bool,
-}
+pub struct ColourSpring(Spring3);
 
 impl ColourSpring {
     /// A spring at rest on `colour` that covers 98% of a change in `settle` seconds.
     pub fn new(colour: Oklab, settle: f64, reduce_motion: bool) -> ColourSpring {
-        ColourSpring {
-            channels: [colour.l, colour.a, colour.b].map(|v| Spring::new(v, settle)),
+        ColourSpring(Spring3::new(
+            [colour.l, colour.a, colour.b],
             settle,
-            cut: reduce_motion,
-        }
+            reduce_motion,
+        ))
     }
 
     /// Aims at a new colour, keeping the current motion; under reduce motion
     /// the colour is there at once.
     pub fn set_target(&mut self, target: Oklab) {
-        if self.cut {
-            *self = ColourSpring::new(target, self.settle, true);
-            return;
-        }
-        let [l, a, b] = &mut self.channels;
-        l.set_target(target.l);
-        a.set_target(target.a);
-        b.set_target(target.b);
+        self.0.set_target([target.l, target.a, target.b]);
     }
 
     /// Moves on by `dt` seconds.
     pub fn step(&mut self, dt: f64) {
-        for channel in &mut self.channels {
-            channel.step(dt);
-        }
+        self.0.step(dt);
     }
 
     pub fn value(&self) -> Oklab {
-        let [l, a, b] = self.channels.map(|c| c.value());
+        let [l, a, b] = self.0.value();
         Oklab { l, a, b }
     }
 
     /// True once every channel is at rest on its target: nothing left to draw.
     pub fn is_settled(&self) -> bool {
-        self.channels.iter().all(Spring::is_settled)
+        self.0.is_settled()
     }
 }

@@ -1,3 +1,4 @@
+use june_screen::Placement;
 use june_screen::rail::{
     Arrangement, CELL_PX, Cell, Content, DROP_ORDER, Edge, MIN_STAGE, Rect, Screen, arrange, choose,
 };
@@ -281,4 +282,33 @@ fn edges_read_and_write_their_names() {
         assert_eq!(Edge::from_name(edge.name()), Some(edge));
     }
     assert_eq!(Edge::from_name("Bottom"), None);
+}
+
+#[test]
+fn the_eye_boxes_land_on_the_design_files_and_stay_square_inside_the_stage() {
+    let a = arrange(LAPTOP, Edge::Bottom, &PERSONAL);
+    let at = |col, row, cols, rows| Rect {
+        col,
+        row,
+        cols,
+        rows,
+    };
+    assert_eq!(a.eye_box(Placement::Rail), at(18, 47, 6, 3));
+    assert_eq!(a.eye_box(Placement::Corner), at(142, 37, 16, 8));
+    assert_eq!(a.eye_box(Placement::Centre), at(52, 9, 56, 28));
+    for width_px in (720..=3840).step_by(97) {
+        for height_px in (432..=2400).step_by(89) {
+            let s = screen(width_px, height_px);
+            for edge in Edge::ALL {
+                let a = arrange(s, edge, &PERSONAL);
+                let eye = a.cells.iter().find(|(c, _)| *c == Cell::Eye).map(|c| c.1);
+                assert_eq!(Some(a.eye_box(Placement::Rail)), eye, "{s:?} {edge:?}");
+                for p in [Placement::Corner, Placement::Centre] {
+                    let r = a.eye_box(p);
+                    assert!(contains(a.stage, r), "{s:?} {edge:?} {p:?}");
+                    assert_eq!(r.cols * CELL_PX.0, r.rows * CELL_PX.1, "{s:?} {p:?}");
+                }
+            }
+        }
+    }
 }

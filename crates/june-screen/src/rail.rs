@@ -2,6 +2,8 @@
 //! along it, and the stage it leaves. Sizes are grid cells of 9 × 18 px,
 //! from design round 5.
 
+use crate::states::Placement;
+
 /// One grid cell in pixels.
 pub const CELL_PX: (u32, u32) = (9, 18);
 /// The least stage any arrangement leaves, in cells: a classic 80 × 24
@@ -13,6 +15,11 @@ pub const ROW_RAIL: u32 = 3;
 pub const COLUMN_RAIL: u32 = 16;
 /// The eye's cell, and the whole rail when it folds.
 pub const EYE: (u32, u32) = (6, 3);
+/// The eye's corner box, and its gap from the stage's end edges.
+pub const CORNER: (u32, u32) = (16, 8);
+pub const CORNER_MARGIN: (u32, u32) = (2, 2);
+/// The largest centre box.
+pub const CENTRE: (u32, u32) = (56, 28);
 
 /// The screen edge the rail runs along.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -225,6 +232,38 @@ pub struct Arrangement {
     pub stage: Rect,
     pub rail: Rect,
     pub cells: Vec<(Cell, Rect)>,
+}
+
+impl Arrangement {
+    /// Where the eye sits for `placement`: its rail cell; a 144 px box in
+    /// the stage's end corner, two cells in from both sides; or a square
+    /// of up to 504 px at the stage's centre. Squares, in pixels.
+    pub fn eye_box(&self, placement: Placement) -> Rect {
+        let s = self.stage;
+        match placement {
+            Placement::Rail => self
+                .cells
+                .iter()
+                .find(|(c, _)| *c == Cell::Eye)
+                .map_or(self.rail, |&(_, r)| r),
+            Placement::Corner => Rect {
+                col: s.col + s.cols.saturating_sub(CORNER.0 + CORNER_MARGIN.0),
+                row: s.row + s.rows.saturating_sub(CORNER.1 + CORNER_MARGIN.1),
+                cols: CORNER.0,
+                rows: CORNER.1,
+            },
+            Placement::Centre => {
+                let rows = CENTRE.1.min(s.rows).min(s.cols / 2);
+                let cols = 2 * rows;
+                Rect {
+                    col: s.col + (s.cols - cols) / 2,
+                    row: s.row + (s.rows - rows) / 2,
+                    cols,
+                    rows,
+                }
+            }
+        }
+    }
 }
 
 /// Lays the rail on `edge` with its fixed cells and the `granted` personal

@@ -81,6 +81,54 @@ impl Spring {
     }
 }
 
+/// Three springs that move together, as a colour's channels or the eye's
+/// box. Under reduce motion a new target is reached at once.
+#[derive(Clone, Copy, Debug)]
+pub struct Spring3 {
+    channels: [Spring; 3],
+    settle: f64,
+    cut: bool,
+}
+
+impl Spring3 {
+    /// At rest on `value`, covering 98% of a change in `settle` seconds.
+    pub fn new(value: [f64; 3], settle: f64, reduce_motion: bool) -> Spring3 {
+        Spring3 {
+            channels: value.map(|v| Spring::new(v, settle)),
+            settle,
+            cut: reduce_motion,
+        }
+    }
+
+    /// Aims at a new value, keeping the current motion; under reduce motion
+    /// the value is there at once.
+    pub fn set_target(&mut self, target: [f64; 3]) {
+        if self.cut {
+            *self = Spring3::new(target, self.settle, true);
+            return;
+        }
+        for (channel, t) in self.channels.iter_mut().zip(target) {
+            channel.set_target(t);
+        }
+    }
+
+    /// Moves on by `dt` seconds.
+    pub fn step(&mut self, dt: f64) {
+        for channel in &mut self.channels {
+            channel.step(dt);
+        }
+    }
+
+    pub fn value(&self) -> [f64; 3] {
+        self.channels.map(|c| c.value())
+    }
+
+    /// True once every channel is at rest on its target.
+    pub fn is_settled(&self) -> bool {
+        self.channels.iter().all(Spring::is_settled)
+    }
+}
+
 /// A second-order servo for the gaze: it overshoots by 8% and is inside 2%
 /// of a step from 0.18 s on.
 #[derive(Clone, Copy, Debug, Default)]

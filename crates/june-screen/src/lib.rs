@@ -23,6 +23,7 @@ pub mod iris;
 pub mod layout;
 pub mod motion;
 pub mod palette;
+pub mod placement;
 pub mod rail;
 pub mod relief;
 mod states;

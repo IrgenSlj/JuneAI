@@ -1,4 +1,4 @@
-use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb, contrast};
+use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb, blackbody, contrast};
 
 fn closed_form(t: f64, settle: f64) -> f64 {
     let w = 5.834 / settle;
@@ -114,4 +114,26 @@ fn reduce_motion_cuts_to_the_new_colour() {
     lens.set_target(to);
     assert_eq!(lens.value(), to);
     assert!(lens.is_settled());
+}
+
+#[test]
+fn black_body_light_sits_on_the_published_planckian_locus() {
+    // CIE 1931 chromaticities of the Planckian locus.
+    let cases = [
+        (2000.0, [0.5267, 0.4133]),
+        (3000.0, [0.4369, 0.4041]),
+        (5000.0, [0.3451, 0.3516]),
+    ];
+    for (kelvin, want) in cases {
+        let [r, g, b] = blackbody(kelvin);
+        let x = 0.412_456_4 * r + 0.357_576_1 * g + 0.180_437_5 * b;
+        let y = 0.212_672_9 * r + 0.715_152_2 * g + 0.072_175 * b;
+        let z = 0.019_333_9 * r + 0.119_192 * g + 0.950_304_1 * b;
+        let got = [x / (x + y + z), y / (x + y + z)];
+        for (g, w) in got.iter().zip(want) {
+            assert!((g - w).abs() < 1e-3, "{kelvin} K: {got:?} against {want:?}");
+        }
+        assert_eq!(r.max(g).max(b), 1.0, "{kelvin} K is not normalised");
+    }
+    assert_eq!(blackbody(1000.0), blackbody(1667.0));
 }

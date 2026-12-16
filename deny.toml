@@ -1,10 +1,14 @@
 # Supply-chain checks for `cargo deny check`. The policy is in docs/rust.md.
 
+# The platforms June ships on; other targets' crates are not checked.
+[graph]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc", "aarch64-apple-darwin"]
+
 [advisories]
 yanked = "deny"
 
 [licenses]
-allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0", "Zlib"]
 exceptions = [
     # The bundled list of trusted certificates is data under a permissive licence.
     { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
@@ -15,6 +19,24 @@ multiple-versions = "deny"
 skip = [
     # ring, the TLS crypto backend, pins an older version than tokio's graph.
     { crate = "windows-sys@0.52.0", reason = "ring on Windows; tokio's graph pulls 0.61" },
+    # The desk's window stack (egui 0.38, winit 0.30, wgpu 30) lags its own
+    # newer dependencies; each goes when eframe moves on.
+    { crate = "bitflags@1.3.2", reason = "winit and core-graphics on macOS" },
+    { crate = "block2@0.5.1", reason = "winit's objc2 0.5 on macOS" },
+    { crate = "core-foundation@0.9.4", reason = "winit and core-graphics on macOS" },
+    { crate = "objc2@0.5.3", reason = "winit on macOS" },
+    { crate = "objc2-app-kit@0.2.2", reason = "winit on macOS" },
+    { crate = "objc2-foundation@0.2.2", reason = "winit on macOS" },
+    { crate = "rustix@0.38.44", reason = "winit's calloop on Linux" },
+    { crate = "linux-raw-sys@0.4.15", reason = "rustix 0.38 for winit's calloop" },
+    { crate = "thiserror@1.0.69", reason = "winit and calloop" },
+    { crate = "thiserror-impl@1.0.69", reason = "thiserror 1 for winit" },
+    { crate = "windows-link@0.2.1", reason = "x11rb's gethostname" },
+    { crate = "windows-sys@0.101.0", reason = "calloop's polling; the rest take 0.61" },
+    { crate = "hashbrown@0.16.1", reason = "wgpu-hal and gpu-allocator" },
+    { crate = "rustc-hash@1.1.0", reason = "naga and wgpu-core" },
+    { crate = "miniz_oxide@0.8.9", reason = "eframe's window icon through png" },
+    { crate = "syn@2.0.119", reason = "most derive macros; bytemuck's derive takes syn 3" },
 ]
 
 [sources]

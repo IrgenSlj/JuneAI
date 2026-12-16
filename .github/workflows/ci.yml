@@ -27,7 +27,7 @@ jobs:
         # A push runs Linux only: the local gate covers macOS, and macOS runners queue.
         os: ${{ fromJSON(github.event_name == 'push' && '["ubuntu-latest"]' || '["ubuntu-latest","windows-latest","macos-latest"]') }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 5
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install

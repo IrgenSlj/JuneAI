@@ -128,7 +128,8 @@ pure crates stay at serde-level dependencies. CI runs `cargo deny check`
 (`deny.toml`) for advisories, yanked crates, licenses, sources and a
 second version of any crate. One license exception: webpki-roots, the
 bundled certificate list, is CDLA-Permissive-2.0, a permissive license for
-data. One duplicate version is allowed: ring pins windows-sys 0.52.
+data. A duplicate version is allowed only by name in `deny.toml`, with
+its reason: ring's windows-sys 0.52 and the desk's window stack.
 
 | In use | Why |
 | --- | --- |
@@ -139,6 +140,7 @@ data. One duplicate version is allowed: ring pins windows-sys 0.52.
 | rustls, tokio-rustls, webpki-roots (E1b, 2026-12-12) | HTTPS to providers and Telegram; HTTP/1.1; Mozilla roots compiled in, the same on every OS; the sandbox adds its test root by config |
 | ring (E1b) | rustls crypto backend; builds C and assembly |
 | security-framework (E1b, macOS only) | Keychain; bindings, no C build |
+| eframe, wgpu 30 (U0c1, 2026-12-16) | the desk's window, input and GPU: egui with egui-wgpu, winit with X11 on Linux, and wgpu's Metal, DX12 and Vulkan backends; no OpenGL, no web engine |
 
 E1b took `Cargo.lock` from 74 to 102 packages. 18 are the TLS and
 Keychain graph: rustls, rustls-pki-types, rustls-webpki, ring, untrusted,
@@ -156,9 +158,12 @@ I/O adapter replaced hyper-util, which took futures-util, tower-service
 and tracing with it (88). Own UTC formatting replaced `time` (83). The
 `june-screen` path crate (U0a) makes 84.
 
-The desk renderer is egui with egui-wgpu (founder, 2026-12-16); its
-package count is recorded here when `june-desk` takes it, and the eye and
-the display styles stay our own wgpu shaders.
+The desk renderer is egui with egui-wgpu (founder, 2026-12-16); the eye
+and the display styles stay our own WGSL. `june-desk` (U0c1) took
+`Cargo.lock` from 84 to 330 packages across all platforms; one target
+builds 191 to 197. `cargo deny` checks the three shipping targets, Zlib
+joined the licences, and `deny.toml` names the window stack's 16 older
+copies, each until eframe moves on.
 
 The harness uses existing workspace paths for agent tool definitions,
 core prompt digests and LLM wire types. MCP parsing and script bytecode

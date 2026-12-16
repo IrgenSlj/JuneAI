@@ -1,0 +1,11 @@
+//! June's desk: the window that draws the stage, the rail and the eye with
+//! egui and egui-wgpu. The event feed, the frame pacing and the eye
+//! shader's inputs need no window, so tests drive them directly.
+
+#![forbid(unsafe_code)]
+
+pub mod app;
+pub mod gpu;
+pub mod look;
+pub mod pace;
+pub mod replay;

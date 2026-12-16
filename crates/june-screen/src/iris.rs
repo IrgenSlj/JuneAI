@@ -113,19 +113,24 @@ pub fn ring_fraction(r_px: f64) -> f64 {
     (RING_MIN_PX / r_px).clamp(0.30, 0.65)
 }
 
-/// The rule for every iris colour: the hue moves to the nearer end of
-/// 47–328°, chroma rises to 0.07, and where sRGB cannot show that, chroma
-/// drops only as far as it must. Lightness stays.
-pub fn clamp(colour: Oklab) -> Oklab {
+/// A hue in degrees moved to the nearer end of 47–328°; the eye's light
+/// keeps this rule too.
+pub fn clamp_hue(hue: f64) -> f64 {
     let [low, high] = HUES;
-    let hue = colour.hue();
-    let hue = if (low..=high).contains(&hue) {
+    if (low..=high).contains(&hue) {
         hue
     } else if (hue - high).rem_euclid(360.0) < (low - hue).rem_euclid(360.0) {
         high
     } else {
         low
-    };
+    }
+}
+
+/// The rule for every iris colour: the hue moves to the nearer end of
+/// 47–328°, chroma rises to 0.07, and where sRGB cannot show that, chroma
+/// drops only as far as it must. Lightness stays.
+pub fn clamp(colour: Oklab) -> Oklab {
+    let hue = clamp_hue(colour.hue());
     let l = colour.l.clamp(0.0, 1.0);
     let wanted = colour.chroma().max(CHROMA_MIN);
     if Oklab::from_lch(l, wanted, hue).in_gamut() {
