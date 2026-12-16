@@ -154,15 +154,17 @@ fn a_reader_follows_whole_lines_while_the_writer_holds_the_file() {
     assert_eq!(follow.read().unwrap(), group(1));
     assert!(follow.read().unwrap().is_empty(), "each line once");
 
+    // A writer that stops mid-line, as a crash leaves it.
+    drop(disk);
     let torn = bytes(&group(2));
     let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
     std::io::Write::write_all(&mut file, &torn[..torn.len() / 3]).unwrap();
+    drop(file);
     assert!(
         follow.read().unwrap().is_empty(),
         "a line still being written"
     );
 
-    drop(disk);
     let Opened { mut disk, .. } = open(&path);
     disk.commit(&group(3)).unwrap();
     assert_eq!(
