@@ -15,6 +15,8 @@ pub const RING_MIN_PX: f64 = 5.5;
 pub const CHROMA_MIN: f64 = 0.07;
 /// The hues an iris colour may take, in degrees: never red.
 pub const HUES: [f64; 2] = [47.0, 328.0];
+/// The hues a warm iris takes, in degrees: orange to yellow.
+pub const WARM: [f64; 2] = [47.0, 100.0];
 /// How much the heartbeat lifts the centre and collar, in OKLab lightness
 /// per unit of pulse.
 const PULSE_LIFT: f64 = 0.10;
@@ -70,6 +72,22 @@ impl From<Family> for Setting {
     }
 }
 
+/// The hues an iris takes. Warm, the default (founder, 2026-12-17), keeps
+/// the design file's orange, yellow and cream, and turns its green, teal
+/// and blue to yellow at the same lightness and chroma: error's low chroma
+/// makes it the cream-white one, and the states read by their expressions. June
+/// may choose the design file's own hues.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Hues {
+    #[default]
+    Warm,
+    Spectrum,
+}
+
+impl Hues {
+    pub const ALL: [Hues; 2] = [Hues::Warm, Hues::Spectrum];
+}
+
 /// An iris's three colours, from the visible edge inward.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Iris {
@@ -79,10 +97,16 @@ pub struct Iris {
 }
 
 impl Iris {
-    /// The design file's colours for `state` in `setting`, through [`clamp`].
-    pub fn of(setting: Setting, state: State) -> Iris {
-        let [ring, collar, centre] =
-            SETS[setting as usize][state as usize].map(|v| clamp(Rgb::hex(v).oklab()));
+    /// The design file's colours for `state` in `setting`, in `hues`,
+    /// through [`clamp`].
+    pub fn of(setting: Setting, hues: Hues, state: State) -> Iris {
+        let [ring, collar, centre] = SETS[setting as usize][state as usize].map(|v| {
+            let c = Rgb::hex(v).oklab();
+            clamp(match hues {
+                Hues::Warm => warm(c),
+                Hues::Spectrum => c,
+            })
+        });
         Iris {
             ring,
             collar,
@@ -123,6 +147,17 @@ pub fn clamp_hue(hue: f64) -> f64 {
         high
     } else {
         low
+    }
+}
+
+/// `colour` with its hue held to orange to yellow; lightness and chroma
+/// stay.
+fn warm(colour: Oklab) -> Oklab {
+    let [low, high] = WARM;
+    if (low..=high).contains(&colour.hue()) {
+        colour
+    } else {
+        Oklab::from_lch(colour.l, colour.chroma(), colour.hue().clamp(low, high))
     }
 }
 

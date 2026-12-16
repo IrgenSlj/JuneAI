@@ -1,6 +1,6 @@
 use june_screen::State;
 use june_screen::colour::{Oklab, Rgb, contrast};
-use june_screen::iris::{CHROMA_MIN, HUES, Iris, Setting, clamp, ring_fraction};
+use june_screen::iris::{CHROMA_MIN, HUES, Hues, Iris, Setting, WARM, clamp, ring_fraction};
 use june_screen::palette::{LINO, NIGHT_INK};
 use june_screen::relief::{
     BLADE_LIGHT, BLADE_LIP, BLADE_RADIAL, BLADE_UNDER, GLASS_DEPTH, Headroom, INTERIOR,
@@ -45,10 +45,13 @@ fn the_ring_meets_three_to_one_on_everything_it_touches() {
     assert_eq!(touching(NIGHT_INK.rgb), night.map(Rgb::hex));
 
     let mut pairs = 0;
-    for setting in Setting::ALL {
+    for (hues, setting) in Hues::ALL
+        .into_iter()
+        .flat_map(|h| Setting::ALL.map(|s| (h, s)))
+    {
         for ground in setting.grounds() {
             for state in State::ALL {
-                let iris = Iris::of(setting, state);
+                let iris = Iris::of(setting, hues, state);
                 let mut bands = vec![("ring", iris.ring)];
                 if NARROW.contains(&state) {
                     bands.push(("collar", iris.collar));
@@ -58,7 +61,7 @@ fn the_ring_meets_three_to_one_on_everything_it_touches() {
                         let ratio = contrast(colour.rgb(), part);
                         assert!(
                             ratio >= 3.0,
-                            "{band} {setting:?} {state:?} on {part:?}: {ratio}"
+                            "{band} {hues:?} {setting:?} {state:?} on {part:?}: {ratio}"
                         );
                         pairs += 1;
                     }
@@ -66,21 +69,24 @@ fn the_ring_meets_three_to_one_on_everything_it_touches() {
             }
         }
     }
-    assert_eq!(pairs, 6 * (11 + 4) * (4 + 4 + 4 + 1));
+    assert_eq!(pairs, 2 * 6 * (11 + 4) * (4 + 4 + 4 + 1));
 }
 
 #[test]
 fn no_iris_colour_is_white_or_red() {
     let [low, high] = HUES;
-    for setting in Setting::ALL {
+    for (hues, setting) in Hues::ALL
+        .into_iter()
+        .flat_map(|h| Setting::ALL.map(|s| (h, s)))
+    {
         for state in State::ALL {
-            let iris = Iris::of(setting, state);
+            let iris = Iris::of(setting, hues, state);
             for (band, c) in [
                 ("ring", iris.ring),
                 ("collar", iris.collar),
                 ("centre", iris.centre),
             ] {
-                let at = format!("{band} {setting:?} {state:?}");
+                let at = format!("{band} {hues:?} {setting:?} {state:?}");
                 assert!(
                     (low - 1e-9..=high + 1e-9).contains(&c.hue()),
                     "{at}: {}",
@@ -103,6 +109,39 @@ fn no_iris_colour_is_white_or_red() {
     }
     let grey = clamp(Oklab::from_lch(0.6, 0.0, 200.0));
     assert!((grey.chroma() - CHROMA_MIN).abs() < 1e-12);
+}
+
+#[test]
+fn a_warm_iris_is_orange_yellow_or_white_and_keeps_the_design_files_warm_colours() {
+    let [low, high] = WARM;
+    let mut moved = Vec::new();
+    for setting in Setting::ALL {
+        for state in State::ALL {
+            let warm = Iris::of(setting, Hues::Warm, state);
+            let design = Iris::of(setting, Hues::Spectrum, state);
+            let bands = [
+                (warm.ring, design.ring),
+                (warm.collar, design.collar),
+                (warm.centre, design.centre),
+            ];
+            for (w, d) in bands {
+                let at = format!("{setting:?} {state:?}");
+                assert!((low - 1e-9..=high + 1e-9).contains(&w.hue()), "{at}");
+                assert!((w.l - d.l).abs() < 1e-12, "{at}");
+                if (low..=high).contains(&d.hue()) {
+                    assert_eq!(w, d, "{at}");
+                } else if !moved.contains(&state) {
+                    moved.push(state);
+                }
+            }
+        }
+    }
+    // Only listening's green, working's teal and error's blue move.
+    assert_eq!(moved, [State::Listening, State::Working, State::Error]);
+    // Error keeps the least chroma, so it is the white one.
+    let error = Iris::of(Setting::Observatory, Hues::Warm, State::Error);
+    assert!(error.ring.chroma() < CHROMA_MIN + 1e-9);
+    assert_eq!(Hues::default(), Hues::Warm);
 }
 
 #[test]
@@ -159,7 +198,7 @@ fn the_ring_is_never_under_five_and_a_half_pixels() {
             "{r}"
         );
     }
-    let iris = Iris::of(Setting::Ceramic, State::Working);
+    let iris = Iris::of(Setting::Ceramic, Hues::Spectrum, State::Working);
     for r in [9.0, 18.0, 60.0, 512.0] {
         let ring = ring_fraction(r);
         assert!(near(iris.at(1.0, ring, 1.0), iris.ring), "edge at {r}");

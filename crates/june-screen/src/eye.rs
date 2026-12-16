@@ -1,6 +1,6 @@
 use june_protocol::Cue;
 
-use crate::iris::{Iris, IrisSpring, Setting};
+use crate::iris::{Hues, Iris, IrisSpring, Setting};
 use crate::motion::{Blinker, HUNT_SECONDS, Rng, Servo, Spring, hunt_offset, pulse_factor};
 use crate::states::{Controls, Placement, State, state_for};
 
@@ -77,6 +77,7 @@ pub struct Eye {
     sleep: bool,
     confident_left: f64,
     setting: Setting,
+    hues: Hues,
     iris: IrisSpring,
     aperture: Spring,
     close: Spring,
@@ -120,7 +121,11 @@ impl Eye {
             sleep: false,
             confident_left: 0.0,
             setting: Setting::Ceramic,
-            iris: IrisSpring::new(Iris::of(Setting::Ceramic, State::Idle), reduce_motion),
+            hues: Hues::Warm,
+            iris: IrisSpring::new(
+                Iris::of(Setting::Ceramic, Hues::Warm, State::Idle),
+                reduce_motion,
+            ),
             aperture: Spring::new(c.aperture, 0.25),
             close: Spring::new(c.close, CLOSE_SETTLE),
             focus: Spring::new(c.focus, 0.30),
@@ -188,11 +193,23 @@ impl Eye {
         self.show();
     }
 
-    /// Sets what the eye sits on, which picks its iris colours. A new eye
-    /// sits in ceramic.
-    pub fn set_setting(&mut self, setting: Setting) {
+    /// Sets what the eye sits on and the hues its iris takes, which pick
+    /// its iris colours; they ease there. A new eye sits in ceramic, warm.
+    pub fn set_look(&mut self, setting: Setting, hues: Hues) {
         self.setting = setting;
-        self.iris.set_target(Iris::of(setting, self.state));
+        self.hues = hues;
+        self.iris.set_target(self.iris_now());
+    }
+
+    /// The eye with `setting` and `hues` from its first frame.
+    pub fn with_look(mut self, setting: Setting, hues: Hues) -> Eye {
+        self.set_look(setting, hues);
+        self.iris = IrisSpring::new(self.iris_now(), self.reduce_motion);
+        self
+    }
+
+    fn iris_now(&self) -> Iris {
+        Iris::of(self.setting, self.hues, self.state)
     }
 
     /// Sets what the gaze may follow.
@@ -302,7 +319,8 @@ impl Eye {
         self.churn.set_target(c.churn_hz);
         self.corona.set_target(c.corona);
         self.bpm.set_target(c.pulse_bpm);
-        self.iris.set_target(Iris::of(self.setting, next));
+        self.iris
+            .set_target(Iris::of(self.setting, self.hues, next));
         self.blinker.set_mean(c.blink_every_s);
         if hunt {
             self.hunt = Some(0.0);

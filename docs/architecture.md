@@ -402,7 +402,9 @@ with its ground: housing, blades and interior are lightness steps on the
 ground's colour, and only the iris carries colour, at 3:1 against
 everything it touches. Its hues stay between 47° and 328°, so it is never
 red, and its chroma at 0.07 or as much as sRGB allows, so it is never
-white. Black (night), the console, the split stage and the period screens
+white. By default it is warm, its hues 47° to 100°: the states differ by
+expression, and error's low chroma makes it the cream-white one; June may
+choose the design file's green, teal and blue instead. Black (night), the console, the split stage and the period screens
 are moments with a trigger. Only the eye and a showing cue animate, and
 nothing does while the desk is hidden or settled.
 

@@ -1,9 +1,11 @@
-//! `june-desk [RECORDING] [--family day|evening|night] [--reduce-motion]
-//! [--stats]`: opens the desk and plays a protocol v1 recording, one cue a
-//! beat. With no recording the eye idles.
+//! `june-desk [RECORDING] [--family day|evening|night] [--spectrum]
+//! [--reduce-motion] [--stats]`: opens the desk and plays a protocol v1
+//! recording, one cue a beat. With no recording the eye idles. The iris is
+//! warm unless `--spectrum` gives it the design file's hues.
 
 use june_desk::app::{Desk, Options};
 use june_desk::replay::Replay;
+use june_screen::iris::Hues;
 use june_screen::palette::Family;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -23,6 +25,7 @@ fn run(started: Instant) -> Result<(), String> {
     let mut recording = None;
     let mut options = Options {
         family: Family::Ceramic,
+        hues: Hues::Warm,
         reduce_motion: false,
         seed: 1,
         stats: None,
@@ -32,6 +35,7 @@ fn run(started: Instant) -> Result<(), String> {
         match arg.as_str() {
             "--stats" => options.stats = Some(started),
             "--reduce-motion" => options.reduce_motion = true,
+            "--spectrum" => options.hues = Hues::Spectrum,
             "--family" => {
                 options.family = match args.next().as_deref() {
                     Some("day") => Family::Ceramic,

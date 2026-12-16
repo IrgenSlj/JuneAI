@@ -33,7 +33,8 @@ qwen3 8B by default (P1b); `--resume` continues the last conversation
 (P1d).
 
 Next: the loop slices below, in order; the eye's fidelity (U0c2) follows
-them.
+them, measured on the design file's hues (`--spectrum`), which the
+reference renderer holds.
 
 ### Landed
 
@@ -62,6 +63,7 @@ One commit each; the tests are the evidence and the
 | **U0e2** Iris and relief (2026-12-16) | `june-screen::{relief, iris}`, 5 iris tests and 1 eye test: on all 13 grounds the eye may sit on (rail, ground, text and conversation in each family, graphite at night), every ring, and the collar in the four narrow states, keeps 3:1 against the six colours it touches (1,170 pairs, the touching colours equal to the design file's on lino and night ink); no iris colour leaves 47–328° or drops below chroma 0.07 where sRGB has more; the merge keeps the ground's hue exactly and stays in gamut; relief and sun match the ladder at 512, 54, 40, 32, 24 and 20 px; the ring is never under 5.5 px; the eye eases its iris over 0.8 s on a state or setting change. Removing any of eleven rules fails a test. The screensaver's sky grounds come with U0f. |
 | **U0g** Rail placement (2026-12-16) | `june-screen::{rail, layout}`, 17 tests. June picks the bottom, the top under bottom controls, and the leading side for content that needs the height; only a side on screens wider than 2:1, only a row on portrait ones. On 5,780 screens from 720 × 432 px up, no edge leaves less than 80 × 24 cells and stage and rail tile the screen. A full row lands on the design file's columns. A short edge drops cells in order and keeps the eye and the layout cell. A screen too small for the edge folds the rail to the eye in that edge's corner. The guard refuses a move without a content change, during input, within 2 minutes, off a pinned edge, or repeating an undone move. A change and its undo restore the layout exactly, and a move's cue shows for 10 s. A catalog-1 `Layout` proposal (`{"rail": edge}`) passes the same rules or is refused with its reason. Width needs no flag, because a row keeps the full width. Removing any of 23 rules fails a test. |
 | **U0c1** First window (2026-12-16) | `june-desk`, 8 tests, and 5 more in `june-screen` for black-body light, the eye's boxes and the placer. One window draws the stage in a family, the rail's tiles with the housing's lit and occluded edges, and the eye in a WGSL port of round 5's merge renderer without its blurs and ghosts; the eye glides between its rail cell, the corner and the centre in 450 ms, at most once in 3 s and never within 1.5 s of a key. A v1 recording moves the eye cue by cue; a passed check shows nothing when late or hidden. The shader validates under naga with the relief module's steps. On the founder's Mac, settled, the desk drew no frame for 63 s at 0% CPU; the breathing idle eye took 19% of a core at 120 Hz; the first frame took 151 to 155 ms in release, 394 ms on the first launch after a build. 330 locked packages, 191 to 197 built per target. Hidden is not yet measured. |
+| **U0e3** Warm iris (2026-12-17) | `june-screen`, 1 new iris test and the eye test extended: by default every iris colour's hue lies in 47-100° at the design file's lightness, the design file's orange and yellow colours are kept exactly, and only listening, working and error move; the 3:1 ring check passes in both looks on all 13 grounds; without the warm rule the new test fails. `june-desk --spectrum` shows the design file's hues, and the desk now hands its `--family` to the eye, which before stayed in ceramic. |
 | **P1a** Conversation history (2026-12-16) | With `"continue": true` a second turn over HTTP sends the first turn and its reply upstream and both receipts verify; ignoring the flag fails it; a task on another node is left out; a malformed flag is a 400. |
 | **P1b** Chat preview (2026-12-16) | Against a scripted upstream `june chat` prints the prompt, `· thinking` and the streamed reply, and the second request carries user, assistant, user, which fails with `continue` off. A stop mid-reply ends the task open `Aborted`, which fails with the interrupt removed. Live on qwen3 8B the second turn answered from the first and both receipts verify. |
 | **P1c** Vault lock (2026-12-16) | A daemon holds an OS lock on the vault's `.june/daemon.lock`. With two daemons on one vault, in one process or as two, the second is refused in plain words: `june serve` and `june chat` exit with it, and an open gets 409. The first keeps serving. A close, a vault switch or a kill frees the vault, and a missing remembered vault is not recreated. Without the lock three of the four tests fail. |
@@ -91,8 +93,10 @@ split one that keeps being re-read.
 | Slice | Work | Done when |
 | --- | --- | --- |
 | **M1** Local model choice | Measured on the installed models (2026-12-16) through the brief, the loop's live test, lab 018's tool probe at 10 tools and two `june chat` turns: qwen3:8b passes all four and stays the default (16 of 20 tool choices, its misses all a bare statement answered with no call); llama3.2:3b fails the brief and sends integers as strings; the gemma4 files on disk do not load; qwen3-coder:30b needs more memory than is free beside other sessions. Left: the same probes on the pulls the founder approves (question 5). The harness's ceiling is judged on a frontier model through the API-key route. | A ranked short list with sizes and measured tool-call results on the brief and the chat node; the founder approves any pull. |
+| **P1e** One turn path | Retire the legacy streamed turn (`send_turn` in `chat.rs`, the TypeScript-parity path) now that tasks write the readable record (P1d); move its tests to the task path. First, so that erasure has one write path to undo. | The daemon has one model-turn path; every former turn test passes through tasks; `chat.rs` is under 400 lines. |
 | **E3g** Erasure | Deleting a conversation crypto-shreds, then tombstones it (alignment L3, `research/harness-infra/q3-storage.md`): remove its salt, its journal and its thread Markdown, then append a tombstone receipt naming it. Check the `.june/` state for leftover text first. | The chain still verifies, v1 chains included; nothing of the conversation's text remains in the vault outside rebuildable state; its receipts can no longer be matched to the deleted bodies. |
-| **P1e** One turn path | Retire the legacy streamed turn (`send_turn` in `chat.rs`, the TypeScript-parity path) now that tasks write the readable record (P1d); move its tests to the task path. | The daemon has one model-turn path; every former turn test passes through tasks; `chat.rs` is under 400 lines. |
+| **E4** Cost comparison | The comparison E4 leaves, in `lab/`, on M1's model: total cost, cache use and time per verified result for the brief with and without the capability wiring. | One table per route with counts, and a decision on what to keep. |
+| **E6a** Scheduler | E6's scheduler on a simulated clock: at, every and cron in the user's time zone, jitter, expiry, no catch-up; a synthetic routine fires a task. | A simulated quiet week makes zero model calls; one fire per slot after a crash. |
 
 Calls run one at a time until a measured latency asks for parallel reads.
 Before a specialist node is tracked, the closed `data` caveat needs a class
@@ -202,6 +206,10 @@ These hold in every slice and are tested where they live.
   housing, seven blades and heptagonal aperture stay and keep working
   down to the rail's 54 px; only below it does the eye become the
   logo's sun (founder, 2026-12-16).
+- **A warm iris by default** (founder, 2026-12-17). The iris keeps to
+  orange, yellow and a cream-white, and the states differ by their
+  expressions; the design file's green, teal and blue for listening,
+  working and error are a look June may choose.
 - **June arranges the screen** (founder, 2026-12-16). June places the rail
   on any edge to suit the screen and its content, and changes a layout
   without asking, with a visible cue; one key or tap puts it back.
@@ -259,9 +267,7 @@ Windows locks are mandatory and stop readers too.
    linked Markdown nodes from core to task, model overlays, and tests that
    prune rules a newer model no longer needs. The format is answered
    (2026-12-14: `SKILL.md` plus `node.json`). Who writes library nodes?
-5. Mail: may a cloud model ever read mail? Models: may June pull
-   qwen3.5 4B and 9B (about 11 GB together) to measure them against
-   qwen3:8b (M1)?
+5. Mail: may a cloud model ever read mail?
 6. The ideas of 2026-12-15 (lab 025): the UI items went to Claude Design
    round 3. Two need an answer first. A sentiment and room detector
    conflicts with the decision that health stays non-medical and with the

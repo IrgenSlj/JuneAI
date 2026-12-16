@@ -8,6 +8,7 @@ use crate::pace::{self, MAX_STEP, Pace, Repaint};
 use crate::replay::Replay;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Vec2};
 use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb};
+use june_screen::iris::Hues;
 use june_screen::motion::Spring3;
 use june_screen::palette::{Family, Surface};
 use june_screen::placement::{Placer, SETTLE};
@@ -20,6 +21,7 @@ use std::time::{Duration, Instant};
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
     pub family: Family,
+    pub hues: Hues,
     pub reduce_motion: bool,
     pub seed: u64,
     /// Print the first frame's time, every change between drawing and
@@ -60,7 +62,8 @@ impl Desk {
             EyePipeline::install(state);
             !state.target_format.is_srgb()
         });
-        let mut eye = Eye::new(options.seed, options.reduce_motion);
+        let mut eye = Eye::new(options.seed, options.reduce_motion)
+            .with_look(options.family.into(), options.hues);
         let frame = eye.tick(0.0);
         let ground = options.family.surface(Surface::Rail).rgb.oklab();
         Desk {

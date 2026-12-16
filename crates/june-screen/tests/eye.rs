@@ -1,6 +1,6 @@
 use june_protocol::{Cue, WaitingOn};
 use june_screen::colour::Oklab;
-use june_screen::iris::{Iris, Setting};
+use june_screen::iris::{Hues, Iris, Setting};
 use june_screen::motion::{MAX_PULSE_DEPTH, MIN_BLINK_GAP, Spring, beat, pulse_factor};
 use june_screen::{Controls, Desk, Eye, Frame, GazeTargets, Placement, State, state_for};
 
@@ -353,18 +353,22 @@ fn distance(x: Oklab, y: Oklab) -> f64 {
 #[test]
 fn the_iris_eases_to_each_state_and_setting_in_its_own_colours() {
     let mut eye = Eye::new(1, false);
-    assert_eq!(eye.tick(MS).iris, Iris::of(Setting::Ceramic, State::Idle));
-    for (setting, state) in [
-        (Setting::Ceramic, State::Working),
-        (Setting::Night, State::Working),
-        (Setting::Observatory, State::Sleep),
+    assert_eq!(
+        eye.tick(MS).iris,
+        Iris::of(Setting::Ceramic, Hues::Warm, State::Idle)
+    );
+    for (setting, hues, state) in [
+        (Setting::Ceramic, Hues::Warm, State::Working),
+        (Setting::Ceramic, Hues::Spectrum, State::Error),
+        (Setting::Night, Hues::Spectrum, State::Working),
+        (Setting::Observatory, Hues::Warm, State::Sleep),
     ] {
         let from = run(&mut eye, 1.0, MS)[999].iris;
-        eye.set_setting(setting);
+        eye.set_look(setting, hues);
         if state != eye.state() {
             show(&mut eye, state);
         }
-        let to = Iris::of(setting, state);
+        let to = Iris::of(setting, hues, state);
         let bands = |i: Iris| [i.ring, i.collar, i.centre];
         let mid = run(&mut eye, 0.3, MS)[299].iris;
         assert!(!eye.is_settled(), "{setting:?} {state:?}");
@@ -383,7 +387,16 @@ fn the_iris_eases_to_each_state_and_setting_in_its_own_colours() {
     }
     let mut cut = Eye::new(1, true);
     show(&mut cut, State::Error);
-    assert_eq!(cut.tick(MS).iris, Iris::of(Setting::Ceramic, State::Error));
+    assert_eq!(
+        cut.tick(MS).iris,
+        Iris::of(Setting::Ceramic, Hues::Warm, State::Error)
+    );
+    // A look given at the start shows from the first frame.
+    let mut evening = Eye::new(1, false).with_look(Setting::SmokedAmber, Hues::Spectrum);
+    assert_eq!(
+        evening.tick(MS).iris,
+        Iris::of(Setting::SmokedAmber, Hues::Spectrum, State::Idle)
+    );
 }
 
 #[test]
