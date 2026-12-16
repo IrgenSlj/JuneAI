@@ -264,12 +264,16 @@ Windows locks are mandatory and stop readers too.
    "loyalty to the owner" need wording and an order against safety. The
    user's clock is engineering and joins E6.
 7. Round 5 (lab 029) arrived in the "June desk, early designs" design on
-   2026-12-16, with a follow-up for the old colours and the rail. Bring
-   its `june-round5.zip` into `lab/030-design-round-5/` for review; its
-   own questions are at the end of its `CHANGES.md`. Two of its choices
-   need a word: at dawn and dusk the screensaver's sun is a dark iris with
-   a cream centre, since a glowing one fails 3:1 there, and the error
-   iris is darker on light grounds.
+   2026-12-16. A first follow-up (old colours out, the rail on any edge)
+   is folded in; a second, keeping the eye's mechanism down to 54 px, is
+   running. Bring its `june-round5.zip` into `lab/030-design-round-5/`
+   once that one lands; its own questions are at the end of its
+   `CHANGES.md`. Its choices that need a word: at dawn and dusk the
+   screensaver's sun is a dark iris with a cream centre, since a glowing
+   one fails 3:1 there; the error iris is darker on light grounds; Esc
+   undoes a layout change, though Esc also closes things; the rail sits
+   on the right by default, the undo cue lasts 8 s, and June moves the
+   rail at most once every 2 minutes.
 
 Waiting on the founder, later:
 
