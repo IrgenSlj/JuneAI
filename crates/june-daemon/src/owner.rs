@@ -1,0 +1,267 @@
+//! The task owner: one driver per conversation.
+//!
+//! A conversation's tasks run one after another in one journal,
+//! `journals/<id>.jsonl` in the vault. The owner holds the journal's lock
+//! while it lives, so a second owner of the same conversation is refused.
+//! Opening closes a task that a crash left unfinished, as `interrupted` or
+//! awaiting its preview, and calls no model or tool to do it.
+//!
+//! The owner is synchronous, like the driver, and runs on a thread that may
+//! block, never on an async worker. Model requests and receipts reach the
+//! daemon's async code through a runtime handle. Each request's receipt is
+//! durable in the vault's receipt log before the request leaves.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use june_core::ReceiptDraft;
+use june_harness::task::{Approval, Checks, Input, Outcome, Record, Task, resume};
+use june_llm::{Message, Protocol, Request};
+use june_runtime::{Command, Disk, Driver, Gate, Journal, Opened, Tools};
+use serde_json::{Value, json};
+use tokio::runtime::Handle;
+
+use crate::providers::{HttpClient, Provider, Route};
+use crate::receipts;
+
+/// How long running tools get after a cancel. The owner's tools return
+/// before it takes the next input, so a cancel finds none running.
+const GRACE: Duration = Duration::from_secs(2);
+
+/// Where model requests go.
+pub trait Model {
+    /// Sends `request` and returns its reply. At `until` it stops waiting
+    /// and returns what arrived, as aborted.
+    fn complete(&mut self, request: &Request, until: Option<Instant>) -> Message;
+}
+
+impl<F: FnMut(&Request, Option<Instant>) -> Message> Model for F {
+    fn complete(&mut self, request: &Request, until: Option<Instant>) -> Message {
+        self(request, until)
+    }
+}
+
+/// A provider route as the model port.
+pub struct ProviderModel {
+    handle: Handle,
+    http: HttpClient,
+    provider: Provider,
+}
+
+impl ProviderModel {
+    pub fn new(handle: Handle, http: HttpClient, provider: Provider) -> Self {
+        Self {
+            handle,
+            http,
+            provider,
+        }
+    }
+}
+
+impl Model for ProviderModel {
+    fn complete(&mut self, request: &Request, until: Option<Instant>) -> Message {
+        let until = until.map(tokio::time::Instant::from_std);
+        let reply = self.provider.complete(&self.http, request, until);
+        self.handle.block_on(reply)
+    }
+}
+
+/// The vault's receipt log as the egress gate. A `send` receipt hashes the
+/// exact request body and keeps its shape: route, host, model and bytes.
+pub struct ReceiptLog {
+    root: PathBuf,
+    handle: Handle,
+    conversation: String,
+    route: Route,
+    protocol: Protocol,
+}
+
+impl ReceiptLog {
+    pub fn new(root: &Path, handle: Handle, conversation: &str, provider: &Provider) -> Self {
+        Self {
+            root: root.to_owned(),
+            handle,
+            conversation: conversation.to_owned(),
+            route: provider.route.clone(),
+            protocol: provider.protocol,
+        }
+    }
+}
+
+impl Gate for ReceiptLog {
+    fn admit(&mut self, request: &Request) -> io::Result<()> {
+        let wire = june_llm::encode(self.protocol, request);
+        let meta = [
+            ("route", json!(self.route.id)),
+            ("host", json!(self.route.host)),
+            ("model", json!(request.model)),
+            ("leavesDevice", json!(self.route.leaves_device)),
+            ("bytes", json!(wire.body.len())),
+        ];
+        let draft = ReceiptDraft {
+            kind: "send".to_owned(),
+            actor: "june".to_owned(),
+            targets: vec![self.conversation.clone()],
+            payload: serde_json::from_slice(&wire.body)?,
+            meta: Some(
+                meta.map(|(key, value)| (key.to_owned(), value))
+                    .into_iter()
+                    .collect(),
+            ),
+        };
+        self.handle
+            .block_on(receipts::append(&self.root, draft))
+            .map(drop)
+    }
+}
+
+/// The work a task's commands need.
+pub struct Ports<'a> {
+    pub model: &'a mut dyn Model,
+    pub gate: &'a mut dyn Gate,
+    pub tools: &'a mut Tools,
+    pub check: &'a mut dyn FnMut(&Checks) -> BTreeMap<String, bool>,
+}
+
+/// Where [`Conversation::run`] stopped.
+#[derive(Debug, PartialEq)]
+pub enum Stopped {
+    /// The task ended, and its `End` record is durable.
+    Done(Outcome),
+    /// The task waits for the person's decision on this preview.
+    Parked(Approval),
+}
+
+/// The journal of conversation `id` in the vault at `root`.
+pub fn journal_path(root: &Path, id: &str) -> PathBuf {
+    root.join("journals").join(format!("{id}.jsonl"))
+}
+
+/// One conversation's journal, held for as long as the value lives.
+pub struct Conversation {
+    disk: Disk,
+    recovered: Option<Outcome>,
+    /// The journal ends inside a task: parked, or stopped by an error.
+    open: bool,
+}
+
+impl Conversation {
+    /// Takes conversation `id`, creating its journal on first use. Another
+    /// owner holding it is a `WouldBlock` error.
+    pub fn open(root: &Path, id: &str) -> io::Result<Self> {
+        if !june_core::is_thread_id(id) {
+            let message = format!("{id} is not a conversation id");
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+        }
+        let Opened {
+            mut disk,
+            records,
+            dropped,
+        } = take(&journal_path(root, id)).map_err(|error| match error.kind() {
+            io::ErrorKind::WouldBlock => {
+                let message = format!("conversation {id} already has an owner");
+                io::Error::new(io::ErrorKind::WouldBlock, message)
+            }
+            _ => error,
+        })?;
+        if dropped > 0 {
+            eprintln!("june: cut {dropped} bytes of an unfinished commit from journals/{id}.jsonl");
+        }
+        let closing = resume(&records);
+        disk.commit(&closing)?;
+        let recovered = match closing.last() {
+            Some(Record::End(outcome)) => Some(outcome.clone()),
+            _ => None,
+        };
+        Ok(Self {
+            disk,
+            recovered,
+            open: false,
+        })
+    }
+
+    /// How opening closed a task a crash had left unfinished.
+    pub fn recovered(&self) -> Option<&Outcome> {
+        self.recovered.as_ref()
+    }
+
+    /// Runs `task` until it ends or parks. An error stops it where it is;
+    /// reopening the conversation closes it, and until then no other task
+    /// runs here.
+    pub fn run(
+        &mut self,
+        task: Task,
+        variables: BTreeMap<String, Value>,
+        request: Option<String>,
+        ports: Ports<'_>,
+    ) -> io::Result<Stopped> {
+        if self.open {
+            return Err(io::Error::other(
+                "the last task is still open; reopen the conversation to close it",
+            ));
+        }
+        self.open = true;
+        let Ports {
+            model,
+            gate,
+            tools,
+            check,
+        } = ports;
+        let epoch = Instant::now();
+        let mut driver = Driver::new(task, &mut self.disk, gate, GRACE);
+        let mut inbox = VecDeque::from([Input::Start { variables, request }]);
+        let mut out = Vec::new();
+        loop {
+            let now = epoch.elapsed();
+            driver.tick(now, &mut out).map_err(io::Error::other)?;
+            if out.is_empty() {
+                match (inbox.pop_front(), driver.deadline()) {
+                    (Some(input), _) => driver.step(input, now, &mut out),
+                    (None, Some(at)) => {
+                        std::thread::sleep(at.saturating_sub(now));
+                        continue;
+                    }
+                    (None, None) => return Err(io::Error::other("the task waits on nothing")),
+                }
+                .map_err(io::Error::other)?;
+            }
+            for command in out.drain(..) {
+                match command {
+                    Command::CallModel(request) => {
+                        let until = driver.deadline().map(|at| epoch + at);
+                        let reply = model.complete(&request, until);
+                        inbox.push_back(Input::ModelDone(reply));
+                    }
+                    Command::RunTools(calls) => {
+                        inbox.extend(calls.into_iter().map(|c| tools.run(c)))
+                    }
+                    Command::Check(checks) => inbox.push_back(Input::Checked(check(&checks))),
+                    // Each call has returned before its cancel is read.
+                    Command::CancelModel | Command::CancelTools(_) => {}
+                    Command::Park(approval) => return Ok(Stopped::Parked(approval)),
+                    // Only a decision leads here, and no decision reaches
+                    // this owner yet.
+                    Command::Commit(_) => return Err(io::Error::other("no host commits yet")),
+                    Command::Done(outcome) => {
+                        self.open = false;
+                        return Ok(Stopped::Done(outcome));
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Opens the journal at `path`, or creates it on first use.
+fn take(path: &Path) -> io::Result<Opened> {
+    match Disk::open(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Opened {
+            disk: Disk::create(path)?,
+            records: Vec::new(),
+            dropped: 0,
+        }),
+        opened => opened,
+    }
+}

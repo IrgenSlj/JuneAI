@@ -11,6 +11,13 @@ pub trait Journal {
     fn commit(&mut self, records: &[Record]) -> io::Result<()>;
 }
 
+/// A borrowed journal, so an owner keeps it across tasks.
+impl<J: Journal + ?Sized> Journal for &mut J {
+    fn commit(&mut self, records: &[Record]) -> io::Result<()> {
+        (**self).commit(records)
+    }
+}
+
 /// What a failed commit leaves for the next reader.
 #[derive(Clone, Copy, Debug)]
 pub enum Fault {

@@ -1,6 +1,7 @@
-//! The journal on disk: one JSON Lines file per task, one writer.
+//! The journal on disk: one JSON Lines file per conversation, its tasks one
+//! after another, and one writer.
 
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -29,8 +30,14 @@ pub struct Opened {
 
 impl Disk {
     /// Creates the journal at `path`, which must not exist, and makes its
-    /// directory entry durable.
+    /// directory entry durable. A missing folder is created first, one level
+    /// deep, and its own entry made durable too.
     pub fn create(path: &Path) -> io::Result<Self> {
+        match fs::create_dir(parent(path)) {
+            Ok(()) => sync_parent(parent(path))?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error),
+        }
         let file = OpenOptions::new()
             .read(true)
             .write(true)
@@ -119,14 +126,16 @@ fn lock(file: &File) -> io::Result<()> {
 /// the file system.
 #[cfg(unix)]
 fn sync_parent(path: &Path) -> io::Result<()> {
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    File::open(parent)?.sync_all()
+    File::open(parent(path))?.sync_all()
 }
 
 #[cfg(not(unix))]
 fn sync_parent(_: &Path) -> io::Result<()> {
     Ok(())
+}
+
+fn parent(path: &Path) -> &Path {
+    path.parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
 }

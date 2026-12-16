@@ -51,6 +51,7 @@ architecture, Rust patterns, features and the alignment register. Check
 cargo test -p june-agent --test loop        # one integration test file
 cargo test -p june-llm partial              # tests whose names match
 cargo test -p june-daemon --test agent_live -- --ignored   # live loop; Ollama with qwen3:8b, JUNE_LIVE_MODEL overrides
+cargo test -p june-daemon --test owner -- --ignored --nocapture   # the morning brief through the owner, same model
 cargo run -p june-daemon -- serve --memory-secrets          # daemon on loopback, keys in memory only
 ```
 

@@ -10,6 +10,12 @@ pub trait Gate {
     fn admit(&mut self, request: &Request) -> io::Result<()>;
 }
 
+impl<G: Gate + ?Sized> Gate for &mut G {
+    fn admit(&mut self, request: &Request) -> io::Result<()> {
+        (**self).admit(request)
+    }
+}
+
 /// Picks the requests whose receipt fails.
 type Trigger = fn(&Request) -> bool;
 

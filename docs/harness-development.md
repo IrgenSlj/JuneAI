@@ -160,7 +160,7 @@ Example fixture compositions:
 ## First effect driver
 
 [`june_runtime::Driver`](../crates/june-runtime/src/driver.rs) is the
-one synchronous driver that the tests and the future daemon owner share.
+one synchronous driver that the tests and the daemon owner share.
 It owns the task and its run and calls the `Journal` port itself; model,
 tool and check work leaves as commands, and completions come back as
 inputs. Time is an input too: the driver reports its next deadline (the

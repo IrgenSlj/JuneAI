@@ -11,7 +11,8 @@ use std::sync::Arc;
 use std::task::Poll;
 use std::time::Duration;
 
-use june_llm::{ModelInfo, Protocol, Usage};
+use http_body_util::BodyExt;
+use june_llm::{Event, Failure, Message, ModelInfo, Protocol, StopReason, Usage};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -463,6 +464,68 @@ impl Provider {
             self.credential().as_ref(),
         )
         .await
+    }
+
+    /// Sends `request` and reads its streamed reply to the end. At `until`
+    /// it stops reading and returns what arrived, as aborted. A request that
+    /// cannot be sent, an error status and a broken or idle stream end as a
+    /// provider failure, with the key redacted.
+    pub async fn complete(
+        &self,
+        http: &HttpClient,
+        request: &june_llm::Request,
+        until: Option<tokio::time::Instant>,
+    ) -> Message {
+        let mut decoder = june_llm::decoder(self.protocol);
+        let mut events = Vec::new();
+        let read = async {
+            let response = self.chat(http, request).await?;
+            if !response.status.is_success() {
+                return Err(response.error_message(&self.route.host, 1_000_000).await);
+            }
+            let (idle, mut body) = (response.idle, response.body);
+            while !matches!(events.last(), Some(Event::Done(_))) {
+                let frame = match tokio::time::timeout(idle, body.frame()).await {
+                    Err(_) => {
+                        let idle = describe(idle);
+                        return Err(format!("{} sent nothing for {idle}", self.route.host));
+                    }
+                    Ok(None) => break,
+                    Ok(Some(Err(error))) => {
+                        return Err(format!("connection to {} broke: {error}", self.route.host));
+                    }
+                    Ok(Some(Ok(frame))) => frame,
+                };
+                if let Some(data) = frame.data_ref() {
+                    decoder.push(data, &mut events);
+                    // Deltas are for clients; only the final message is kept.
+                    events.retain(|event| matches!(event, Event::Done(_)));
+                }
+            }
+            Ok(())
+        };
+        let read = match until {
+            Some(until) => tokio::time::timeout_at(until, read).await.ok(),
+            None => Some(read.await),
+        };
+        match read {
+            Some(Ok(())) => decoder.finish(&mut events),
+            Some(Err(message)) => return failed(self.redact(&message)),
+            None => decoder.abort(&mut events),
+        }
+        match events.pop() {
+            Some(Event::Done(message)) => message,
+            _ => failed("the stream ended without a message".into()),
+        }
+    }
+}
+
+fn failed(message: String) -> Message {
+    Message {
+        parts: Vec::new(),
+        stop: StopReason::Error,
+        usage: Usage::default(),
+        failure: Some(Failure::Provider(message)),
     }
 }
 
