@@ -275,7 +275,7 @@ impl Conversation {
             }
             for command in out.drain(..) {
                 match command {
-                    Command::CallModel(request) => {
+                    Command::CallModel(request) | Command::Summarise(request) => {
                         let until = driver.deadline().map(|at| epoch + at);
                         let reply = model.complete(&request, until);
                         inbox.push_back(Input::ModelDone(reply));

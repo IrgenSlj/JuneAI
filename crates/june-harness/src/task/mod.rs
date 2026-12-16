@@ -126,6 +126,10 @@ pub enum Commit {
 pub enum Effect {
     Append(Record),
     CallModel(Request),
+    /// A request for a summary of older replies, gated and charged like
+    /// `CallModel` and answered with `ModelDone`. It is June's own note, so
+    /// the host shows clients none of its text.
+    Summarise(Request),
     CancelModel,
     RunTools(Vec<Call>),
     CancelTools(Vec<String>),

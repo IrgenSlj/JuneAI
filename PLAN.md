@@ -69,7 +69,7 @@ split one that keeps being re-read.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **E3d2** Live text | The owner's model call streams: text and thinking deltas reach the event stream as appends to an open item between committed events and are never saved, and the committed item replaces them. The driver tells a summary call from a reply again (the task folds both into `CallModel` today), so June's own summary never reaches clients. | A client sees deltas before the reply commits, and one that reconnects sees only the committed item; a summary's deltas are not on the stream. |
+| **E3d2** Live text | The owner's model call streams: text and thinking deltas reach the event stream as appends to an open item between committed events and are never saved, and the committed item replaces them. The driver already passes a summary request on as `Summarise`, apart from a reply, so June's own summary never reaches clients. | A client sees deltas before the reply commits, and one that reconnects sees only the committed item; a summary's deltas are not on the stream. |
 
 Calls run one at a time until a measured latency asks for parallel reads.
 Before a specialist node is tracked, the closed `data` caveat needs a class

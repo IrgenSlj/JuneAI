@@ -53,6 +53,11 @@ fn tool(name: &str, properties: Value) -> ToolDef {
 }
 
 fn task(target: &str) -> Task {
+    task_within(target, None)
+}
+
+/// The task for `target`, compiled for a model that fits `context` tokens.
+fn task_within(target: &str, context: Option<u32>) -> Task {
     let registry = [
         tool(
             "calendar.list",
@@ -80,7 +85,7 @@ fn task(target: &str) -> Task {
     let model = Model {
         name: "m",
         max_tokens: Some(512),
-        context: None,
+        context,
     };
     let library = Library::load(FILES).unwrap();
     let meter = Meter {
@@ -172,6 +177,8 @@ struct Owner<J> {
     inbox: VecDeque<Input>,
     outcome: Option<Outcome>,
     now: Duration,
+    /// Model requests that came as `Summarise`.
+    summaries: usize,
 }
 
 impl<J: Journal> Owner<J> {
@@ -180,8 +187,12 @@ impl<J: Journal> Owner<J> {
     }
 
     fn gated(target: &str, journal: J, gate: Receipts, replies: Vec<Script>) -> Self {
+        Self::run(task(target), journal, gate, replies)
+    }
+
+    fn run(task: Task, journal: J, gate: Receipts, replies: Vec<Script>) -> Self {
         Self {
-            driver: Driver::new(task(target), journal, gate, GRACE),
+            driver: Driver::new(task, journal, gate, GRACE),
             faux: FauxProvider::new(replies),
             tools: Tools::new(),
             running: BTreeSet::new(),
@@ -190,6 +201,7 @@ impl<J: Journal> Owner<J> {
             inbox: VecDeque::new(),
             outcome: None,
             now: Duration::ZERO,
+            summaries: 0,
         }
     }
 
@@ -228,8 +240,11 @@ impl<J: Journal> Owner<J> {
     }
 
     fn perform(&mut self, command: Command) {
+        if matches!(command, Command::Summarise(_)) {
+            self.summaries += 1;
+        }
         match command {
-            Command::CallModel(request) => {
+            Command::CallModel(request) | Command::Summarise(request) => {
                 // The receipt for this request was written before it left.
                 let sent = self.faux.requests().len();
                 assert_eq!(self.driver.gate().admitted().get(sent), Some(&request));

@@ -39,6 +39,8 @@ use crate::journal::Journal;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Command {
     CallModel(Request),
+    /// A model request for June's own summary: its text is not for clients.
+    Summarise(Request),
     CancelModel,
     RunTools(Vec<Call>),
     CancelTools(Vec<String>),
@@ -126,6 +128,7 @@ impl<J: Journal, G: Gate> Driver<J, G> {
                     continue;
                 }
                 Effect::CallModel(request) => Command::CallModel(request),
+                Effect::Summarise(request) => Command::Summarise(request),
                 Effect::CancelModel => Command::CancelModel,
                 Effect::RunTools(calls) => Command::RunTools(calls),
                 Effect::CancelTools(ids) => Command::CancelTools(ids),
@@ -136,7 +139,7 @@ impl<J: Journal, G: Gate> Driver<J, G> {
             };
             self.commit()?;
             match &command {
-                Command::CallModel(request) => {
+                Command::CallModel(request) | Command::Summarise(request) => {
                     if let Err(error) = self.gate.admit(request) {
                         return Err(self.poison(Error::Receipt(error)));
                     }

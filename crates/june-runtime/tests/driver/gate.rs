@@ -11,6 +11,47 @@ fn every_model_request_has_a_receipt_before_it_leaves() {
 }
 
 #[test]
+fn a_summary_is_its_own_command_with_a_receipt_before_it_leaves() {
+    let replies = vec![
+        search("c1"),
+        search("c2"),
+        note("c1 found the long note."),
+        search("c3"),
+        note("c2 found it again."),
+        Script::text("Two priorities."),
+    ];
+    let task = task_within("week-planning", Some(CONTEXT));
+    let mut owner = Owner::run(task, Memory::new(), Receipts::new(), replies);
+    owner.tools.add("notes.search", |_: &june_agent::Call| {
+        Answer::Done(ToolResult::ok(&"x".repeat(3000)))
+    });
+    owner.start(Some("Plan my week.")).unwrap();
+    let notes = owner
+        .records()
+        .iter()
+        .filter(|record| matches!(record, Record::Run(Entry::Summary { .. })))
+        .count();
+    assert_eq!(owner.outcome, Some(Outcome::Complete));
+    assert_eq!((notes, owner.summaries), (2, 2));
+    assert_eq!(owner.driver.gate().admitted(), owner.faux.requests());
+}
+
+/// Small enough that three searches need older replies summarised.
+const CONTEXT: u32 = 500;
+
+/// A summary reply, metered like any reply that leads to another request.
+fn note(text: &str) -> Script {
+    Script {
+        usage: Usage {
+            input_tokens: Some(400),
+            output_tokens: Some(10),
+            ..Usage::default()
+        },
+        ..Script::text(text)
+    }
+}
+
+#[test]
 fn a_failed_receipt_sends_nothing_and_the_task_resumes_interrupted() {
     // The second request carries the search result; its receipt fails.
     let after_a_tool = |request: &june_llm::Request| {

@@ -101,7 +101,7 @@ impl Run {
     fn step(&mut self, input: Input, out: &mut Vec<Effect>);
 }
 // Input:  Prompt | ModelDone | ToolDone | Steer | FollowUp | Abort | GraceOver
-// Effect: Append | CallModel | CancelModel | RunTools | CancelTools | Done
+// Effect: Append | CallModel | Summarise | CancelModel | RunTools | CancelTools | Done
 ```
 
 The host performs effects in order and stops the run if an append fails;
