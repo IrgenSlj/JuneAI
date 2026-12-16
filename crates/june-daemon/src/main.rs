@@ -8,6 +8,10 @@
 //!
 //! `june key set|remove <route>` stores or removes a provider's API key; the
 //! key is read from standard input, never from an argument.
+//!
+//! `june chat` runs the daemon in this process, on loopback with a token
+//! that never leaves it, and holds one conversation in the terminal; see
+//! [`june_daemon::console`]. While it runs it is the vault's daemon.
 
 #![forbid(unsafe_code)]
 
@@ -16,12 +20,15 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
+use june_core::{IdKind, format_id};
+use june_daemon::console::{self, Console};
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::{self, MemorySecrets, Secrets};
-use june_daemon::{ServerOptions, key, paths, providers, start};
+use june_daemon::{ServerOptions, clock, key, paths, providers, random, start};
 use tokio::io::AsyncReadExt;
+use tokio::sync::mpsc;
 
-const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--memory-secrets]\n       june key set <route> | june key remove <route>\n\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
+const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--memory-secrets]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--config-dir DIR]\n       june key set <route> | june key remove <route>\n\njune chat talks through Ollama's qwen3:8b unless told otherwise; --vault opens and remembers a vault.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -42,6 +49,9 @@ async fn run() -> Result<(), String> {
     let mut command: Option<String> = None;
     let mut memory_secrets = false;
     let mut key_args: Vec<String> = Vec::new();
+    let mut vault: Option<String> = None;
+    let mut route = "ollama".to_owned();
+    let mut model = "qwen3:8b".to_owned();
 
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -75,6 +85,9 @@ async fn run() -> Result<(), String> {
             }
             "--exit-with-stdin" => exit_with_stdin = true,
             "--memory-secrets" => memory_secrets = true,
+            "--vault" => vault = Some(args.next().ok_or("--vault needs a value")?),
+            "--route" => route = args.next().ok_or("--route needs a value")?,
+            "--model" => model = args.next().ok_or("--model needs a value")?,
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -96,11 +109,17 @@ async fn run() -> Result<(), String> {
     if command == "key" {
         return run_key(&key_args, memory_secrets).await;
     }
-    if command != "serve" {
+    if command != "serve" && command != "chat" {
         return Err(format!("unknown command\n{USAGE}"));
     }
 
     let home = paths::home_dir();
+    if command == "chat" {
+        let config_dir = config_dir
+            .map(|directory| paths::absolute(&directory))
+            .unwrap_or_else(|| paths::default_config_dir(&home));
+        return run_chat(home, config_dir, vault, route, model).await;
+    }
     let environment_token = std::env::var("JUNE_TOKEN")
         .ok()
         .filter(|token| !token.is_empty());
@@ -174,6 +193,83 @@ async fn run() -> Result<(), String> {
     }
     signal_task.abort();
     Ok(())
+}
+
+/// Runs the daemon in this process for one conversation in the terminal.
+async fn run_chat(
+    home: PathBuf,
+    config_dir: PathBuf,
+    vault: Option<String>,
+    route: String,
+    model: String,
+) -> Result<(), String> {
+    let token = random::hex::<32>();
+    let ollama_host = std::env::var("OLLAMA_HOST").ok();
+    let server = start(ServerOptions {
+        token: token.clone(),
+        static_dir: None,
+        config_dir,
+        home,
+        version: june_daemon::crate_version().to_string(),
+        port: 0,
+        ollama_url: providers::ollama_from_env(ollama_host.as_deref()),
+        secrets: secrets::platform_default(),
+        http: HttpClient::new(),
+        presets: None,
+    })
+    .await
+    .map_err(|error| format!("could not start June: {error}"))?;
+    let random = u128::from_be_bytes(random::bytes()) & ((1_u128 << 80) - 1);
+    let console = Console {
+        http: HttpClient::new(),
+        port: server.port,
+        token,
+        thread: format_id(IdKind::Thread, clock::now_ms(), random),
+        route,
+        model,
+    };
+    let result = chat(&console, vault.as_deref()).await;
+    server.close().await;
+    result
+}
+
+async fn chat(console: &Console, vault: Option<&str>) -> Result<(), String> {
+    let root = console.vault(vault).await?;
+    let written = console::seed(&root)
+        .await
+        .map_err(|error| format!("could not add the chat node to the vault: {error}"))?;
+    if !written.is_empty() {
+        let folders: Vec<String> = written.iter().map(|f| format!("skills/{f}")).collect();
+        println!("Added {} to {}.", folders.join(" and "), root.display());
+    }
+    println!(
+        "June chat through {} {}, conversation {}.\nCtrl-C stops a reply; at the prompt it ends the chat.",
+        console.route, console.model, console.thread
+    );
+    // Standard input is read on its own thread: a read blocked on the
+    // terminal would hold up the runtime's shutdown.
+    let (send, mut lines) = mpsc::channel(8);
+    std::thread::spawn(move || {
+        for line in std::io::stdin().lines() {
+            let Ok(line) = line else { break };
+            if send.blocking_send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let (stop, mut stops) = mpsc::channel(1);
+    let signals = tokio::spawn(async move {
+        while tokio::signal::ctrl_c().await.is_ok() {
+            if stop.send(()).await.is_err() {
+                break;
+            }
+        }
+    });
+    let result = console
+        .talk(&mut lines, &mut stops, &mut std::io::stdout())
+        .await;
+    signals.abort();
+    result
 }
 
 async fn run_key(args: &[String], memory_secrets: bool) -> Result<(), String> {

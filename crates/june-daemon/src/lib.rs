@@ -5,6 +5,7 @@
 pub mod chat;
 pub mod clock;
 pub mod config;
+pub mod console;
 mod events;
 pub mod key;
 pub mod live;

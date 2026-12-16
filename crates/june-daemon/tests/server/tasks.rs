@@ -70,7 +70,7 @@ async fn staged_provider() -> (String, mpsc::Sender<()>, tokio::task::JoinHandle
 
 /// A model upstream that sends the start of a reply and waits for the
 /// daemon to hang up.
-async fn stalled_provider() -> String {
+pub(super) async fn stalled_provider() -> String {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     tokio::spawn(async move {
