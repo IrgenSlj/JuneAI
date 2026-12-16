@@ -1,10 +1,15 @@
 [package]
 name = "june-daemon"
 version = "0.1.0"
+description = "The June daemon: a loopback server that owns the vault and serves its clients"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+
+[package.metadata.agora]
+layer = 6
+kind = "machine"
 
 [lints]
 workspace = true

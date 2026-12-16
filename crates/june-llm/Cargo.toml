@@ -1,10 +1,14 @@
 [package]
 name = "june-llm"
 version = "0.1.0"
+description = "One stream vocabulary for model providers and a codec per wire protocol, with no I/O"
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish = false
+
+[package.metadata.agora]
+layer = 2
 
 [lints]
 workspace = true
