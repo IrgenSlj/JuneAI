@@ -50,10 +50,16 @@ One commit each; the tests are the evidence and the
 
 ### Next, in order
 
-One commit each, with the gate green and CI watched.
+One commit each, with the gate green and CI watched. A slice is one step:
+its types and test first, then `cargo check -p` and `cargo test -p <crate>
+<name> -q` while building, the gate once at the end, push on green. Read by
+address (`grep -n`, then a line range); keep files under about 400 lines and
+split one that keeps being re-read.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
+| **G4** Crate labels | Every crate's `Cargo.toml` gets a one-line `description` and `[package.metadata.agora]` with its `layer`, so the workspace map draws it: 0 primitives, 1 contracts, 2 modules and adapters, 3 engines, 4 session, 5 control and surface, 6 hosts, 7 interface. `kind` (product, machine, tool or component) only where the targets don't say it. A crate uses only its own layer or lower; one that fits no single layer is noted here, not split. | `cargo metadata --format-version 1 --no-deps` shows a layer and a description for every crate; gate green. |
+| **S1** Split the task reducer | `june-harness/src/task.rs` is 1,578 lines and one of the most re-read files; E4b and E4d both change it. Move it to `task/`: the contract, types, `step` and `resume`; the data steps; the model step with park and checks; the tests by topic. Split `june-runtime/tests/driver.rs` (883 lines) by slice the same way. No behaviour change. | Every new file is under about 400 lines; the same tests pass under the same names; no other crate changes. |
 | **E4b** Usage and budget | The task sums usage across its runs and enforces the node budget: tokens, model calls, wall time, and money where the route has a price. Each request records whether it extends the previous request's prefix on the same route and options. First because it closes the cross-run budget (M3) before any live loop. | A task that would exceed its budget ends open with the limit named and sends nothing more; a provider-reported zero stays distinct from a missing count; changed system text, tools or compacted history never count as an extended prefix. |
 | **R3** Daemon owner | The daemon owns one driver per conversation: the journal file in the vault, its receipt log behind the gate, the local provider as the model port and `Tools` with synthetic executors; a second owner of the same conversation is refused. Every slice since E2 runs only against fakes, and a real model finds what fakes hide: sloppy arguments, slow first tokens, cut streams. | An ignored live test runs the morning brief on qwen3 8B through the daemon with a verified receipt for each request; a daemon killed mid-run resumes the task `interrupted` and repeats no call; a second owner is refused. |
 | **E4c** Script tool | A `script` tool runs `script::Vm` over the granted read-only tools. Each yielded call goes through `Tools`, grant check included; only the returned value reaches the model, and the subcalls with their provenance go to the result's details. Write subcalls wait for a use. | A branch-and-loop script over the agenda returns what direct calls return; exhausted fuel, the call limit, a write or ungranted tool and an oversized value each end in an error result with no further subcall. |
