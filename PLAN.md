@@ -13,7 +13,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); since R3 the daemon runs it in a task's model step. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
 | Harness | The pure crate holds node manifests and their library, the compiler, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates model requests on receipts, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs over the read-only tools and grants pinned MCP tools from servers it starts over stdio. A run fits each request to its context limit by clearing old results, then summarising older replies. Since R3 the daemon's owner runs a task with its journal in the vault, a receipt in the vault's log for each request and the local model; since E3c a route starts one, compiled from the vault's `skills/`, since E3d1 another stops it mid-reply, and since E3b a client follows a conversation's committed items over SSE, since E3d2 with each reply's text as it streams and since E3e with cues for what each task is doing. Since E3f a receipt binds its body under its conversation's salt, so deleting the salt unbinds it. The daemon streams and persists provider-reported cache counters. |
-| Desk | Not built; a parallel session is building the first UI. June presents as a plain machine: a clean full-screen stage and a rail of small instruments and controls, the light among them (`research/screen-division/`). The desk scene is parked as U4 (founder, 2026-12-13). Renderer open: egui with egui-wgpu (founder's leaning) or lab 011. |
+| Desk | Not built. Renderer: egui with egui-wgpu (founder, 2026-12-16). Round 3 of the look is with Claude Design (lab 026): a lively desk in the palette's colours rather than a terminal, an eye in colour that the loop controls at all times, screen division by the loop, a calendar and personal cells. The desk scene and Telegram come last. |
 | Repo | Rust-only since E0 (2026-12-12): seven crates, 83 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI, which since G1 fails on a second version of a crate. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
@@ -25,7 +25,8 @@ assembly, skills, tool loading and policy (2026-12-14). June leads the
 conversation and delegates to specialist hosts, Ludwig for CAD and
 Confustudio for audio, each usable with AI off; the replays may change
 those repositories, but nothing is pushed there without asking
-(2026-12-15). The founder's ideas of 2026-12-15 wait on question 9.
+(2026-12-15). The founder's UI ideas of 2026-12-15 went to Claude Design
+round 3 (2026-12-16); two others wait on question 8.
 
 Next: the slices below, in order.
 
@@ -72,6 +73,9 @@ split one that keeps being re-read.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
+| **P1** Chat preview | `june chat` in the daemon binary: attach to the daemon on loopback, send each message as a task in one conversation with its earlier turns, print the cues and the reply as it streams, and interrupt on Ctrl-C. A chat node in the vault's `skills/`. The founder's first preview, on Ollama qwen3 8B. | Against a fake upstream a scripted chat prints thinking, the streamed text and idle, and a second turn's request carries the first; Ctrl-C mid-reply ends the task aborted; live on qwen3 8B the founder holds a conversation of several turns and the receipts verify. |
+| **M1** Local model choice | `/research` the smallest local model whose tool calling and skill loading come close enough to the frontier pattern to judge the harness, in 32 GB shared with parallel sessions; reuse labs 013 and 018. The harness's ceiling is judged on a frontier model through the API-key route. | A ranked short list with sizes and measured tool-call results on the brief and the chat node; the founder approves any pull. |
+| **U0a** Eye model | In parallel: a pure `june-screen` crate holding the eye's round 2 controls, springs, gaze servo, blinks, pulse and focus hunt, with states keyed by `june_protocol::Cue`. Round 3 adds colour and placement as keys. | Each channel settles within 2% at its settle time; gaze overshoots 8%; pulse depth stays at 0.08 or less and blinks are at least 1.2 s apart; with nothing changing nothing moves; every cue maps to a state. |
 | **E3g** Erasure | Deleting a conversation crypto-shreds, then tombstones it (alignment L3, `research/harness-infra/q3-storage.md`): remove its salt, its journal and its thread Markdown, then append a tombstone receipt naming it. Check the `.june/` state for leftover text first. | The chain still verifies, v1 chains included; nothing of the conversation's text remains in the vault outside rebuildable state; its receipts can no longer be matched to the deleted bodies. |
 
 Calls run one at a time until a measured latency asks for parallel reads.
@@ -98,7 +102,6 @@ for every seam it touches.
 | **E2** `june-agent` loop | E2a: entries; `Run::step` with the inputs and effects in [architecture](docs/architecture.md#the-loop-june-agent); call ids June owns; request building; resume; concurrency from declared effects; steering, follow-ups, abort and an optional turn limit; outcomes. E2b: argument validation with our JSON Schema subset. | Faux-provider runs: a call then an answer; read-only calls run together and results keep model order; a call with effects runs alone; a cut reply runs no tools; the turn limit ends `budget` with no extra call; steering lands after the batch; abort keeps results that report in the grace window. Property tests over random runs: every call has exactly one result, ids are unique, and every prefix of the entries resumes to a provider-valid transcript ending `interrupted`. A live multi-round run against qwen3 8B in Ollama. |
 | **E3** `june-runtime` | Landed: driver, task checkpoint, JSONL journal with one writer and torn-tail repair, receipt gate (R0-R2). R3 added the daemon owner; E4e added the `Env` process port. E3a projects committed records onto protocol items. E3b streams them over SSE. E3c starts tasks over HTTP; E3d1 interrupts them; E3d2 shows a reply's text as it streams; E3e gives each task's cues; E3f binds receipt bodies under a per-conversation salt. Remaining: tombstones; journal text lives in deletable segments. | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4e landed. Remaining: the comparison below, run in `lab/` on the local model. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
-| **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token, which comes later. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
 | **E6** Routines | Scheduler on a simulated clock (at, every, cron in the user's time zone, read from the system zone database by June's own TZif reader; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold. |
 | **E7** Sandbox v0 | Lab 010: VM, recording proxy, mail fake; the four first targets in [alignment.md](docs/alignment.md). | Each target has a run with counts in `lab/private/sandbox-runs/` and a register update. |
 
@@ -110,10 +113,18 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Renderer and screen | The renderer: egui with egui-wgpu (as in Confustudio and Ludwig; a large dependency graph that needs approval; the light and the screen styles need custom wgpu passes) or our own winit and softbuffer renderer (lab 011: 464 KiB, own widgets). Then a pure `june-screen` crate (the catalog, the layout solver, the light's expression engine) and `crates/june-desk`. June presents as a plain machine: one clean full-screen stage holds the work, and a thin rail of small cells holds the instruments (the light, a readout, held items) and the display and playful controls. June splits the stage once when a task needs it; dense layouts only on request. Templates per task kind keep the person's adjustments; the instruments emulate display physics (`research/screen-division/`). A spike on the chosen renderer measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; focus is the default layout; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
+| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the display styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, the layout solver and the style catalogue; `crates/june-desk` draws them. The look follows Claude Design round 3 (lab 026), from the founder's comments of 2026-12-15: lively colour beyond terminal themes, with a few terminal touches kept; the eye in palette colours with a lens reflection and a closing mechanism, controlled by the loop at all times, minimised in the rail, in a stage corner, or big and central; the loop subdivides the stage on demand into panes of text, media, charts, ASCII or textures, one clean surface by default; a calendar replaces the radar, and personal cells (health, interests, family, projects, travel) appear only once granted. A spike measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye follows every cue of a recorded event stream and never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Before E3 lands it runs against recorded event streams. | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
-| **U3** Setup | Models and keys, Telegram pairing, routines list and budgets. | A new user reaches a first answer and a paired phone without a terminal. |
+| **U3** Setup | Models and keys, routines list and budgets; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
+
+### Last
+
+Telegram and the desk scene come after everything above (founder, 2026-12-16).
+
+| Slice | Work | Done when |
+| --- | --- | --- |
+| **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token, which comes later. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
 | **U4** Desk scene (parked) | Parked by the founder on 2026-12-13, kept for later: the lab 014 scene around the screen (a room relit by the real sun, the monitor casing, the residents), drawn by `june-desk`. | The founder reopens it; no code before then. |
 
 ## Invariants
@@ -153,7 +164,8 @@ These hold in every slice and are tested where they live.
   document authority and deterministic workflows. Qualify reuse of the
   pure crates in the lab and keep the client protocol available as a
   separate integration path.
-- **Native desk.** The desk is a Rust program, not a web page (2026-12-12).
+- **Native desk.** The desk is a Rust program, not a web page (2026-12-12),
+  drawn with egui and egui-wgpu, as in the sister apps (2026-12-16).
 - **HTTPS with rustls and ring** (2026-12-12).
 - **Development models:** the local Ollama models
   (lab 013): qwen3 8B for reliable tool
@@ -186,41 +198,31 @@ own commit. Watch the CI run after every push before calling a slice done.
 
 ## Open questions for the founder
 
-1. Renderer (U0): egui with egui-wgpu (matches the sister apps; the light
-   and screen styles need custom wgpu passes; approves a large dependency
-   graph) or the lab 011 renderer
-   (`cargo run --release --manifest-path lab/011-desk-renderer/Cargo.toml`;
-   winit and softbuffer, our own widgets).
-2. Health wording: "otherwise we should look for chip's medical wording".
+1. Health wording: "otherwise we should look for chip's medical wording".
    Which product's wording did "chip's" mean?
-3. Production loop defaults: choose the turn limit, abort grace, and retry
+2. Production loop defaults: choose the turn limit, abort grace, and retry
    policy after measuring fixture rounds and host cancellation. E3 uses
    explicit fixture limits and tests that each actual send has a receipt.
-4. The first benchmark: synthetic routines come first (2026-12-14). Later,
+3. The first benchmark: synthetic routines come first (2026-12-14). Later,
    five tasks you actually repeat in life and work, each with how often,
    which apps or data it touches, and what "done" means. Real data stays
    in `lab/private/`; tests use synthetic copies.
-5. Autonomy: once you approve a procedure, may June run it unattended up to
+4. Autonomy: once you approve a procedure, may June run it unattended up to
    the outbox, with you approving only what leaves the Mac?
-6. Screen division (`research/screen-division/`): are the stage panes and
-   rail cells enough for your tasks, and which playful controls do you
-   want; the rail along the bottom or a side; does June announce a new
-   layout or just make it; the light's colour (a warm black-body range,
-   not HAL's red) and whether it ever grows beyond the rail lamp.
-7. Instruction graph (`research/harness-workshop/r3-instruction-graph.md`):
+5. Screen division: the rail along the bottom or a side, and does June
+   announce a new layout or just make it? Round 3 (lab 026) may answer
+   both.
+6. Instruction graph (`research/harness-workshop/r3-instruction-graph.md`):
    linked Markdown nodes from core to task, model overlays, and tests that
    prune rules a newer model no longer needs. The format is answered
    (2026-12-14: `SKILL.md` plus `node.json`). Who writes library nodes?
-8. Mail and models (round 2): may a cloud model ever read mail? May June
-   pull qwen3.5:9b and gemma4:12b (6-8 GB each) and re-pull gemma4:e4b and
-   e2b?
-9. The ideas of 2026-12-15 (lab 025): which enter the sequence, and when.
-   Three need an answer first. A sentiment and room detector conflicts with
-   the decision that health stays non-medical and with the EU AI Act limits
-   on emotion recognition. "Western behaviour borders" and "loyalty to the
-   owner" need wording and an order against safety. The lens, its closing
-   mechanism and a colourful terminal reverse parts of the 2026-12-13 desk
-   direction. The user's clock is engineering and joins E6.
+7. Mail: may a cloud model ever read mail? Model pulls wait for M1.
+8. The ideas of 2026-12-15 (lab 025): the UI items went to Claude Design
+   round 3. Two need an answer first. A sentiment and room detector
+   conflicts with the decision that health stays non-medical and with the
+   EU AI Act limits on emotion recognition. "Western behaviour borders" and
+   "loyalty to the owner" need wording and an order against safety. The
+   user's clock is engineering and joins E6.
 
 Waiting on the founder, later:
 
