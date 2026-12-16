@@ -27,7 +27,7 @@ Confustudio for audio, each usable with AI off; the replays may change
 those repositories, but nothing is pushed there without asking
 (2026-12-15). The founder's ideas of 2026-12-15 wait on question 9.
 
-Next: G3, then the slices below in order.
+Next: the slices below, in order.
 
 ### Landed
 
@@ -41,6 +41,7 @@ One commit each; the tests are the evidence and the
 | **H3** Task reducer | An empty calendar ends `silent` with no model step; a failed check leaves the task open; `resume` closes dispatched calls as interrupted. |
 | **R0** Driver | Group commit: the brief completes in five syncs, the quiet case in three; a failed commit runs nothing and resumes `interrupted`; abort closes a hung call at the grace deadline. |
 | **G1, G2** Dependencies | A second crate version fails `cargo deny`; own code replaced `uuid`, `futures-util`, `hyper-util` and `time`, from 106 packages to 83. |
+| **G3** Gate time bound | Each CI job has a `timeout-minutes` of about twice its slowest of the last ten green runs (2026-12-16): privacy and deny 1 minute (15 and 18 s), rust 5 minutes (2 m 26 s on Windows). |
 | **R1** Journal file | 43 fixture lines pin format 1; a cut at any byte keeps every earlier group; a damaged line fails closed; a second writer is refused. |
 | **R2** Receipt gate | Every request has its receipt first; journal, receipt, refusal and provider failures are four distinct results. |
 | **X1a** Approval park | `Parked` commits before the preview shows and `Decided` before the host commits; a changed target gets one re-inspection and a second change ends `stale`. |
@@ -53,7 +54,6 @@ One commit each, with the gate green and CI watched.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **G3** Gate time bound | Give every CI job a `timeout-minutes`, so a blocked test fails the run instead of holding a runner for six hours. A double lock in a test hung the local gate for ten minutes on 2026-12-15. | Each job's limit is about twice its slowest green run of the last ten. |
 | **E4b** Usage and budget | The task sums usage across its runs and enforces the node budget: tokens, model calls, wall time, and money where the route has a price. Each request records whether it extends the previous request's prefix on the same route and options. First because it closes the cross-run budget (M3) before any live loop. | A task that would exceed its budget ends open with the limit named and sends nothing more; a provider-reported zero stays distinct from a missing count; changed system text, tools or compacted history never count as an extended prefix. |
 | **R3** Daemon owner | The daemon owns one driver per conversation: the journal file in the vault, its receipt log behind the gate, the local provider as the model port and `Tools` with synthetic executors; a second owner of the same conversation is refused. Every slice since E2 runs only against fakes, and a real model finds what fakes hide: sloppy arguments, slow first tokens, cut streams. | An ignored live test runs the morning brief on qwen3 8B through the daemon with a verified receipt for each request; a daemon killed mid-run resumes the task `interrupted` and repeats no call; a second owner is refused. |
 | **E4c** Script tool | A `script` tool runs `script::Vm` over the granted read-only tools. Each yielded call goes through `Tools`, grant check included; only the returned value reaches the model, and the subcalls with their provenance go to the result's details. Write subcalls wait for a use. | A branch-and-loop script over the agenda returns what direct calls return; exhausted fuel, the call limit, a write or ungranted tool and an oversized value each end in an error result with no further subcall. |

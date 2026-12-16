@@ -8,6 +8,7 @@ on:
 jobs:
   privacy:
     runs-on: ubuntu-latest
+    timeout-minutes: 1
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -22,6 +23,7 @@ jobs:
       matrix:
         os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install
@@ -31,6 +33,7 @@ jobs:
 
   deny:
     runs-on: ubuntu-latest
+    timeout-minutes: 1
     env:
       DENY: cargo-deny-0.22.3-x86_64-unknown-linux-musl
     steps:
