@@ -7,7 +7,7 @@ use june_harness::task::{Open, Outcome, Record};
 use june_llm::StopReason;
 use june_protocol::{Event, EventBody, ItemKind};
 use june_runtime::Follow;
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::mpsc;
 
 use super::events::Stream;
 use super::*;
@@ -68,12 +68,11 @@ async fn staged_provider() -> (String, mpsc::Sender<()>, tokio::task::JoinHandle
     (format!("http://127.0.0.1:{port}/v1"), next, handle)
 }
 
-/// A model upstream that sends the start of a reply, tells the test, and
-/// waits for the daemon to hang up.
-async fn stalled_provider() -> (String, oneshot::Receiver<()>) {
+/// A model upstream that sends the start of a reply and waits for the
+/// daemon to hang up.
+async fn stalled_provider() -> String {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (asked, waiting) = oneshot::channel();
     tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         read_http_request(&mut socket).await;
@@ -84,11 +83,10 @@ async fn stalled_provider() -> (String, oneshot::Receiver<()>) {
             .write_all(format!("{head}data: {text}\n\n").as_bytes())
             .await
             .unwrap();
-        asked.send(()).unwrap();
         let mut rest = Vec::new();
         let _ = socket.read_to_end(&mut rest).await;
     });
-    (format!("http://127.0.0.1:{port}/v1"), waiting)
+    format!("http://127.0.0.1:{port}/v1")
 }
 
 /// The vault's skills written, the conversation's id and its task route.
@@ -191,7 +189,7 @@ async fn a_task_started_over_http_streams_its_reply_live_and_holds_the_conversat
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_interrupt_mid_reply_aborts_the_task_and_frees_the_conversation() {
-    let (url, asked) = stalled_provider().await;
+    let url = stalled_provider().await;
     let fixture = ProviderFixture::new(url).await;
     let port = fixture.open_vault().await;
     let (id, route) = library(&fixture);
@@ -203,7 +201,10 @@ async fn an_interrupt_mid_reply_aborts_the_task_and_frees_the_conversation() {
         "nothing runs"
     );
     assert_eq!(post(port, &route, &start("reply")).await.status, 202);
-    asked.await.unwrap();
+    // The live item shows the daemon has read the reply's start.
+    let mut events = Stream::get(port, &format!("/api/threads/{id}/events"), None).await;
+    let shown = lines(&mut events, 2).await;
+    assert_eq!(shown[1], "upsert 3.live Streaming reply: Nothing");
     assert_eq!(post(port, &interrupt, "{}").await.status, 202);
 
     // The next start waits only for the aborted task to let go.
