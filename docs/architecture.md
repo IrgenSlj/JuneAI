@@ -61,10 +61,10 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
-| `june-screen` | Exists: the eye's model from design round 2: its controls, springs, gaze servo, pulse, blinks and focus hunt, states keyed by protocol cues; OKLab colour, WCAG contrast and the lens colour spring from round 4 |
+| `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast and the lens colour spring; gains the palette, the iris and relief maths and the layout rules in U0 |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
 | `june-daemon` | Exists: server, vault, receipts, chat, tasks started over HTTP from the vault's skill library and interrupted mid-reply, and a conversation's events over SSE with the reply's text as it streams; becomes the composition root |
-| `june-desk` | Created in U0: the native desk, a protocol client |
+| `june-desk` | Created in U0c: the native desk, a protocol client that draws what `june-screen` decides |
 
 ## Model layer (`june-llm`)
 
@@ -350,18 +350,52 @@ adapter only if an editor client appears.
 
 ## The desk
 
-A native Rust client, no web engine. It attaches to the running daemon, or
-starts one as a child the way the retired shell did: a fresh token in the
-environment, the port read from the daemon's first line, and stdin held
-open so the daemon exits with it. The look is proposed in
-lab 014: a 2.5D room whose noise-textured layers
-are baked and relit with the real sun about once a minute, a retro monitor
-whose screen shows what the task needs, June's sun showing moods that map
-to engine states, and small residents. Only those small regions animate,
-and none while hidden or in quiet hours. The renderer, egui with wgpu or
-our own (lab 011), is chosen in U0
-([PLAN.md](../PLAN.md)). Cards render from tool
-`details`; the desk never calls a model or touches the vault directly.
+A native Rust client drawn with egui and egui-wgpu, no web engine. It
+attaches to the running daemon, or starts one as a child the way the
+retired shell did: a fresh token in the environment, the port read from the
+daemon's first line, and stdin held open so the daemon exits with it. It
+never calls a model or touches the vault: what it shows comes from protocol
+v1, and what it changes goes back as a protocol call. `june-screen` holds
+everything it decides (the eye, colour, layout); `june-desk` only draws.
+
+The screen is a stage and a rail. The stage shows what the task needs:
+mostly one clean view, split only while several outputs run. The rail is a
+row of tiles along the bottom or top, or a column on a side; every tile has
+the same grammar (a label, one value, one line, a dot where there is
+meaning), and pane heads use it too. The eye has its own rail cell, or sits
+in a stage corner or the centre.
+
+| From the loop | On the desk |
+| --- | --- |
+| Cues | The eye's state: idle, listening, thinking, working (open tool calls), waiting on the person, held (count), error (code), quiet; a passed check shows confident for 0.9 s |
+| Text items and live text | The conversation |
+| Tool calls and results | Cards drawn from the result's `details` |
+| Held items | The rail's held cell, where the person releases or drops each |
+| Receipts | The receipts drawer and the console |
+| Layout proposals | Shown only after `june-screen`'s solver accepts them |
+| Notices | A line on the stage |
+
+Two eye states belong to the desk: privacy, when the person closes the
+eye, and sleep, when the machine sleeps. The eye never shows a state the
+loop is not in.
+
+June arranges the screen. Rules in `june-screen` pick the rail's edge from
+the screen's shape and the content: the bottom by default; a side for tall
+content or a screen wider than 2:1; the top when the content's controls sit
+along its bottom. The stage keeps at least 80 × 24 cells. June moves the
+rail only when the content changes, never during input, at most once every
+2 minutes, and never off an edge the person pinned. Each change shows a cue
+on the rail's layout cell for 10 s; Cmd+Z or the cue undoes it, and the
+layout history keeps it after the cue fades. These specifics are platform
+defaults until the founder's UI studies.
+
+Colour is the everyday look: three palette families by time of day
+(ceramic, smoked amber, observatory), with text at WCAG 4.5:1 and graphics
+at 3:1. The eye merges with its ground: housing, blades and interior are
+lightness steps on the ground's colour, and only the iris carries colour,
+at 3:1 against everything it touches. Black (night), the console, the split
+stage and the period screens are moments with a trigger. Only the eye and a
+showing cue animate, and nothing does while the desk is hidden or settled.
 
 ## Integrating specialist hosts
 

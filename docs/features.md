@@ -15,7 +15,8 @@ sleep and the small admin in one place, and spends her effort on making
 days calmer rather than busier. She has the reach of the strongest agents
 (terminal, files, web, mail, calendar, messages, health data) and uses it
 for a life, not a codebase. She runs on the user's own computer, keeps
-everything in plain files, and looks like a well-made desk from 1987.
+everything in plain files, and shows herself as a many-coloured eye on a
+screen washed in lively colour, with small terminal touches.
 
 | Pillar | What it means for the user |
 | --- | --- |
@@ -152,9 +153,10 @@ All the same size and weight; none is the default.
 
 | Feature | What it does | Phase |
 | --- | --- | --- |
-| The desk | An original 1980s-90s desk drawn by a native Rust renderer: day page, cards, drawers, a clock | E |
-| Moods without a face | June's sun shows nine moods, each a real engine state; never a feeling without a state, never to push | E |
-| A living desk | Light follows the real sun; four residents (flock, slime-mould threads, a culture, a sun clock) fed by on-device signals; they rest, never die, and one switch turns them off | E |
+| The desk | A native Rust screen: a stage for what the task needs and a rail of tiles (calendar, eye, held, outside and the person's cells) that June places on any edge, with one undo | E |
+| The eye | June's eye shows eleven states, each a real loop state; its housing and blades take the colour of what lies behind it and only the iris carries colour; never a feeling without a state, never to push | E |
+| Moments | Colour families follow the time of day; night (the black eye), a console for watching June work, the split stage while several outputs run, and period screens as share filters or a chosen look | E |
+| A living desk (parked) | Light follows the real sun; residents fed by on-device signals; parked until the founder reopens the desk scene (U4) | X |
 | Cards | Tool results render as index cards from `details`, at zero tokens | E |
 | Type and sound | Bitmap-inspired type, dithered charts, quiet clicks | E |
 | One protocol | Threads, turns, items; steer and interrupt; resume after a drop | E |
