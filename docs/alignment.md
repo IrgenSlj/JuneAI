@@ -24,7 +24,7 @@ touches a seam. Architecture terms are defined in
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; the driver releases a command only after its records commit (tested in memory); a preview is shown only after its `Parked` record commits and the host commits only after the `Decided` record does (tested); the tool router refuses a call whose grant was withdrawn after compile, before its tool runs (tested) |
-| K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat and for task model requests at the driver gate (tested); the daemon owner's gate is the vault's receipt log, and each task request's `send` receipt hashes its exact body (tested); discovery and readiness migration planned |
+| K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat and for task model requests at the driver gate (tested); the daemon owner's gate is the vault's receipt log, and each task request's `send` receipt hashes its exact body (tested), also for a task started over HTTP (tested); discovery and readiness migration planned |
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
 | K5 | Local server | Another site or process drives the daemon | Loopback only, per-launch token, Host and Origin checks, CSP | active; a conversation's event stream is refused without the token or with a foreign Host (tested) |
@@ -248,3 +248,6 @@ expensive to retrofit.
   server and remote tool in the result's details (S6).
 - 2026-12-16: A conversation's events stream over SSE behind the per-launch
   token and Host check; a wrong token or Host gets no event (K5).
+- 2026-12-16: A task started over HTTP runs through the owner with the
+  vault's receipt log as its gate; its one request leaves a receipt that
+  verifies (K2).

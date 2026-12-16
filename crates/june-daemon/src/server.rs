@@ -22,7 +22,7 @@ use crate::net::{HttpClient, Io};
 use crate::providers::Preset;
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
-use crate::{chat::Chat, config, events, owner, paths, receipts, static_files, vault, web};
+use crate::{chat::Chat, config, events, owner, paths, receipts, static_files, tasks, vault, web};
 
 pub struct ServerOptions {
     pub token: String,
@@ -432,6 +432,16 @@ impl App {
                 let last = headers.get("last-event-id");
                 let events = events::stream(path, id, last).await?;
                 return Ok(web::sse_response(events));
+            }
+            if method.as_str() == "POST" && action == "tasks" {
+                let root = self
+                    .vault
+                    .get()
+                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let request = web::read_json(body, web::MAX_BODY).await?;
+                tasks::start(&self.chat, root, id.clone(), &request).await?;
+                let started = serde_json::json!({ "thread": id });
+                return Ok(web::json_response(StatusCode::ACCEPTED, &started));
             }
             if method.as_str() == "POST" && action == "turns" {
                 let request = web::read_json(body, web::MAX_BODY).await?;

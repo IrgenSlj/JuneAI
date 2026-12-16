@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod events;
+mod tasks;
 
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::MemorySecrets;

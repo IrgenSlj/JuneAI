@@ -64,8 +64,8 @@ fn conversation() -> Vec<Record> {
 }
 
 /// An open event stream.
-struct Stream {
-    status: u16,
+pub(super) struct Stream {
+    pub(super) status: u16,
     lines: tokio::io::Lines<BufReader<OwnedReadHalf>>,
     _writer: tokio::net::tcp::OwnedWriteHalf,
 }
@@ -91,12 +91,12 @@ impl Stream {
         }
     }
 
-    async fn get(port: u16, route: &str, last: Option<&str>) -> Self {
+    pub(super) async fn get(port: u16, route: &str, last: Option<&str>) -> Self {
         Self::open(port, route, last, TOKEN, &format!("127.0.0.1:{port}")).await
     }
 
     /// The next `count` events; chunk sizes and comments are skipped.
-    async fn take(&mut self, count: usize) -> Vec<Event> {
+    pub(super) async fn take(&mut self, count: usize) -> Vec<Event> {
         let mut events = Vec::new();
         while events.len() < count {
             let line = tokio::time::timeout(Duration::from_secs(5), self.lines.next_line())
@@ -112,7 +112,7 @@ impl Stream {
     }
 
     /// Whether another event arrives within half a second.
-    async fn quiet(&mut self) -> bool {
+    pub(super) async fn quiet(&mut self) -> bool {
         let wait = tokio::time::timeout(Duration::from_millis(500), async {
             loop {
                 match self.lines.next_line().await {

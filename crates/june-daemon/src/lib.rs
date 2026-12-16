@@ -16,6 +16,7 @@ pub mod receipts;
 pub mod secrets;
 pub mod server;
 pub mod static_files;
+mod tasks;
 pub mod vault;
 pub mod web;
 

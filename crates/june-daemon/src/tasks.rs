@@ -1,0 +1,150 @@
+//! Tasks over HTTP. A start compiles a node of the vault's skill library
+//! for the chosen model, takes the conversation's journal and runs the task
+//! on a blocking thread through the owner, with the vault's receipt log as
+//! its gate. One task runs per conversation; its items reach clients on the
+//! conversation's event stream.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::{Path, PathBuf};
+
+use june_harness::node::{Host, Library, Model as Profile, compile};
+use june_harness::task::{Meter, Task};
+use june_runtime::Tools;
+use serde_json::Value;
+use tokio::runtime::Handle;
+
+use crate::chat::Chat;
+use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog};
+use crate::web::HttpError;
+
+/// What a start asks for.
+struct Start {
+    route: String,
+    model: String,
+    target: String,
+    request: Option<String>,
+    variables: BTreeMap<String, Value>,
+}
+
+impl Start {
+    fn parse(body: &Value) -> Result<Self, HttpError> {
+        let text = |key: &str| body.get(key).and_then(Value::as_str).map(str::to_owned);
+        let (Some(route), Some(model), Some(target)) =
+            (text("route"), text("model"), text("target"))
+        else {
+            return Err(HttpError::new(400, "route, model and target are required"));
+        };
+        let variables = match body.get("variables") {
+            None => BTreeMap::new(),
+            Some(Value::Object(map)) => map.clone().into_iter().collect(),
+            Some(_) => return Err(HttpError::new(400, "variables must be an object")),
+        };
+        Ok(Self {
+            route,
+            model,
+            target,
+            request: text("request"),
+            variables,
+        })
+    }
+}
+
+/// Starts a task on conversation `id` in the vault at `root`. It returns
+/// once the conversation is held, so a second start gets 409.
+pub async fn start(chat: &Chat, root: PathBuf, id: String, body: &Value) -> Result<(), HttpError> {
+    let start = Start::parse(body)?;
+    let (provider, cap, http) = chat.task_model(&start.route, &start.model).await?;
+    let skills = root.join("skills");
+    let files = tokio::task::spawn_blocking(move || skill_files(&skills))
+        .await
+        .map_err(HttpError::internal)?
+        .map_err(HttpError::internal)?;
+    let pairs: Vec<(&str, &str)> = files
+        .iter()
+        .map(|(p, t)| (p.as_str(), t.as_str()))
+        .collect();
+    let library = Library::load(&pairs).map_err(|errors| refused("the skill library", &errors))?;
+    let names: BTreeSet<String> = start.variables.keys().cloned().collect();
+    let none = BTreeSet::new();
+    let host = Host {
+        registry: &[],
+        granted: &none,
+        variables: &names,
+        checks: &none,
+    };
+    let profile = Profile {
+        name: &start.model,
+        max_tokens: cap,
+        context: None,
+    };
+    let spec = compile(&library, &start.target, profile, host)
+        .map_err(|errors| refused(&format!("node `{}`", start.target), &errors))?;
+    let meter = Meter {
+        protocol: provider.protocol,
+        price: None,
+    };
+    let task = Task::new(spec, meter);
+
+    let (held, path) = (root.clone(), id.clone());
+    let conversation = tokio::task::spawn_blocking(move || Conversation::open(&held, &path))
+        .await
+        .map_err(HttpError::internal)?
+        .map_err(|error| match error.kind() {
+            io::ErrorKind::WouldBlock => {
+                HttpError::new(409, "a task is running in this conversation")
+            }
+            io::ErrorKind::InvalidInput => HttpError::new(400, error.to_string()),
+            _ => HttpError::internal(error),
+        })?;
+    let handle = Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let mut conversation = conversation;
+        let mut gate = ReceiptLog::new(&root, handle.clone(), &id, &provider);
+        let mut model = ProviderModel::new(handle, http, provider);
+        let ports = Ports {
+            model: &mut model,
+            gate: &mut gate,
+            tools: &mut Tools::new(),
+            check: &mut |_| BTreeMap::new(),
+        };
+        let Start {
+            variables, request, ..
+        } = start;
+        if let Err(error) = conversation.run(task, variables, request, ports) {
+            eprintln!("june: a task in conversation {id} stopped: {error}");
+        }
+    });
+    Ok(())
+}
+
+/// A 400 that lists what is wrong with `what`.
+fn refused(what: &str, errors: &[impl std::fmt::Display]) -> HttpError {
+    let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    HttpError::new(400, format!("{what} does not compile: {}", list.join("; ")))
+}
+
+/// Each skill folder's `SKILL.md` and `node.json`, keyed by folder; no
+/// folder is an empty library.
+fn skill_files(skills: &Path) -> io::Result<Vec<(String, String)>> {
+    let entries = match std::fs::read_dir(skills) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let folder = entry.file_name().to_string_lossy().into_owned();
+        for name in ["SKILL.md", "node.json"] {
+            match std::fs::read_to_string(entry.path().join(name)) {
+                Ok(text) => files.push((format!("{folder}/{name}"), text)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Ok(files)
+}

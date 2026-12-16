@@ -196,6 +196,17 @@ impl Chat {
         Ok(json!({ "models": ids, "details": details }))
     }
 
+    /// The provider, the listed output cap and the client a task on
+    /// `route_id` and `model` uses.
+    pub(crate) async fn task_model(
+        &self,
+        route_id: &str,
+        model: &str,
+    ) -> Result<(Provider, Option<u32>, HttpClient), web::HttpError> {
+        let provider = self.provider(route_id).await?;
+        Ok((provider, self.cap_for(route_id, model), self.http.clone()))
+    }
+
     fn cap_for(&self, route_id: &str, model: &str) -> Option<u32> {
         self.caps
             .lock()
