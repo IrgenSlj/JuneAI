@@ -44,7 +44,8 @@ impl Rgb {
         }
     }
 
-    fn linear(self) -> [f64; 3] {
+    /// Linear sRGB, each channel 0 to 1.
+    pub(crate) fn linear(self) -> [f64; 3] {
         self.0.map(|v| {
             let v = f64::from(v) / 255.0;
             if v <= 0.040_45 {
@@ -63,17 +64,19 @@ pub fn contrast(x: Rgb, y: Rgb) -> f64 {
 }
 
 impl Oklab {
+    /// The colour at lightness `l`, chroma `c` and hue `hue` in degrees.
+    pub fn from_lch(l: f64, c: f64, hue: f64) -> Oklab {
+        let (sin, cos) = hue.to_radians().sin_cos();
+        Oklab {
+            l,
+            a: c * cos,
+            b: c * sin,
+        }
+    }
+
     /// The nearest 8-bit sRGB colour, each channel clamped to the gamut.
     pub fn rgb(self) -> Rgb {
-        let l = (self.l + 0.396_337_777_4 * self.a + 0.215_803_757_3 * self.b).powi(3);
-        let m = (self.l - 0.105_561_345_8 * self.a - 0.063_854_172_8 * self.b).powi(3);
-        let s = (self.l - 0.089_484_177_5 * self.a - 1.291_485_548 * self.b).powi(3);
-        let linear = [
-            4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s,
-            -1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s,
-            -0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701 * s,
-        ];
-        Rgb(linear.map(|v| {
+        Rgb(self.linear().map(|v| {
             let v = v.clamp(0.0, 1.0);
             let v = if v <= 0.003_130_8 {
                 12.92 * v
@@ -96,6 +99,30 @@ impl Oklab {
     /// Distance from grey.
     pub fn chroma(self) -> f64 {
         self.a.hypot(self.b)
+    }
+
+    /// The hue angle in degrees, `[0, 360)`.
+    pub fn hue(self) -> f64 {
+        self.b.atan2(self.a).to_degrees().rem_euclid(360.0)
+    }
+
+    /// True when sRGB can show the colour without clamping a channel.
+    pub fn in_gamut(self) -> bool {
+        const SLACK: f64 = 1e-6;
+        self.linear()
+            .iter()
+            .all(|v| (-SLACK..=1.0 + SLACK).contains(v))
+    }
+
+    fn linear(self) -> [f64; 3] {
+        let l = (self.l + 0.396_337_777_4 * self.a + 0.215_803_757_3 * self.b).powi(3);
+        let m = (self.l - 0.105_561_345_8 * self.a - 0.063_854_172_8 * self.b).powi(3);
+        let s = (self.l - 0.089_484_177_5 * self.a - 1.291_485_548 * self.b).powi(3);
+        [
+            4.076_741_662_1 * l - 3.307_711_591_3 * m + 0.230_969_929_2 * s,
+            -1.268_438_004_6 * l + 2.609_757_401_1 * m - 0.341_319_396_5 * s,
+            -0.004_196_086_3 * l - 0.703_418_614_7 * m + 1.707_614_701 * s,
+        ]
     }
 }
 

@@ -1,5 +1,6 @@
 use june_protocol::Cue;
 
+use crate::iris::{Iris, IrisSpring, Setting};
 use crate::motion::{Blinker, HUNT_SECONDS, Rng, Servo, Spring, hunt_offset, pulse_factor};
 use crate::states::{Controls, Placement, State, state_for};
 
@@ -41,7 +42,8 @@ pub enum Desk {
 
 /// What a renderer draws for one tick. `blink` is the shutter factor already
 /// folded into `aperture`: 1 open, 0 shut. The opening the blades leave is
-/// `aperture × (1 − close)`. `churn_phase` is in turns, `[0, 1)`.
+/// `aperture × (1 − close)`. `churn_phase` is in turns, `[0, 1)`. `pulse` is
+/// the heartbeat, 1 at rest, already folded into `brightness`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     pub gaze: [f64; 2],
@@ -56,6 +58,8 @@ pub struct Frame {
     pub corona: f64,
     pub churn_phase: f64,
     pub blink: f64,
+    pub pulse: f64,
+    pub iris: Iris,
     pub placement: Placement,
 }
 
@@ -72,6 +76,8 @@ pub struct Eye {
     privacy: bool,
     sleep: bool,
     confident_left: f64,
+    setting: Setting,
+    iris: IrisSpring,
     aperture: Spring,
     close: Spring,
     focus: Spring,
@@ -113,6 +119,8 @@ impl Eye {
             privacy: false,
             sleep: false,
             confident_left: 0.0,
+            setting: Setting::Ceramic,
+            iris: IrisSpring::new(Iris::of(Setting::Ceramic, State::Idle), reduce_motion),
             aperture: Spring::new(c.aperture, 0.25),
             close: Spring::new(c.close, CLOSE_SETTLE),
             focus: Spring::new(c.focus, 0.30),
@@ -180,6 +188,13 @@ impl Eye {
         self.show();
     }
 
+    /// Sets what the eye sits on, which picks its iris colours. A new eye
+    /// sits in ceramic.
+    pub fn set_setting(&mut self, setting: Setting) {
+        self.setting = setting;
+        self.iris.set_target(Iris::of(setting, self.state));
+    }
+
     /// Sets what the gaze may follow.
     pub fn set_targets(&mut self, targets: GazeTargets) {
         self.targets = targets;
@@ -204,6 +219,7 @@ impl Eye {
         .iter()
         .all(|s| s.is_settled())
             && self.gaze.is_settled(self.gaze_target())
+            && self.iris.is_settled()
             && !self.blinker.in_progress()
             && self.hunt.is_none()
     }
@@ -232,6 +248,7 @@ impl Eye {
         ] {
             s.step(dt);
         }
+        self.iris.step(dt);
         let target = self.gaze_target();
         if self.reduce_motion {
             self.gaze.cut_to(target);
@@ -285,6 +302,7 @@ impl Eye {
         self.churn.set_target(c.churn_hz);
         self.corona.set_target(c.corona);
         self.bpm.set_target(c.pulse_bpm);
+        self.iris.set_target(Iris::of(self.setting, next));
         self.blinker.set_mean(c.blink_every_s);
         if hunt {
             self.hunt = Some(0.0);
@@ -338,13 +356,13 @@ impl Eye {
 
     fn frame(&self) -> Frame {
         let mut gaze = self.gaze.pos();
-        let mut brightness = self.brightness.value();
+        let mut pulse = 1.0;
         if !self.reduce_motion {
             let amp = self.active_tremor * TREMOR_GAIN;
             for (g, p) in gaze.iter_mut().zip(self.tremor_phase) {
                 *g += amp * (std::f64::consts::TAU * p).sin();
             }
-            brightness *= pulse_factor(self.active_depth, self.cycle_t);
+            pulse = pulse_factor(self.active_depth, self.cycle_t);
         }
         let mut focus = self.focus.value();
         if let Some(t) = self.hunt {
@@ -356,7 +374,7 @@ impl Eye {
             aperture: self.aperture.value() * blink,
             close: self.close.value(),
             focus,
-            brightness,
+            brightness: self.brightness.value() * pulse,
             core_size: self.core_size.value(),
             size: self.size.value(),
             kelvin: 1e6 / self.mired.value(),
@@ -364,6 +382,8 @@ impl Eye {
             corona: self.corona.value(),
             churn_phase: self.churn_phase,
             blink,
+            pulse,
+            iris: self.iris.value(),
             placement: self.state.controls().placement,
         }
     }

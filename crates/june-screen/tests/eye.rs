@@ -1,4 +1,6 @@
 use june_protocol::{Cue, WaitingOn};
+use june_screen::colour::Oklab;
+use june_screen::iris::{Iris, Setting};
 use june_screen::motion::{MAX_PULSE_DEPTH, MIN_BLINK_GAP, Spring, beat, pulse_factor};
 use june_screen::{Controls, Desk, Eye, Frame, GazeTargets, Placement, State, state_for};
 
@@ -342,6 +344,46 @@ fn entering_error_hunts_focus_twice_and_holds_blinks() {
     let frames = run(&mut eye, 1.0, MS);
     let first = blink_starts(&frames, MS)[0];
     assert!((0.598..0.7).contains(&first), "first blink at {first}");
+}
+
+fn distance(x: Oklab, y: Oklab) -> f64 {
+    (x.l - y.l).hypot(x.a - y.a).hypot(x.b - y.b)
+}
+
+#[test]
+fn the_iris_eases_to_each_state_and_setting_in_its_own_colours() {
+    let mut eye = Eye::new(1, false);
+    assert_eq!(eye.tick(MS).iris, Iris::of(Setting::Ceramic, State::Idle));
+    for (setting, state) in [
+        (Setting::Ceramic, State::Working),
+        (Setting::Night, State::Working),
+        (Setting::Observatory, State::Sleep),
+    ] {
+        let from = run(&mut eye, 1.0, MS)[999].iris;
+        eye.set_setting(setting);
+        if state != eye.state() {
+            show(&mut eye, state);
+        }
+        let to = Iris::of(setting, state);
+        let bands = |i: Iris| [i.ring, i.collar, i.centre];
+        let mid = run(&mut eye, 0.3, MS)[299].iris;
+        assert!(!eye.is_settled(), "{setting:?} {state:?}");
+        let end = run(&mut eye, 0.5, MS)[499].iris;
+        for ((f, m), (e, t)) in bands(from)
+            .into_iter()
+            .zip(bands(mid))
+            .zip(bands(end).into_iter().zip(bands(to)))
+        {
+            // A critically damped spring that settles in 0.8 s has 36% of
+            // the way left at 0.3 s and 2% at 0.8 s.
+            let left = |x| distance(x, t) / distance(f, t);
+            assert!((0.3..0.42).contains(&left(m)), "{setting:?} {state:?}");
+            assert!(left(e) < 0.021, "{setting:?} {state:?}");
+        }
+    }
+    let mut cut = Eye::new(1, true);
+    show(&mut cut, State::Error);
+    assert_eq!(cut.tick(MS).iris, Iris::of(Setting::Ceramic, State::Error));
 }
 
 #[test]

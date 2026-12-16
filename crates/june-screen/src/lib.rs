@@ -8,15 +8,18 @@
 //! focus hunt, and returns a [`Frame`] on every tick. [`colour`] holds the
 //! OKLab maths, the contrast check and the spring the lens colour eases
 //! with; [`palette`] holds round 5's colours and the role colours of its
-//! three families. Pure: time comes in as seconds, the random source is
+//! three families. [`relief`] draws the eye's body in the colour under it,
+//! and [`iris`] holds the one part that carries colour. Pure: time comes in as seconds, the random source is
 //! seeded, and nothing here does I/O.
 
 #![forbid(unsafe_code)]
 
 pub mod colour;
 mod eye;
+pub mod iris;
 pub mod motion;
 pub mod palette;
+pub mod relief;
 mod states;
 
 pub use eye::{Desk, Eye, Frame, GazeTargets};
