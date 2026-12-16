@@ -11,8 +11,9 @@ architecture, Rust patterns, features and the alignment register. Check
   `june-agent`, `june-harness`, `june-protocol`, `june-screen`) do no I/O and
   run no async runtime. Files, network, SQLite, Keychain and processes live
   in `june-runtime` (journal file, `Env` port, MCP children) and
-  `june-daemon` (the rest). Only `june-daemon` knows it is June; the engine
-  stays embeddable.
+  `june-daemon` (the rest); `june-desk` owns only its window and reads
+  protocol v1, never the vault or a model. Only `june-daemon` knows it is
+  June; the engine stays embeddable.
 - Every effect goes through the kernel: processes and files through the `Env`
   port, every outbound request through the egress gate with a receipt.
 - Treat Markdown and receipts as authoritative. SQLite is rebuildable.
@@ -54,6 +55,7 @@ cargo test -p june-llm partial              # tests whose names match
 cargo test -p june-daemon --test agent_live -- --ignored   # live loop; Ollama with qwen3:8b, JUNE_LIVE_MODEL overrides
 cargo test -p june-daemon --test owner -- --ignored --nocapture   # the morning brief through the owner, same model
 cargo run -p june-daemon -- serve --memory-secrets          # daemon on loopback, keys in memory only
+cargo run -p june-desk --release -- tests/fixtures/journal/v1.events.jsonl --stats   # the desk on a recording
 ```
 
 Never run `--ignored` workspace-wide: a `secrets.rs` test writes to the real

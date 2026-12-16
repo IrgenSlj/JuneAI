@@ -117,7 +117,7 @@ real repetition.
 | Journal commit (one group, one sync), p99 | under 15 ms with `F_FULLFSYNC` on an Apple SSD (measured 9-15 ms, 2026-12-15); count syncs per run, not appends |
 | Vault search, p95 | under 100 ms |
 | Desk first frame | under 150 ms |
-| Desk idle CPU | zero; redraw only on input or events |
+| Desk idle CPU | zero when hidden or settled (2 minutes with no input or event) |
 
 ## Dependency policy
 
