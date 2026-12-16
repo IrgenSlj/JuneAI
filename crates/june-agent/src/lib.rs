@@ -21,6 +21,9 @@
 //!   clients.
 //! - A `Prompt` that arrives while a run is active is queued like a
 //!   `FollowUp` and comes back in `End.pending`; after the end it is ignored.
+//! - The host sends `Exhausted` when its budget allows no further request,
+//!   before the `ModelDone` that used it up. The batch still runs, and the
+//!   run ends `Budget` where it would send the next request.
 //! - Inputs that do not fit the state (late `ToolDone`, unknown ids,
 //!   anything after the end) are ignored and produce no effects.
 

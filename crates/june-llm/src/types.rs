@@ -14,7 +14,7 @@ pub enum Protocol {
 ///
 /// `input_tokens` includes cached tokens on OpenAI-compatible routes and
 /// excludes them on Anthropic, where cache reads and writes are reported
-/// separately.
+/// separately. A cache write is what Anthropic calls cache creation.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Usage {
     pub input_tokens: Option<u64>,
@@ -184,7 +184,23 @@ mod tests {
         next.messages[0] = Input::User("Compacted history".into());
         assert!(!next.extends_prefix(&earlier));
         next.messages[0] = earlier.messages[0].clone();
-        next.model = "different".into();
-        assert!(!next.extends_prefix(&earlier));
+        assert!(next.extends_prefix(&earlier));
+        let changes: [fn(&mut Request); 4] = [
+            |r| r.model = "different".into(),
+            |r| r.system = Some("Evidence last".into()),
+            |r| r.max_tokens = Some(64),
+            |r| {
+                r.tools.push(ToolSpec {
+                    name: "notes.search".into(),
+                    description: String::new(),
+                    parameters: Value::Null,
+                })
+            },
+        ];
+        for change in changes {
+            let mut changed = next.clone();
+            change(&mut changed);
+            assert!(!changed.extends_prefix(&earlier));
+        }
     }
 }

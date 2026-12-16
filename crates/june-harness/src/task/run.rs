@@ -31,6 +31,9 @@ impl Task {
     }
 
     fn run(&mut self, prompt: String, out: &mut Vec<Effect>) {
+        if let Some(open) = self.over(0) {
+            return self.finish(Outcome::Open(open), out);
+        }
         let run = Run::new(self.spec.config.clone(), Vec::new());
         self.state = State::Model(Box::new(run));
         self.drive(RunInput::Prompt(prompt), out);
@@ -135,7 +138,10 @@ impl Task {
         for effect in effects {
             out.push(match effect {
                 RunEffect::Append(entry) => Effect::Append(Record::Run(entry)),
-                RunEffect::CallModel(request) => Effect::CallModel(request),
+                RunEffect::CallModel(request) => {
+                    self.requested(&request);
+                    Effect::CallModel(request)
+                }
                 RunEffect::CancelModel => Effect::CancelModel,
                 RunEffect::RunTools(calls) => Effect::RunTools(calls),
                 RunEffect::CancelTools(ids) => Effect::CancelTools(ids),
@@ -149,6 +155,12 @@ impl Task {
             State::Model(run) => answer(run.entries()),
             _ => String::new(),
         };
+        let overrun = self.overrun.take();
+        if outcome == RunOutcome::Budget
+            && let Some(open) = overrun
+        {
+            return self.finish(Outcome::Open(open), out);
+        }
         match (outcome, self.pending.take()) {
             (RunOutcome::Answered | RunOutcome::Terminated, Some(approval)) => {
                 self.park(approval, answer, out)

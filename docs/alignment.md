@@ -67,7 +67,7 @@ touches a seam. Architecture terms are defined in
 | --- | --- | --- | --- | --- |
 | M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Labels and budgets decide routing; the router's choice is recorded | planned |
 | M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; a task completes only when every named check passes (tested); predicates planned |
-| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; persist remaining task budget across runs, bound re-inspection, reserve from parent before child dispatch | tested (turn limit, E2a); a stale commit gets one re-inspection run (tested); cross-run budgets planned |
+| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; the task checks calls, tokens and priced money across its runs before each request and fails closed on a missing count; bound re-inspection; wall time; reserve from parent before child dispatch | tested (turn limit, E2a; cross-run calls, tokens and money, E4b); a stale commit gets one re-inspection run (tested); wall time and child reserves planned |
 | M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); host conformance planned |
 | M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); a failed commit stops the driver and the task resumes `interrupted` with no execution (tested in memory), and so does a task reopened from its journal file after a dispatch (tested); a task reopened while parked awaits the same preview, and an approved commit with no recorded answer resumes `interrupted` (tested); host outcome recovery planned |
 | M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Reserve pinned rules and the task checkpoint outside compaction. Cut a closed prefix only and bound summary and recent history together. | planner tested; checkpoint integration planned |
@@ -209,3 +209,7 @@ expensive to retrofit.
 - 2026-12-15: A tool router in the runtime performs each released call by
   name and rechecks the grant at dispatch; a withdrawn grant gets a refusal
   result and the tool never runs (K1).
+- 2026-12-16: The task checks its node budget across runs before each
+  model request: calls, tokens, and money on a priced route. A request
+  that would break a limit is not sent; a missing count stops the task
+  `unmetered` (M3).

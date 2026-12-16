@@ -2,21 +2,44 @@ use super::run::STALE;
 use super::*;
 use crate::node::testing::{Files, Fixture, core, node};
 use june_agent::{Origin, text};
-use june_llm::{Part, StopReason, Usage};
+use june_llm::{Part, Protocol, StopReason, Usage};
 use serde_json::json;
 
 fn new_task(manifest: Value) -> Task {
-    let core = core(json!({
+    task_with(json!({}), manifest, LOCAL)
+}
+
+/// A task whose core node also takes `extra`, on the route `meter`.
+fn task_with(extra: Value, manifest: Value, meter: Meter) -> Task {
+    let mut core_fields = json!({
         "tools": {"allow": ["a", "b", "w"]},
         "caveats": {"effects": ["read", "write"], "data": ["notes"], "autonomy": "ask", "egress": ["local"]},
-    }));
+    });
+    let object = core_fields.as_object_mut().unwrap();
+    object.extend(extra.as_object().unwrap().clone());
+    let core = core(core_fields);
     let mut fields = json!({"kind": "procedure"});
     fields
         .as_object_mut()
         .unwrap()
         .extend(manifest.as_object().unwrap().clone());
     let files = Files::new().node("core", &core).node("proc", &node(fields));
-    Task::new(Fixture::new().compile(&files, "proc").unwrap())
+    Task::new(Fixture::new().compile(&files, "proc").unwrap(), meter)
+}
+
+/// A local route: OpenAI-compatible and without a price.
+const LOCAL: Meter = Meter {
+    protocol: Protocol::OpenAiCompatible,
+    price: None,
+};
+
+/// What a small local reply reports.
+fn used() -> Usage {
+    Usage {
+        input_tokens: Some(10),
+        output_tokens: Some(5),
+        ..Usage::default()
+    }
 }
 
 fn feed(task: &mut Task, input: Input) -> Vec<Effect> {
@@ -45,7 +68,7 @@ fn reply(text: &str, stop: StopReason) -> Input {
     Input::ModelDone(Message {
         parts: vec![Part::Text(text.into())],
         stop,
-        usage: Usage::default(),
+        usage: used(),
         failure: None,
     })
 }
@@ -68,5 +91,6 @@ fn ended(effects: &[Effect]) -> Option<&Outcome> {
     })
 }
 
+mod budget;
 mod park;
 mod steps;

@@ -13,7 +13,7 @@ fn calls(ids: &[(&str, &str)]) -> Input {
     Input::ModelDone(Message {
         parts,
         stop: StopReason::ToolUse,
-        usage: Usage::default(),
+        usage: used(),
         failure: None,
     })
 }
@@ -145,6 +145,24 @@ fn a_stale_commit_reinspects_once_with_the_first_prompt() {
         Some(&Outcome::Open(Open::Stale { revision: 6 }))
     );
     assert!(!out.iter().any(|e| matches!(e, Effect::CallModel(_))));
+}
+
+#[test]
+fn the_re_inspection_run_counts_the_turns_of_the_first() {
+    let mut task = new_task(json!({"kind": "task", "budget": {"turns": 1}}));
+    start(&mut task, Some("Shorten the line."));
+    feed(&mut task, calls(&[("c1", "w")]));
+    feed(&mut task, proposed("c1", 3));
+    feed(&mut task, Input::Decided(true));
+    let out = feed(&mut task, Input::Committed(Commit::Stale { revision: 5 }));
+    assert_eq!(
+        out[1..],
+        [
+            Effect::Append(Record::End(Outcome::Open(Open::Budget(Limit::Turns)))),
+            Effect::Done(Outcome::Open(Open::Budget(Limit::Turns))),
+        ]
+    );
+    assert_eq!(task.spent().calls, 1);
 }
 
 #[test]

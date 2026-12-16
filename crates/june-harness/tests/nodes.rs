@@ -7,8 +7,8 @@ use june_agent::{Entry, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::spec::Autonomy;
 use june_harness::node::{CompileError, Host, Library, Lint, Model, RunSpec, compile};
 use june_harness::scope::ScopeError;
-use june_harness::task::{Effect, Input, Open, Outcome, Record, Task};
-use june_llm::{Message, Part, StopReason, ToolSpec, Usage};
+use june_harness::task::{Effect, Input, Meter, Open, Outcome, Record, Task};
+use june_llm::{Message, Part, Protocol, StopReason, ToolSpec, Usage};
 use serde_json::{Value, json};
 
 macro_rules! node_files {
@@ -268,6 +268,11 @@ fn calls(effects: &[Effect]) -> Vec<(&str, &Value)> {
         .collect()
 }
 
+const LOCAL: Meter = Meter {
+    protocol: Protocol::OpenAiCompatible,
+    price: None,
+};
+
 fn ended(effects: &[Effect]) -> Option<&Outcome> {
     effects.iter().find_map(|effect| match effect {
         Effect::Done(outcome) => Some(outcome),
@@ -277,7 +282,10 @@ fn ended(effects: &[Effect]) -> Option<&Outcome> {
 
 #[test]
 fn the_morning_brief_reads_then_writes_and_waits_on_its_checks() {
-    let mut task = Task::new(World::new().compile(&FILES, "morning-brief").unwrap());
+    let mut task = Task::new(
+        World::new().compile(&FILES, "morning-brief").unwrap(),
+        LOCAL,
+    );
     let out = start(&mut task);
     assert_eq!(
         calls(&out),
@@ -356,7 +364,10 @@ fn the_morning_brief_reads_then_writes_and_waits_on_its_checks() {
 
 #[test]
 fn an_empty_calendar_ends_the_brief_silently_without_a_model_call() {
-    let mut task = Task::new(World::new().compile(&FILES, "morning-brief").unwrap());
+    let mut task = Task::new(
+        World::new().compile(&FILES, "morning-brief").unwrap(),
+        LOCAL,
+    );
     let mut effects = start(&mut task);
     effects.extend(feed(&mut task, done("events", json!([]))));
     effects.extend(feed(&mut task, done("weather", json!({"high": 17}))));
@@ -370,7 +381,7 @@ fn an_empty_calendar_ends_the_brief_silently_without_a_model_call() {
 
 #[test]
 fn bills_are_held_one_at_a_time_with_typed_arguments() {
-    let mut task = Task::new(World::new().compile(&FILES, "bills").unwrap());
+    let mut task = Task::new(World::new().compile(&FILES, "bills").unwrap(), LOCAL);
     let out = start(&mut task);
     assert_eq!(calls(&out), [("bills.list", &json!({"days": 7}))]);
     let due = json!([

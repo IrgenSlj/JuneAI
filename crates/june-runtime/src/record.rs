@@ -13,7 +13,7 @@ use std::fmt;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Approval, Commit, Open, Outcome, Record};
+use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record};
 use june_llm::{Failure, Part, StopReason, Usage};
 use serde_json::{Map, Value};
 
@@ -270,6 +270,8 @@ fn open_value(open: &Open) -> Value {
             .with("call_id", call_id.as_str()),
         Open::EmptyPrompt => Object::tagged("empty_prompt"),
         Open::Run(outcome) => Object::tagged("run").with("outcome", run_outcome(outcome)),
+        Open::Budget(limit) => Object::tagged("budget").with("limit", limit_name(*limit)),
+        Open::Unmetered => Object::tagged("unmetered"),
         Open::Aborted => Object::tagged("aborted"),
         Open::Interrupted => Object::tagged("interrupted"),
         Open::Declined => Object::tagged("declined"),
@@ -280,6 +282,14 @@ fn open_value(open: &Open) -> Value {
         }
     }
     .into()
+}
+
+fn limit_name(limit: Limit) -> &'static str {
+    match limit {
+        Limit::Turns => "turns",
+        Limit::Tokens => "tokens",
+        Limit::Money => "money",
+    }
 }
 
 fn origin_name(origin: Origin) -> &'static str {
@@ -555,6 +565,15 @@ fn usage_from(fields: &Fields) -> Result<Usage, Error> {
     })
 }
 
+fn limit_from(fields: &Fields) -> Result<Limit, Error> {
+    Ok(match fields.str("limit")? {
+        "turns" => Limit::Turns,
+        "tokens" => Limit::Tokens,
+        "money" => Limit::Money,
+        other => return Err(fields.unknown("limit", other)),
+    })
+}
+
 fn reason_from(fields: &Fields, key: &str) -> Result<Reason, Error> {
     Ok(match fields.str(key)? {
         "rejected" => Reason::Rejected,
@@ -618,6 +637,8 @@ fn open_from(fields: &Fields) -> Result<Open, Error> {
         },
         "empty_prompt" => Open::EmptyPrompt,
         "run" => Open::Run(run_outcome_from(&fields.object("outcome", "outcome")?)?),
+        "budget" => Open::Budget(limit_from(fields)?),
+        "unmetered" => Open::Unmetered,
         "aborted" => Open::Aborted,
         "interrupted" => Open::Interrupted,
         "declined" => Open::Declined,

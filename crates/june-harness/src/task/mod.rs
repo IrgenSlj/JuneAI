@@ -31,6 +31,12 @@
 //!   A stale answer starts one fresh run with the first prompt and the
 //!   stale facts; a second ends the task `Stale`. Abort while parked ends
 //!   the task; while committing, the host's answer is recorded first.
+//! - Each answered request is charged with its reported usage and whether
+//!   it extends the request before it on the same route. Before each
+//!   request the task checks the node budget across all its runs: calls,
+//!   tokens, and money where the [`Meter`] has a price. A request that
+//!   would break a limit is not sent, and the task ends open with the
+//!   limit named; a reply missing a count it needs ends it `Unmetered`.
 //! - `Append(Record::End)` precedes `Done`. Inputs that do not fit the
 //!   state are ignored and produce no effects.
 
@@ -44,10 +50,12 @@ use crate::node::RunSpec;
 use crate::node::spec::Step;
 use crate::prompt::PromptId;
 
+mod budget;
 mod data;
 mod resume;
 mod run;
 
+pub use budget::{Charge, Limit, Meter, Spent};
 pub use resume::resume;
 
 /// What the host tells a task.
@@ -208,6 +216,11 @@ pub enum Open {
     EmptyPrompt,
     /// The model step's run ended without an answer.
     Run(RunOutcome),
+    /// The next model request would break this limit, so it was not sent.
+    Budget(Limit),
+    /// A reply left out a count the budget needs, so no further request
+    /// was sent.
+    Unmetered,
     Aborted,
     /// June stopped during the task; see [`resume`].
     Interrupted,
@@ -228,6 +241,7 @@ pub enum Open {
 /// One task: a compiled node from its start to its outcome.
 pub struct Task {
     spec: RunSpec,
+    meter: Meter,
     variables: BTreeMap<String, Value>,
     request: Option<String>,
     bindings: BTreeMap<String, Value>,
@@ -239,6 +253,14 @@ pub struct Task {
     /// A preview made in the running model step.
     pending: Option<Approval>,
     reinspected: bool,
+    /// Every answered model request, across runs.
+    charges: Vec<Charge>,
+    /// The last request sent, for the prefix comparison.
+    previous: Option<Request>,
+    /// Whether the request in flight extends `previous`.
+    in_flight: Option<bool>,
+    /// The budget reason that stopped the run.
+    overrun: Option<Open>,
 }
 
 enum State {
@@ -275,9 +297,10 @@ struct Batches {
 }
 
 impl Task {
-    pub fn new(spec: RunSpec) -> Self {
+    pub fn new(spec: RunSpec, meter: Meter) -> Self {
         Self {
             spec,
+            meter,
             variables: BTreeMap::new(),
             request: None,
             bindings: BTreeMap::new(),
@@ -286,6 +309,10 @@ impl Task {
             first_prompt: String::new(),
             pending: None,
             reinspected: false,
+            charges: Vec::new(),
+            previous: None,
+            in_flight: None,
+            overrun: None,
         }
     }
 
@@ -311,7 +338,7 @@ impl Task {
                 State::Steps(_) => self.step_done(call_id, result, out),
                 _ => self.drive(RunInput::ToolDone { call_id, result }, out),
             },
-            Input::ModelDone(message) => self.drive(RunInput::ModelDone(message), out),
+            Input::ModelDone(message) => self.model_done(message, out),
             Input::Checked(results) => self.checked(results, out),
             Input::Abort => self.abort(out),
             Input::GraceOver => match self.state {

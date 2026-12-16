@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Approval, Commit, Open, Outcome, Record};
+use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record};
 use june_llm::{Failure, Part, StopReason, Usage};
 use june_runtime::record::{decode, encode};
 use serde_json::{Value, json};
@@ -186,6 +186,10 @@ fn every_shape() -> Vec<Record> {
         },
         Open::EmptyPrompt,
         Open::Run(RunOutcome::Budget),
+        Open::Budget(Limit::Turns),
+        Open::Budget(Limit::Tokens),
+        Open::Budget(Limit::Money),
+        Open::Unmetered,
         Open::Aborted,
         Open::Interrupted,
     ];

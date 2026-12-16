@@ -791,6 +791,27 @@ fn a_cut_reply_with_calls_at_the_turn_limit_ends_in_budget() {
 }
 
 #[test]
+fn an_exhausted_budget_runs_the_batch_and_sends_nothing_more() {
+    let mut d = driver(
+        config(tools()),
+        vec![reply(vec![call("c1", "read")]), text_reply("unsent")],
+    );
+    d.hook(Trigger::Model(0), vec![Input::Exhausted]);
+    d.run_all(Input::Prompt("go".into()));
+    assert_eq!(outcome(&d), Outcome::Budget);
+    assert_eq!(model_calls(&d), 1);
+    assert_eq!(result_ids(d.run.entries()), vec!["c1"]);
+}
+
+#[test]
+fn an_answer_after_the_budget_is_exhausted_still_counts() {
+    let mut d = driver(config(tools()), vec![text_reply("done")]);
+    d.hook(Trigger::Model(0), vec![Input::Exhausted]);
+    d.run_all(Input::Prompt("go".into()));
+    assert_eq!(outcome(&d), Outcome::Answered);
+}
+
+#[test]
 fn a_rejected_call_does_not_split_read_only_calls() {
     let mut d = driver(
         config(tools()),

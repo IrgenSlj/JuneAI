@@ -136,7 +136,9 @@ The rules below come from provider contracts and five harnesses
   output limits belong to E4.)
 - **Turn limit.** An optional limit from the host, checked after a batch's
   results are recorded and before the next request. At the limit the run
-  ends `budget` with no model call. The default is open.
+  ends `budget` with no model call. The default is open. A host's own
+  budget ends the run the same way: it sends `exhausted`, the batch runs,
+  and the next request is not sent.
 - **Abort.** Cancels the stream or the running tools. The host owns a short
   grace window: calls that report in it keep their real results, the rest
   get `aborted`, unstarted calls get `not run`, and a late result goes to
@@ -158,7 +160,7 @@ The rules below come from provider contracts and five harnesses
 | cut | the reply ended at the output limit with no calls |
 | refused | the provider declined |
 | terminated | every tool in the batch asked to stop |
-| budget | the turn limit; later tokens, money or time |
+| budget | the turn limit or the host's budget |
 | aborted | the user stopped it |
 | interrupted | a crash cut it; found on resume |
 | failed | a provider error |

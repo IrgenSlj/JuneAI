@@ -14,8 +14,10 @@ use std::time::Duration;
 use common::TempDir;
 use june_agent::{Entry, Reason, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::{Host, Library, Model, compile};
-use june_harness::task::{Approval, Checks, Commit, Input, Open, Outcome, Record, Task, resume};
-use june_llm::{Event, FauxProvider, Part, Script, StopReason, ToolSpec};
+use june_harness::task::{
+    Approval, Checks, Commit, Input, Meter, Open, Outcome, Record, Task, resume,
+};
+use june_llm::{Event, FauxProvider, Part, Protocol, Script, StopReason, ToolSpec, Usage};
 use june_runtime::{
     Answer, Command, Disk, Driver, Error, Fault, Journal, Memory, Opened, Receipts, Tools,
 };
@@ -80,7 +82,11 @@ fn task(target: &str) -> Task {
         max_tokens: Some(512),
     };
     let library = Library::load(FILES).unwrap();
-    Task::new(compile(&library, target, model, host).unwrap())
+    let meter = Meter {
+        protocol: Protocol::OpenAiCompatible,
+        price: None,
+    };
+    Task::new(compile(&library, target, model, host).unwrap(), meter)
 }
 
 /// Every event ID appears in the answer, earliest event first.
@@ -307,7 +313,13 @@ fn search(call_id: &str) -> Script {
             malformed: None,
         }],
         stop: StopReason::ToolUse,
-        ..Script::text("")
+        // A reply that leads to another request must report its usage.
+        usage: Usage {
+            input_tokens: Some(40),
+            output_tokens: Some(8),
+            ..Usage::default()
+        },
+        cut: false,
     }
 }
 

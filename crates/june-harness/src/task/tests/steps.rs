@@ -214,7 +214,7 @@ fn the_model_step_runs_its_own_tools_and_an_abort_goes_to_the_run() {
     let uses_a_tool = Input::ModelDone(Message {
         parts: vec![call],
         stop: StopReason::ToolUse,
-        usage: Usage::default(),
+        usage: used(),
         failure: None,
     });
     let mut task = new_task(json!({"kind": "task"}));

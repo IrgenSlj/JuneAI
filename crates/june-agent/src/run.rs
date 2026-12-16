@@ -36,6 +36,9 @@ pub enum Input {
     Abort,
     /// The host's abort grace window closed.
     GraceOver,
+    /// The host's budget allows no further model request. The run goes on
+    /// until it would send one, and ends `Budget` there instead.
+    Exhausted,
 }
 
 /// What the loop asks the host to do, in order.
@@ -91,6 +94,7 @@ pub struct Run {
     entries: Vec<Entry>,
     state: State,
     model_calls: u32,
+    exhausted: bool,
     queue: Vec<Pending>,
     batch_results: usize,
     batch_terminate: bool,
@@ -105,6 +109,7 @@ impl Run {
             entries: history,
             state: State::Idle,
             model_calls: 0,
+            exhausted: false,
             queue: Vec::new(),
             batch_results: 0,
             batch_terminate: true,
@@ -146,6 +151,7 @@ impl Run {
             }
             Input::ToolDone { call_id, result } => self.tool_done(&call_id, result, out),
             Input::Abort => self.abort(out),
+            Input::Exhausted => self.exhausted = true,
             Input::GraceOver => {
                 if matches!(&self.state, State::Tools(tools) if tools.aborting) {
                     self.finish_abort(out);
@@ -457,8 +463,11 @@ impl Run {
     }
 
     fn next_request(&mut self, out: &mut Vec<Effect>) {
-        if let Some(limit) = self.config.turn_limit
-            && self.model_calls >= limit
+        if self.exhausted
+            || self
+                .config
+                .turn_limit
+                .is_some_and(|limit| self.model_calls >= limit)
         {
             self.end(Outcome::Budget, out);
             return;

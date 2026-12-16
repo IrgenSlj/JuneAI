@@ -39,6 +39,10 @@
 {"outcome":{"type":"open","why":{"call_id":"weather","step":"weather","type":"failed"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"type":"empty_prompt"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"outcome":{"type":"budget"},"type":"run"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"limit":"turns","type":"budget"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"limit":"tokens","type":"budget"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"limit":"money","type":"budget"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"type":"unmetered"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"type":"aborted"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"type":"interrupted"}},"type":"end","v":1}
 {"approval":{"call_id":"c4","proposal":"preview-7","revision":12,"target":"sheet:Studio A"},"type":"parked","v":1}

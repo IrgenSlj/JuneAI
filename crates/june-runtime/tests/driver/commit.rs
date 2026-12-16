@@ -101,16 +101,7 @@ fn a_failed_first_commit_makes_no_model_call() {
 
 #[test]
 fn a_failed_commit_of_a_model_tool_call_runs_nothing() {
-    let search = Script {
-        parts: vec![Part::ToolCall {
-            id: "c1".into(),
-            name: "notes.search".into(),
-            arguments: json!({}),
-            malformed: None,
-        }],
-        stop: StopReason::ToolUse,
-        ..Script::text("")
-    };
+    let search = search("c1");
     let dispatch = |group: &[Record]| {
         let dispatched = |r: &Record| matches!(r, Record::Run(Entry::Dispatched { .. }));
         group.iter().any(dispatched)
