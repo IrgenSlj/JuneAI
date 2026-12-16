@@ -84,7 +84,7 @@ touches a seam. Architecture terms are defined in
 | S3 | Forgetting | A deleted memory survives in an index or journal | Delete propagates to index and copies; eval that it is gone | planned |
 | S4 | Skill sources | A skill carries hostile instructions or code | Treat tool requests as scope requests, record a prompt ID, and pin the selected node revisions. Validate references and surface changes at local installation. | tool selection, prompt ID, closed manifest, library graph checks and node revisions tested; installation planned |
 | S5 | Self-edits | June rewrites her own skills, routines or principles badly | Suggestions go to the lab first; acceptance, versioned install and restore are explicit | planned |
-| S6 | MCP servers | A server's tools exfiltrate or mislead | Bind local names and reviewed effects to a configured server ID. Treat returns as external data and gate discovery and execution at the runtime. | message codec and scoped replay tested; the stdio transport offers a tool only while its listing matches the reviewed pin, and bounds pages, tools, reply bytes and time (tested, E4e); dispatch through the router planned |
+| S6 | MCP servers | A server's tools exfiltrate or mislead | Bind local names and reviewed effects to a configured server ID. Treat returns as external data and gate discovery and execution at the runtime. | message codec and scoped replay tested; the stdio transport offers a tool only while its listing matches the reviewed pin, and bounds pages, tools, reply bytes and time; granted tools go through the router's grant check and the journal, and replies reach the model marked as external data with their source (tested, E4e) |
 
 ### Proactivity and channels
 
@@ -242,3 +242,7 @@ expensive to retrofit.
   name and schema hash; a repeated cursor, too many pages or tools, a
   wrong id, an oversized reply, a timeout and a request for input each
   fail typed, and a broken exchange ends the child (S6, E3).
+- 2026-12-16: Pinned MCP tools are granted into the tool router: a revoked
+  grant or a failed dispatch append leaves the server with no call, and a
+  reply reaches the model marked as the server's external data, with the
+  server and remote tool in the result's details (S6).

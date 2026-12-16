@@ -1,10 +1,14 @@
 //! MCP over stdio against this test binary run as an agenda server. The
 //! server notes each start, with the names of its environment, and each
-//! request in a log the tests read.
+//! request in a log the tests read; it stops at a request once a `stop`
+//! file sits beside the log.
 
 #[macro_use]
+#[path = "../child/mod.rs"]
 mod child;
+#[path = "../common/mod.rs"]
 mod common;
+mod router;
 
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -16,6 +20,12 @@ use june_agent::ToolEffect;
 use june_harness::mcp::{CatalogTool, MAX_MESSAGE_BYTES, McpError};
 use june_runtime::env::Local;
 use june_runtime::mcp::{Config, Failure, Pin, Server, Withheld};
+use router::{
+    a_revoked_grant_is_refused_before_the_server_sees_the_call,
+    a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn,
+    an_offered_tool_answers_through_the_driver_as_external_data,
+    no_call_reaches_the_server_when_an_append_or_a_receipt_fails,
+};
 use serde_json::{Value, json};
 
 fn main() {
@@ -30,6 +40,10 @@ fn main() {
             a_request_for_input_or_bad_arguments_keeps_the_child,
             a_stopped_server_is_unreachable,
             only_allowed_variables_reach_the_child,
+            an_offered_tool_answers_through_the_driver_as_external_data,
+            a_revoked_grant_is_refused_before_the_server_sees_the_call,
+            a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn,
+            no_call_reaches_the_server_when_an_append_or_a_receipt_fails,
         ],
     );
 }
@@ -66,6 +80,9 @@ fn serve(mode: &str, rest: &[String]) {
         return;
     }
     for line in std::io::stdin().lock().lines() {
+        if log.with_file_name("stop").exists() {
+            return;
+        }
         let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
         let mut id = request["id"].as_u64().unwrap();
         let params = &request["params"];
