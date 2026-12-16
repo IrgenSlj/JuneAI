@@ -5,15 +5,17 @@ use std::collections::BTreeMap;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Outcome, Record, resume};
+use june_harness::task::{Approval, Open, Outcome, Record, resume};
 use june_llm::{Part, StopReason, Usage};
-use june_protocol::{Event, EventBody, Item, ItemKind, ItemStatus, ThreadId};
+use june_protocol::{Cue, Event, EventBody, Item, ItemKind, ItemStatus, ThreadId, WaitingOn};
 use june_runtime::Projection;
 use june_runtime::record::decode;
 use serde_json::json;
 
 const V1: &str = include_str!("../../../tests/fixtures/journal/v1.jsonl");
 const V1_EVENTS: &str = include_str!("../../../tests/fixtures/journal/v1.events.jsonl");
+/// The low half of a record's cue seq.
+const CUE: u64 = (1 << 31) - 1;
 
 fn project(records: &[Record]) -> Vec<Event> {
     let mut projection = Projection::new(ThreadId::from("t1"));
@@ -24,16 +26,35 @@ fn project(records: &[Record]) -> Vec<Event> {
     out
 }
 
-/// The items a client holds after applying `events` in order.
-fn apply<'a>(events: impl IntoIterator<Item = &'a Event>) -> BTreeMap<String, Item> {
-    let mut items = BTreeMap::new();
+/// What a client holds after applying events in order.
+#[derive(Debug, Default, PartialEq)]
+struct Client {
+    items: BTreeMap<String, Item>,
+    cue: Option<Cue>,
+}
+
+fn client<'a>(events: impl IntoIterator<Item = &'a Event>) -> Client {
+    let mut held = Client::default();
     for event in events {
-        let EventBody::Upsert { item } = &event.body else {
-            panic!("only upserts are committed");
-        };
-        items.insert(item.id.0.clone(), item.clone());
+        match &event.body {
+            EventBody::Upsert { item } => {
+                held.items.insert(item.id.0.clone(), item.clone());
+            }
+            EventBody::Append { item, text } => {
+                let item = held.items.get_mut(&item.0).expect("a held item");
+                let ItemKind::AssistantText { text: shown } = &mut item.kind else {
+                    panic!("text streams onto a reply");
+                };
+                shown.push_str(text);
+            }
+            EventBody::Remove { item } => {
+                held.items.remove(&item.0).expect("a held item");
+            }
+            EventBody::Cue { cue } => held.cue = Some(cue.clone()),
+            other => panic!("unexpected {other:?}"),
+        }
     }
-    items
+    held
 }
 
 fn started(request: &str) -> Record {
@@ -146,6 +167,7 @@ fn a_conversation_projects_to_the_items_a_client_shows() {
         .iter()
         .map(|event| match &event.body {
             EventBody::Upsert { item } => shown(item),
+            EventBody::Cue { cue } => format!("cue {cue:?}"),
             other => panic!("{other:?}"),
         })
         .collect();
@@ -153,21 +175,31 @@ fn a_conversation_projects_to_the_items_a_client_shows() {
         shown,
         [
             "1.0 turn 1 Done user What is on today?",
+            "cue Thinking",
             "2.0 turn 1 Done call events.0 calendar.list",
+            "cue Working { tools: 1 }",
             "3.0 turn 1 Done result events.0 2 events",
+            "cue Thinking",
             "5.0 turn 1 Done thinking Check the times.",
             "5.1 turn 1 Done reply Let me look.",
             "5.2 turn 1 Done call c1 agenda_list",
+            "cue Working { tools: 1 }",
             "7.0 turn 1 Done result c1 A review at ten, a call at four.",
+            "cue Thinking",
             "8.0 turn 1 Done user Only the morning.",
             "9.0 turn 1 Done reply A review at ten.",
+            "cue Idle",
             "12.0 turn 12 Done user And tomorrow?",
+            "cue Thinking",
             "13.0 turn 12 Done reply Nothing yet.",
         ],
         "the prompt June composed stays out"
     );
     let seqs: Vec<u64> = events.iter().map(|event| event.seq.0).collect();
-    assert_eq!(seqs[3..6], [5 << 32, 5 << 32 | 1, 5 << 32 | 2]);
+    assert_eq!(
+        seqs[6..10],
+        [5 << 32, 5 << 32 | 1, 5 << 32 | 2, 5 << 32 | CUE]
+    );
     assert!(seqs.windows(2).all(|pair| pair[0] < pair[1]), "seq rises");
 }
 
@@ -181,11 +213,84 @@ fn every_prefix_projects_to_a_prefix_and_resumes_after_its_last_seq() {
         let last = seen.last().map_or(0, |event| event.seq.0);
         let missed = whole.iter().filter(|event| event.seq.0 > last);
         assert_eq!(
-            apply(seen.iter().chain(missed)),
-            apply(&whole),
+            client(seen.iter().chain(missed)),
+            client(&whole),
             "cut at {cut}"
         );
     }
+}
+
+#[test]
+fn a_task_cues_what_it_is_doing_and_how_it_ended() {
+    let call = |id: &str| Part::ToolCall {
+        id: id.into(),
+        name: "notes_search".into(),
+        arguments: json!({}),
+        malformed: None,
+    };
+    let answer = |id: &str| {
+        Record::Run(Entry::Result {
+            call_id: id.into(),
+            name: "notes_search".into(),
+            result: result("1 note"),
+            reason: None,
+        })
+    };
+    let approval = Approval {
+        call_id: "c3".into(),
+        proposal: "p1".into(),
+        target: "week".into(),
+        revision: 4,
+    };
+    let records = [
+        started("Plan my week."),
+        reply(vec![call("c1"), call("c2")], StopReason::ToolUse),
+        Record::Run(Entry::Dispatched {
+            call_ids: vec!["c1".into(), "c2".into()],
+        }),
+        answer("c1"),
+        answer("c2"),
+        reply(
+            vec![Part::Text("Moved the review.".into())],
+            StopReason::Stop,
+        ),
+        Record::Run(Entry::End(RunOutcome::Answered)),
+        Record::Parked(approval),
+        Record::Decided { approved: false },
+        Record::End(Outcome::Open(Open::Declined)),
+        started("Again."),
+        Record::End(Outcome::Open(Open::Checks(vec![
+            "keeps-free-evenings".into(),
+        ]))),
+    ];
+    let cues: Vec<(u64, Cue)> = project(&records)
+        .into_iter()
+        .filter_map(|event| match event.body {
+            EventBody::Cue { cue } => Some((event.seq.0 >> 32, cue)),
+            _ => None,
+        })
+        .collect();
+    let error = Cue::Error {
+        code: "checks".into(),
+    };
+    let person = Cue::Waiting {
+        on: WaitingOn::Person,
+    };
+    assert_eq!(
+        cues,
+        [
+            (1, Cue::Thinking),
+            (2, Cue::Working { tools: 2 }),
+            (4, Cue::Working { tools: 1 }),
+            (5, Cue::Thinking),
+            (8, person),
+            (9, Cue::Thinking),
+            (10, Cue::Idle),
+            (11, Cue::Thinking),
+            (12, error),
+        ],
+        "a declined preview settles; failed checks leave an error"
+    );
 }
 
 #[test]
@@ -207,7 +312,7 @@ fn a_live_reply_sorts_between_records_and_leaves_only_what_commits() {
         projection.record(&request, &mut events);
         events.push(projection.live(1, "Noth".into()));
         events.push(projection.append(2, "ing".into()));
-        let live = &held(&events)["2.live"];
+        let live = &client(&events).items["2.live"];
         assert_eq!(live.status, ItemStatus::Streaming);
         assert_eq!(live.turn, Some(june_protocol::TurnId("1".into())));
         assert_eq!(
@@ -225,32 +330,8 @@ fn a_live_reply_sorts_between_records_and_leaves_only_what_commits() {
         projection.record(&next, &mut events);
         assert!(events.windows(2).all(|pair| pair[0].seq < pair[1].seq));
         let committed = project(&[request.clone(), next]);
-        assert_eq!(held(&events), apply(&committed));
+        assert_eq!(client(&events), client(&committed));
     }
-}
-
-/// The items a client holds after applying `events`, live ones included.
-fn held(events: &[Event]) -> BTreeMap<String, Item> {
-    let mut items: BTreeMap<String, Item> = BTreeMap::new();
-    for event in events {
-        match &event.body {
-            EventBody::Upsert { item } => {
-                items.insert(item.id.0.clone(), item.clone());
-            }
-            EventBody::Append { item, text } => {
-                let held = items.get_mut(&item.0).expect("a held item");
-                let ItemKind::AssistantText { text: shown } = &mut held.kind else {
-                    panic!("text streams onto a reply");
-                };
-                shown.push_str(text);
-            }
-            EventBody::Remove { item } => {
-                items.remove(&item.0).expect("a held item");
-            }
-            other => panic!("unexpected {other:?}"),
-        }
-    }
-    items
 }
 
 #[test]
@@ -259,14 +340,19 @@ fn a_journal_cut_during_a_call_shows_it_interrupted() {
     for (cut, call) in [(2, "events.0"), (6, "c1")] {
         let mut journal = records[..cut].to_vec();
         journal.extend(resume(&journal));
-        let items = apply(&project(&journal));
-        let result = items
+        let held = client(&project(&journal));
+        let result = held
+            .items
             .values()
             .find(
                 |item| matches!(&item.kind, ItemKind::ToolResult { call: id, .. } if id.0 == call),
             )
             .unwrap();
         assert_eq!(result.status, ItemStatus::Interrupted, "{call}");
+        let interrupted = Cue::Error {
+            code: "interrupted".into(),
+        };
+        assert_eq!(held.cue, Some(interrupted), "{call}");
     }
 }
 

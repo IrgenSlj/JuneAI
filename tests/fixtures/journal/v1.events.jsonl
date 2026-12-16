@@ -1,8 +1,12 @@
 {"seq":4294967296,"body":{"type":"upsert","item":{"id":"1.0","thread":"t1","turn":"1","status":"done","kind":{"type":"user_text","text":"What is on today?"}}}}
+{"seq":6442450943,"body":{"type":"cue","cue":{"type":"thinking"}}}
 {"seq":12884901888,"body":{"type":"upsert","item":{"id":"3.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"events.0","name":"calendar.list","arguments":{"from":"2026-12-15","to":"2026-12-16"}}}}}
 {"seq":12884901889,"body":{"type":"upsert","item":{"id":"3.1","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"events.1","name":"calendar.list","arguments":{"from":"2026-12-15","to":"2026-12-17"}}}}}
+{"seq":15032385535,"body":{"type":"cue","cue":{"type":"working","tools":2}}}
 {"seq":17179869184,"body":{"type":"upsert","item":{"id":"4.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_result","call":"events.0","text":"2 events","is_error":false,"details":{"card":"events"}}}}}
+{"seq":19327352831,"body":{"type":"cue","cue":{"type":"working","tools":1}}}
 {"seq":21474836480,"body":{"type":"upsert","item":{"id":"5.0","thread":"t1","turn":"2","status":"failed","kind":{"type":"tool_result","call":"events.1","text":"not run","is_error":true}}}}
+{"seq":23622320127,"body":{"type":"cue","cue":{"type":"thinking"}}}
 {"seq":25769803776,"body":{"type":"upsert","item":{"id":"6.0","thread":"t1","turn":"2","status":"failed","kind":{"type":"tool_result","call":"events.1","text":"not run","is_error":true}}}}
 {"seq":30064771072,"body":{"type":"upsert","item":{"id":"7.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"tool_result","call":"events.1","text":"not run","is_error":true}}}}
 {"seq":34359738368,"body":{"type":"upsert","item":{"id":"8.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"tool_result","call":"events.1","text":"not run","is_error":true}}}}
@@ -14,11 +18,30 @@
 {"seq":51539607555,"body":{"type":"upsert","item":{"id":"12.3","thread":"t1","turn":"2","status":"done","kind":{"type":"assistant_text","text":"Looking."}}}}
 {"seq":51539607556,"body":{"type":"upsert","item":{"id":"12.4","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"call_1","name":"notes.search","arguments":{"query":"week"}}}}}
 {"seq":51539607557,"body":{"type":"upsert","item":{"id":"12.5","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"call_2","name":"notes.search","arguments":{}}}}}
+{"seq":53687091199,"body":{"type":"cue","cue":{"type":"working","tools":2}}}
 {"seq":55834574848,"body":{"type":"upsert","item":{"id":"13.0","thread":"t1","turn":"2","status":"done","kind":{"type":"assistant_text","text":"Done."}}}}
 {"seq":60129542144,"body":{"type":"upsert","item":{"id":"14.0","thread":"t1","turn":"2","status":"done","kind":{"type":"assistant_text","text":"Done."}}}}
 {"seq":64424509440,"body":{"type":"upsert","item":{"id":"15.0","thread":"t1","turn":"2","status":"failed","kind":{"type":"assistant_text","text":"Done."}}}}
 {"seq":68719476736,"body":{"type":"upsert","item":{"id":"16.0","thread":"t1","turn":"2","status":"failed","kind":{"type":"assistant_text","text":"Done."}}}}
 {"seq":73014444032,"body":{"type":"upsert","item":{"id":"17.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"assistant_text","text":"Done."}}}}
 {"seq":81604378624,"body":{"type":"upsert","item":{"id":"19.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_result","call":"call_1","text":"3 notes","is_error":false}}}}
+{"seq":83751862271,"body":{"type":"cue","cue":{"type":"thinking"}}}
 {"seq":85899345920,"body":{"type":"upsert","item":{"id":"20.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"tool_result","call":"call_2","text":"aborted","is_error":true}}}}
 {"seq":94489280512,"body":{"type":"upsert","item":{"id":"22.0","thread":"t1","turn":"2","status":"done","kind":{"type":"notice","code":"summary","text":"searched notes: 3 found"}}}}
+{"seq":152471339007,"body":{"type":"cue","cue":{"type":"idle"}}}
+{"seq":161061273599,"body":{"type":"cue","cue":{"type":"error","code":"checks"}}}
+{"seq":165356240895,"body":{"type":"cue","cue":{"type":"error","code":"missing"}}}
+{"seq":169651208191,"body":{"type":"cue","cue":{"type":"error","code":"not_array"}}}
+{"seq":173946175487,"body":{"type":"cue","cue":{"type":"error","code":"invalid"}}}
+{"seq":178241142783,"body":{"type":"cue","cue":{"type":"error","code":"tool_failed"}}}
+{"seq":182536110079,"body":{"type":"cue","cue":{"type":"error","code":"empty_prompt"}}}
+{"seq":186831077375,"body":{"type":"cue","cue":{"type":"error","code":"budget"}}}
+{"seq":208305913855,"body":{"type":"cue","cue":{"type":"error","code":"unmetered"}}}
+{"seq":212600881151,"body":{"type":"cue","cue":{"type":"idle"}}}
+{"seq":216895848447,"body":{"type":"cue","cue":{"type":"error","code":"interrupted"}}}
+{"seq":221190815743,"body":{"type":"cue","cue":{"type":"waiting","on":"person"}}}
+{"seq":225485783039,"body":{"type":"cue","cue":{"type":"thinking"}}}
+{"seq":246960619519,"body":{"type":"cue","cue":{"type":"idle"}}}
+{"seq":251255586815,"body":{"type":"cue","cue":{"type":"error","code":"stale"}}}
+{"seq":255550554111,"body":{"type":"cue","cue":{"type":"error","code":"commit_refused"}}}
+{"seq":259845521407,"body":{"type":"cue","cue":{"type":"error","code":"awaiting"}}}

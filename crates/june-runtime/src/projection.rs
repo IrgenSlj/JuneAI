@@ -18,15 +18,25 @@
 //! the top bit of the low half set, and the last of them removes it just
 //! before record `n` is projected.
 //!
+//! A record that changes what the task is doing also gives a cue:
+//! thinking from the start and between tool batches, working while tools
+//! run, waiting on the person over a preview, then idle or an error code at
+//! the end. Its seq has the low half `2^31 - 1`, after any item the record
+//! may give and before the live reply that follows it.
+//!
 //! The person's message comes from the start record. The prompt June
 //! composes for a run from it and the task's inputs is left out.
 
-use june_agent::{Entry, Origin, Reason, ToolResult};
-use june_harness::task::Record;
+use june_agent::{Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
+use june_harness::task::{Open, Outcome, Record};
 use june_llm::{Part, StopReason};
 use june_protocol::{
-    CallId, Event, EventBody, Item, ItemId, ItemKind, ItemStatus, Seq, ThreadId, TurnId,
+    CallId, Cue, Event, EventBody, Item, ItemId, ItemKind, ItemStatus, Seq, ThreadId, TurnId,
+    WaitingOn,
 };
+
+/// The low half of a record's cue seq.
+const CUE: u64 = (1 << 31) - 1;
 
 /// The projection of one conversation's journal, record by record.
 pub struct Projection {
@@ -34,6 +44,10 @@ pub struct Projection {
     /// Records projected so far.
     records: u64,
     turn: Option<TurnId>,
+    /// The last cue given.
+    cue: Option<Cue>,
+    /// Tool calls sent and not yet answered.
+    running: usize,
 }
 
 impl Projection {
@@ -42,6 +56,8 @@ impl Projection {
             thread,
             records: 0,
             turn: None,
+            cue: None,
+            running: 0,
         }
     }
 
@@ -123,7 +139,85 @@ impl Projection {
                 body: EventBody::Upsert { item },
             });
         }
+        let changed = self.cue_after(record);
+        if let Some(cue) = changed.filter(|cue| self.cue.as_ref() != Some(cue)) {
+            self.cue = Some(cue.clone());
+            out.push(Event {
+                seq: Seq(n << 32 | CUE),
+                body: EventBody::Cue { cue },
+            });
+        }
     }
+
+    /// What the task is doing once `record` is committed, if the record
+    /// says.
+    fn cue_after(&mut self, record: &Record) -> Option<Cue> {
+        let working = |running: usize| Cue::Working {
+            tools: u16::try_from(running).unwrap_or(u16::MAX),
+        };
+        match record {
+            Record::Started { .. } => {
+                self.running = 0;
+                Some(Cue::Thinking)
+            }
+            Record::Dispatched { calls, .. } => {
+                self.running += calls.len();
+                Some(working(self.running))
+            }
+            Record::Run(Entry::Assistant { parts, .. }) => {
+                let calls = parts
+                    .iter()
+                    .filter(|part| matches!(part, Part::ToolCall { .. }));
+                self.running = calls.count();
+                (self.running > 0).then(|| working(self.running))
+            }
+            Record::Result { .. } | Record::Run(Entry::Result { .. }) => {
+                self.running = self.running.saturating_sub(1);
+                Some(match self.running {
+                    0 => Cue::Thinking,
+                    running => working(running),
+                })
+            }
+            Record::Parked(_) => Some(Cue::Waiting {
+                on: WaitingOn::Person,
+            }),
+            Record::Decided { .. } => Some(Cue::Thinking),
+            Record::End(outcome) => {
+                self.running = 0;
+                Some(ended(outcome))
+            }
+            _ => None,
+        }
+    }
+}
+
+/// The cue a task's outcome leaves. A task the person stopped or declined
+/// is settled; any other open end is an error with the reason's code.
+fn ended(outcome: &Outcome) -> Cue {
+    let open = match outcome {
+        Outcome::Complete | Outcome::Silent => return Cue::Idle,
+        Outcome::Open(open) => open,
+    };
+    let code = match open {
+        Open::Aborted | Open::Declined | Open::Run(RunOutcome::Aborted) => return Cue::Idle,
+        Open::Checks(_) => "checks",
+        Open::Missing { .. } => "missing",
+        Open::NotArray { .. } => "not_array",
+        Open::Invalid { .. } => "invalid",
+        Open::Failed { .. } => "tool_failed",
+        Open::EmptyPrompt => "empty_prompt",
+        Open::Run(RunOutcome::Answered | RunOutcome::Terminated) => "run_ended",
+        Open::Run(RunOutcome::Cut) => "cut",
+        Open::Run(RunOutcome::Refused) => "model_refused",
+        Open::Run(RunOutcome::Failed(_)) => "model_failed",
+        Open::Run(RunOutcome::Budget) | Open::Budget(_) => "budget",
+        Open::Unmetered => "unmetered",
+        Open::Run(RunOutcome::Interrupted) | Open::Interrupted => "interrupted",
+        Open::Awaiting(_) => "awaiting",
+        Open::Stale { .. } => "stale",
+        Open::Refused { .. } => "commit_refused",
+    };
+    Cue::Error { code: code.into() }
 }
 
 fn items(record: &Record) -> Vec<(ItemStatus, ItemKind)> {

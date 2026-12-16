@@ -155,9 +155,9 @@ async fn a_dropped_client_resumes_after_its_last_id_and_follows_the_journal() {
     disk.commit(&records[3..5]).unwrap();
     let last = seen[1].seq.0.to_string();
     let mut second = Stream::get(port, &route, Some(&last)).await;
-    seen.extend(second.take(2).await);
+    seen.extend(second.take(5).await);
     disk.commit(&records[5..]).unwrap();
-    seen.extend(second.take(1).await);
+    seen.extend(second.take(2).await);
     assert!(second.quiet().await, "each event once");
 
     let mut projection = Projection::new(ThreadId(id));
@@ -173,7 +173,10 @@ async fn a_stream_is_refused_without_the_token_host_or_a_valid_last_id() {
     let fixture = Fixture::new(false).await;
     let port = fixture.port();
     let (id, mut disk) = journal(&fixture).await;
-    disk.commit(&conversation()[..1]).unwrap();
+    let start = &conversation()[0];
+    disk.commit(std::slice::from_ref(start)).unwrap();
+    let mut shown = Vec::new();
+    Projection::new(ThreadId(id.clone())).record(start, &mut shown);
     let route = format!("/api/threads/{id}/events");
     let host = format!("127.0.0.1:{port}");
 
@@ -187,7 +190,8 @@ async fn a_stream_is_refused_without_the_token_host_or_a_valid_last_id() {
     let other = format_id(IdKind::Thread, 1_765_000_000_000, 43);
     let missing = format!("/api/threads/{other}/events");
     assert_eq!(Stream::get(port, &missing, None).await.status, 404);
-    let mut at_end = Stream::get(port, &route, Some(&(1u64 << 32).to_string())).await;
+    let end = shown.last().unwrap().seq.0.to_string();
+    let mut at_end = Stream::get(port, &route, Some(&end)).await;
     assert_eq!(at_end.status, 200);
     assert!(at_end.quiet().await, "nothing after the last id");
 }
