@@ -153,7 +153,8 @@ and the nine packages it pulled (96): random ids come from the crypto
 provider's system generator. An own SSE body and `join_all` replaced
 the direct futures-util use, which took slab (95). An own tokio-to-hyper
 I/O adapter replaced hyper-util, which took futures-util, tower-service
-and tracing with it (88). Own UTC formatting replaced `time` (83).
+and tracing with it (88). Own UTC formatting replaced `time` (83). The
+`june-screen` path crate (U0a) makes 84.
 
 The harness uses existing workspace paths for agent tool definitions,
 core prompt digests and LLM wire types. MCP parsing and script bytecode

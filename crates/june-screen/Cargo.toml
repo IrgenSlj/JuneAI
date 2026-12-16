@@ -1,0 +1,21 @@
+[package]
+name = "june-screen"
+version = "0.1.0"
+description = "The eye's model: controls, motion and states keyed by the loop's cues"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[package.metadata.agora]
+layer = 2
+
+[lints]
+workspace = true
+
+[lib]
+name = "june_screen"
+path = "src/lib.rs"
+
+[dependencies]
+june-protocol = { path = "../june-protocol" }
