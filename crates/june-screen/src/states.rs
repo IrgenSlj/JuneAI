@@ -1,156 +1,283 @@
 use june_protocol::{Cue, WaitingOn};
 
-/// The controls that fully describe the eye at rest. Gaze is in lamp
-/// units, `kelvin` is colour temperature, `churn_hz` is the speed of the
-/// inner swirl and `blink_every_s` is the mean time between blinks.
+/// The controls that fully describe the eye at rest, from the design
+/// file's `eye.states`. Gaze is a fraction of the glass radius, +y down;
+/// `close` shuts the blades (0 open, 1 shut); `core_size` is the light's
+/// share of the cell and `size` the eye's share of its placement box;
+/// `kelvin` is colour temperature; `churn_hz` is the speed of the inner
+/// swirl; `blink_every_s` is the mean time between blinks, 0 for never.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Controls {
     pub gaze: [f64; 2],
     pub aperture: f64,
+    pub close: f64,
     pub focus: f64,
     pub brightness: f64,
+    pub core_size: f64,
     pub size: f64,
     pub kelvin: f64,
     pub churn_hz: f64,
     pub corona: f64,
+    pub pulse_bpm: f64,
     pub pulse_depth: f64,
     pub tremor: f64,
     pub blink_every_s: f64,
+    pub placement: Placement,
 }
 
-/// What the eye shows. Each comes from a cue.
+/// Where the eye sits: its rail cell, a stage corner, or the stage's centre.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Placement {
+    Rail,
+    Corner,
+    Centre,
+}
+
+/// What the eye shows. Cues give the loop's states; listening while the
+/// person types, privacy and sleep are the desk's own.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
-    Resting,
+    Idle,
+    Listening,
     Thinking,
     Working,
-    Unsure,
+    Waiting,
+    Held,
+    Error,
+    Quiet,
     Confident,
-    NeedsYou,
-    QuietHours,
+    Privacy,
+    Sleep,
 }
 
 impl State {
+    /// Every state, in the design file's order.
+    pub const ALL: [State; 11] = [
+        State::Idle,
+        State::Listening,
+        State::Thinking,
+        State::Working,
+        State::Waiting,
+        State::Held,
+        State::Error,
+        State::Quiet,
+        State::Confident,
+        State::Privacy,
+        State::Sleep,
+    ];
+
     /// The control values this state settles to.
     pub const fn controls(self) -> Controls {
         match self {
-            State::Resting => Controls {
+            State::Idle => Controls {
                 gaze: [0.0, 0.0],
                 aperture: 0.35,
+                close: 0.0,
                 focus: 1.0,
                 brightness: 0.4,
-                size: 0.6,
+                core_size: 0.6,
+                size: 1.0,
                 kelvin: 2400.0,
                 churn_hz: 0.05,
                 corona: 0.1,
+                pulse_bpm: 66.0,
                 pulse_depth: 0.05,
                 tremor: 0.0,
                 blink_every_s: 9.0,
+                placement: Placement::Rail,
+            },
+            State::Listening => Controls {
+                gaze: [0.0, 0.28],
+                aperture: 0.52,
+                close: 0.0,
+                focus: 1.0,
+                brightness: 0.42,
+                core_size: 0.62,
+                size: 1.0,
+                kelvin: 4000.0,
+                churn_hz: 0.08,
+                corona: 0.14,
+                pulse_bpm: 66.0,
+                pulse_depth: 0.06,
+                tremor: 0.0,
+                blink_every_s: 6.0,
+                placement: Placement::Corner,
             },
             State::Thinking => Controls {
                 gaze: [-0.14, -0.06],
                 aperture: 0.45,
+                close: 0.0,
                 focus: 1.0,
                 brightness: 0.48,
-                size: 0.6,
+                core_size: 0.6,
+                size: 1.0,
                 kelvin: 2700.0,
                 churn_hz: 0.16,
                 corona: 0.14,
+                pulse_bpm: 66.0,
                 pulse_depth: 0.05,
                 tremor: 0.0,
                 blink_every_s: 7.0,
+                placement: Placement::Rail,
             },
             State::Working => Controls {
                 gaze: [0.0, 0.0],
                 aperture: 0.55,
+                close: 0.0,
                 focus: 1.0,
                 brightness: 0.7,
-                size: 0.62,
+                core_size: 0.62,
+                size: 1.0,
                 kelvin: 5000.0,
                 churn_hz: 0.25,
                 corona: 0.2,
+                pulse_bpm: 90.0,
                 pulse_depth: 0.04,
                 tremor: 0.0,
                 blink_every_s: 14.0,
+                placement: Placement::Rail,
             },
-            State::Unsure => Controls {
+            State::Waiting => Controls {
+                gaze: [0.34, 0.0],
+                aperture: 0.42,
+                close: 0.0,
+                focus: 1.0,
+                brightness: 0.55,
+                core_size: 0.6,
+                size: 1.0,
+                kelvin: 2300.0,
+                churn_hz: 0.05,
+                corona: 0.14,
+                pulse_bpm: 66.0,
+                pulse_depth: 0.0,
+                tremor: 0.0,
+                blink_every_s: 10.0,
+                placement: Placement::Rail,
+            },
+            State::Held => Controls {
                 gaze: [0.0, 0.0],
-                aperture: 0.24,
-                focus: 0.82,
+                aperture: 0.38,
+                close: 0.0,
+                focus: 1.0,
                 brightness: 0.45,
-                size: 0.58,
-                kelvin: 3000.0,
-                churn_hz: 0.1,
-                corona: 0.1,
-                pulse_depth: 0.05,
-                tremor: 0.15,
-                blink_every_s: 5.0,
+                core_size: 0.6,
+                size: 1.0,
+                kelvin: 2300.0,
+                churn_hz: 0.05,
+                corona: 0.12,
+                pulse_bpm: 66.0,
+                pulse_depth: 0.04,
+                tremor: 0.0,
+                blink_every_s: 9.0,
+                placement: Placement::Rail,
+            },
+            State::Error => Controls {
+                gaze: [0.42, 0.04],
+                aperture: 0.26,
+                close: 0.0,
+                focus: 0.85,
+                brightness: 0.36,
+                core_size: 0.56,
+                size: 1.0,
+                kelvin: 6500.0,
+                churn_hz: 0.04,
+                corona: 0.06,
+                pulse_bpm: 66.0,
+                pulse_depth: 0.0,
+                tremor: 0.08,
+                blink_every_s: 6.0,
+                placement: Placement::Rail,
+            },
+            State::Quiet => Controls {
+                gaze: [0.0, 0.0],
+                aperture: 0.3,
+                close: 0.75,
+                focus: 0.9,
+                brightness: 0.14,
+                core_size: 0.55,
+                size: 0.92,
+                kelvin: 1900.0,
+                churn_hz: 0.02,
+                corona: 0.05,
+                pulse_bpm: 66.0,
+                pulse_depth: 0.0,
+                tremor: 0.0,
+                blink_every_s: 30.0,
+                placement: Placement::Rail,
             },
             State::Confident => Controls {
                 gaze: [0.0, 0.0],
                 aperture: 0.8,
+                close: 0.0,
                 focus: 1.0,
                 brightness: 0.62,
-                size: 0.62,
+                core_size: 0.62,
+                size: 1.0,
                 kelvin: 3600.0,
                 churn_hz: 0.08,
                 corona: 0.3,
+                pulse_bpm: 66.0,
                 pulse_depth: 0.05,
                 tremor: 0.0,
                 blink_every_s: 12.0,
+                placement: Placement::Rail,
             },
-            State::NeedsYou => Controls {
-                gaze: [0.34, 0.0],
-                aperture: 0.42,
-                focus: 1.0,
-                brightness: 0.55,
-                size: 0.6,
-                kelvin: 2300.0,
-                churn_hz: 0.05,
-                corona: 0.14,
-                pulse_depth: 0.0,
-                tremor: 0.0,
-                blink_every_s: 10.0,
-            },
-            State::QuietHours => Controls {
+            State::Privacy => Controls {
                 gaze: [0.0, 0.0],
-                aperture: 0.1,
-                focus: 0.9,
-                brightness: 0.14,
-                size: 0.55,
-                kelvin: 1900.0,
-                churn_hz: 0.02,
+                aperture: 0.35,
+                close: 1.0,
+                focus: 1.0,
+                brightness: 0.4,
+                core_size: 0.6,
+                size: 1.0,
+                kelvin: 2400.0,
+                churn_hz: 0.03,
                 corona: 0.05,
+                pulse_bpm: 66.0,
                 pulse_depth: 0.0,
                 tremor: 0.0,
-                blink_every_s: 30.0,
+                blink_every_s: 0.0,
+                placement: Placement::Rail,
+            },
+            State::Sleep => Controls {
+                gaze: [0.0, 0.0],
+                aperture: 0.35,
+                close: 1.0,
+                focus: 1.0,
+                brightness: 0.0,
+                core_size: 0.6,
+                size: 1.0,
+                kelvin: 1900.0,
+                churn_hz: 0.0,
+                corona: 0.0,
+                pulse_bpm: 66.0,
+                pulse_depth: 0.0,
+                tremor: 0.0,
+                blink_every_s: 0.0,
+                placement: Placement::Centre,
             },
         }
     }
 }
 
-/// The state a cue puts the eye in. A person's turn or a held item calls for
-/// the person; a waiting model or tool shows as thinking or working.
+/// The state a cue puts the eye in. A model or tool wait shows as the work
+/// it waits on; a wait on time or on nothing known, or no held item, is idle.
 pub fn state_for(cue: &Cue) -> State {
     match cue {
-        Cue::Idle | Cue::Listening | Cue::Unknown => State::Resting,
+        Cue::Idle | Cue::Unknown => State::Idle,
+        Cue::Listening => State::Listening,
         Cue::Thinking => State::Thinking,
         Cue::Working { .. } => State::Working,
         Cue::Waiting { on } => match on {
-            WaitingOn::Person => State::NeedsYou,
+            WaitingOn::Person => State::Waiting,
             WaitingOn::Model => State::Thinking,
             WaitingOn::Tool => State::Working,
-            WaitingOn::Time | WaitingOn::Unknown => State::Resting,
+            WaitingOn::Time | WaitingOn::Unknown => State::Idle,
         },
-        Cue::Held { count } => {
-            if *count > 0 {
-                State::NeedsYou
-            } else {
-                State::Resting
-            }
-        }
-        Cue::Error { .. } => State::Unsure,
-        Cue::Quiet => State::QuietHours,
+        Cue::Held { count: 0 } => State::Idle,
+        Cue::Held { .. } => State::Held,
+        Cue::Error { .. } => State::Error,
+        Cue::Quiet => State::Quiet,
         Cue::Passed => State::Confident,
     }
 }

@@ -5,8 +5,6 @@ use std::f64::consts::PI;
 
 /// The most the pulse may change brightness, as a fraction. A flash rule.
 pub const MAX_PULSE_DEPTH: f64 = 0.08;
-/// Length of one pulse cycle in seconds (66 beats a minute).
-pub const PULSE_PERIOD: f64 = 0.909;
 /// The shortest time between two blink starts, in seconds.
 pub const MIN_BLINK_GAP: f64 = 1.2;
 /// How long the focus hunt lasts, in seconds.
@@ -45,6 +43,11 @@ impl Spring {
             target: value,
             omega: 5.834 / settle,
         }
+    }
+
+    /// Changes how long a step takes, keeping the value and its speed.
+    pub fn set_settle(&mut self, settle: f64) {
+        self.omega = 5.834 / settle;
     }
 
     /// Aims the spring at a new value, keeping its speed.
@@ -226,8 +229,11 @@ impl Rng {
 }
 
 /// Draws a time to the next blink: gamma with shape 4 and the given mean,
-/// never under [`MIN_BLINK_GAP`].
+/// never under [`MIN_BLINK_GAP`]. A mean of 0 never blinks.
 pub fn blink_interval(rng: &mut Rng, mean: f64) -> f64 {
+    if mean <= 0.0 {
+        return f64::INFINITY;
+    }
     let scale = mean / 4.0;
     let sum: f64 = (0..4).map(|_| rng.exponential(scale)).sum();
     sum.max(MIN_BLINK_GAP)
@@ -253,12 +259,21 @@ impl Blinker {
         }
     }
 
-    /// Changes the mean at once by scaling the wait still to come.
+    /// Changes the mean at once by scaling the wait still to come. A mean
+    /// of 0 stops blinks; leaving it, the next blink comes one mean later.
     pub fn set_mean(&mut self, mean: f64) {
-        if mean != self.mean {
-            self.interval = (self.interval * mean / self.mean).max(MIN_BLINK_GAP);
-            self.mean = mean;
+        if mean == self.mean {
+            return;
         }
+        self.interval = if mean <= 0.0 {
+            f64::INFINITY
+        } else if self.mean <= 0.0 {
+            self.elapsed = 0.0;
+            mean
+        } else {
+            (self.interval * mean / self.mean).max(MIN_BLINK_GAP)
+        };
+        self.mean = mean;
     }
 
     /// Moves on by `dt`. A blink that is due waits while `hunting`.

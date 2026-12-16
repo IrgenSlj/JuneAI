@@ -375,9 +375,11 @@ in a stage corner or the centre.
 | Layout proposals | Shown only after `june-screen`'s solver accepts them |
 | Notices | A line on the stage |
 
-Two eye states belong to the desk: privacy, when the person closes the
-eye, and sleep, when the machine sleeps. The eye never shows a state the
-loop is not in.
+Three eye inputs belong to the desk: typing shows listening, privacy is
+the person closing the eye, and sleep the machine sleeping; sleep wins
+over privacy, and privacy over typing. A confident moment they hide is
+lost, and a catch-up replay never shows one. The eye never shows a state
+the loop is not in.
 
 June arranges the screen. Rules in `june-screen` pick the rail's edge from
 the screen's shape and the content: the bottom by default; a side for tall

@@ -1,14 +1,20 @@
 use june_protocol::Cue;
 
-use crate::motion::{
-    Blinker, HUNT_SECONDS, PULSE_PERIOD, Rng, Servo, Spring, hunt_offset, pulse_factor,
-};
-use crate::states::{Controls, State, state_for};
+use crate::motion::{Blinker, HUNT_SECONDS, Rng, Servo, Spring, hunt_offset, pulse_factor};
+use crate::states::{Controls, Placement, State, state_for};
 
 const CONFIDENT_SECONDS: f64 = 0.9;
 const CHANGED_FRESH_SECONDS: f64 = 1.5;
 const TREMOR_GAIN: f64 = 0.02;
 const MIN_HUNT_FOCUS: f64 = 0.3;
+/// Each running tool past the first adds this much churn and brightness,
+/// up to four tools.
+const TOOL_CHURN_HZ: f64 = 0.04;
+const TOOL_BRIGHTNESS: f64 = 0.03;
+const MAX_TOOLS: u16 = 4;
+/// Settle times in seconds for the channels a transition may override.
+const CLOSE_SETTLE: f64 = 0.40;
+const BRIGHTNESS_SETTLE: f64 = 0.40;
 
 /// What the eye may look at, besides its state's own gaze. The first one
 /// that is set wins, in the order of the fields; `changed` counts only while
@@ -22,38 +28,60 @@ pub struct GazeTargets {
     pub changed: Option<([f64; 2], f64)>,
 }
 
+/// What the desk knows that the loop does not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Desk {
+    /// The person is typing to June.
+    Typing,
+    /// The person closed June's eye: she does not read the screen or listen.
+    Privacy,
+    /// The machine sleeps, or the person put June to sleep.
+    Sleep,
+}
+
 /// What a renderer draws for one tick. `blink` is the shutter factor already
-/// folded into `aperture`: 1 open, 0 shut. `churn_phase` is in turns, `[0, 1)`.
+/// folded into `aperture`: 1 open, 0 shut. The opening the blades leave is
+/// `aperture × (1 − close)`. `churn_phase` is in turns, `[0, 1)`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Frame {
     pub gaze: [f64; 2],
     pub aperture: f64,
+    pub close: f64,
     pub focus: f64,
     pub brightness: f64,
+    pub core_size: f64,
     pub size: f64,
     pub kelvin: f64,
     pub churn_hz: f64,
     pub corona: f64,
     pub churn_phase: f64,
     pub blink: f64,
+    pub placement: Placement,
 }
 
-/// The eye. Feed it cues and gaze targets, call [`Eye::tick`] with the time
-/// since the last tick, and draw the [`Frame`] it returns.
+/// The eye. Feed it cues, desk inputs and gaze targets, call [`Eye::tick`]
+/// with the time since the last tick, and draw the [`Frame`] it returns.
 #[derive(Clone, Debug)]
 pub struct Eye {
     rng: Rng,
     reduce_motion: bool,
     state: State,
     cue_state: State,
+    tools: u16,
+    typing: bool,
+    privacy: bool,
+    sleep: bool,
     confident_left: f64,
     aperture: Spring,
+    close: Spring,
     focus: Spring,
     brightness: Spring,
+    core_size: Spring,
     size: Spring,
     mired: Spring,
     churn: Spring,
     corona: Spring,
+    bpm: Spring,
     gaze: Servo,
     targets: GazeTargets,
     targets_age: f64,
@@ -68,26 +96,33 @@ pub struct Eye {
 }
 
 impl Eye {
-    /// An eye resting, with a seeded random source. With `reduce_motion` it
+    /// An idle eye, with a seeded random source. With `reduce_motion` it
     /// has no pulse and no tremor and its gaze cuts instead of moving.
     pub fn new(seed: u64, reduce_motion: bool) -> Eye {
         let mut rng = Rng::new(seed);
-        let c = State::Resting.controls();
+        let c = State::Idle.controls();
         let blinker = Blinker::new(&mut rng, c.blink_every_s);
         let tremor_freq = [draw_freq(&mut rng), draw_freq(&mut rng)];
         Eye {
             rng,
             reduce_motion,
-            state: State::Resting,
-            cue_state: State::Resting,
+            state: State::Idle,
+            cue_state: State::Idle,
+            tools: 0,
+            typing: false,
+            privacy: false,
+            sleep: false,
             confident_left: 0.0,
             aperture: Spring::new(c.aperture, 0.25),
+            close: Spring::new(c.close, CLOSE_SETTLE),
             focus: Spring::new(c.focus, 0.30),
-            brightness: Spring::new(c.brightness, 0.40),
-            size: Spring::new(c.size, 0.40),
+            brightness: Spring::new(c.brightness, BRIGHTNESS_SETTLE),
+            core_size: Spring::new(c.core_size, 0.40),
+            size: Spring::new(c.size, 0.45),
             mired: Spring::new(1e6 / c.kelvin, 0.80),
             churn: Spring::new(c.churn_hz, 0.40),
             corona: Spring::new(c.corona, 0.40),
+            bpm: Spring::new(c.pulse_bpm, 0.80),
             gaze: Servo::new(c.gaze),
             targets: GazeTargets::default(),
             targets_age: 0.0,
@@ -107,23 +142,42 @@ impl Eye {
         self.state
     }
 
-    /// Takes the loop's latest cue. Entering `Unsure` from another state
-    /// starts the focus hunt; `Passed` shows `Confident` for 0.9 s, then
-    /// the last cue's state.
+    /// Takes the loop's latest cue from a live stream. `Passed` shows
+    /// `Confident` for 0.9 s, ended early by a wait on the person or an
+    /// error; entering `Error` from another state starts the focus hunt.
     pub fn cue(&mut self, cue: &Cue) {
         if *cue == Cue::Passed {
             self.confident_left = CONFIDENT_SECONDS;
-            self.enter(State::Confident);
-            return;
+        } else {
+            self.cue_state = state_for(cue);
+            self.tools = match cue {
+                Cue::Working { tools } => *tools,
+                _ => 0,
+            };
+            if matches!(self.cue_state, State::Waiting | State::Error) {
+                self.confident_left = 0.0;
+            }
         }
-        let next = state_for(cue);
-        let unchanged = next == self.cue_state;
-        self.cue_state = next;
-        if self.confident_left > 0.0 && unchanged {
-            return;
+        self.show();
+    }
+
+    /// Takes a cue from a catch-up replay. A passed check is already past,
+    /// so it shows nothing.
+    pub fn replay(&mut self, cue: &Cue) {
+        if *cue != Cue::Passed {
+            self.cue(cue);
         }
-        self.confident_left = 0.0;
-        self.enter(next);
+    }
+
+    /// Sets one of the desk's own inputs. Sleep wins over privacy, privacy
+    /// over typing, and typing over confident and the loop's state.
+    pub fn desk(&mut self, input: Desk, on: bool) {
+        match input {
+            Desk::Typing => self.typing = on,
+            Desk::Privacy => self.privacy = on,
+            Desk::Sleep => self.sleep = on,
+        }
+        self.show();
     }
 
     /// Sets what the gaze may follow.
@@ -137,12 +191,15 @@ impl Eye {
     pub fn is_settled(&self) -> bool {
         [
             &self.aperture,
+            &self.close,
             &self.focus,
             &self.brightness,
+            &self.core_size,
             &self.size,
             &self.mired,
             &self.churn,
             &self.corona,
+            &self.bpm,
         ]
         .iter()
         .all(|s| s.is_settled())
@@ -157,18 +214,21 @@ impl Eye {
             self.confident_left -= dt;
             if self.confident_left <= 0.0 {
                 self.confident_left = 0.0;
-                self.enter(self.cue_state);
+                self.show();
             }
         }
         self.targets_age += dt;
         for s in [
             &mut self.aperture,
+            &mut self.close,
             &mut self.focus,
             &mut self.brightness,
+            &mut self.core_size,
             &mut self.size,
             &mut self.mired,
             &mut self.churn,
             &mut self.corona,
+            &mut self.bpm,
         ] {
             s.step(dt);
         }
@@ -187,28 +247,67 @@ impl Eye {
         self.frame()
     }
 
+    /// Enters the state the inputs call for now. A desk input hides a
+    /// confident moment, and a hidden moment is lost.
+    fn show(&mut self) {
+        if self.sleep || self.privacy || self.typing {
+            self.confident_left = 0.0;
+        }
+        let next = if self.sleep {
+            State::Sleep
+        } else if self.privacy {
+            State::Privacy
+        } else if self.typing {
+            State::Listening
+        } else if self.confident_left > 0.0 {
+            State::Confident
+        } else {
+            self.cue_state
+        };
+        self.enter(next);
+    }
+
     fn enter(&mut self, next: State) {
-        let hunt = next == State::Unsure && self.state != State::Unsure;
+        let prev = self.state;
+        let hunt = next == State::Error && prev != State::Error;
         self.state = next;
-        let c = next.controls();
+        let c = self.controls();
+        let (close, brightness) = settles(prev, next);
+        self.close.set_settle(close);
+        self.brightness.set_settle(brightness);
         self.aperture.set_target(c.aperture);
+        self.close.set_target(c.close);
         self.focus.set_target(c.focus);
         self.brightness.set_target(c.brightness);
+        self.core_size.set_target(c.core_size);
         self.size.set_target(c.size);
         self.mired.set_target(1e6 / c.kelvin);
         self.churn.set_target(c.churn_hz);
         self.corona.set_target(c.corona);
+        self.bpm.set_target(c.pulse_bpm);
         self.blinker.set_mean(c.blink_every_s);
         if hunt {
             self.hunt = Some(0.0);
         }
     }
 
+    /// The state's controls, with the extra churn and brightness of each
+    /// running tool past the first.
     fn controls(&self) -> Controls {
-        self.state.controls()
+        let mut c = self.state.controls();
+        if self.state == State::Working {
+            let extra = f64::from(self.tools.clamp(1, MAX_TOOLS) - 1);
+            c.churn_hz += TOOL_CHURN_HZ * extra;
+            c.brightness += TOOL_BRIGHTNESS * extra;
+        }
+        c
     }
 
+    /// A closed eye reads nothing, so it keeps its own gaze.
     fn gaze_target(&self) -> [f64; 2] {
+        if matches!(self.state, State::Privacy | State::Sleep) {
+            return self.controls().gaze;
+        }
         let t = &self.targets;
         if let Some(p) = t.pointer_on_lamp.or(t.text_field).or(t.held_item) {
             return p;
@@ -223,8 +322,9 @@ impl Eye {
 
     fn advance_pulse(&mut self, dt: f64) {
         self.cycle_t += dt;
-        while self.cycle_t >= PULSE_PERIOD {
-            self.cycle_t -= PULSE_PERIOD;
+        let period = 60.0 / self.bpm.value();
+        while self.cycle_t >= period {
+            self.cycle_t -= period;
             let c = self.controls();
             self.active_depth = c.pulse_depth;
             self.active_tremor = c.tremor;
@@ -254,15 +354,31 @@ impl Eye {
         Frame {
             gaze,
             aperture: self.aperture.value() * blink,
+            close: self.close.value(),
             focus,
             brightness,
+            core_size: self.core_size.value(),
             size: self.size.value(),
             kelvin: 1e6 / self.mired.value(),
             churn_hz: self.churn.value(),
             corona: self.corona.value(),
             churn_phase: self.churn_phase,
             blink,
+            placement: self.state.controls().placement,
         }
+    }
+}
+
+/// The settle times of close and brightness for a move from `prev` to
+/// `next`, from the design file's transition overrides. The state being
+/// entered decides before the one being left.
+fn settles(prev: State, next: State) -> (f64, f64) {
+    match (prev, next) {
+        (_, State::Privacy) => (0.25, BRIGHTNESS_SETTLE),
+        (_, State::Sleep) => (1.6, 1.6),
+        (_, State::Quiet) => (1.2, 1.2),
+        (State::Sleep, _) => (0.9, 0.9),
+        _ => (CLOSE_SETTLE, BRIGHTNESS_SETTLE),
     }
 }
 
