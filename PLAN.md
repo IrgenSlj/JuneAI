@@ -90,7 +90,7 @@ split one that keeps being re-read.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **M1** Local model choice | `/research` the smallest local model whose tool calling and skill loading come close enough to the frontier pattern to judge the harness, in 32 GB shared with parallel sessions; reuse labs 013 and 018. The harness's ceiling is judged on a frontier model through the API-key route. | A ranked short list with sizes and measured tool-call results on the brief and the chat node; the founder approves any pull. |
+| **M1** Local model choice | Measured on the installed models (2026-12-16) through the brief, the loop's live test, lab 018's tool probe at 10 tools and two `june chat` turns: qwen3:8b passes all four and stays the default (16 of 20 tool choices, its misses all a bare statement answered with no call); llama3.2:3b fails the brief and sends integers as strings; the gemma4 files on disk do not load; qwen3-coder:30b needs more memory than is free beside other sessions. Left: the same probes on the pulls the founder approves (question 5). The harness's ceiling is judged on a frontier model through the API-key route. | A ranked short list with sizes and measured tool-call results on the brief and the chat node; the founder approves any pull. |
 | **E3g** Erasure | Deleting a conversation crypto-shreds, then tombstones it (alignment L3, `research/harness-infra/q3-storage.md`): remove its salt, its journal and its thread Markdown, then append a tombstone receipt naming it. Check the `.june/` state for leftover text first. | The chain still verifies, v1 chains included; nothing of the conversation's text remains in the vault outside rebuildable state; its receipts can no longer be matched to the deleted bodies. |
 | **P1e** One turn path | Retire the legacy streamed turn (`send_turn` in `chat.rs`, the TypeScript-parity path) now that tasks write the readable record (P1d); move its tests to the task path. | The daemon has one model-turn path; every former turn test passes through tasks; `chat.rs` is under 400 lines. |
 
@@ -259,7 +259,9 @@ Windows locks are mandatory and stop readers too.
    linked Markdown nodes from core to task, model overlays, and tests that
    prune rules a newer model no longer needs. The format is answered
    (2026-12-14: `SKILL.md` plus `node.json`). Who writes library nodes?
-5. Mail: may a cloud model ever read mail? Model pulls wait for M1.
+5. Mail: may a cloud model ever read mail? Models: may June pull
+   qwen3.5 4B and 9B (about 11 GB together) to measure them against
+   qwen3:8b (M1)?
 6. The ideas of 2026-12-15 (lab 025): the UI items went to Claude Design
    round 3. Two need an answer first. A sentiment and room detector
    conflicts with the decision that health stays non-medical and with the
