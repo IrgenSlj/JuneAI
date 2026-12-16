@@ -259,18 +259,22 @@ Windows locks are mandatory and stop readers too.
    EU AI Act limits on emotion recognition. "Western behaviour borders" and
    "loyalty to the owner" need wording and an order against safety. The
    user's clock is engineering and joins E6.
-7. Round 5 (lab 029): paste the prompt into the "June desk, early
-   designs" design in Claude and bring back its folder. It asks for one
-   complete design file, which ends the missing round 3 file.
+7. Round 5 (lab 029) arrived in the "June desk, early designs" design on
+   2026-12-16, with a follow-up for the old colours and the rail. Bring
+   its `june-round5.zip` into `lab/030-design-round-5/` for review; its
+   own questions are at the end of its `CHANGES.md`. Two of its choices
+   need a word: at dawn and dusk the screensaver's sun is a dark iris with
+   a cream centre, since a glowing one fails 3:1 there, and the error
+   iris is darker on light grounds.
 
 Waiting on the founder, later:
 
 - The Anthropic key (`june key set anthropic`), which closes E1 with a
   real Anthropic turn.
 - The Telegram bot token from BotFather, needed at E5.
-- Round 3's design file (v3) and round 2's `bb_lut.bin` from the Claude
-  Design project, into `lab/`: round 4 lists only what changed, so U0
-  needs them to build from data.
+- Round 5's folder (question 7): its complete design file and
+  `bb_lut.bin` replace round 3's missing file, so U0d and U0e can build
+  from data.
 
 Brainstorms the founder will lead, later:
 
