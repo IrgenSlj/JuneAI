@@ -3,6 +3,7 @@
 //! pagination limits, egress, live grants and any follow-up interaction.
 
 use june_agent::{ToolDef, ToolEffect};
+use june_core::{canonical_json, sha256_hex};
 use june_llm::ToolSpec;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -189,6 +190,12 @@ impl Client<'_> {
 }
 
 impl CatalogTool {
+    /// What configuration pins for this tool's input schema: the SHA-256 of
+    /// its canonical JSON, so key order and spacing do not change it.
+    pub fn schema_hash(&self) -> String {
+        sha256_hex(&canonical_json(&self.input_schema))
+    }
+
     /// Only caller-reviewed aliases, descriptions and effect declarations are
     /// advertised. The host should pin the reviewed schema before binding.
     pub fn bind(
@@ -271,6 +278,19 @@ mod tests {
             )
             .unwrap();
         assert_eq!(page.next_cursor.as_deref(), Some("more"));
+        let reordered: CatalogTool = serde_json::from_str(
+            r#"{"name":"read","inputSchema":{"additionalProperties":false, "type":"object"}}"#,
+        )
+        .unwrap();
+        assert_eq!(page.tools[0].schema_hash(), reordered.schema_hash());
+        assert_ne!(
+            page.tools[0].schema_hash(),
+            CatalogTool {
+                input_schema: json!({"type":"object"}),
+                ..reordered
+            }
+            .schema_hash()
+        );
         let tool = page
             .tools
             .remove(0)

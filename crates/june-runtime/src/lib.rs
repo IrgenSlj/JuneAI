@@ -8,6 +8,7 @@ mod driver;
 pub mod env;
 mod gate;
 mod journal;
+pub mod mcp;
 pub mod record;
 pub mod script;
 mod tools;

@@ -21,9 +21,14 @@ path = "src/lib.rs"
 june-agent = { path = "../june-agent" }
 june-harness = { path = "../june-harness" }
 june-llm = { path = "../june-llm" }
+serde.workspace = true
 serde_json.workspace = true
 
-# A child process in its own tests, so libtest's output stays off its stdout.
+# Each is its own child process, so libtest's output stays off its stdout.
 [[test]]
 name = "env"
+harness = false
+
+[[test]]
+name = "mcp"
 harness = false

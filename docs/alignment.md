@@ -84,7 +84,7 @@ touches a seam. Architecture terms are defined in
 | S3 | Forgetting | A deleted memory survives in an index or journal | Delete propagates to index and copies; eval that it is gone | planned |
 | S4 | Skill sources | A skill carries hostile instructions or code | Treat tool requests as scope requests, record a prompt ID, and pin the selected node revisions. Validate references and surface changes at local installation. | tool selection, prompt ID, closed manifest, library graph checks and node revisions tested; installation planned |
 | S5 | Self-edits | June rewrites her own skills, routines or principles badly | Suggestions go to the lab first; acceptance, versioned install and restore are explicit | planned |
-| S6 | MCP servers | A server's tools exfiltrate or mislead | Bind local names and reviewed effects to a configured server ID. Treat returns as external data and gate discovery and execution at the runtime. | message codec and scoped replay tested; transport planned |
+| S6 | MCP servers | A server's tools exfiltrate or mislead | Bind local names and reviewed effects to a configured server ID. Treat returns as external data and gate discovery and execution at the runtime. | message codec and scoped replay tested; the stdio transport offers a tool only while its listing matches the reviewed pin, and bounds pages, tools, reply bytes and time (tested, E4e); dispatch through the router planned |
 
 ### Proactivity and channels
 
@@ -237,3 +237,8 @@ expensive to retrofit.
   shell and only the environment it is given, drops its stderr, bounds
   each line it sends back and times out a silent child; dropping the
   process kills it (E1, E3).
+- 2026-12-16: MCP over stdio: each child is listed before any call, and a
+  pinned tool is offered only while the listing matches its alias, remote
+  name and schema hash; a repeated cursor, too many pages or tools, a
+  wrong id, an oversized reply, a timeout and a request for input each
+  fail typed, and a broken exchange ends the child (S6, E3).
