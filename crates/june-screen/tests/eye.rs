@@ -27,7 +27,7 @@ fn cue_for(state: State) -> Cue {
             on: WaitingOn::Person,
         },
         State::QuietHours => Cue::Quiet,
-        State::Confident => unreachable!("never a cue"),
+        State::Confident => Cue::Passed,
     }
 }
 
@@ -315,6 +315,7 @@ fn every_cue_maps_as_tabled() {
         (Cue::Held { count: 0 }, State::Resting),
         (Cue::Error { code: "x".into() }, State::Unsure),
         (Cue::Quiet, State::QuietHours),
+        (Cue::Passed, State::Confident),
     ];
     for (cue, want) in table {
         assert_eq!(state_for(&cue), want, "{cue:?}");
@@ -325,10 +326,10 @@ fn every_cue_maps_as_tabled() {
 }
 
 #[test]
-fn check_passed_shows_confident_then_the_last_cues_state() {
+fn a_passed_check_shows_confident_then_the_last_cues_state() {
     let mut eye = Eye::new(1, false);
     eye.cue(&Cue::Thinking);
-    eye.check_passed();
+    eye.cue(&Cue::Passed);
     assert_eq!(eye.state(), State::Confident);
     run(&mut eye, 0.85, MS);
     assert_eq!(eye.state(), State::Confident);

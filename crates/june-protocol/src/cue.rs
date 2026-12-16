@@ -22,6 +22,9 @@ pub enum Cue {
     },
     /// Quiet hours or a focus mode: nothing interrupts.
     Quiet,
+    /// A check the task ran has passed: a moment, not a state. The state
+    /// stays the cue before it until the next cue.
+    Passed,
     #[serde(other)]
     Unknown,
 }

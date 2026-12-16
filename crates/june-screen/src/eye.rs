@@ -108,8 +108,14 @@ impl Eye {
     }
 
     /// Takes the loop's latest cue. Entering `Unsure` from another state
-    /// starts the focus hunt.
+    /// starts the focus hunt; `Passed` shows `Confident` for 0.9 s, then
+    /// the last cue's state.
     pub fn cue(&mut self, cue: &Cue) {
+        if *cue == Cue::Passed {
+            self.confident_left = CONFIDENT_SECONDS;
+            self.enter(State::Confident);
+            return;
+        }
         let next = state_for(cue);
         let unchanged = next == self.cue_state;
         self.cue_state = next;
@@ -118,12 +124,6 @@ impl Eye {
         }
         self.confident_left = 0.0;
         self.enter(next);
-    }
-
-    /// Shows `Confident` for 0.9 s, then returns to the last cue's state.
-    pub fn check_passed(&mut self) {
-        self.confident_left = CONFIDENT_SECONDS;
-        self.enter(State::Confident);
     }
 
     /// Sets what the gaze may follow.

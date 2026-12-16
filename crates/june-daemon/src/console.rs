@@ -366,6 +366,9 @@ impl View {
     }
 
     fn cue(&mut self, cue: &Cue, out: &mut impl Write) -> io::Result<bool> {
+        if *cue == Cue::Passed {
+            return Ok(false);
+        }
         let note = match cue {
             Cue::Idle if self.stopped => Some("stopped".to_owned()),
             Cue::Idle => None,
@@ -383,7 +386,7 @@ impl View {
                 .to_owned(),
             ),
             Cue::Held { count } => Some(format!("{count} held for you")),
-            Cue::Listening | Cue::Quiet | Cue::Unknown => None,
+            Cue::Listening | Cue::Quiet | Cue::Passed | Cue::Unknown => None,
         };
         let ended = matches!(cue, Cue::Idle | Cue::Error { .. });
         match note {

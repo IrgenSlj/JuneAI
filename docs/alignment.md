@@ -260,3 +260,6 @@ expensive to retrofit.
 - 2026-12-16: O1 decided. An approved procedure runs unattended up to the
   outbox; what it would send, post, pay or delete waits there for the
   person (founder).
+- 2026-12-16: E3h shows a passing check to the person as a `passed` cue,
+  so the eye looks confident only after a check the task ran (M2); a
+  failed check still ends in the `checks` error.

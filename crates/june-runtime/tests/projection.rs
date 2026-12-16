@@ -259,6 +259,14 @@ fn a_task_cues_what_it_is_doing_and_how_it_ended() {
         Record::Decided { approved: false },
         Record::End(Outcome::Open(Open::Declined)),
         started("Again."),
+        Record::Checked {
+            check: "cites-results".into(),
+            passed: true,
+        },
+        Record::Checked {
+            check: "keeps-free-evenings".into(),
+            passed: false,
+        },
         Record::End(Outcome::Open(Open::Checks(vec![
             "keeps-free-evenings".into(),
         ]))),
@@ -287,9 +295,10 @@ fn a_task_cues_what_it_is_doing_and_how_it_ended() {
             (9, Cue::Thinking),
             (10, Cue::Idle),
             (11, Cue::Thinking),
-            (12, error),
+            (12, Cue::Passed),
+            (14, error),
         ],
-        "a declined preview settles; failed checks leave an error"
+        "a declined preview settles; a passing check is a moment and failed checks leave an error"
     );
 }
 

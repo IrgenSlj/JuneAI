@@ -182,6 +182,7 @@ impl Projection {
                 on: WaitingOn::Person,
             }),
             Record::Decided { .. } => Some(Cue::Thinking),
+            Record::Checked { passed: true, .. } => Some(Cue::Passed),
             Record::End(outcome) => {
                 self.running = 0;
                 Some(ended(outcome))

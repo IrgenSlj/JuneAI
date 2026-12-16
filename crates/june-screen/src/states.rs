@@ -18,7 +18,7 @@ pub struct Controls {
     pub blink_every_s: f64,
 }
 
-/// What the eye shows. Every state except `Confident` comes from a cue.
+/// What the eye shows. Each comes from a cue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Resting,
@@ -151,5 +151,6 @@ pub fn state_for(cue: &Cue) -> State {
         }
         Cue::Error { .. } => State::Unsure,
         Cue::Quiet => State::QuietHours,
+        Cue::Passed => State::Confident,
     }
 }

@@ -28,6 +28,7 @@
 {"seq":83751862271,"body":{"type":"cue","cue":{"type":"thinking"}}}
 {"seq":85899345920,"body":{"type":"upsert","item":{"id":"20.0","thread":"t1","turn":"2","status":"interrupted","kind":{"type":"tool_result","call":"call_2","text":"aborted","is_error":true}}}}
 {"seq":94489280512,"body":{"type":"upsert","item":{"id":"22.0","thread":"t1","turn":"2","status":"done","kind":{"type":"notice","code":"summary","text":"searched notes: 3 found"}}}}
+{"seq":143881404415,"body":{"type":"cue","cue":{"type":"passed"}}}
 {"seq":152471339007,"body":{"type":"cue","cue":{"type":"idle"}}}
 {"seq":161061273599,"body":{"type":"cue","cue":{"type":"error","code":"checks"}}}
 {"seq":165356240895,"body":{"type":"cue","cue":{"type":"error","code":"missing"}}}
