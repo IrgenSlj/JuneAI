@@ -27,7 +27,7 @@ touches a seam. Architecture terms are defined in
 | K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat and for task model requests at the driver gate (tested); the daemon owner's gate is the vault's receipt log, and each task request's `send` receipt hashes its exact body (tested); discovery and readiness migration planned |
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
-| K5 | Local server | Another site or process drives the daemon | Loopback only, per-launch token, Host and Origin checks, CSP | active |
+| K5 | Local server | Another site or process drives the daemon | Loopback only, per-launch token, Host and Origin checks, CSP | active; a conversation's event stream is refused without the token or with a foreign Host (tested) |
 | K6 | Secrets port | Keys leak into prompts, logs, receipts or process arguments | Keychain only; entered on hidden stdin, never as an argument or from the environment; a key goes only to its route's host; redaction test over vault, config and receipts; scrubbed child environment (E3) | active (provider keys) |
 | K7 | Remote transport | A key or prompt goes out in clear, to the wrong host, or twice | A key goes only over HTTPS with webpki roots; no URL carries userinfo; no redirects; no automatic retries, so each send has one receipt; connect, idle and listing timeouts (tested, including stalled bodies and a redirect) | active |
 
@@ -246,3 +246,5 @@ expensive to retrofit.
   grant or a failed dispatch append leaves the server with no call, and a
   reply reaches the model marked as the server's external data, with the
   server and remote tool in the result's details (S6).
+- 2026-12-16: A conversation's events stream over SSE behind the per-launch
+  token and Host check; a wrong token or Host gets no event (K5).

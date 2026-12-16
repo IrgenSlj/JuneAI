@@ -62,7 +62,7 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
-| `june-daemon` | Exists: server, vault, receipts, chat; becomes the composition root |
+| `june-daemon` | Exists: server, vault, receipts, chat, and a conversation's events over SSE; becomes the composition root |
 | `june-desk` | Created in U0: the native desk, a protocol client |
 
 ## Model layer (`june-llm`)
@@ -336,7 +336,8 @@ fork, compact, configure); events stream over SSE as upserts by item id
 with extensible enums. Each committed event's seq and item id are anchored
 to the journal record that made it, so `Last-Event-ID` resumes after a
 drop with only what was missed, and new projection rules move no id a
-client holds. The desk uses loopback HTTP with
+client holds. The daemon serves them at `GET /api/threads/{id}/events`,
+following the journal file as tasks commit. The desk uses loopback HTTP with
 the existing per-launch token and Host check; the CLI and headless hosts use
 the same JSON-RPC over stdio. Print and JSON modes on the CLI. An ACP
 adapter only if an editor client appears.

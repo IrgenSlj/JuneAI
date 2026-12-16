@@ -7,7 +7,7 @@ use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use http::{HeaderValue, Method, Request, StatusCode};
+use http::{HeaderMap, Method, Request, StatusCode};
 use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
@@ -22,7 +22,7 @@ use crate::net::{HttpClient, Io};
 use crate::providers::Preset;
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
-use crate::{chat::Chat, config, paths, receipts, static_files, vault, web};
+use crate::{chat::Chat, config, events, owner, paths, receipts, static_files, vault, web};
 
 pub struct ServerOptions {
     pub token: String,
@@ -154,21 +154,17 @@ impl App {
         let method = request.method().clone();
         let raw_path = request.uri().path().to_string();
         let query = request.uri().query().map(str::to_owned);
-        let host = request
-            .headers()
-            .get(http::header::HOST)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or("")
-            .to_owned();
-        let token = request.headers().get("x-june-token").cloned();
-        let (_, body) = request.into_parts();
+        let (parts, body) = request.into_parts();
         let log = if self.log_requests {
             Some((method.clone(), raw_path.clone()))
         } else {
             None
         };
 
-        let response = match self.route(method, raw_path, query, host, token, body).await {
+        let response = match self
+            .route(method, raw_path, query, &parts.headers, body)
+            .await
+        {
             Ok(response) => response,
             Err(error) => {
                 if error.status.is_server_error() {
@@ -193,16 +189,19 @@ impl App {
         method: Method,
         raw_path: String,
         query: Option<String>,
-        host: String,
-        token: Option<HeaderValue>,
+        headers: &HeaderMap,
         body: Incoming,
     ) -> Result<web::Resp, web::HttpError> {
-        if !self.allowed_hosts.contains(&host) {
+        let host = headers
+            .get(http::header::HOST)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or("");
+        if !self.allowed_hosts.contains(host) {
             return Err(web::HttpError::new(403, "unexpected Host header"));
         }
         if raw_path == "/api" || raw_path.starts_with("/api/") {
             return self
-                .handle_api(&method, &raw_path, query.as_deref(), token.as_ref(), body)
+                .handle_api(&method, &raw_path, query.as_deref(), headers, body)
                 .await;
         }
         let is_get = method.as_str() == "GET";
@@ -224,9 +223,10 @@ impl App {
         method: &Method,
         path: &str,
         query: Option<&str>,
-        token: Option<&HeaderValue>,
+        headers: &HeaderMap,
         body: Incoming,
     ) -> Result<web::Resp, web::HttpError> {
+        let token = headers.get("x-june-token");
         if method.as_str() == "GET" && path == "/api/health" {
             return Ok(web::json_response(
                 StatusCode::OK,
@@ -303,7 +303,7 @@ impl App {
             return self.provider_route(method, rest).await;
         }
         if let Some(rest) = path.strip_prefix("/api/threads/") {
-            return self.thread_route(method, rest, body).await;
+            return self.thread_route(method, rest, headers, body).await;
         }
         Err(web::HttpError::new(404, "not found"))
     }
@@ -402,6 +402,7 @@ impl App {
         &self,
         method: &Method,
         rest: &str,
+        headers: &HeaderMap,
         body: Incoming,
     ) -> Result<web::Resp, web::HttpError> {
         let parts: Vec<String> = rest.split('/').map(decode_segment).collect();
@@ -422,6 +423,16 @@ impl App {
         }
         if parts.len() == 2 {
             let action = parts[1].as_str();
+            if method.as_str() == "GET" && action == "events" {
+                let root = self
+                    .vault
+                    .get()
+                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let path = owner::journal_path(&root, id);
+                let last = headers.get("last-event-id");
+                let events = events::stream(path, id, last).await?;
+                return Ok(web::sse_response(events));
+            }
             if method.as_str() == "POST" && action == "turns" {
                 let request = web::read_json(body, web::MAX_BODY).await?;
                 let stream = self.chat.clone().send_turn(id.clone(), &request).await?;

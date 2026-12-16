@@ -14,7 +14,7 @@ pub mod record;
 pub mod script;
 mod tools;
 
-pub use disk::{Disk, Opened};
+pub use disk::{Disk, Follow, Opened};
 pub use driver::{Command, Driver, Error};
 pub use gate::{Gate, Receipts};
 pub use journal::{Fault, Journal, Memory};

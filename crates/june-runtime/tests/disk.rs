@@ -1,5 +1,5 @@
 //! The journal file: groups read back after reopening, a torn tail is cut,
-//! damage fails closed, and one writer holds the file.
+//! damage fails closed, one writer holds the file, and a reader follows it.
 
 mod common;
 
@@ -10,7 +10,7 @@ use common::TempDir;
 use june_agent::{Entry, Origin};
 use june_harness::task::Record;
 use june_runtime::record::encode;
-use june_runtime::{Disk, Journal, Opened};
+use june_runtime::{Disk, Follow, Journal, Opened};
 
 fn group(n: usize) -> Vec<Record> {
     vec![
@@ -141,4 +141,33 @@ fn a_second_writer_is_refused_until_the_first_closes() {
     assert_eq!(held(&path), Some(ErrorKind::WouldBlock));
     drop(opened);
     assert!(open(&path).records.is_empty());
+}
+
+#[test]
+fn a_reader_follows_whole_lines_while_the_writer_holds_the_file() {
+    let dir = TempDir::new();
+    let path = dir.join("task.jsonl");
+    let mut disk = Disk::create(&path).unwrap();
+    let mut follow = Follow::open(&path).unwrap();
+    assert!(follow.read().unwrap().is_empty());
+    disk.commit(&group(1)).unwrap();
+    assert_eq!(follow.read().unwrap(), group(1));
+    assert!(follow.read().unwrap().is_empty(), "each line once");
+
+    let torn = bytes(&group(2));
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    std::io::Write::write_all(&mut file, &torn[..torn.len() / 3]).unwrap();
+    assert!(
+        follow.read().unwrap().is_empty(),
+        "a line still being written"
+    );
+
+    drop(disk);
+    let Opened { mut disk, .. } = open(&path);
+    disk.commit(&group(3)).unwrap();
+    assert_eq!(
+        follow.read().unwrap(),
+        group(3),
+        "the cut bytes never appear"
+    );
 }

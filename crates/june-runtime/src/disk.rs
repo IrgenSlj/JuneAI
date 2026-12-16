@@ -59,23 +59,8 @@ impl Disk {
         lock(&file)?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
-        let kept = bytes
-            .iter()
-            .rposition(|byte| *byte == b'\n')
-            .map_or(0, |index| index + 1);
-        let records = bytes[..kept]
-            .split_inclusive(|byte| *byte == b'\n')
-            .enumerate()
-            .map(|(index, line)| {
-                record::decode(&line[..line.len() - 1]).map_err(|error| {
-                    let line = index + 1;
-                    io::Error::new(
-                        io::ErrorKind::InvalidData,
-                        format!("journal line {line}: {error}"),
-                    )
-                })
-            })
-            .collect::<io::Result<Vec<_>>>()?;
+        let kept = complete(&bytes);
+        let records = decode_lines(&bytes[..kept], 0)?;
         let dropped = (bytes.len() - kept) as u64;
         if dropped > 0 {
             file.set_len(kept as u64)?;
@@ -95,6 +80,68 @@ impl Disk {
             buffer: Vec::new(),
         }
     }
+}
+
+/// Reads a journal that a writer may be appending to. It takes no lock and
+/// never writes. Each read returns the records whose lines have ended since
+/// the last; a line still being written waits for a later read.
+pub struct Follow {
+    file: File,
+    /// Where the first line not yet returned starts.
+    offset: u64,
+    /// Lines returned so far.
+    lines: usize,
+    buffer: Vec<u8>,
+}
+
+impl Follow {
+    pub fn open(path: &Path) -> io::Result<Self> {
+        Ok(Self {
+            file: File::open(path)?,
+            offset: 0,
+            lines: 0,
+            buffer: Vec::new(),
+        })
+    }
+
+    /// The records whose lines ended since the last read. Bytes after the
+    /// last newline are read again next time, so a torn tail that a
+    /// writer's open cuts and writes over is never returned.
+    pub fn read(&mut self) -> io::Result<Vec<Record>> {
+        self.file.seek(SeekFrom::Start(self.offset))?;
+        self.buffer.clear();
+        self.file.read_to_end(&mut self.buffer)?;
+        let kept = complete(&self.buffer);
+        let records = decode_lines(&self.buffer[..kept], self.lines)?;
+        self.offset += kept as u64;
+        self.lines += records.len();
+        Ok(records)
+    }
+}
+
+/// The length of `bytes` up to and including its last newline.
+fn complete(bytes: &[u8]) -> usize {
+    bytes
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |index| index + 1)
+}
+
+/// Decodes whole lines; `before` lines precede them in the file.
+fn decode_lines(bytes: &[u8], before: usize) -> io::Result<Vec<Record>> {
+    bytes
+        .split_inclusive(|byte| *byte == b'\n')
+        .enumerate()
+        .map(|(index, line)| {
+            record::decode(&line[..line.len() - 1]).map_err(|error| {
+                let line = before + index + 1;
+                io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("journal line {line}: {error}"),
+                )
+            })
+        })
+        .collect()
 }
 
 impl Journal for Disk {

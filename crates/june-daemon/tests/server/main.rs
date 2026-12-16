@@ -4,6 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+mod events;
+
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::MemorySecrets;
 use june_daemon::{RunningServer, ServerOptions, start};
@@ -998,7 +1000,7 @@ async fn user_turn_write_failure_makes_zero_provider_calls() {
     provider.abort();
 }
 
-const TURN_VECTOR: &str = include_str!("../../../tests/fixtures/turn-lifecycle.json");
+const TURN_VECTOR: &str = include_str!("../../../../tests/fixtures/turn-lifecycle.json");
 
 fn strings(value: &Value, key: &str) -> Vec<String> {
     value[key]
@@ -1187,7 +1189,7 @@ async fn threads_list_and_detail_match_the_reference() {
     std::fs::create_dir_all(&threads).unwrap();
     std::fs::write(
         threads.join("thread-5t1wb.md"),
-        include_str!("../../../tests/fixtures/legacy-thread.md"),
+        include_str!("../../../../tests/fixtures/legacy-thread.md"),
     )
     .unwrap();
 

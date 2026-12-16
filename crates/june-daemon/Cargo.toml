@@ -26,6 +26,7 @@ path = "src/main.rs"
 june-core = { path = "../june-core" }
 june-harness = { path = "../june-harness" }
 june-llm = { path = "../june-llm" }
+june-protocol = { path = "../june-protocol" }
 june-runtime = { path = "../june-runtime" }
 serde.workspace = true
 serde_json.workspace = true
