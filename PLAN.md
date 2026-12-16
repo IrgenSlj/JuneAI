@@ -116,7 +116,7 @@ for every seam it touches.
 | **E2** `june-agent` loop | E2a: entries; `Run::step` with the inputs and effects in [architecture](docs/architecture.md#the-loop-june-agent); call ids June owns; request building; resume; concurrency from declared effects; steering, follow-ups, abort and an optional turn limit; outcomes. E2b: argument validation with our JSON Schema subset. | Faux-provider runs: a call then an answer; read-only calls run together and results keep model order; a call with effects runs alone; a cut reply runs no tools; the turn limit ends `budget` with no extra call; steering lands after the batch; abort keeps results that report in the grace window. Property tests over random runs: every call has exactly one result, ids are unique, and every prefix of the entries resumes to a provider-valid transcript ending `interrupted`. A live multi-round run against qwen3 8B in Ollama. |
 | **E3** `june-runtime` | Landed: R0-R3 and E3a-E3f. Remaining: tombstones (E3g); journal text lives in deletable segments. | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4e landed. Remaining: the comparison below, run in `lab/` on the local model. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
-| **E6** Routines | Scheduler on a simulated clock (at, every, cron in the user's time zone, read from the system zone database by June's own TZif reader; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold. |
+| **E6** Routines | Scheduler on a simulated clock (at, every, cron in the user's time zone, read from the system zone database by June's own TZif reader; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. An approved procedure runs unattended up to the outbox. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold; an unattended run's send waits in the outbox. |
 | **E7** Sandbox v0 | Lab 010: VM, recording proxy, mail fake; the four first targets in [alignment.md](docs/alignment.md). | Each target has a run with counts in `lab/private/sandbox-runs/` and a register update. |
 
 After E7, the daily-life phase: day page, habits, food, calendar and health
@@ -127,7 +127,7 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 029). Frozen in round 4 and ready: the eleven states, controls and motion; the glint; the lens spring; the 2 s family cross-fade that waits 1.5 s after a key; tile glaze and grain; pane rules; the logo's motion. Slices: U0a and U0b landed, U0c is next, U0d to U0f wait on round 5. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
+| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 029). Frozen in round 4 and ready: the eleven states, controls and motion; the glint; the lens spring; the 2 s family cross-fade that waits 1.5 s after a key; tile glaze and grain; pane rules; the logo's motion. Slices: U0a and U0b landed, U0c is next, U0d to U0f wait on round 5. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo; the dependency cost is recorded in [rust.md](docs/rust.md). |
 | **U0d** Palette | Tokens from round 5's complete design file. Every colour pair a screen uses is listed with its role and checked: text 4.5:1, large text and graphics 3:1 (WCAG 2.x). Secondary ink is solved per tile, the largest mix up to 0.38 that keeps 4.5:1. Families by time of day with a pin. | The contrast test passes in every family, and fails on smoked amber with the fixed 0.38 mix (measured 3.8 to 4.3 in lab 028). |
 | **U0e** The eye in colour | Round 2's seven kelvin states become round 4's eleven, and kelvin becomes the iris's palette colours per state and family. Never white (OKLab chroma at least 0.05) and never red (hue at least 45 degrees) hold for the core and the glint; housing, blades and interior take their ground's colour and read by relief alone, so the iris keeps 3:1 against what it touches; the lens colour eases with U0b's spring per placement. The shader matches `reference/eye.c` within one 8-bit step, and the logo's sun is the same iris. | The colour rules and the iris's 3:1 hold for every state, family and lens as tests; the shader matches the reference renderer; every cue of a recorded stream maps as tabled. |
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
@@ -172,6 +172,10 @@ These hold in every slice and are tested where they live.
 - **Background work is allowed only by events and budgets.** The 2026-11
   rule "no background agents" is replaced by routines with pre-checks,
   budgets and quiet hours.
+- **Approved procedures run unattended up to the outbox** (founder,
+  2026-12-16). Once the person approves a procedure, June runs it alone;
+  whatever it would send, post, pay or delete outside June waits in the
+  outbox for the person.
 - **Full capability first, locks from evidence.** Every seam is in the
   [alignment register](docs/alignment.md); locks turn on after sandbox runs.
 - **General audience.** Students and young professionals building healthy
@@ -193,8 +197,11 @@ These hold in every slice and are tested where they live.
   takes the colour of its ground and keeps its texture, shadow and
   realism; housing, blades and rail take any palette colour. Only the
   iris carries colour and state. The old styles (plain, riso, dusk, tiles)
-  are out; the period screens, a few basic terminal displays and their
-  colours stay.
+  are out with their colours, and the palette starts fresh; the period
+  screens and a few basic terminal displays stay, in their own colours.
+- **June arranges the screen** (founder, 2026-12-16). June places the rail
+  on any edge to suit the screen and its content, and changes a layout
+  without asking, with a visible cue; one key or tap puts it back.
 - **An accessible palette.** Text keeps WCAG 2.x 4.5:1 against its surface,
   large text and graphics 3:1, in every family, checked by a test (U0d).
 - **HTTPS with rustls and ring** (2026-12-12).
@@ -238,23 +245,18 @@ own commit. Watch the CI run after every push before calling a slice done.
    five tasks you actually repeat in life and work, each with how often,
    which apps or data it touches, and what "done" means. Real data stays
    in `lab/private/`; tests use synthetic copies.
-4. Autonomy: once you approve a procedure, may June run it unattended up to
-   the outbox, with you approving only what leaves the Mac?
-5. Screen division: the rail along the bottom or a side, and does June
-   announce a new layout or just make it? Round 4 (lab 027) does not
-   answer either.
-6. Instruction graph (`research/harness-workshop/r3-instruction-graph.md`):
+4. Instruction graph (`research/harness-workshop/r3-instruction-graph.md`):
    linked Markdown nodes from core to task, model overlays, and tests that
    prune rules a newer model no longer needs. The format is answered
    (2026-12-14: `SKILL.md` plus `node.json`). Who writes library nodes?
-7. Mail: may a cloud model ever read mail? Model pulls wait for M1.
-8. The ideas of 2026-12-15 (lab 025): the UI items went to Claude Design
+5. Mail: may a cloud model ever read mail? Model pulls wait for M1.
+6. The ideas of 2026-12-15 (lab 025): the UI items went to Claude Design
    round 3. Two need an answer first. A sentiment and room detector
    conflicts with the decision that health stays non-medical and with the
    EU AI Act limits on emotion recognition. "Western behaviour borders" and
    "loyalty to the owner" need wording and an order against safety. The
    user's clock is engineering and joins E6.
-9. Round 5 (lab 029): paste the prompt into the "June desk, early
+7. Round 5 (lab 029): paste the prompt into the "June desk, early
    designs" design in Claude and bring back its folder. It asks for one
    complete design file, which ends the missing round 3 file.
 

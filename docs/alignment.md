@@ -56,7 +56,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Undo window; ask for new recipients; reply routing to the origin only | planned |
+| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Undo window; ask for new recipients; reply routing to the origin only; an unattended procedure's sends wait in the outbox for the person (founder, 2026-12-16) | planned |
 | O2 | Spending | Money or paid calls spent without consent | Budgets per day, routine and task; the amount always named; ask above a threshold; ledger shown live | planned |
 | O3 | Deleting | Data lost outside June | Undo window; soft delete where the service allows | planned |
 | O4 | Speaking for the user | A third party believes they talk to the user | June signs as June on behalf of the user at first contact, with AI-origin metadata, unless the user drafts and sends (AI Act Art. 50, lab 012) | planned |
@@ -257,3 +257,6 @@ expensive to retrofit.
   HMAC-SHA-256 under a per-conversation salt kept outside the log; with the
   salt deleted the chain still verifies and the body no longer matches.
   Lines written before keep their unsalted hash.
+- 2026-12-16: O1 decided. An approved procedure runs unattended up to the
+  outbox; what it would send, post, pay or delete waits there for the
+  person (founder).
