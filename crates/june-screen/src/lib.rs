@@ -9,16 +9,21 @@
 //! OKLab maths, the contrast check and the spring the lens colour eases
 //! with; [`palette`] holds round 5's colours and the role colours of its
 //! three families. [`relief`] draws the eye's body in the colour under it,
-//! and [`iris`] holds the one part that carries colour. Pure: time comes in as seconds, the random source is
-//! seeded, and nothing here does I/O.
+//! and [`iris`] holds the one part that carries colour. [`rail`] picks the
+//! rail's edge and lays out its cells and the stage; [`layout`] guards
+//! June's moves of it and keeps the history that undoes them. Pure: time
+//! comes from the caller, the random source is seeded, and nothing here
+//! does I/O.
 
 #![forbid(unsafe_code)]
 
 pub mod colour;
 mod eye;
 pub mod iris;
+pub mod layout;
 pub mod motion;
 pub mod palette;
+pub mod rail;
 pub mod relief;
 mod states;
 

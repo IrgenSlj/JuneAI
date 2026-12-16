@@ -19,3 +19,4 @@ path = "src/lib.rs"
 
 [dependencies]
 june-protocol = { path = "../june-protocol" }
+serde_json.workspace = true

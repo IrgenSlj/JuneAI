@@ -292,6 +292,7 @@ name = "june-screen"
 version = "0.1.0"
 dependencies = [
  "june-protocol",
+ "serde_json",
 ]
 
 [[package]]

@@ -61,7 +61,7 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
-| `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, and the iris's bands and colour sets; gains the layout rules in U0 |
+| `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, and the rail's placement with its guard and undo history; gains the pane solver in U0 |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
 | `june-daemon` | Exists: server, vault, receipts, chat, tasks started over HTTP from the vault's skill library and interrupted mid-reply, and a conversation's events over SSE with the reply's text as it streams; becomes the composition root |
 | `june-desk` | Created in U0c: the native desk, a protocol client that draws what `june-screen` decides |
@@ -382,13 +382,15 @@ lost, and a catch-up replay never shows one. The eye never shows a state
 the loop is not in.
 
 June arranges the screen. Rules in `june-screen` pick the rail's edge from
-the screen's shape and the content: the bottom by default; a side for tall
-content or a screen wider than 2:1; the top when the content's controls sit
-along its bottom. The stage keeps at least 80 × 24 cells. June moves the
-rail only when the content changes, never during input, at most once every
-2 minutes, and never off an edge the person pinned. Each change shows a cue
-on the rail's layout cell for 10 s; Cmd+Z or the cue undoes it, and the
-layout history keeps it after the cue fades. These specifics are platform
+the screen's shape and the content: the bottom by default; the leading
+side for tall content or a screen wider than 2:1; the top when the
+content's controls sit along its bottom. The stage keeps at least 80 × 24
+cells; where no edge leaves that, the rail folds to the eye alone. June
+moves the rail only when the content changes, never during input, at most
+once every 2 minutes, and never off an edge the person pinned; a loop's
+layout proposal passes the same rules. Each change shows a cue on the
+rail's layout cell for 10 s; Cmd+Z or the cue undoes it, and the layout
+history keeps it after the cue fades. These specifics are platform
 defaults until the founder's UI studies.
 
 Colour is the everyday look: three palette families by time of day
