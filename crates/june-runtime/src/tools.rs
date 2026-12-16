@@ -5,12 +5,15 @@
 //! [`Tools::run`] and feeds the input it returns back to the driver. Authority
 //! is checked again here, at dispatch: a call whose grant was withdrawn after
 //! the task was compiled gets a refusal and its tool never sees it. Calls run
-//! one at a time, each within its tool's own time bound.
+//! one at a time, each within its tool's own time bound. The
+//! [`script`](crate::script) tool dispatches its subcalls back through here.
 
 use std::collections::BTreeMap;
 
 use june_agent::{Call, ToolResult};
 use june_harness::task::{Approval, Input};
+
+use crate::script::{self, Script};
 
 /// What one call produced.
 #[derive(Clone, Debug, PartialEq)]
@@ -42,6 +45,7 @@ impl<F: FnMut(&Call) -> Answer + Send> Tool for F {
 #[derive(Default)]
 pub struct Tools {
     granted: BTreeMap<String, Box<dyn Tool>>,
+    script: Option<Script>,
 }
 
 impl Tools {
@@ -54,22 +58,34 @@ impl Tools {
         self.granted.insert(name.into(), Box::new(tool));
     }
 
+    /// Grants the [`script`](crate::script) tool.
+    pub fn add_script(&mut self, script: Script) {
+        self.script = Some(script);
+    }
+
     /// Withdraws the grant: later calls are refused before they reach the
     /// tool.
     pub fn revoke(&mut self, name: &str) {
         self.granted.remove(name);
+        if name == script::NAME {
+            self.script = None;
+        }
     }
 
     /// Performs `call` and returns the task input that carries its result.
     pub fn run(&mut self, call: Call) -> Input {
-        let Some(tool) = self.granted.get_mut(&call.name) else {
-            let refusal = format!("June refused: `{}` is not granted now.", call.name);
-            return Input::ToolDone {
-                call_id: call.id,
-                result: ToolResult::error(&refusal),
-            };
+        let answer = match self.script.take() {
+            Some(script) if call.name == script::NAME => {
+                let result = script.run(&call, self);
+                self.script = Some(script);
+                Answer::Done(result)
+            }
+            script => {
+                self.script = script;
+                self.answer(&call)
+            }
         };
-        match tool.call(&call) {
+        match answer {
             Answer::Done(result) => Input::ToolDone {
                 call_id: call.id,
                 result,
@@ -88,6 +104,17 @@ impl Tools {
                     revision,
                 },
             },
+        }
+    }
+
+    /// Performs `call` on a granted tool, or refuses it.
+    pub(crate) fn answer(&mut self, call: &Call) -> Answer {
+        match self.granted.get_mut(&call.name) {
+            Some(tool) => tool.call(call),
+            None => Answer::Done(ToolResult::error(&format!(
+                "June refused: `{}` is not granted now.",
+                call.name
+            ))),
         }
     }
 }

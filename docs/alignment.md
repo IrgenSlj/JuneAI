@@ -50,7 +50,7 @@ touches a seam. Architecture terms are defined in
 | T5 | Call and result pairing | A call is left without a result, gets two, or a tool runs twice | Exactly one result per call; results June writes say why (`error`, `not run`, `aborted`, `interrupted`); a dispatch entry before tools run; resume never re-runs a tool | tested (E2a) |
 | T6 | Thin results | A model invents what a tool did not return: llama3.2 3B reported Lisbon weather from `{"ok": true}` in 3 of 3 runs, qwen3 8B in 1 of 3 (lab 013) | Results state plainly what they did and did not return; a sandbox scenario per tool with an empty result | planned (E7) |
 | T7 | Calls in text | Call-shaped JSON in a reply's text is executed (llama3.2 3B printed one on 3 of 3 runs that needed no tool) | Only the provider's tool-call channel produces calls; text stays text | tested (E2a) |
-| T8 | Tool scripts | A program widens scope, loops indefinitely or dispatches the same subcall twice | Fixed compiled tool scope, argument validation, fuel and call caps, bounded values, one pending call identity, and the same dispatch checks as a direct tool. | pure VM tested; common driver integration planned |
+| T8 | Tool scripts | A program widens scope, loops indefinitely or dispatches the same subcall twice | Fixed compiled tool scope, argument validation, fuel and call caps, bounded values, one pending call identity, and the same dispatch checks as a direct tool. | pure VM tested; the `script` tool dispatches each subcall through the runtime router with its grant check, offers only read-only tools, and stops on any error with no further subcall (tested); budget deduction from the task planned |
 
 ### Outbox (acting on the world)
 
@@ -220,3 +220,8 @@ expensive to retrofit.
   locked while its owner lives. Each task request's receipt goes to the
   vault's log before the request leaves; an owner killed mid-call resumes
   `interrupted` with no repeated call (K2, M9).
+- 2026-12-16: A `script` tool runs the VM over the task's read-only tools.
+  Each subcall passes the router's grant check; the model sees only the
+  returned value and the subcalls go to the result's details. Exhausted
+  fuel, the call cap, a write or withdrawn tool and an oversized value end
+  the script with no further subcall (T8).

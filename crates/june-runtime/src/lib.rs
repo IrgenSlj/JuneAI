@@ -8,6 +8,7 @@ mod driver;
 mod gate;
 mod journal;
 pub mod record;
+pub mod script;
 mod tools;
 
 pub use disk::{Disk, Opened};

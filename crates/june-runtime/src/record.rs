@@ -138,7 +138,7 @@ fn commit_value(commit: &Commit) -> Value {
     .into()
 }
 
-fn call(call: &Call) -> Value {
+pub(crate) fn call(call: &Call) -> Value {
     Object::plain()
         .with("id", call.id.as_str())
         .with("name", call.name.as_str())
@@ -146,7 +146,7 @@ fn call(call: &Call) -> Value {
         .into()
 }
 
-fn tool_result(result: &ToolResult) -> Value {
+pub(crate) fn tool_result(result: &ToolResult) -> Value {
     Object::plain()
         .with("content", result.content.as_str())
         .with("is_error", result.is_error)
