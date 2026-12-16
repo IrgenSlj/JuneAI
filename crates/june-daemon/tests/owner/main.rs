@@ -218,6 +218,7 @@ fn run(
         gate,
         tools: &mut tools(),
         check: &mut check,
+        interrupted: &|| false,
     };
     conversation.run(task, variables(), None, ports).unwrap()
 }

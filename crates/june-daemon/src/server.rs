@@ -78,6 +78,7 @@ struct App {
     allowed_hosts: HashSet<String>,
     vault: Arc<vault::VaultState>,
     chat: Arc<Chat>,
+    running: Arc<tasks::Running>,
     statics: Mutex<HashMap<PathBuf, Arc<StaticFile>>>,
     log_requests: bool,
 }
@@ -113,6 +114,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         allowed_hosts,
         vault,
         chat,
+        running: Arc::default(),
         statics: Mutex::new(HashMap::new()),
         log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),
     });
@@ -439,9 +441,15 @@ impl App {
                     .get()
                     .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
                 let request = web::read_json(body, web::MAX_BODY).await?;
-                tasks::start(&self.chat, root, id.clone(), &request).await?;
+                let running = Arc::clone(&self.running);
+                tasks::start(&self.chat, running, root, id.clone(), &request).await?;
                 let started = serde_json::json!({ "thread": id });
                 return Ok(web::json_response(StatusCode::ACCEPTED, &started));
+            }
+            if method.as_str() == "POST" && action == "interrupt" {
+                self.running.interrupt(id)?;
+                let asked = serde_json::json!({ "thread": id });
+                return Ok(web::json_response(StatusCode::ACCEPTED, &asked));
             }
             if method.as_str() == "POST" && action == "turns" {
                 let request = web::read_json(body, web::MAX_BODY).await?;

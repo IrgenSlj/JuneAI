@@ -466,15 +466,15 @@ impl Provider {
         .await
     }
 
-    /// Sends `request` and reads its streamed reply to the end. At `until`
-    /// it stops reading and returns what arrived, as aborted. A request that
+    /// Sends `request` and reads its streamed reply to the end. When `stop`
+    /// resolves it stops reading and returns what arrived, as aborted. A request that
     /// cannot be sent, an error status and a broken or idle stream end as a
     /// provider failure, with the key redacted.
     pub async fn complete(
         &self,
         http: &HttpClient,
         request: &june_llm::Request,
-        until: Option<tokio::time::Instant>,
+        stop: impl Future<Output = ()>,
     ) -> Message {
         let mut decoder = june_llm::decoder(self.protocol);
         let mut events = Vec::new();
@@ -504,9 +504,9 @@ impl Provider {
             }
             Ok(())
         };
-        let read = match until {
-            Some(until) => tokio::time::timeout_at(until, read).await.ok(),
-            None => Some(read.await),
+        let read = tokio::select! {
+            read = read => Some(read),
+            () = stop => None,
         };
         match read {
             Some(Ok(())) => decoder.finish(&mut events),

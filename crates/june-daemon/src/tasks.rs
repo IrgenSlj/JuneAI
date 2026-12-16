@@ -2,21 +2,49 @@
 //! for the chosen model, takes the conversation's journal and runs the task
 //! on a blocking thread through the owner, with the vault's receipt log as
 //! its gate. One task runs per conversation; its items reach clients on the
-//! conversation's event stream.
+//! conversation's event stream. An interrupt turns the task's switch on.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 
 use june_harness::node::{Host, Library, Model as Profile, compile};
 use june_harness::task::{Meter, Task};
 use june_runtime::Tools;
 use serde_json::Value;
 use tokio::runtime::Handle;
+use tokio::sync::watch;
 
 use crate::chat::Chat;
 use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog};
 use crate::web::HttpError;
+
+/// The interrupt switch of each conversation with a running task.
+#[derive(Default)]
+pub struct Running(Mutex<HashMap<String, watch::Sender<bool>>>);
+
+impl Running {
+    fn switches(&self) -> std::sync::MutexGuard<'_, HashMap<String, watch::Sender<bool>>> {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    /// Asks the task running on conversation `id` to stop.
+    pub fn interrupt(&self, id: &str) -> Result<(), HttpError> {
+        match self.switches().get(id) {
+            Some(switch) => {
+                switch.send_replace(true);
+                Ok(())
+            }
+            None => Err(HttpError::new(
+                409,
+                "no task is running in this conversation",
+            )),
+        }
+    }
+}
 
 /// What a start asks for.
 struct Start {
@@ -51,8 +79,15 @@ impl Start {
 }
 
 /// Starts a task on conversation `id` in the vault at `root`. It returns
-/// once the conversation is held, so a second start gets 409.
-pub async fn start(chat: &Chat, root: PathBuf, id: String, body: &Value) -> Result<(), HttpError> {
+/// once the conversation is held and its switch registered, so a second
+/// start gets 409 and an interrupt reaches the task.
+pub async fn start(
+    chat: &Chat,
+    running: Arc<Running>,
+    root: PathBuf,
+    id: String,
+    body: &Value,
+) -> Result<(), HttpError> {
     let start = Start::parse(body)?;
     let (provider, cap, http) = chat.task_model(&start.route, &start.model).await?;
     let skills = root.join("skills");
@@ -97,16 +132,20 @@ pub async fn start(chat: &Chat, root: PathBuf, id: String, body: &Value) -> Resu
             io::ErrorKind::InvalidInput => HttpError::new(400, error.to_string()),
             _ => HttpError::internal(error),
         })?;
+    let (switch, interrupt) = watch::channel(false);
+    running.switches().insert(id.clone(), switch);
     let handle = Handle::current();
     tokio::task::spawn_blocking(move || {
         let mut conversation = conversation;
         let mut gate = ReceiptLog::new(&root, handle.clone(), &id, &provider);
-        let mut model = ProviderModel::new(handle, http, provider);
+        let on = interrupt.clone();
+        let mut model = ProviderModel::new(handle, http, provider).interruptible(interrupt);
         let ports = Ports {
             model: &mut model,
             gate: &mut gate,
             tools: &mut Tools::new(),
             check: &mut |_| BTreeMap::new(),
+            interrupted: &|| *on.borrow(),
         };
         let Start {
             variables, request, ..
@@ -114,6 +153,10 @@ pub async fn start(chat: &Chat, root: PathBuf, id: String, body: &Value) -> Resu
         if let Err(error) = conversation.run(task, variables, request, ports) {
             eprintln!("june: a task in conversation {id} stopped: {error}");
         }
+        // The switch goes before the journal's lock, so a later start
+        // never finds this task's switch.
+        running.switches().remove(&id);
+        drop(conversation);
     });
     Ok(())
 }

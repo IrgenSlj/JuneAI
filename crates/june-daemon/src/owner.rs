@@ -22,6 +22,7 @@ use june_llm::{Message, Protocol, Request};
 use june_runtime::{Command, Disk, Driver, Gate, Journal, Opened, Tools};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
+use tokio::sync::watch;
 
 use crate::providers::{HttpClient, Provider, Route};
 use crate::receipts;
@@ -43,11 +44,13 @@ impl<F: FnMut(&Request, Option<Instant>) -> Message> Model for F {
     }
 }
 
-/// A provider route as the model port.
+/// A provider route as the model port. A reply stops at its deadline or
+/// when the interrupt switch turns on, with what arrived.
 pub struct ProviderModel {
     handle: Handle,
     http: HttpClient,
     provider: Provider,
+    interrupt: Option<watch::Receiver<bool>>,
 }
 
 impl ProviderModel {
@@ -56,14 +59,44 @@ impl ProviderModel {
             handle,
             http,
             provider,
+            interrupt: None,
         }
+    }
+
+    /// Stops each reply when `interrupt` turns on.
+    pub fn interruptible(mut self, interrupt: watch::Receiver<bool>) -> Self {
+        self.interrupt = Some(interrupt);
+        self
     }
 }
 
 impl Model for ProviderModel {
     fn complete(&mut self, request: &Request, until: Option<Instant>) -> Message {
         let until = until.map(tokio::time::Instant::from_std);
-        let reply = self.provider.complete(&self.http, request, until);
+        let mut interrupt = self.interrupt.clone();
+        let stop = async move {
+            let deadline = async {
+                match until {
+                    Some(at) => tokio::time::sleep_until(at).await,
+                    None => std::future::pending().await,
+                }
+            };
+            let interrupted = async {
+                // A dropped switch never turns on.
+                let on = match interrupt.as_mut() {
+                    Some(switch) => switch.wait_for(|on| *on).await.is_ok(),
+                    None => false,
+                };
+                if !on {
+                    std::future::pending::<()>().await;
+                }
+            };
+            tokio::select! {
+                () = deadline => {}
+                () = interrupted => {}
+            }
+        };
+        let reply = self.provider.complete(&self.http, request, stop);
         self.handle.block_on(reply)
     }
 }
@@ -123,6 +156,9 @@ pub struct Ports<'a> {
     pub gate: &'a mut dyn Gate,
     pub tools: &'a mut Tools,
     pub check: &'a mut dyn FnMut(&Checks) -> BTreeMap<String, bool>,
+    /// Whether the person has asked the task to stop. The model port
+    /// watches the same switch to cut a reply short.
+    pub interrupted: &'a dyn Fn() -> bool,
 }
 
 /// Where [`Conversation::run`] stopped.
@@ -208,16 +244,26 @@ impl Conversation {
             gate,
             tools,
             check,
+            interrupted,
         } = ports;
         let epoch = Instant::now();
         let mut driver = Driver::new(task, &mut self.disk, gate, GRACE);
         let mut inbox = VecDeque::from([Input::Start { variables, request }]);
         let mut out = Vec::new();
+        // The abort goes in once, after the start.
+        let (mut started, mut aborted) = (false, false);
         loop {
             let now = epoch.elapsed();
             driver.tick(now, &mut out).map_err(io::Error::other)?;
             if out.is_empty() {
-                match (inbox.pop_front(), driver.deadline()) {
+                let next = if started && !aborted && interrupted() {
+                    aborted = true;
+                    Some(Input::Abort)
+                } else {
+                    started = true;
+                    inbox.pop_front()
+                };
+                match (next, driver.deadline()) {
                     (Some(input), _) => driver.step(input, now, &mut out),
                     (None, Some(at)) => {
                         std::thread::sleep(at.saturating_sub(now));
