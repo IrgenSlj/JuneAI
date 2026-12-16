@@ -22,7 +22,9 @@ use crate::net::{HttpClient, Io};
 use crate::providers::Preset;
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
-use crate::{chat::Chat, config, events, owner, paths, receipts, static_files, tasks, vault, web};
+use crate::{
+    chat::Chat, config, events, live, owner, paths, receipts, static_files, tasks, vault, web,
+};
 
 pub struct ServerOptions {
     pub token: String,
@@ -79,6 +81,8 @@ struct App {
     vault: Arc<vault::VaultState>,
     chat: Arc<Chat>,
     running: Arc<tasks::Running>,
+    /// The replies streaming now, for event streams to show.
+    live: Arc<live::Hub>,
     statics: Mutex<HashMap<PathBuf, Arc<StaticFile>>>,
     log_requests: bool,
 }
@@ -115,6 +119,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         vault,
         chat,
         running: Arc::default(),
+        live: Arc::default(),
         statics: Mutex::new(HashMap::new()),
         log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),
     });
@@ -432,7 +437,8 @@ impl App {
                     .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
                 let path = owner::journal_path(&root, id);
                 let last = headers.get("last-event-id");
-                let events = events::stream(path, id, last).await?;
+                let hub = Arc::clone(&self.live);
+                let events = events::stream(path, id, last, hub).await?;
                 return Ok(web::sse_response(events));
             }
             if method.as_str() == "POST" && action == "tasks" {
@@ -442,7 +448,8 @@ impl App {
                     .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
                 let request = web::read_json(body, web::MAX_BODY).await?;
                 let running = Arc::clone(&self.running);
-                tasks::start(&self.chat, running, root, id.clone(), &request).await?;
+                let hub = Arc::clone(&self.live);
+                tasks::start(&self.chat, running, hub, root, id.clone(), &request).await?;
                 let started = serde_json::json!({ "thread": id });
                 return Ok(web::json_response(StatusCode::ACCEPTED, &started));
             }

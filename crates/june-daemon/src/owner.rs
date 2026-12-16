@@ -14,6 +14,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use june_core::ReceiptDraft;
@@ -24,6 +25,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::watch;
 
+use crate::live::Hub;
 use crate::providers::{HttpClient, Provider, Route};
 use crate::receipts;
 
@@ -34,12 +36,15 @@ const GRACE: Duration = Duration::from_secs(2);
 /// Where model requests go.
 pub trait Model {
     /// Sends `request` and returns its reply. At `until` it stops waiting
-    /// and returns what arrived, as aborted.
-    fn complete(&mut self, request: &Request, until: Option<Instant>) -> Message;
+    /// and returns what arrived, as aborted. A reply that clients may watch
+    /// carries `live`: the records committed before it.
+    fn complete(&mut self, request: &Request, until: Option<Instant>, live: Option<u64>)
+    -> Message;
 }
 
+/// A model that shows clients nothing as it streams.
 impl<F: FnMut(&Request, Option<Instant>) -> Message> Model for F {
-    fn complete(&mut self, request: &Request, until: Option<Instant>) -> Message {
+    fn complete(&mut self, request: &Request, until: Option<Instant>, _: Option<u64>) -> Message {
         self(request, until)
     }
 }
@@ -51,6 +56,7 @@ pub struct ProviderModel {
     http: HttpClient,
     provider: Provider,
     interrupt: Option<watch::Receiver<bool>>,
+    stream: Option<(Arc<Hub>, String)>,
 }
 
 impl ProviderModel {
@@ -60,7 +66,15 @@ impl ProviderModel {
             http,
             provider,
             interrupt: None,
+            stream: None,
         }
+    }
+
+    /// Streams each reply clients may watch through `hub`, as conversation
+    /// `thread`'s.
+    pub fn streaming(mut self, hub: Arc<Hub>, thread: String) -> Self {
+        self.stream = Some((hub, thread));
+        self
     }
 
     /// Stops each reply when `interrupt` turns on.
@@ -71,7 +85,12 @@ impl ProviderModel {
 }
 
 impl Model for ProviderModel {
-    fn complete(&mut self, request: &Request, until: Option<Instant>) -> Message {
+    fn complete(
+        &mut self,
+        request: &Request,
+        until: Option<Instant>,
+        live: Option<u64>,
+    ) -> Message {
         let until = until.map(tokio::time::Instant::from_std);
         let mut interrupt = self.interrupt.clone();
         let stop = async move {
@@ -96,8 +115,21 @@ impl Model for ProviderModel {
                 () = interrupted => {}
             }
         };
-        let reply = self.provider.complete(&self.http, request, stop);
-        self.handle.block_on(reply)
+        let stream = live.and(self.stream.as_ref());
+        if let (Some((hub, thread)), Some(base)) = (stream, live) {
+            hub.begin(thread, base);
+        }
+        let text = |part: usize, delta: &str| {
+            if let Some((hub, thread)) = stream {
+                hub.push(thread, part, delta);
+            }
+        };
+        let reply = self.provider.complete(&self.http, request, stop, text);
+        let reply = self.handle.block_on(reply);
+        if let Some((hub, thread)) = stream {
+            hub.end(thread);
+        }
+        reply
     }
 }
 
@@ -178,6 +210,8 @@ pub fn journal_path(root: &Path, id: &str) -> PathBuf {
 /// One conversation's journal, held for as long as the value lives.
 pub struct Conversation {
     disk: Disk,
+    /// How many records the journal holds.
+    records: u64,
     recovered: Option<Outcome>,
     /// The journal ends inside a task: parked, or stopped by an error.
     open: bool,
@@ -213,6 +247,7 @@ impl Conversation {
         };
         Ok(Self {
             disk,
+            records: (records.len() + closing.len()) as u64,
             recovered,
             open: false,
         })
@@ -247,7 +282,11 @@ impl Conversation {
             interrupted,
         } = ports;
         let epoch = Instant::now();
-        let mut driver = Driver::new(task, &mut self.disk, gate, GRACE);
+        let journal = Counted {
+            disk: &mut self.disk,
+            records: &mut self.records,
+        };
+        let mut driver = Driver::new(task, journal, gate, GRACE);
         let mut inbox = VecDeque::from([Input::Start { variables, request }]);
         let mut out = Vec::new();
         // The abort goes in once, after the start.
@@ -275,10 +314,18 @@ impl Conversation {
             }
             for command in out.drain(..) {
                 match command {
-                    Command::CallModel(request) | Command::Summarise(request) => {
+                    // The driver releases a command once every record
+                    // before it is durable, so a reply's record follows
+                    // the count here.
+                    Command::CallModel(request) => {
                         let until = driver.deadline().map(|at| epoch + at);
-                        let reply = model.complete(&request, until);
-                        inbox.push_back(Input::ModelDone(reply));
+                        let live = Some(*driver.journal().records);
+                        inbox.push_back(Input::ModelDone(model.complete(&request, until, live)));
+                    }
+                    // June's own summary: clients see none of it.
+                    Command::Summarise(request) => {
+                        let until = driver.deadline().map(|at| epoch + at);
+                        inbox.push_back(Input::ModelDone(model.complete(&request, until, None)));
                     }
                     Command::RunTools(calls) => {
                         inbox.extend(calls.into_iter().map(|c| tools.run(c)))
@@ -297,6 +344,20 @@ impl Conversation {
                 }
             }
         }
+    }
+}
+
+/// A conversation's journal, counting the records committed to it.
+struct Counted<'a> {
+    disk: &'a mut Disk,
+    records: &'a mut u64,
+}
+
+impl Journal for Counted<'_> {
+    fn commit(&mut self, records: &[Record]) -> io::Result<()> {
+        self.disk.commit(records)?;
+        *self.records += records.len() as u64;
+        Ok(())
     }
 }
 

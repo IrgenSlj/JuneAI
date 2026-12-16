@@ -24,7 +24,7 @@ fn the_morning_brief_runs_on_a_local_model() {
     let mut model = |request: &Request, until: Option<Instant>| -> Message {
         sent += 1;
         let asked = Instant::now();
-        let reply = local.complete(request, until);
+        let reply = local.complete(request, until, None);
         let seconds = asked.elapsed().as_secs_f32();
         println!(
             "request {sent}: {seconds:.1} s, stop {:?}, usage {:?}, failure {:?}",

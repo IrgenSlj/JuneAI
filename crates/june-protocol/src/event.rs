@@ -24,6 +24,11 @@ pub enum EventBody {
         item: ItemId,
         text: String,
     },
+    /// The item is gone. The engine removes a streaming item once the
+    /// record it previewed commits.
+    Remove {
+        item: ItemId,
+    },
     Cue {
         cue: Cue,
     },

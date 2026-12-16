@@ -1,11 +1,14 @@
 //! A conversation's events over SSE. The stream projects the journal's
 //! committed records, sends the events after the client's `Last-Event-ID`,
-//! then follows the journal as tasks append to it. Each event's SSE id is
-//! its seq, so a client that reconnects with the last id it saw receives
-//! each later event once, in order.
+//! then follows the journal as tasks append to it. Between records it
+//! shows the reply streaming now as one live item, removed just before the
+//! reply's record. Each event's SSE id is its seq, so a client that
+//! reconnects with the last id it saw receives each later event once, in
+//! order, and never a live item that has been replaced.
 
 use std::io;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -14,7 +17,9 @@ use june_harness::task::Record;
 use june_protocol::{Event, ThreadId};
 use june_runtime::{Follow, Projection};
 use tokio::sync::mpsc::{self, Receiver, Sender};
+use tokio::time::Instant;
 
+use crate::live::{Hub, Reply};
 use crate::web::HttpError;
 
 /// How often an open stream looks for new records.
@@ -29,6 +34,7 @@ pub async fn stream(
     path: PathBuf,
     thread: &str,
     last: Option<&HeaderValue>,
+    hub: Arc<Hub>,
 ) -> Result<Receiver<Bytes>, HttpError> {
     let invalid = || HttpError::new(400, "Last-Event-ID must be an event seq");
     let after = match last {
@@ -57,40 +63,123 @@ pub async fn stream(
         ));
     }
     let (sender, receiver) = mpsc::channel(64);
-    let projection = Projection::new(ThreadId::from(thread));
-    tokio::spawn(send(follow, projection, records, after, sender));
+    let follower = Follower {
+        thread: thread.to_owned(),
+        projection: Projection::new(ThreadId::from(thread)),
+        after,
+        held: Projection::live_version(after).map(|(base, change)| Held {
+            base,
+            change,
+            sent: None,
+        }),
+    };
+    tokio::spawn(send(follow, follower, records, hub, sender));
     Ok(receiver)
+}
+
+/// What one client has been sent.
+struct Follower {
+    thread: String,
+    projection: Projection,
+    /// The last seq sent.
+    after: u64,
+    /// The live item the client may hold.
+    held: Option<Held>,
+}
+
+/// A live item a client holds: the records before its reply, its change,
+/// and how much of the reply's text the client has, unknown after a
+/// reconnect.
+struct Held {
+    base: u64,
+    change: u32,
+    sent: Option<usize>,
+}
+
+impl Follower {
+    /// The events for `records`, each live item removed just before the
+    /// record that replaces it.
+    fn records(&mut self, records: &[Record], events: &mut Vec<Event>) {
+        for record in records {
+            let replaced = self.projection.records();
+            if self.held.take_if(|held| held.base == replaced).is_some() {
+                events.push(self.projection.settle());
+            }
+            self.projection.record(record, events);
+        }
+    }
+
+    /// The event that brings the client's live item up to `reply`, if the
+    /// reply follows the records sent and has text the client lacks.
+    fn live(&mut self, reply: &Reply) -> Option<Event> {
+        let base = self.projection.records();
+        if reply.base != base || reply.change == 0 {
+            return None;
+        }
+        let held = self.held.as_ref().filter(|held| held.base == base);
+        if held.is_some_and(|held| held.change >= reply.change) {
+            return None;
+        }
+        let rest = held
+            .and_then(|held| held.sent)
+            .and_then(|sent| reply.text.get(sent..));
+        let event = match rest {
+            Some(rest) => self.projection.append(reply.change, rest.to_owned()),
+            None => self.projection.live(reply.change, reply.text.clone()),
+        };
+        self.held = Some(Held {
+            base,
+            change: reply.change,
+            sent: Some(reply.text.len()),
+        });
+        Some(event)
+    }
 }
 
 async fn send(
     mut follow: Follow,
-    mut projection: Projection,
+    mut follower: Follower,
     mut records: Vec<Record>,
-    after: u64,
+    hub: Arc<Hub>,
     sender: Sender<Bytes>,
 ) {
-    let mut quiet = Duration::ZERO;
+    // The hub outlives this task, so its wake never closes.
+    let mut wake = hub.watch();
+    let (mut spoke, mut poll) = (Instant::now(), Instant::now() + POLL);
     loop {
         let mut events = Vec::new();
-        for record in &records {
-            projection.record(record, &mut events);
-        }
-        for event in events.iter().filter(|event| event.seq.0 > after) {
-            if sender.send(frame(event)).await.is_err() {
+        follower.records(&records, &mut events);
+        records.clear();
+        let thread = follower.thread.clone();
+        events.extend(hub.view(&thread, |reply| follower.live(reply)).flatten());
+        for event in events {
+            if event.seq.0 <= follower.after {
+                continue;
+            }
+            follower.after = event.seq.0;
+            if sender.send(frame(&event)).await.is_err() {
                 return;
             }
-            quiet = Duration::ZERO;
+            spoke = Instant::now();
         }
-        tokio::time::sleep(POLL).await;
-        quiet += POLL;
-        if quiet >= HEARTBEAT {
+        // A reply's change wakes the stream at once; records wait for
+        // the next poll.
+        let woken = tokio::select! {
+            () = tokio::time::sleep_until(poll) => false,
+            changed = wake.changed() => changed.is_ok(),
+        };
+        if sender.is_closed() {
+            return;
+        }
+        if woken {
+            continue;
+        }
+        poll = Instant::now() + POLL;
+        if spoke.elapsed() >= HEARTBEAT {
             if sender.send(Bytes::from_static(b":\n\n")).await.is_err() {
                 return;
             }
-            quiet = Duration::ZERO;
-        }
-        if sender.is_closed() {
-            return;
+            spoke = Instant::now();
         }
         let read = tokio::task::spawn_blocking(move || {
             let records = follow.read();

@@ -11,4 +11,5 @@
 {"seq":11,"body":{"type":"upsert","item":{"id":"i7","thread":"t1","turn":"u1","status":"done","kind":{"type":"held","outbox":"o1","summary":"Reply to the review invite","release":"approve"}}}}
 {"seq":12,"body":{"type":"cue","cue":{"type":"held","count":1}}}
 {"seq":13,"body":{"type":"upsert","item":{"id":"i6","thread":"t1","turn":"u1","status":"done","kind":{"type":"assistant_text","text":"Two things: a review at ten and a call at four."}}}}
-{"seq":14,"body":{"type":"cue","cue":{"type":"idle"}}}
+{"seq":14,"body":{"type":"remove","item":"i2"}}
+{"seq":15,"body":{"type":"cue","cue":{"type":"idle"}}}

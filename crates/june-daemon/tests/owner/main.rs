@@ -21,7 +21,7 @@ use june_harness::task::{Checks, Meter, Open, Outcome, Record, Task};
 use june_llm::{
     Event, FauxProvider, Message, Part, Protocol, Request, Script, StopReason, ToolSpec, Usage,
 };
-use june_runtime::{Answer, Disk, Tools};
+use june_runtime::{Answer, Disk, Follow, Tools};
 use serde_json::{Value, json};
 
 macro_rules! node_files {
@@ -82,6 +82,17 @@ fn tool(name: &str, properties: Value) -> ToolDef {
 }
 
 fn brief(model: &str) -> Task {
+    node(
+        "morning-brief",
+        model,
+        None,
+        &["calendar.list", "weather.get"],
+    )
+}
+
+/// Node `target` of the fixture library for `model`, with `granted` tools
+/// and requests fitted to `context`.
+fn node(target: &str, model: &str, context: Option<u32>, granted: &[&str]) -> Task {
     let registry = [
         tool(
             "calendar.list",
@@ -94,28 +105,26 @@ fn brief(model: &str) -> Task {
         |names: &[&str]| -> BTreeSet<String> { names.iter().map(|n| n.to_string()).collect() };
     let host = Host {
         registry: &registry,
-        granted: &set(&["calendar.list", "weather.get"]),
+        granted: &set(granted),
         variables: &set(&["home_city", "today"]),
         checks: &set(&[
             "brief-cites-events",
             "brief-under-120-words",
             "cites-results",
+            "keeps-free-evenings",
         ]),
     };
     let profile = Profile {
         name: model,
         max_tokens: Some(2000),
-        context: None,
+        context,
     };
     let library = Library::load(FILES).unwrap();
     let meter = Meter {
         protocol: Protocol::OpenAiCompatible,
         price: None,
     };
-    Task::new(
-        compile(&library, "morning-brief", profile, host).unwrap(),
-        meter,
-    )
+    Task::new(compile(&library, target, profile, host).unwrap(), meter)
 }
 
 fn variables() -> BTreeMap<String, Value> {
@@ -292,6 +301,118 @@ fn each_request_leaves_after_its_receipt_and_the_log_verifies() {
     }
     let verified = runtime.block_on(receipts::verify(&root)).unwrap();
     assert!(verified.ok && verified.count == 2);
+}
+
+/// A model that answers from a script and notes, for each request, the live
+/// base it was given and the records the journal held as it was sent.
+struct Watched<'a> {
+    faux: FauxProvider,
+    root: &'a Path,
+    calls: Vec<(Option<u64>, u64)>,
+}
+
+impl Model for Watched<'_> {
+    fn complete(&mut self, request: &Request, _: Option<Instant>, live: Option<u64>) -> Message {
+        // The owner holds the journal, so this reads it as a follower.
+        let path = journal_path(self.root, &conversation_id());
+        let held = Follow::open(&path).unwrap().read().unwrap().len();
+        self.calls.push((live, held as u64));
+        let Some(Event::Done(message)) = self.faux.respond(request).pop() else {
+            panic!("faux ends with done")
+        };
+        message
+    }
+}
+
+#[test]
+fn each_reply_streams_after_the_records_before_it_and_a_summary_streams_nothing() {
+    let vault = TempDir::new();
+    let root = vault.0.clone();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let mut gate = ReceiptLog::new(
+        &root,
+        runtime.handle().clone(),
+        &conversation_id(),
+        &ollama(),
+    );
+    let usage = |input| Usage {
+        input_tokens: Some(input),
+        output_tokens: Some(10),
+        ..Usage::default()
+    };
+    let search = |id: &str| Script {
+        parts: vec![Part::ToolCall {
+            id: id.into(),
+            name: "notes.search".into(),
+            arguments: json!({}),
+            malformed: None,
+        }],
+        stop: StopReason::ToolUse,
+        usage: usage(40),
+        cut: false,
+    };
+    // A summary reply, metered like any reply that leads to another request.
+    let note = |text: &str| Script {
+        usage: usage(400),
+        ..Script::text(text)
+    };
+    let replies = vec![
+        search("c1"),
+        search("c2"),
+        note("c1 found the long note."),
+        search("c3"),
+        note("c2 found it again."),
+        Script::text("Two priorities."),
+        Script::text("One more."),
+        Script::text("After a reopen."),
+    ];
+    let mut model = Watched {
+        faux: FauxProvider::new(replies),
+        root: &root,
+        calls: Vec::new(),
+    };
+    let mut tools = Tools::new();
+    tools.add("notes.search", |_: &june_agent::Call| {
+        Answer::Done(ToolResult::ok(&"x".repeat(3000)))
+    });
+    let mut pass = |checks: &Checks| checks.names.iter().map(|n| (n.clone(), true)).collect();
+    let granted = ["calendar.list", "notes.search", "weather.get"];
+    let mut conversation = Conversation::open(&root, &conversation_id()).unwrap();
+    // A task that summarises, one after it, and one after a reopen.
+    for (context, reopen) in [(Some(500), false), (None, false), (None, true)] {
+        if reopen {
+            drop(conversation);
+            conversation = Conversation::open(&root, &conversation_id()).unwrap();
+        }
+        let ports = Ports {
+            model: &mut model,
+            gate: &mut gate,
+            tools: &mut tools,
+            check: &mut pass,
+            interrupted: &|| false,
+        };
+        let task = node("week-planning", "m", context, &granted);
+        let request = Some("Plan my week.".to_owned());
+        let stopped = conversation.run(task, variables(), request, ports).unwrap();
+        assert_eq!(stopped, Stopped::Done(Outcome::Complete));
+    }
+    drop(conversation);
+    let summaries = records(&root)
+        .iter()
+        .filter(|record| matches!(record, Record::Run(Entry::Summary { .. })))
+        .count();
+    let quiet = model
+        .calls
+        .iter()
+        .filter(|(live, _)| live.is_none())
+        .count();
+    assert_eq!((model.calls.len(), summaries, quiet), (8, 2, 2));
+    for (live, held) in &model.calls {
+        assert!(
+            live.is_none_or(|base| base == *held),
+            "{live:?} after {held}"
+        );
+    }
 }
 
 /// The child process runs the brief until its model call, then waits to be

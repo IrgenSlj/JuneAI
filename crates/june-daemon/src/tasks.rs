@@ -17,6 +17,7 @@ use tokio::runtime::Handle;
 use tokio::sync::watch;
 
 use crate::chat::Chat;
+use crate::live::Hub;
 use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog};
 use crate::web::HttpError;
 
@@ -84,6 +85,7 @@ impl Start {
 pub async fn start(
     chat: &Chat,
     running: Arc<Running>,
+    hub: Arc<Hub>,
     root: PathBuf,
     id: String,
     body: &Value,
@@ -139,7 +141,9 @@ pub async fn start(
         let mut conversation = conversation;
         let mut gate = ReceiptLog::new(&root, handle.clone(), &id, &provider);
         let on = interrupt.clone();
-        let mut model = ProviderModel::new(handle, http, provider).interruptible(interrupt);
+        let mut model = ProviderModel::new(handle, http, provider)
+            .interruptible(interrupt)
+            .streaming(hub, id.clone());
         let ports = Ports {
             model: &mut model,
             gate: &mut gate,

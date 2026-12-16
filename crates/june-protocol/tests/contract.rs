@@ -41,12 +41,15 @@ fn applying_events_in_order_rebuilds_the_thread() {
                     t.push_str(&text);
                 }
             }
+            EventBody::Remove { item } => {
+                items.remove(&item).expect("remove a known item");
+            }
             EventBody::Cue { cue: c } => cue = c,
             EventBody::Unknown => unreachable!("fixture has no unknown events"),
         }
     }
     assert_eq!(cue, Cue::Idle);
-    assert_eq!(items.len(), 7);
+    assert_eq!(items.len(), 6);
     let answer = &items[&ItemId::from("i6")];
     assert_eq!(answer.status, ItemStatus::Done);
     assert_eq!(

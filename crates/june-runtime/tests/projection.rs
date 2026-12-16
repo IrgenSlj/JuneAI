@@ -189,6 +189,71 @@ fn every_prefix_projects_to_a_prefix_and_resumes_after_its_last_seq() {
 }
 
 #[test]
+fn a_live_reply_sorts_between_records_and_leaves_only_what_commits() {
+    let request = started("What is due?");
+    let aborted = reply(vec![Part::Text("Noth".into())], StopReason::Aborted);
+    let thinking = Part::Thinking {
+        text: "Look.".into(),
+        signature: None,
+    };
+    let answered = reply(
+        vec![thinking, Part::Text("Nothing is due.".into())],
+        StopReason::Stop,
+    );
+    // The reply commits whole, cut short or not at all.
+    for next in [answered, aborted, Record::End(Outcome::Complete)] {
+        let mut projection = Projection::new(ThreadId::from("t1"));
+        let mut events = Vec::new();
+        projection.record(&request, &mut events);
+        events.push(projection.live(1, "Noth".into()));
+        events.push(projection.append(2, "ing".into()));
+        let live = &held(&events)["2.live"];
+        assert_eq!(live.status, ItemStatus::Streaming);
+        assert_eq!(live.turn, Some(june_protocol::TurnId("1".into())));
+        assert_eq!(
+            live.kind,
+            ItemKind::AssistantText {
+                text: "Nothing".into()
+            }
+        );
+        let live: Vec<_> = events[events.len() - 2..].iter().map(|e| e.seq.0).collect();
+        let versions: Vec<_> = live.iter().map(|&s| Projection::live_version(s)).collect();
+        assert_eq!(versions, [Some((1, 1)), Some((1, 2))]);
+        assert_eq!(Projection::live_version(events[0].seq.0), None);
+        events.push(projection.settle());
+        assert_eq!(Projection::live_version(events.last().unwrap().seq.0), None);
+        projection.record(&next, &mut events);
+        assert!(events.windows(2).all(|pair| pair[0].seq < pair[1].seq));
+        let committed = project(&[request.clone(), next]);
+        assert_eq!(held(&events), apply(&committed));
+    }
+}
+
+/// The items a client holds after applying `events`, live ones included.
+fn held(events: &[Event]) -> BTreeMap<String, Item> {
+    let mut items: BTreeMap<String, Item> = BTreeMap::new();
+    for event in events {
+        match &event.body {
+            EventBody::Upsert { item } => {
+                items.insert(item.id.0.clone(), item.clone());
+            }
+            EventBody::Append { item, text } => {
+                let held = items.get_mut(&item.0).expect("a held item");
+                let ItemKind::AssistantText { text: shown } = &mut held.kind else {
+                    panic!("text streams onto a reply");
+                };
+                shown.push_str(text);
+            }
+            EventBody::Remove { item } => {
+                items.remove(&item.0).expect("a held item");
+            }
+            other => panic!("unexpected {other:?}"),
+        }
+    }
+    items
+}
+
+#[test]
 fn a_journal_cut_during_a_call_shows_it_interrupted() {
     let records = conversation();
     for (cut, call) in [(2, "events.0"), (6, "c1")] {

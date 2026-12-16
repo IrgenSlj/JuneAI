@@ -5,9 +5,9 @@ use june_agent::{Entry, Outcome as RunOutcome};
 use june_core::{IdKind, format_id};
 use june_harness::task::{Open, Outcome, Record};
 use june_llm::StopReason;
-use june_protocol::{EventBody, Item, ItemKind, ItemStatus};
+use june_protocol::{Event, EventBody, ItemKind};
 use june_runtime::Follow;
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
 
 use super::events::Stream;
 use super::*;
@@ -32,31 +32,40 @@ const SKILLS: &[(&str, &str)] = &[
     ),
 ];
 
-/// A model upstream that holds its one reply until `release` fires, and
+/// A model upstream that streams its one reply in steps: a first delta at
+/// once, a second at the test's first `next`, the end at its second. It
 /// hands back the request it read.
-async fn held_provider() -> (String, oneshot::Sender<()>, tokio::task::JoinHandle<Value>) {
+async fn staged_provider() -> (String, mpsc::Sender<()>, tokio::task::JoinHandle<Value>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
-    let (release, held) = oneshot::channel();
+    let (next, mut steps) = mpsc::channel(2);
     let handle = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = read_http_request(&mut socket).await;
-        held.await.unwrap();
-        let text =
-            serde_json::json!({ "choices": [{ "delta": { "content": "Nothing is due." } }] });
+        let delta = |text: &str| {
+            let chunk = serde_json::json!({ "choices": [{ "delta": { "content": text } }] });
+            format!("data: {chunk}\n\n")
+        };
         let end = serde_json::json!({
             "choices": [{ "delta": {}, "finish_reason": "stop" }],
             "usage": { "prompt_tokens": 3, "completion_tokens": 4 }
         });
-        let sse = format!("data: {text}\n\ndata: {end}\n\ndata: [DONE]\n\n");
-        let response = format!(
-            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{sse}",
-            sse.len()
-        );
-        socket.write_all(response.as_bytes()).await.unwrap();
+        let head =
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+        let stages = [
+            format!("{head}{}", delta("Nothing")),
+            delta(" is due."),
+            format!("data: {end}\n\ndata: [DONE]\n\n"),
+        ];
+        for (n, stage) in stages.iter().enumerate() {
+            if n > 0 {
+                steps.recv().await.unwrap();
+            }
+            socket.write_all(stage.as_bytes()).await.unwrap();
+        }
         request
     });
-    (format!("http://127.0.0.1:{port}/v1"), release, handle)
+    (format!("http://127.0.0.1:{port}/v1"), next, handle)
 }
 
 /// A model upstream that sends the start of a reply, tells the test, and
@@ -104,9 +113,30 @@ fn start(target: &str) -> String {
     .to_string()
 }
 
+/// An event as one line: what it does to which item.
+fn line(event: &Event) -> String {
+    match &event.body {
+        EventBody::Upsert { item } => {
+            let (kind, text) = match &item.kind {
+                ItemKind::UserText { text } => ("user", text),
+                ItemKind::AssistantText { text } => ("reply", text),
+                other => panic!("a text item, not {other:?}"),
+            };
+            format!("upsert {} {:?} {kind}: {text}", item.id.0, item.status)
+        }
+        EventBody::Append { item, text } => format!("append {}: {text}", item.0),
+        EventBody::Remove { item } => format!("remove {}", item.0),
+        other => panic!("a change to an item, not {other:?}"),
+    }
+}
+
+async fn lines(stream: &mut Stream, count: usize) -> Vec<String> {
+    stream.take(count).await.iter().map(line).collect()
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_task_started_over_http_streams_its_items_and_holds_the_conversation() {
-    let (url, release, upstream) = held_provider().await;
+async fn a_task_started_over_http_streams_its_reply_live_and_holds_the_conversation() {
+    let (url, next, upstream) = staged_provider().await;
     let fixture = ProviderFixture::new(url).await;
     let port = fixture.open_vault().await;
     let (id, route) = library(&fixture);
@@ -120,38 +150,35 @@ async fn a_task_started_over_http_streams_its_items_and_holds_the_conversation()
     let again = post(port, &route, &start("reply")).await;
     assert_eq!(again.status, 409, "{}", again.body);
 
-    let mut events = Stream::get(port, &format!("/api/threads/{id}/events"), None).await;
-    let asked = events.take(1).await;
-    release.send(()).unwrap();
-    let answered = events.take(1).await;
-    let kinds: Vec<(ItemKind, ItemStatus)> = asked
-        .into_iter()
-        .chain(answered)
-        .map(|event| match event.body {
-            EventBody::Upsert {
-                item: Item { kind, status, .. },
-            } => (kind, status),
-            other => panic!("an upsert, not {other:?}"),
-        })
-        .collect();
-    let text = |text: &str| text.to_owned();
+    let events = format!("/api/threads/{id}/events");
+    let mut watching = Stream::get(port, &events, None).await;
+    let asked = watching.take(2).await;
     assert_eq!(
-        kinds,
+        asked.iter().map(line).collect::<Vec<_>>(),
         [
-            (
-                ItemKind::UserText {
-                    text: text("What is due today?")
-                },
-                ItemStatus::Done
-            ),
-            (
-                ItemKind::AssistantText {
-                    text: text("Nothing is due.")
-                },
-                ItemStatus::Done
-            ),
+            "upsert 1.0 Done user: What is due today?",
+            "upsert 3.live Streaming reply: Nothing",
         ]
     );
+    next.send(()).await.unwrap();
+    assert_eq!(lines(&mut watching, 1).await, ["append 3.live:  is due."]);
+
+    // A client back from the reply's first event gets its whole text.
+    let last = asked[1].seq.0.to_string();
+    let mut back = Stream::get(port, &events, Some(&last)).await;
+    let caught_up = ["upsert 3.live Streaming reply: Nothing is due."];
+    assert_eq!(lines(&mut back, 1).await, caught_up);
+
+    next.send(()).await.unwrap();
+    let committed = ["remove 3.live", "upsert 3.0 Done reply: Nothing is due."];
+    assert_eq!(lines(&mut watching, 2).await, committed);
+    assert_eq!(lines(&mut back, 2).await, committed);
+    // A client that comes later sees only what was committed.
+    let mut later = Stream::get(port, &events, None).await;
+    let held = lines(&mut later, 2).await;
+    assert_eq!(held, [line(&asked[0]), committed[1].to_owned()]);
+    assert!(later.quiet().await);
+
     let request = upstream.await.unwrap();
     assert_eq!(request["model"], "m");
     assert!(request.to_string().contains("Answer in one sentence."));

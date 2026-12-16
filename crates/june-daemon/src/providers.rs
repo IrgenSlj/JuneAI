@@ -466,8 +466,9 @@ impl Provider {
         .await
     }
 
-    /// Sends `request` and reads its streamed reply to the end. When `stop`
-    /// resolves it stops reading and returns what arrived, as aborted. A request that
+    /// Sends `request` and reads its streamed reply to the end, handing each
+    /// text delta to `text` with its part's index. When `stop` resolves it
+    /// stops reading and returns what arrived, as aborted. A request that
     /// cannot be sent, an error status and a broken or idle stream end as a
     /// provider failure, with the key redacted.
     pub async fn complete(
@@ -475,6 +476,7 @@ impl Provider {
         http: &HttpClient,
         request: &june_llm::Request,
         stop: impl Future<Output = ()>,
+        mut text: impl FnMut(usize, &str),
     ) -> Message {
         let mut decoder = june_llm::decoder(self.protocol);
         let mut events = Vec::new();
@@ -499,6 +501,11 @@ impl Provider {
                 if let Some(data) = frame.data_ref() {
                     decoder.push(data, &mut events);
                     // Deltas are for clients; only the final message is kept.
+                    for event in &events {
+                        if let Event::Text { index, delta } = event {
+                            text(*index, delta);
+                        }
+                    }
                     events.retain(|event| matches!(event, Event::Done(_)));
                 }
             }
