@@ -230,9 +230,12 @@ node --test tools/
 node tools/privacy-check.mjs
 ```
 
-CI runs the same on macOS, Linux and Windows, on the toolchain pinned in
-`rust-toolchain.toml`, so local and CI lints match. A toolchain bump is its
-own commit. Watch the CI run after every push before calling a slice done.
+CI runs on the toolchain pinned in `rust-toolchain.toml`, so local and CI
+lints match. A toolchain bump is its own commit. A push runs Linux; pull
+requests, the weekly run and `gh workflow run check` add macOS and Windows.
+Watch the CI run after every push before calling a slice done, and run all
+three by hand after a slice that touches files, locks or processes:
+Windows locks are mandatory and stop readers too.
 
 ## Open questions for the founder
 

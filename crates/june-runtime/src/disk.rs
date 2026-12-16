@@ -1,7 +1,7 @@
 //! The journal on disk: one JSON Lines file per conversation, its tasks one
 //! after another, and one writer.
 
-use std::fs::{self, File, OpenOptions, TryLockError};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -12,8 +12,8 @@ use crate::record;
 
 /// A journal file. A commit writes its group in one write and makes it
 /// durable with one `sync_data`, which on macOS is a full flush to the
-/// drive. The file stays locked while the value lives, so a second writer
-/// cannot open it.
+/// drive. While the value lives a second writer cannot open the file;
+/// readers can.
 pub struct Disk {
     file: File,
     buffer: Vec<u8>,
@@ -38,12 +38,7 @@ impl Disk {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
-        let file = OpenOptions::new()
-            .read(true)
-            .write(true)
-            .create_new(true)
-            .open(path)?;
-        lock(&file)?;
+        let file = writer(OpenOptions::new().create_new(true), path)?;
         sync_parent(path)?;
         Ok(Self::new(file))
     }
@@ -55,8 +50,7 @@ impl Disk {
     /// anything is appended. A complete line that does not read is damage,
     /// not a torn write: opening fails and the file stays as it was.
     pub fn open(path: &Path) -> io::Result<Opened> {
-        let mut file = OpenOptions::new().read(true).write(true).open(path)?;
-        lock(&file)?;
+        let mut file = writer(&mut OpenOptions::new(), path)?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
         let kept = complete(&bytes);
@@ -158,14 +152,42 @@ impl Journal for Disk {
     }
 }
 
-fn lock(file: &File) -> io::Result<()> {
+/// Opens the journal to read and append, refusing a second writer while
+/// this one is open; readers are let in.
+#[cfg(not(windows))]
+fn writer(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+    let file = options.read(true).write(true).open(path)?;
     file.try_lock().map_err(|error| match error {
-        TryLockError::WouldBlock => io::Error::new(
-            io::ErrorKind::WouldBlock,
-            "the journal is open in another writer",
-        ),
-        TryLockError::Error(error) => error,
-    })
+        fs::TryLockError::WouldBlock => held(),
+        fs::TryLockError::Error(error) => error,
+    })?;
+    Ok(file)
+}
+
+/// Windows locks are mandatory, so a lock would stop readers too. A share
+/// mode that admits readers and refuses writers does the lock's work.
+#[cfg(windows)]
+fn writer(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    const FILE_SHARE_DELETE: u32 = 4;
+    const ERROR_SHARING_VIOLATION: i32 = 32;
+    options
+        .read(true)
+        .write(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_DELETE)
+        .open(path)
+        .map_err(|error| match error.raw_os_error() {
+            Some(ERROR_SHARING_VIOLATION) => held(),
+            _ => error,
+        })
+}
+
+fn held() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::WouldBlock,
+        "the journal is open in another writer",
+    )
 }
 
 /// A new file's name is durable once its directory is synced. The standard
