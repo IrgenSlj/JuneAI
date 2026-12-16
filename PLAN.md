@@ -13,7 +13,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); since R3 the daemon runs it in a task's model step. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
 | Harness | The pure crate holds node manifests and their library, the compiler, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b). |
-| Desk | Not built. Renderer: egui with egui-wgpu (founder, 2026-12-16). Round 3 of the look is with Claude Design (lab 026): a lively desk in the palette's colours rather than a terminal, an eye in colour that the loop controls at all times, screen division by the loop, a calendar and personal cells. The desk scene and Telegram come last. |
+| Desk | Not built. Renderer: egui with egui-wgpu (founder, 2026-12-16). Round 4 of the look is back from Claude Design (lab 027, a delta on round 3): the eye's states, controls and motion frozen; a soft glint that is never white; a chameleon lens in the colour behind the eye; the orange JUNE logo with the eye's core as its sun; three palette families (ceramic, smoked amber, observatory) beside the ten period screens; a desk-calendar cell. The desk scene and Telegram come last. |
 | Repo | Rust-only since E0 (2026-12-12): eight crates, 84 locked packages (473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI, which since G1 fails on a second version of a crate. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
@@ -26,7 +26,8 @@ conversation and delegates to specialist hosts, Ludwig for CAD and
 Confustudio for audio, each usable with AI off; the replays may change
 those repositories, but nothing is pushed there without asking
 (2026-12-15). The founder's UI ideas of 2026-12-15 went to Claude Design
-round 3 (2026-12-16); two others wait on question 8.
+round 3 (2026-12-16), and round 4 came back the same day (lab 027); two
+others wait on question 8.
 
 The founder's first preview is `june chat --vault DIR`, on Ollama
 qwen3 8B by default (P1b).
@@ -117,7 +118,7 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the display styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, the layout solver and the style catalogue; `crates/june-desk` draws them. The look follows Claude Design round 3 (lab 026), from the founder's comments of 2026-12-15: lively colour beyond terminal themes, with a few terminal touches kept; the eye in palette colours with a lens reflection and a closing mechanism, controlled by the loop at all times, minimised in the rail, in a stage corner, or big and central; the loop subdivides the stage on demand into panes of text, media, charts, ASCII or textures, one clean surface by default; a calendar replaces the radar, and personal cells (health, interests, family, projects, travel) appear only once granted. A spike measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye follows every cue of a recorded event stream and never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
+| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the display styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, the layout solver and the style catalogue; `crates/june-desk` draws them. The look follows Claude Design round 4 (lab 027) on round 3's base (lab 026), from the founder's comments of 2026-12-15 and 2026-12-16: lively colour beyond terminal themes, with a few terminal touches kept; the eye in palette colours with a lens reflection and a closing mechanism, controlled by the loop at all times, minimised in the rail, in a stage corner, or big and central; the loop subdivides the stage on demand into panes of text, media, charts, ASCII or textures, one clean surface by default; a calendar replaces the radar, and personal cells (health, interests, family, projects, travel) appear only once granted. Round 4 adds the lens colour as a target per placement, eased in OKLab over 800 ms, and its glint and chameleon shading are checked against its reference renderer within one 8-bit step. A spike measures idle CPU and battery first. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye follows every cue of a recorded event stream and never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Before E3 lands it runs against recorded event streams. | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U3** Setup | Models and keys, routines list and budgets; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
@@ -214,8 +215,8 @@ own commit. Watch the CI run after every push before calling a slice done.
 4. Autonomy: once you approve a procedure, may June run it unattended up to
    the outbox, with you approving only what leaves the Mac?
 5. Screen division: the rail along the bottom or a side, and does June
-   announce a new layout or just make it? Round 3 (lab 026) may answer
-   both.
+   announce a new layout or just make it? Round 4 (lab 027) does not
+   answer either.
 6. Instruction graph (`research/harness-workshop/r3-instruction-graph.md`):
    linked Markdown nodes from core to task, model overlays, and tests that
    prune rules a newer model no longer needs. The format is answered
@@ -227,12 +228,21 @@ own commit. Watch the CI run after every push before calling a slice done.
    EU AI Act limits on emotion recognition. "Western behaviour borders" and
    "loyalty to the owner" need wording and an order against safety. The
    user's clock is engineering and joins E6.
+9. Look, round 4 (lab 027): the families by time of day with a pin (as
+   built) or one family always? The chameleon lens everywhere but the
+   period screens, or on the rail only? Any retired style (plain, riso,
+   dusk, tiles) kept for a single pane? Which personal cell ships first,
+   and is time outside the right measure for health? Teletext font:
+   Bedstead (CC0) or Pixelify Sans?
 
 Waiting on the founder, later:
 
 - The Anthropic key (`june key set anthropic`), which closes E1 with a
   real Anthropic turn.
 - The Telegram bot token from BotFather, needed at E5.
+- Round 3's design file (v3) and round 2's `bb_lut.bin` from the Claude
+  Design project, into `lab/`: round 4 lists only what changed, so U0
+  needs them to build from data.
 
 Brainstorms the founder will lead, later:
 
