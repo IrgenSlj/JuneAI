@@ -166,6 +166,14 @@ fn the_re_inspection_run_counts_the_turns_of_the_first() {
 }
 
 #[test]
+fn a_parked_preview_outlives_the_wall_time() {
+    let mut task = parked();
+    assert!(feed(&mut task, Input::Expired).is_empty());
+    let out = feed(&mut task, Input::Abort);
+    assert_eq!(ended(&out), Some(&Outcome::Open(Open::Aborted)));
+}
+
+#[test]
 fn a_preview_beside_other_calls_parks_when_the_run_ends() {
     let mut task = new_task(json!({"kind": "task"}));
     start(&mut task, Some("Shorten the line."));

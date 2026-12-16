@@ -173,7 +173,7 @@ impl Task {
             return;
         }
         if batches.aborting {
-            return self.finish(Outcome::Open(Open::Aborted), out);
+            return self.finish(Outcome::Open(self.aborted()), out);
         }
         let failed = batches
             .ids

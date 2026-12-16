@@ -22,7 +22,8 @@
 //! Time is an input: `now` is the owner's monotonic clock. A cancel of
 //! running tools sets a deadline one grace window away, and [`Driver::tick`]
 //! at or past it delivers `GraceOver`. A cancelled model call needs no
-//! deadline: the owner still delivers its `ModelDone`.
+//! deadline: the owner still delivers its `ModelDone`. The node's wall time
+//! runs from `Start`, and `tick` at or past its end delivers `Expired`.
 
 use std::time::Duration;
 use std::{fmt, io};
@@ -78,7 +79,8 @@ pub struct Driver<J, G> {
     journal: J,
     gate: G,
     grace: Duration,
-    deadline: Option<Duration>,
+    grace_at: Option<Duration>,
+    wall_at: Option<Duration>,
     group: Vec<Record>,
     poisoned: bool,
 }
@@ -90,14 +92,16 @@ impl<J: Journal, G: Gate> Driver<J, G> {
             journal,
             gate,
             grace,
-            deadline: None,
+            grace_at: None,
+            wall_at: None,
             group: Vec::new(),
             poisoned: false,
         }
     }
 
     /// Feeds one input and pushes the commands it releases onto `out`;
-    /// `now` matters only when the input cancels running tools. After an
+    /// `now` matters when the input starts the task or cancels running
+    /// tools. After an
     /// error the commands already in `out` are still safe to perform: their
     /// records are durable.
     pub fn step(
@@ -108,6 +112,10 @@ impl<J: Journal, G: Gate> Driver<J, G> {
     ) -> Result<(), Error> {
         if self.poisoned {
             return Err(Error::Poisoned);
+        }
+        if matches!(input, Input::Start { .. }) && self.wall_at.is_none() && !self.task.is_done() {
+            let wall = Duration::from_secs(self.task.wall_s().into());
+            self.wall_at = Some(now + wall);
         }
         let mut effects = Vec::new();
         self.task.step(input, &mut effects);
@@ -133,8 +141,8 @@ impl<J: Journal, G: Gate> Driver<J, G> {
                         return Err(self.poison(Error::Receipt(error)));
                     }
                 }
-                Command::CancelTools(_) => self.deadline = Some(now + self.grace),
-                Command::Done(_) => self.deadline = None,
+                Command::CancelTools(_) => self.grace_at = Some(now + self.grace),
+                Command::Done(_) => (self.grace_at, self.wall_at) = (None, None),
                 _ => {}
             }
             out.push(command);
@@ -142,21 +150,26 @@ impl<J: Journal, G: Gate> Driver<J, G> {
         self.commit()
     }
 
-    /// Delivers `GraceOver` once `now` reaches the deadline.
+    /// Delivers `GraceOver`, then `Expired`, for each deadline `now` has
+    /// reached.
     pub fn tick(&mut self, now: Duration, out: &mut Vec<Command>) -> Result<(), Error> {
-        match self.deadline {
-            Some(at) if now >= at => {
-                self.deadline = None;
-                self.step(Input::GraceOver, now, out)
-            }
-            _ if self.poisoned => Err(Error::Poisoned),
-            _ => Ok(()),
+        if self.poisoned {
+            return Err(Error::Poisoned);
         }
+        if self.grace_at.is_some_and(|at| now >= at) {
+            self.grace_at = None;
+            self.step(Input::GraceOver, now, out)?;
+        }
+        if self.wall_at.is_some_and(|at| now >= at) {
+            self.wall_at = None;
+            self.step(Input::Expired, now, out)?;
+        }
+        Ok(())
     }
 
     /// When the owner must call [`tick`](Self::tick) next, if ever.
     pub fn deadline(&self) -> Option<Duration> {
-        self.deadline
+        self.grace_at.into_iter().chain(self.wall_at).min()
     }
 
     pub fn journal(&self) -> &J {
@@ -182,7 +195,7 @@ impl<J: Journal, G: Gate> Driver<J, G> {
 
     fn poison(&mut self, error: Error) -> Error {
         self.poisoned = true;
-        self.deadline = None;
+        (self.grace_at, self.wall_at) = (None, None);
         error
     }
 }

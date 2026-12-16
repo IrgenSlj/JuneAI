@@ -118,3 +118,20 @@ fn each_request_records_whether_it_extends_the_last_one() {
     let spent = task.spent();
     assert_eq!((spent.calls, spent.tokens), (2, Some(125)));
 }
+
+#[test]
+fn the_wall_time_cuts_the_model_step_where_an_abort_keeps_its_name() {
+    let wall = Outcome::Open(Open::Budget(Limit::Wall));
+    let aborted = Outcome::Open(Open::Run(RunOutcome::Aborted));
+    for (input, outcome) in [(Input::Expired, wall), (Input::Abort, aborted)] {
+        let mut task = new_task(json!({"kind": "task"}));
+        start(&mut task, Some("Find x."));
+        assert_eq!(feed(&mut task, input), [Effect::CancelModel]);
+        let out = feed(&mut task, asks(Some(10), Some(5)));
+        assert!(
+            !out.iter()
+                .any(|e| matches!(e, Effect::RunTools(_) | Effect::CallModel(_)))
+        );
+        assert_eq!(ended(&out), Some(&outcome));
+    }
+}

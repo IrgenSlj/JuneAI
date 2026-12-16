@@ -6,6 +6,11 @@
 //! route, that prompt at the cheapest input price. A count the provider
 //! left out makes the spend unknown, and an unknown spend stops the task as
 //! surely as a spent one.
+//!
+//! Wall time is the host's clock: when it runs out the host sends
+//! `Expired`. Model and tool work stops as on an abort, and no request is
+//! sent after it. A preview waiting for the person, a commit and the checks
+//! are not the model's work and go on.
 
 use june_agent::Input as RunInput;
 use june_llm::{Message, Price, Protocol, Request, Usage};
@@ -26,6 +31,7 @@ pub enum Limit {
     Turns,
     Tokens,
     Money,
+    Wall,
 }
 
 /// One model request of the task, once its reply has arrived.
@@ -101,6 +107,9 @@ impl Task {
     /// The limit the next request would break, if any; `prompt` is the
     /// least its prompt can be.
     pub(super) fn over(&self, prompt: u64) -> Option<Open> {
+        if self.expired {
+            return Some(Open::Budget(Limit::Wall));
+        }
         let bounds = &self.spec.bounds;
         let spent = self.spent();
         if spent.calls >= bounds.turns {
@@ -115,6 +124,26 @@ impl Task {
         let price = self.meter.price?;
         (usd_micros.saturating_add(price.floor(prompt)) > bounds.usd_micros)
             .then_some(Open::Budget(Limit::Money))
+    }
+
+    /// The wall time has run out.
+    pub(super) fn expire(&mut self, out: &mut Vec<Effect>) {
+        if self.expired || matches!(self.state, State::Idle | State::Done) {
+            return;
+        }
+        self.expired = true;
+        if matches!(self.state, State::Steps(_) | State::Model(_)) {
+            self.abort(out);
+        }
+    }
+
+    /// How cut model or tool work ends the task.
+    pub(super) fn aborted(&self) -> Open {
+        if self.expired {
+            Open::Budget(Limit::Wall)
+        } else {
+            Open::Aborted
+        }
     }
 }
 

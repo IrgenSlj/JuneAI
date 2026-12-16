@@ -289,6 +289,7 @@ fn limit_name(limit: Limit) -> &'static str {
         Limit::Turns => "turns",
         Limit::Tokens => "tokens",
         Limit::Money => "money",
+        Limit::Wall => "wall",
     }
 }
 
@@ -570,6 +571,7 @@ fn limit_from(fields: &Fields) -> Result<Limit, Error> {
         "turns" => Limit::Turns,
         "tokens" => Limit::Tokens,
         "money" => Limit::Money,
+        "wall" => Limit::Wall,
         other => return Err(fields.unknown("limit", other)),
     })
 }

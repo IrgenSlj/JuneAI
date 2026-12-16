@@ -37,6 +37,10 @@
 //!   tokens, and money where the [`Meter`] has a price. A request that
 //!   would break a limit is not sent, and the task ends open with the
 //!   limit named; a reply missing a count it needs ends it `Unmetered`.
+//! - The host counts the node's wall time from `Start` and sends `Expired`
+//!   when it runs out. Model and tool work stops as on `Abort`, and the
+//!   task ends open on the wall limit. A parked preview, a commit and the
+//!   checks go on, but no request follows.
 //! - `Append(Record::End)` precedes `Done`. Inputs that do not fit the
 //!   state are ignored and produce no effects.
 
@@ -77,6 +81,8 @@ pub enum Input {
     Abort,
     /// The host's abort grace window closed.
     GraceOver,
+    /// The node's wall time, counted by the host from `Start`, ran out.
+    Expired,
     /// The result of the model's call `approval.call_id`: a dry preview
     /// that waits for the person. A data-step call cannot propose; there
     /// this counts as `ToolDone`.
@@ -261,6 +267,7 @@ pub struct Task {
     in_flight: Option<bool>,
     /// The budget reason that stopped the run.
     overrun: Option<Open>,
+    expired: bool,
 }
 
 enum State {
@@ -313,7 +320,13 @@ impl Task {
             previous: None,
             in_flight: None,
             overrun: None,
+            expired: false,
         }
+    }
+
+    /// The node's wall time in seconds.
+    pub fn wall_s(&self) -> u32 {
+        self.spec.bounds.wall_s
     }
 
     /// What the data steps have bound so far.
@@ -341,6 +354,7 @@ impl Task {
             Input::ModelDone(message) => self.model_done(message, out),
             Input::Checked(results) => self.checked(results, out),
             Input::Abort => self.abort(out),
+            Input::Expired => self.expire(out),
             Input::GraceOver => match self.state {
                 State::Steps(_) => self.grace_over(out),
                 _ => self.drive(RunInput::GraceOver, out),

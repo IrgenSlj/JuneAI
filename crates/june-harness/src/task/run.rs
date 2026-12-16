@@ -156,9 +156,12 @@ impl Task {
             _ => String::new(),
         };
         let overrun = self.overrun.take();
-        if outcome == RunOutcome::Budget
-            && let Some(open) = overrun
-        {
+        let stopped = match outcome {
+            RunOutcome::Budget => overrun,
+            RunOutcome::Aborted if self.expired => Some(self.aborted()),
+            _ => None,
+        };
+        if let Some(open) = stopped {
             return self.finish(Outcome::Open(open), out);
         }
         match (outcome, self.pending.take()) {
@@ -245,7 +248,7 @@ impl Task {
                 reason: Some(Reason::Aborted),
             }));
         }
-        self.finish(Outcome::Open(Open::Aborted), out);
+        self.finish(Outcome::Open(self.aborted()), out);
     }
 
     pub(super) fn finish(&mut self, outcome: Outcome, out: &mut Vec<Effect>) {

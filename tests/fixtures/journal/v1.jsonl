@@ -42,6 +42,7 @@
 {"outcome":{"type":"open","why":{"limit":"turns","type":"budget"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"limit":"tokens","type":"budget"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"limit":"money","type":"budget"}},"type":"end","v":1}
+{"outcome":{"type":"open","why":{"limit":"wall","type":"budget"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"type":"unmetered"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"type":"aborted"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"type":"interrupted"}},"type":"end","v":1}

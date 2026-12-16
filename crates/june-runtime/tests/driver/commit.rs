@@ -130,9 +130,13 @@ fn an_abort_closes_a_hung_data_call_when_the_grace_window_ends() {
     let mut owner = brief(Memory::new(), two_events());
     owner.running.insert("weather.get");
     owner.start(None).unwrap();
-    assert_eq!(owner.driver.deadline(), None);
+    assert_eq!(
+        owner.driver.deadline(),
+        Some(Duration::from_secs(60)),
+        "wall"
+    );
     owner.tick(Duration::from_secs(5)).unwrap();
-    assert_eq!(owner.outcome, None, "no deadline before a cancel");
+    assert_eq!(owner.outcome, None, "nothing due before a cancel");
 
     owner.now = Duration::from_secs(10);
     owner.send(Input::Abort).unwrap();
@@ -173,7 +177,7 @@ fn a_model_abort_sets_no_deadline() {
     out.clear();
     driver.step(Input::Abort, secs(5), &mut out).unwrap();
     assert_eq!(out, [Command::CancelModel]);
-    assert_eq!(driver.deadline(), None);
+    assert_eq!(driver.deadline(), Some(secs(120)), "wall only");
 
     out.clear();
     driver

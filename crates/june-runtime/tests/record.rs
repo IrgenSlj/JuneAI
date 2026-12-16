@@ -189,6 +189,7 @@ fn every_shape() -> Vec<Record> {
         Open::Budget(Limit::Turns),
         Open::Budget(Limit::Tokens),
         Open::Budget(Limit::Money),
+        Open::Budget(Limit::Wall),
         Open::Unmetered,
         Open::Aborted,
         Open::Interrupted,
