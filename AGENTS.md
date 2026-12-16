@@ -22,9 +22,8 @@ architecture, Rust patterns, features and the alignment register. Check
 - Clean room: study other projects' behaviour and documents, never read
   leaked source.
 - Follow the lab workflow in `lab/README.md` for experiments. Bring changes to
-  product direction to the founder. Ask before adding a dependency with
-  native code, installation network calls, or a substantial transitive
-  graph, and list every new crate in [docs/rust.md](docs/rust.md).
+  product direction to the founder. List every new crate in
+  [docs/rust.md](docs/rust.md).
 - Use official provider routes and record the clause, URL, and date in
   `lab/` before shipping a subscription route. Keep keys out of files,
   prompts, receipts, process arguments, and logs.
@@ -70,24 +69,26 @@ login Keychain.
 
 ## Shared rules
 
-The same in every one of the owner's repositories; change them everywhere at once. If a rule costs
-more than it saves, say so in your report and follow it meanwhile. The owner's instructions beat any
-tool default, attribution lines included.
+The same in every one of the owner's repositories; change them everywhere at once. They are
+defaults: break one when it clearly costs more than it saves, and say why in your report. The owner
+leads; their word beats these rules and any tool default.
 
-- **Steps.** One at a time, each with a done-when test; done means the test passes. Commit to `main`
-  and push after every green step. No version bumps, tags or releases unless the owner asks.
-- **Context.** Compact or clear only between steps, with the plan's next step as the hand-off; a
-  step that needs two compactions is too big, so split it. Read by address (search, then read the
-  range), never a whole file over 200 lines. Batch independent reads; keep tool output short.
-- **Effort.** High. Raise it one level only to retry a verified failure (a red check, a failed
-  test), best right after compacting or clearing: a change mid-session voids the prompt cache.
-- **Thinking.** Research only before a choice that is costly to reverse; reuse local notes first.
-  One light critique pass when a step's design is set; the full loop for core decisions only.
-- **Helpers.** A precise spec and the cheapest model that can do it; the smallest for read-only
-  search. They write results to files and return paths. Their worktrees stay git-ignored.
-- **Safety.** No secrets, keys, personal data or private paths in tracked files or tests. No
-  avoidable dependency; name any new one and why. No copied code. Name the owner by role; their
-  name appears only in licence notices.
+- **Work.** One step at a time, each with a done-when test that passes before the step counts.
+  Commit to `main` and push each green step. No versions, tags or releases unless the owner asks.
+  Work on through the plan alone; stop when a talk with the owner would serve better than a guess.
+- **Context.** Compact or clear between steps, with the next step as the hand-off; split a step
+  that outgrows that. Read by address (search, then the range); keep reads and output small.
+- **Effort.** High. One level up only to retry a verified failure, best after a compaction or
+  clear: a change mid-session voids the prompt cache.
+- **Thinking.** Research before a choice that is costly to reverse, reusing local notes first. A
+  light critique when a design is set; the full loop for core decisions.
+- **Helpers.** A precise spec and the cheapest model that can do it. Short answers come back
+  inline, long results in files. Their worktrees stay git-ignored.
+- **Own code.** We write our own. Copied code and new dependencies are rare exceptions that the
+  owner approves first: name the need and what writing it ourselves would cost.
+- **Safety.** No secrets, keys, personal data or private paths in tracked files or tests. Name the
+  owner by role; their name appears only in licence notices.
+- **Commits.** In the owner's name alone: no AI co-author line, no AI mention.
 - **Words.** Plain English, short sentences; define a term on first use.
-- **This file.** The one source for every agent tool: a tool's own instruction file only imports it
-  and adds tool-only lines. Keep it under 32 KiB, where some tools stop reading.
+- **This file.** The one source for every agent tool; a tool's own file only imports it and adds
+  tool-only lines. Keep it under 32 KiB, where some tools stop reading.
