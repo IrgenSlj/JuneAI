@@ -28,6 +28,10 @@ pub enum Entry {
     /// Results whose bodies later requests leave out so they fit the
     /// context; the results stay in the record.
     Cleared { call_ids: Vec<String> },
+    /// The model's summary of the replies that made `call_ids` and of their
+    /// results, which later requests carry in their place. User messages
+    /// are never summarised; the replies and results stay in the record.
+    Summary { text: String, call_ids: Vec<String> },
     /// The end of a run.
     End(Outcome),
 }

@@ -143,6 +143,10 @@ fn every_shape() -> Vec<Record> {
     records.push(Record::Run(Entry::Cleared {
         call_ids: vec![s("call_1")],
     }));
+    records.push(Record::Run(Entry::Summary {
+        text: s("searched notes: 3 found"),
+        call_ids: vec![s("call_1"), s("call_2")],
+    }));
     let failures = [
         Failure::Incomplete,
         Failure::Provider(s("rate limited")),

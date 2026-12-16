@@ -138,7 +138,9 @@ impl Task {
         for effect in effects {
             out.push(match effect {
                 RunEffect::Append(entry) => Effect::Append(Record::Run(entry)),
-                RunEffect::CallModel(request) => {
+                // The task streams nothing, so a summary is a request like any
+                // other: gated, charged and answered with `ModelDone`.
+                RunEffect::CallModel(request) | RunEffect::Summarise(request) => {
                     self.requested(&request);
                     Effect::CallModel(request)
                 }

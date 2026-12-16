@@ -35,6 +35,7 @@ pub struct Driver {
     hooks: Vec<(Trigger, Vec<Input>)>,
     pub order: Order,
     pub requests: Vec<Request>,
+    pub summaries: Vec<Request>,
     pub effects: Vec<Effect>,
     pub dispatched: Vec<Vec<String>>,
     pub end: Option<End>,
@@ -53,6 +54,7 @@ impl Driver {
             hooks: Vec::new(),
             order: Order::Model,
             requests: Vec::new(),
+            summaries: Vec::new(),
             effects: Vec::new(),
             dispatched: Vec::new(),
             end: None,
@@ -131,6 +133,14 @@ impl Driver {
                 items.push(Input::ModelDone(message));
                 self.model_calls += 1;
                 self.queue_front(items);
+            }
+            Effect::Summarise(request) => {
+                self.summaries.push(request.clone());
+                let events = self.faux.respond(request);
+                let Some(Event::Done(message)) = events.into_iter().last() else {
+                    panic!("faux ends with done")
+                };
+                self.inbox.push_front(Input::ModelDone(message));
             }
             Effect::RunTools(calls) => {
                 self.dispatched

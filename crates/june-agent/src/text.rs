@@ -19,6 +19,14 @@ pub const NOT_RUN_RESUME: &str = "not run: June stopped before this call started
 /// Stands in for a result body cleared to fit the context.
 pub const CLEARED: &str =
     "cleared: June removed this result to save room; call the tool again if you need it";
+/// Asks the model to summarise the replies and results above.
+pub const SUMMARISE: &str = "June needs room in the context. Summarise the tool calls and \
+    results above that no earlier summary covers, for your own later use: what you did, what \
+    you found, and every exact value you still need, such as ids, numbers, names and paths. \
+    Plain text; call no tools.";
+/// Heads a summary in later requests.
+pub const SUMMARY: &str = "June's summary of earlier tool calls; their full results stay in \
+    the record, so call a tool again if you need one:\n";
 
 const RECEIVED_MAX: usize = 1024;
 const PROBLEMS_SHOWN: usize = 8;

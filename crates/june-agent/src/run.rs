@@ -6,7 +6,9 @@ use june_llm::{Failure, Message, Part, Request, StopReason};
 use serde_json::Value;
 
 use crate::entry::{Entry, Origin, Outcome, Reason, ToolResult};
-use crate::request::{build_request, cleared, estimate, tokens};
+use crate::request::{
+    build_request, bytes, calls, cleared, estimate, render, summary_request, tokens,
+};
 use crate::text;
 use crate::tool::ToolDef;
 
@@ -49,6 +51,10 @@ pub enum Input {
 pub enum Effect {
     Append(Entry),
     CallModel(Request),
+    /// A request whose reply is June's own note, not an answer: gate and
+    /// charge it like `CallModel`, keep its deltas from clients, and answer
+    /// with `ModelDone`.
+    Summarise(Request),
     CancelModel,
     RunTools(Vec<Call>),
     CancelTools(Vec<String>),
@@ -80,7 +86,13 @@ pub enum Pending {
 
 enum State {
     Idle,
-    Model { aborting: bool },
+    Model {
+        aborting: bool,
+    },
+    Summary {
+        aborting: bool,
+        call_ids: Vec<String>,
+    },
     Tools(Tools),
     Done,
 }
@@ -147,11 +159,11 @@ impl Run {
                 State::Done => {}
                 _ => self.queue.push(Pending::FollowUp(text)),
             },
-            Input::ModelDone(message) => {
-                if let State::Model { aborting } = self.state {
-                    self.model_done(message, aborting, out);
-                }
-            }
+            Input::ModelDone(message) => match self.state {
+                State::Model { aborting } => self.model_done(message, aborting, out),
+                State::Summary { .. } => self.summary_done(&message, out),
+                _ => {}
+            },
             Input::ToolDone { call_id, result } => self.tool_done(&call_id, result, out),
             Input::Abort => self.abort(out),
             Input::Exhausted => self.exhausted = true,
@@ -177,6 +189,112 @@ impl Run {
         self.model_calls += 1;
         self.state = State::Model { aborting: false };
         self.clear_to_fit(out);
+        if let Some((call_ids, request)) = self.summary() {
+            let aborting = false;
+            self.state = State::Summary { aborting, call_ids };
+            out.push(Effect::Summarise(request));
+            return;
+        }
+        out.push(Effect::CallModel(build_request(
+            &self.config,
+            &self.entries,
+        )));
+    }
+
+    /// Still over the context limit after clearing, asks for a summary of
+    /// the oldest replies of this run that are not the latest, with their
+    /// results, up to the first user message among them: enough to bring
+    /// the request to three quarters of the limit with the summary in it.
+    fn summary(&self) -> Option<(Vec<String>, Request)> {
+        let limit = self.config.context?;
+        let note = limit / 8;
+        let mut size = estimate(&build_request(&self.config, &self.entries));
+        if size <= limit || note == 0 {
+            return None;
+        }
+        let target = limit / 4 * 3;
+        let start = self
+            .entries
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::End(_)))
+            .map_or(0, |end| end + 1);
+        let latest = self
+            .entries
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::Assistant { .. }))?;
+        let covered: Vec<&str> = self
+            .entries
+            .iter()
+            .filter_map(|entry| match entry {
+                Entry::Summary { call_ids, .. } => Some(call_ids),
+                _ => None,
+            })
+            .flatten()
+            .map(String::as_str)
+            .collect();
+        let messages = render(&self.entries);
+        let mut call_ids: Vec<String> = Vec::new();
+        size = size.saturating_add(note);
+        for (index, entry) in self.entries.iter().enumerate().take(latest).skip(start) {
+            if size <= target {
+                break;
+            }
+            match entry {
+                Entry::User { .. } if !call_ids.is_empty() => break,
+                Entry::Assistant { .. } => {
+                    let ids: Vec<&str> = calls(entry).collect();
+                    if ids.is_empty() || ids.iter().any(|id| covered.contains(id)) {
+                        continue;
+                    }
+                    let saved: usize = messages
+                        .iter()
+                        .filter(|(at, _)| *at == index)
+                        .map(|(_, message)| bytes(message))
+                        .sum();
+                    size = size.saturating_sub(tokens(saved));
+                    call_ids.extend(ids.into_iter().map(str::to_owned));
+                }
+                _ => {}
+            }
+        }
+        if call_ids.is_empty() {
+            return None;
+        }
+        let request = summary_request(&self.config, &self.entries, &call_ids, note);
+        Some((call_ids, request))
+    }
+
+    /// Records a usable summary, then makes the request it was for unless
+    /// the budget is spent. A failed, refused or cut summary records nothing.
+    fn summary_done(&mut self, message: &Message, out: &mut Vec<Effect>) {
+        let State::Summary { aborting, call_ids } =
+            std::mem::replace(&mut self.state, State::Model { aborting: false })
+        else {
+            return;
+        };
+        if aborting {
+            self.end(Outcome::Aborted, out);
+            return;
+        }
+        let text: String = message
+            .parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Text(text) => Some(text.as_str()),
+                _ => None,
+            })
+            .collect();
+        let text = text.trim();
+        let usable = failure_of(message).is_none()
+            && !matches!(message.stop, StopReason::Refusal | StopReason::Length);
+        if usable && !text.is_empty() {
+            let text = text.to_owned();
+            self.append(Entry::Summary { text, call_ids }, out);
+        }
+        if self.exhausted {
+            self.end(Outcome::Budget, out);
+            return;
+        }
         out.push(Effect::CallModel(build_request(
             &self.config,
             &self.entries,
@@ -534,7 +652,7 @@ impl Run {
 
     fn abort(&mut self, out: &mut Vec<Effect>) {
         match &mut self.state {
-            State::Model { aborting } if !*aborting => {
+            State::Model { aborting } | State::Summary { aborting, .. } if !*aborting => {
                 *aborting = true;
                 out.push(Effect::CancelModel);
             }

@@ -110,7 +110,7 @@ async fn the_loop_drives_a_local_model() {
         run.step(input, &mut out);
         for effect in out {
             match effect {
-                Effect::CallModel(request) => {
+                Effect::CallModel(request) | Effect::Summarise(request) => {
                     model_calls += 1;
                     inputs.push(Input::ModelDone(call_model(&http, &request).await));
                 }

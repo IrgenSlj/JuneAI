@@ -58,7 +58,7 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | --- | --- |
 | `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
-| `june-agent` | Exists: entries, the loop, request building, resume, argument schemas; the daemon does not run it yet |
+| `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, and the `script` tool, whose subcalls go through that router. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |

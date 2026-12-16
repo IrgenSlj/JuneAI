@@ -2,7 +2,7 @@
 //!
 //! The loop owns the rules of one run: one result per call, batches that
 //! follow declared effects, steering, a reply cut at the output limit, a turn
-//! limit, clearing old results to fit the context, abort and resume. It does no I/O, keeps no clock and spawns
+//! limit, fitting the context by clearing and summarising, abort and resume. It does no I/O, keeps no clock and spawns
 //! nothing; a host drives it with [`Run::step`].
 //!
 //! # Host contract
@@ -13,6 +13,8 @@
 //! - `Append(Dispatched)` always precedes the `RunTools` it describes,
 //!   `Append(Cleared)` the `CallModel` it shapes, and `Append(End)` the
 //!   `Done`.
+//! - The host answers `Summarise` like `CallModel`, with one `ModelDone`;
+//!   it is June's note, so its deltas do not reach clients.
 //! - After `CancelModel` the host still delivers one `ModelDone` with
 //!   whatever arrived.
 //! - After `CancelTools` the host reports each call that finishes as

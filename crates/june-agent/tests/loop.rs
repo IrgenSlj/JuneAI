@@ -233,6 +233,7 @@ fn steering_lands_after_results_and_before_the_next_request() {
             Entry::Dispatched { .. } => "dispatched",
             Entry::Result { .. } => "result",
             Entry::Cleared { .. } => "cleared",
+            Entry::Summary { .. } => "summary",
             Entry::End(_) => "end",
             Entry::User { .. } => "user",
         })
