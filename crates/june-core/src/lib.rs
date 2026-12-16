@@ -8,11 +8,11 @@ mod receipts;
 mod thread;
 mod turn;
 
-pub use canonical::{canonical_json, hex, sha256_hex};
+pub use canonical::{canonical_json, hex, hmac_sha256, sha256_hex};
 pub use ids::{IdError, IdKind, IdState, format_id, id_time, is_id, is_id_kind, is_thread_id};
 pub use receipts::{
     BrokenAt, GENESIS_HASH, Receipt, ReceiptDraft, VerifyResult, is_receipt_file, make_receipt,
-    payload_hash, verify_receipts,
+    payload_mac, verify_receipts,
 };
 pub use thread::{
     Role, Thread, ThreadFormatError, Turn, is_imported, next_turn_id, parse_thread,

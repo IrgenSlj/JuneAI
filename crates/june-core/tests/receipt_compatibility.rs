@@ -1,4 +1,6 @@
-use june_core::{BrokenAt, VerifyResult, canonical_json, verify_receipts};
+use june_core::{
+    BrokenAt, ReceiptDraft, VerifyResult, canonical_json, make_receipt, verify_receipts,
+};
 use serde_json::Value;
 
 const NOVEMBER: &str = include_str!("../../../tests/fixtures/receipts/valid/2026-11.jsonl");
@@ -36,6 +38,27 @@ fn verifies_the_shared_receipt_chain() {
             broken_at: None,
         }
     );
+}
+
+#[test]
+fn a_salted_line_continues_a_format_1_chain() {
+    let last: Value = serde_json::from_str(DECEMBER.lines().last().unwrap()).unwrap();
+    let draft = ReceiptDraft {
+        kind: "send".into(),
+        actor: "june".into(),
+        targets: vec!["th_01JD3K9V2Q8XN4M6P0R7S5T1WB".into()],
+        payload: serde_json::json!({"messages": [{"role": "user", "content": "hi"}]}),
+        meta: None,
+    };
+    let at = "2026-12-16T09:00:00.000Z";
+    let line = make_receipt(&draft, &[1; 32], 5, at, last["hash"].as_str().unwrap()).line();
+    let december = format!("{DECEMBER}{line}");
+    let files = [
+        ("receipts/2026-11.jsonl", NOVEMBER),
+        ("receipts/2026-12.jsonl", december.as_str()),
+    ];
+    assert_eq!(verify_receipts(files).count, 5);
+    assert!(DECEMBER.contains("payloadHash") && line.contains("payloadMac"));
 }
 
 #[test]

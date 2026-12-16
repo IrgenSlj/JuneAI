@@ -6,8 +6,16 @@
 //! `receipts/YYYY-MM.jsonl`; each line carries the previous line's hash, so
 //! editing, removing or reordering a line breaks the chain. The core only
 //! reads bytes; the daemon owns the filesystem.
+//!
+//! A line binds its payload without holding it. Format 1 lines carry
+//! `payloadHash`, an unsalted SHA-256, which anyone holding a guess at the
+//! content can confirm. Lines written now carry `payloadMac`, an
+//! HMAC-SHA-256 keyed by a salt kept apart from the log: with the salt the
+//! payload can be checked, and once the salt is deleted nothing ties the
+//! line to it. The hash covers whichever field a line has, so both formats
+//! verify in one chain.
 
-use crate::canonical::{canonical_json, number_to_string, sha256_hex};
+use crate::canonical::{canonical_json, hex, hmac_sha256, number_to_string, sha256_hex};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -31,7 +39,7 @@ pub struct ReceiptDraft {
     pub kind: String,
     pub actor: String,
     pub targets: Vec<String>,
-    /// Hashed, then discarded; never written.
+    /// Bound under a salt, then discarded; never written.
     pub payload: Value,
     /// Shape only: model, host, byte counts. Never message text.
     pub meta: Option<Map<String, Value>>,
@@ -46,7 +54,7 @@ pub struct Receipt {
     pub kind: String,
     pub actor: String,
     pub targets: Vec<String>,
-    pub payload_hash: String,
+    pub payload_mac: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub meta: Option<Map<String, Value>>,
     pub prev: String,
@@ -62,10 +70,17 @@ impl Receipt {
     }
 }
 
-/// Build the next receipt in a chain. The hash covers every other field,
-/// including the previous hash, so a rewrite breaks verification.
-pub fn make_receipt(draft: &ReceiptDraft, seq: u64, at: &str, prev: &str) -> Receipt {
-    let payload_hash = payload_hash(&draft.payload);
+/// Build the next receipt in a chain, binding its payload under `salt`.
+/// The hash covers every other field, including the previous hash, so a
+/// rewrite breaks verification.
+pub fn make_receipt(
+    draft: &ReceiptDraft,
+    salt: &[u8; 32],
+    seq: u64,
+    at: &str,
+    prev: &str,
+) -> Receipt {
+    let payload_mac = payload_mac(salt, &draft.payload);
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -75,7 +90,7 @@ pub fn make_receipt(draft: &ReceiptDraft, seq: u64, at: &str, prev: &str) -> Rec
         kind: &'a str,
         actor: &'a str,
         targets: &'a [String],
-        payload_hash: &'a str,
+        payload_mac: &'a str,
         #[serde(skip_serializing_if = "Option::is_none")]
         meta: Option<&'a Map<String, Value>>,
         prev: &'a str,
@@ -87,7 +102,7 @@ pub fn make_receipt(draft: &ReceiptDraft, seq: u64, at: &str, prev: &str) -> Rec
         kind: &draft.kind,
         actor: &draft.actor,
         targets: &draft.targets,
-        payload_hash: &payload_hash,
+        payload_mac: &payload_mac,
         meta: draft.meta.as_ref(),
         prev,
     };
@@ -100,16 +115,16 @@ pub fn make_receipt(draft: &ReceiptDraft, seq: u64, at: &str, prev: &str) -> Rec
         kind: draft.kind.clone(),
         actor: draft.actor.clone(),
         targets: draft.targets.clone(),
-        payload_hash,
+        payload_mac,
         meta: draft.meta.clone(),
         prev: prev.to_owned(),
         hash,
     }
 }
 
-/// The payload is hashed without ever being written.
-pub fn payload_hash(payload: &Value) -> String {
-    sha256_hex(&canonical_json(payload))
+/// The payload's binding under `salt`, as lowercase hex.
+pub fn payload_mac(salt: &[u8; 32], payload: &Value) -> String {
+    hex(&hmac_sha256(salt, canonical_json(payload).as_bytes()))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -320,13 +335,16 @@ mod tests {
                 .collect(),
             ),
         };
-        let first = make_receipt(&draft, 1, "2026-11-02T10:00:00.000Z", GENESIS_HASH);
-        let second = make_receipt(&draft, 2, "2026-11-02T10:01:00.000Z", &first.hash);
+        let salt = [7; 32];
+        let first = make_receipt(&draft, &salt, 1, "2026-11-02T10:00:00.000Z", GENESIS_HASH);
+        let second = make_receipt(&draft, &salt, 2, "2026-11-02T10:01:00.000Z", &first.hash);
         let contents = format!("{}{}", first.line(), second.line());
         let files = [("receipts/2026-11.jsonl", contents.as_str())];
         assert_eq!(verify_receipts(files).count, 2);
-        assert_eq!(first.payload_hash, payload_hash(&draft.payload));
-        assert!(first.line().contains("\"payloadHash\":"));
+        assert_eq!(first.payload_mac, payload_mac(&salt, &draft.payload));
+        assert_ne!(first.payload_mac, payload_mac(&[8; 32], &draft.payload));
+        assert!(!contents.contains(&sha256_hex(&canonical_json(&draft.payload))));
+        assert!(!contents.contains("payloadHash"));
         assert!(!first.line().contains("\"hi\""));
         assert!(first.line().contains("\"leavesDevice\":false"));
 
@@ -334,7 +352,8 @@ mod tests {
             meta: None,
             ..draft
         };
-        let line = make_receipt(&without_meta, 1, "2026-11-02T10:00:00.000Z", GENESIS_HASH).line();
+        let at = "2026-11-02T10:00:00.000Z";
+        let line = make_receipt(&without_meta, &salt, 1, at, GENESIS_HASH).line();
         assert!(!line.contains("\"meta\""));
     }
 }

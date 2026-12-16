@@ -114,7 +114,7 @@ expensive to retrofit.
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | L1 | Every client | The user forgets, or never learns, that June is an AI | First-run notice, persistent marker on the desk and in Telegram, honest answer when asked; reminders in health and emotional talk (AI Act Art. 50(1), applies since 2 Aug 2026) | planned |
-| L2 | Receipt payload binding | A receipt hash identifies its content (unsalted hashes are personal data) | Metadata only; per-item salted HMAC or commitment; today's unsalted `payloadHash` replaced in E3, old receipts still verify | gap |
+| L2 | Receipt payload binding | A receipt hash identifies its content (unsalted hashes are personal data) | Metadata only; `payloadMac`, an HMAC-SHA-256 of the body under the conversation's salt at `salts/{conversation}`, apart from the log; deleting the salt unbinds the conversation's receipts and the chain still verifies; format 1 lines keep their unsalted `payloadHash` and verify in the same chain | active since E3f; format 1 lines stay unsalted |
 | L3 | Erasure | Deleted content survives in the chain, journal, indexes or backups | Payloads and journal text in deletable segments under per-item keys; delete segment, key and salt; tombstone keeps the chain verifiable | planned |
 | L4 | Retention | Logs kept forever because the chain never ends | Retention per data class; sweeper writes tombstones; shown and set on the desk | planned |
 | L5 | Security log | Access and changes go unrecorded, or the log leaks content | Separate, content-free, opt-out log with its own retention (CRA Annex I once monetised) | planned |
@@ -253,3 +253,7 @@ expensive to retrofit.
   verifies (K2).
 - 2026-12-16: An interrupt over HTTP stops a running task's reply
   mid-stream; the task ends aborted and frees its conversation (M4).
+- 2026-12-16: L2 active. New receipts bind their body with a salted
+  HMAC-SHA-256 under a per-conversation salt kept outside the log; with the
+  salt deleted the chain still verifies and the body no longer matches.
+  Lines written before keep their unsalted hash.

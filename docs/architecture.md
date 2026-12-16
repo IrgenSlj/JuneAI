@@ -391,6 +391,7 @@ folders.
   notes/ plans/  as before
   outbox/        outward actions waiting for their window
   receipts/      YYYY-MM.jsonl hash chain (existing)
+  salts/         one per conversation, binding its receipts' bodies
   data/          connector copies: calendar, mail, contacts, health
   .june/         derived: index.sqlite, leases, spills, checkpoints
 ```

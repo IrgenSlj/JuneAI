@@ -1,13 +1,18 @@
 //! The receipt log on disk: one JSON line per receipt, append-only, chained.
 //! The core owns the shape and hash; this module owns the files and the lock.
+//!
+//! A receipt binds its payload under the salt of the conversation it names
+//! first, kept at `salts/{conversation}` apart from the log. Deleting that
+//! file unbinds every receipt of the conversation for good, and the chain
+//! still verifies.
 
 use std::io;
 use std::path::{Path, PathBuf};
 
-use june_core::{GENESIS_HASH, Receipt, ReceiptDraft, VerifyResult, make_receipt};
+use june_core::{GENESIS_HASH, Receipt, ReceiptDraft, VerifyResult, is_thread_id, make_receipt};
 use serde_json::Value;
 
-use crate::{clock, vault};
+use crate::{clock, random, vault};
 
 static RECEIPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -118,9 +123,18 @@ async fn tail(root: &Path) -> io::Result<(u64, String)> {
 /// Write one receipt. A failure here means the caller must not act.
 pub async fn append(root: &Path, draft: ReceiptDraft) -> io::Result<Receipt> {
     let _guard = RECEIPT_LOCK.lock().await;
+    let conversation = draft.targets.first().map_or("", String::as_str);
+    let salt = match salt(root, conversation).await? {
+        Some(salt) => salt,
+        None => {
+            let salt = random::bytes();
+            vault::write_bytes(root, &salt_file(conversation)?, &salt).await?;
+            salt
+        }
+    };
     let (seq, prev) = tail(root).await?;
     let at = clock::now_iso();
-    let receipt = make_receipt(&draft, seq + 1, &at, &prev);
+    let receipt = make_receipt(&draft, &salt, seq + 1, &at, &prev);
     vault::append_file(
         root,
         &format!("receipts/{}.jsonl", &at[..7]),
@@ -128,6 +142,26 @@ pub async fn append(root: &Path, draft: ReceiptDraft) -> io::Result<Receipt> {
     )
     .await?;
     Ok(receipt)
+}
+
+/// The salt binding the receipts of `conversation`, while it is kept.
+pub async fn salt(root: &Path, conversation: &str) -> io::Result<Option<[u8; 32]>> {
+    let Some(bytes) = vault::read_bytes(root, &salt_file(conversation)?).await? else {
+        return Ok(None);
+    };
+    let salt = bytes.try_into().map_err(|_| {
+        let message = format!("the salt of {conversation} is not 32 bytes");
+        io::Error::new(io::ErrorKind::InvalidData, message)
+    })?;
+    Ok(Some(salt))
+}
+
+fn salt_file(conversation: &str) -> io::Result<String> {
+    if !is_thread_id(conversation) {
+        let message = "a receipt names its conversation first";
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
+    }
+    Ok(format!("salts/{conversation}"))
 }
 
 /// Receipts with seq above `after`, oldest first, at most `limit`. An unreadable
@@ -177,6 +211,7 @@ pub async fn verify(root: &Path) -> io::Result<VerifyResult> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use june_core::payload_mac;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -202,14 +237,47 @@ mod tests {
         }
     }
 
+    const CONVERSATION: &str = "th_01KBS35CG0000000000000001A";
+
     fn draft(text: &str) -> ReceiptDraft {
         ReceiptDraft {
             kind: "send".to_owned(),
             actor: "june".to_owned(),
-            targets: vec!["th_test".to_owned()],
+            targets: vec![CONVERSATION.to_owned()],
             payload: serde_json::json!({ "text": text }),
             meta: None,
         }
+    }
+
+    #[tokio::test]
+    async fn a_receipt_binds_its_payload_only_while_its_salt_is_kept() {
+        let root = TempDir::new();
+        let sent = draft("hi");
+        let first = append(&root.0, sent.clone()).await.unwrap();
+        let kept = salt(&root.0, CONVERSATION).await.unwrap().unwrap();
+        assert_eq!(first.payload_mac, payload_mac(&kept, &sent.payload));
+        let second = append(&root.0, draft("again")).await.unwrap();
+        assert_eq!(Some(kept), salt(&root.0, CONVERSATION).await.unwrap());
+        assert_ne!(first.payload_mac, second.payload_mac);
+        let log =
+            std::fs::read_to_string(root.0.join(vault::receipt_files(&root.0).pop().unwrap()));
+        let unsalted = june_core::sha256_hex(&june_core::canonical_json(&sent.payload));
+        assert!(!log.unwrap().contains(&unsalted));
+
+        std::fs::remove_file(root.0.join("salts").join(CONVERSATION)).unwrap();
+        assert!(verify(&root.0).await.unwrap().ok);
+        assert_eq!(salt(&root.0, CONVERSATION).await.unwrap(), None);
+        // The conversation's next receipt gets a new salt, which does not
+        // bind the old ones.
+        append(&root.0, draft("later")).await.unwrap();
+        let fresh = salt(&root.0, CONVERSATION).await.unwrap().unwrap();
+        assert_ne!(first.payload_mac, payload_mac(&fresh, &sent.payload));
+        assert_eq!(verify(&root.0).await.unwrap().count, 3);
+
+        let mut nameless = draft("hi");
+        nameless.targets = vec!["../me".to_owned()];
+        let refused = append(&root.0, nameless).await.unwrap_err();
+        assert_eq!(refused.kind(), io::ErrorKind::InvalidInput);
     }
 
     #[tokio::test]

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use june_agent::{Entry, ToolDef, ToolEffect, ToolResult};
-use june_core::{IdKind, format_id, payload_hash};
+use june_core::{IdKind, format_id, payload_mac};
 use june_daemon::net::HttpClient;
 use june_daemon::owner::{
     Conversation, Model, Ports, ProviderModel, ReceiptLog, Stopped, journal_path,
@@ -291,10 +291,12 @@ fn each_request_leaves_after_its_receipt_and_the_log_verifies() {
     let sent = faux.requests().to_vec();
     let lines = receipts(&root);
     assert_eq!((sent.len(), lines.len()), (2, 2));
+    let salt = runtime.block_on(receipts::salt(&root, &conversation_id()));
+    let salt = salt.unwrap().expect("the conversation's salt");
     for (request, line) in sent.iter().zip(&lines) {
         let body = june_llm::encode(Protocol::OpenAiCompatible, request).body;
-        let hash = payload_hash(&serde_json::from_slice(&body).unwrap());
-        assert_eq!(line["payloadHash"], json!(hash));
+        let mac = payload_mac(&salt, &serde_json::from_slice(&body).unwrap());
+        assert_eq!(line["payloadMac"], json!(mac));
         assert_eq!(line["targets"], json!([conversation_id()]));
         assert_eq!(line["meta"]["leavesDevice"], json!(false));
         assert_eq!(line["meta"]["bytes"], json!(body.len()));
