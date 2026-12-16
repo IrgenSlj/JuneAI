@@ -198,6 +198,7 @@ pub fn config(tools: Vec<ToolDef>) -> Config {
         tools,
         max_tokens: None,
         turn_limit: None,
+        context: None,
     }
 }
 

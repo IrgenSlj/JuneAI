@@ -140,6 +140,9 @@ fn every_shape() -> Vec<Record> {
         result: ToolResult::error("aborted"),
         reason: Some(Reason::Aborted),
     }));
+    records.push(Record::Run(Entry::Cleared {
+        call_ids: vec![s("call_1")],
+    }));
     let failures = [
         Failure::Incomplete,
         Failure::Provider(s("rate limited")),

@@ -105,6 +105,7 @@ fn brief(model: &str) -> Task {
     let profile = Profile {
         name: model,
         max_tokens: Some(2000),
+        context: None,
     };
     let library = Library::load(FILES).unwrap();
     let meter = Meter {

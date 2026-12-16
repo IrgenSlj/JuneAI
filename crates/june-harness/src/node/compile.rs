@@ -33,6 +33,9 @@ pub struct Host<'a> {
 pub struct Model<'a> {
     pub name: &'a str,
     pub max_tokens: Option<u32>,
+    /// Most tokens one request may take: the model's window less room for
+    /// the output. `None` means no limit.
+    pub context: Option<u32>,
 }
 
 /// Authority and limits after the merge. Every field is bounded, because
@@ -269,6 +272,7 @@ pub fn compile(
         tools,
         max_tokens: model.max_tokens,
         turn_limit: Some(bounds.turns),
+        context: model.context,
     };
     Ok(RunSpec {
         target: target.to_owned(),
@@ -671,6 +675,7 @@ mod tests {
         );
         assert_eq!(run.config.turn_limit, Some(2));
         assert_eq!(run.config.max_tokens, Some(512));
+        assert_eq!(run.config.context, Some(30_000));
         let tools: Vec<&str> = run
             .config
             .tools

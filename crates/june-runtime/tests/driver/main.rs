@@ -80,6 +80,7 @@ fn task(target: &str) -> Task {
     let model = Model {
         name: "m",
         max_tokens: Some(512),
+        context: None,
     };
     let library = Library::load(FILES).unwrap();
     let meter = Meter {

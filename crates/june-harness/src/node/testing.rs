@@ -118,6 +118,7 @@ impl Fixture {
         let model = Model {
             name: "m",
             max_tokens: Some(512),
+            context: Some(30_000),
         };
         compile(&library, target, model, host)
     }

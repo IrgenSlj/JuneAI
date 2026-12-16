@@ -25,6 +25,9 @@ pub enum Entry {
         result: ToolResult,
         reason: Option<Reason>,
     },
+    /// Results whose bodies later requests leave out so they fit the
+    /// context; the results stay in the record.
+    Cleared { call_ids: Vec<String> },
     /// The end of a run.
     End(Outcome),
 }

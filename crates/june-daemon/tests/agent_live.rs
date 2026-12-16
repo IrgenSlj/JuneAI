@@ -93,6 +93,7 @@ async fn the_loop_drives_a_local_model() {
         ],
         max_tokens: Some(2000),
         turn_limit: Some(4),
+        context: None,
     };
     let mut run = Run::new(config, Vec::new());
     let mut inputs = vec![Input::Prompt(

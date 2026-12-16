@@ -16,6 +16,9 @@ pub const ABORTED: &str =
 pub const INTERRUPTED: &str = "interrupted: June stopped while this call was running; its outcome is unknown and it was not run again";
 /// Not run: June stopped before the call started.
 pub const NOT_RUN_RESUME: &str = "not run: June stopped before this call started";
+/// Stands in for a result body cleared to fit the context.
+pub const CLEARED: &str =
+    "cleared: June removed this result to save room; call the tool again if you need it";
 
 const RECEIVED_MAX: usize = 1024;
 const PROBLEMS_SHOWN: usize = 8;

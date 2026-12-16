@@ -18,6 +18,7 @@
 {"entry":{"call_ids":["call_1","call_2"],"type":"dispatched"},"type":"run","v":1}
 {"entry":{"call_id":"call_1","name":"notes.search","result":{"content":"3 notes","is_error":false,"structured":null,"terminate":false},"type":"result"},"type":"run","v":1}
 {"entry":{"call_id":"call_2","name":"notes.search","reason":"aborted","result":{"content":"aborted","is_error":true,"terminate":false},"type":"result"},"type":"run","v":1}
+{"entry":{"call_ids":["call_1"],"type":"cleared"},"type":"run","v":1}
 {"entry":{"outcome":{"type":"answered"},"type":"end"},"type":"run","v":1}
 {"entry":{"outcome":{"type":"cut"},"type":"end"},"type":"run","v":1}
 {"entry":{"outcome":{"type":"refused"},"type":"end"},"type":"run","v":1}

@@ -178,6 +178,7 @@ fn entry_value(entry: &Entry) -> Value {
             .with("name", name.as_str())
             .with("result", tool_result(result))
             .maybe("reason", reason.map(reason_name)),
+        Entry::Cleared { call_ids } => Object::tagged("cleared").with("call_ids", call_ids.clone()),
         Entry::End(outcome) => Object::tagged("end").with("outcome", run_outcome(outcome)),
     }
     .into()
@@ -521,6 +522,9 @@ fn entry_from(fields: &Fields) -> Result<Entry, Error> {
             name: fields.string("name")?,
             result: tool_result_from(&fields.object("result", "result")?)?,
             reason: fields.maybe("reason", reason_from)?,
+        },
+        "cleared" => Entry::Cleared {
+            call_ids: fields.strings("call_ids")?,
         },
         "end" => Entry::End(run_outcome_from(&fields.object("outcome", "outcome")?)?),
         other => return Err(fields.unknown("type", other)),

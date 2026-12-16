@@ -73,6 +73,7 @@ mod tests {
             ],
             max_tokens: Some(200),
             turn_limit: Some(2),
+            context: None,
         };
         let original = PromptId::from_config(&config);
         assert_eq!(PromptId::parse(original.as_str()), Some(original.clone()));

@@ -2,7 +2,7 @@
 //!
 //! The loop owns the rules of one run: one result per call, batches that
 //! follow declared effects, steering, a reply cut at the output limit, a turn
-//! limit, abort and resume. It does no I/O, keeps no clock and spawns
+//! limit, clearing old results to fit the context, abort and resume. It does no I/O, keeps no clock and spawns
 //! nothing; a host drives it with [`Run::step`].
 //!
 //! # Host contract
@@ -10,8 +10,9 @@
 //! - The host performs a step's effects in order. If an `Append` fails it
 //!   stops the run and calls nothing else; on the next load [`resume`]
 //!   closes the run as `interrupted`.
-//! - `Append(Dispatched)` always precedes the `RunTools` it describes;
-//!   `Append(End)` precedes `Done`.
+//! - `Append(Dispatched)` always precedes the `RunTools` it describes,
+//!   `Append(Cleared)` the `CallModel` it shapes, and `Append(End)` the
+//!   `Done`.
 //! - After `CancelModel` the host still delivers one `ModelDone` with
 //!   whatever arrived.
 //! - After `CancelTools` the host reports each call that finishes as
@@ -38,7 +39,7 @@ pub mod text;
 mod tool;
 
 pub use entry::{Entry, Origin, Outcome, Reason, ToolResult};
-pub use request::build_request;
+pub use request::{build_request, estimate};
 pub use resume::resume;
 pub use run::{Call, Config, Effect, End, Input, Pending, Run};
 pub use tool::{ToolDef, ToolEffect};

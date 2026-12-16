@@ -6,7 +6,7 @@ use june_llm::{Failure, Message, Part, Request, StopReason};
 use serde_json::Value;
 
 use crate::entry::{Entry, Origin, Outcome, Reason, ToolResult};
-use crate::request::build_request;
+use crate::request::{build_request, cleared, estimate, tokens};
 use crate::text;
 use crate::tool::ToolDef;
 
@@ -20,6 +20,9 @@ pub struct Config {
     /// Model calls allowed in one run; `None` means no limit. The default
     /// is the host's.
     pub turn_limit: Option<u32>,
+    /// Most tokens one request may take by [`estimate`](crate::estimate);
+    /// past it the run clears old tool results. `None` means no limit.
+    pub context: Option<u32>,
 }
 
 /// What the host tells the loop.
@@ -173,10 +176,51 @@ impl Run {
     fn call_model(&mut self, out: &mut Vec<Effect>) {
         self.model_calls += 1;
         self.state = State::Model { aborting: false };
+        self.clear_to_fit(out);
         out.push(Effect::CallModel(build_request(
             &self.config,
             &self.entries,
         )));
+    }
+
+    /// Over the context limit, clears the oldest result bodies before the
+    /// latest reply until the request takes three quarters of the limit, so
+    /// the next requests keep a stable prefix.
+    fn clear_to_fit(&mut self, out: &mut Vec<Effect>) {
+        let Some(limit) = self.config.context else {
+            return;
+        };
+        let mut size = estimate(&build_request(&self.config, &self.entries));
+        if size <= limit {
+            return;
+        }
+        let target = limit / 4 * 3;
+        let latest = self
+            .entries
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::Assistant { .. }))
+            .unwrap_or(0);
+        let done = cleared(&self.entries);
+        let mut call_ids = Vec::new();
+        for entry in &self.entries[..latest] {
+            if size <= target {
+                break;
+            }
+            let Entry::Result {
+                call_id, result, ..
+            } = entry
+            else {
+                continue;
+            };
+            let saved = tokens(result.content.len()).saturating_sub(tokens(text::CLEARED.len()));
+            if saved > 0 && !done.contains(call_id.as_str()) {
+                size = size.saturating_sub(saved);
+                call_ids.push(call_id.clone());
+            }
+        }
+        if !call_ids.is_empty() {
+            self.append(Entry::Cleared { call_ids }, out);
+        }
     }
 
     fn end(&mut self, outcome: Outcome, out: &mut Vec<Effect>) {
