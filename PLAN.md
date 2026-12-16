@@ -30,7 +30,8 @@ round 3 (2026-12-16), and round 4 came back the same day (lab 027); two
 others wait on question 8. The founder's review of 2026-12-16 made colour
 the everyday look and black a moment (product decisions), and sent the
 eye's colour, the logo's sun, the palette's contrast and one look for every
-screen to round 5 (labs 028, 029).
+screen to round 5 (labs 028, 029). Their answers of the same evening are
+in the prompt: the eye merges with its ground except the iris.
 
 The founder's first preview is `june chat --vault DIR`, on Ollama
 qwen3 8B by default (P1b).
@@ -128,7 +129,7 @@ sandbox evidence.
 | --- | --- | --- |
 | **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 029). Frozen in round 4 and ready: the eleven states, controls and motion; the glint; the lens spring; the 2 s family cross-fade that waits 1.5 s after a key; tile glaze and grain; pane rules; the logo's motion. Slices: U0a and U0b landed, U0c is next, U0d to U0f wait on round 5. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures; the dependency cost is recorded in [rust.md](docs/rust.md). |
 | **U0d** Palette | Tokens from round 5's complete design file. Every colour pair a screen uses is listed with its role and checked: text 4.5:1, large text and graphics 3:1 (WCAG 2.x). Secondary ink is solved per tile, the largest mix up to 0.38 that keeps 4.5:1. Families by time of day with a pin. | The contrast test passes in every family, and fails on smoked amber with the fixed 0.38 mix (measured 3.8 to 4.3 in lab 028). |
-| **U0e** The eye in colour | Round 2's seven kelvin states become round 4's eleven, and kelvin becomes the iris's palette colours per state and family. Never white (OKLab chroma at least 0.05) and never red (hue at least 45 degrees) hold for the core and the glint; the chameleon takes housing and blades; the lens colour eases with U0b's spring per placement. The shader matches `reference/eye.c` within one 8-bit step, and the logo's sun is the same iris. | The colour rules hold for every state, family and lens as tests; the shader matches the reference renderer; every cue of a recorded stream maps as tabled. |
+| **U0e** The eye in colour | Round 2's seven kelvin states become round 4's eleven, and kelvin becomes the iris's palette colours per state and family. Never white (OKLab chroma at least 0.05) and never red (hue at least 45 degrees) hold for the core and the glint; housing, blades and interior take their ground's colour and read by relief alone, so the iris keeps 3:1 against what it touches; the lens colour eases with U0b's spring per placement. The shader matches `reference/eye.c` within one 8-bit step, and the logo's sun is the same iris. | The colour rules and the iris's 3:1 hold for every state, family and lens as tests; the shader matches the reference renderer; every cue of a recorded stream maps as tabled. |
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Before E3 lands it runs against recorded event streams. | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
@@ -188,6 +189,12 @@ These hold in every slice and are tested where they live.
   terminal or ASCII touches. Night (the black eye), the console for
   debugging June, the split stage and the period screens as share filters
   or a chosen look are moments with a trigger.
+- **The eye merges, the iris speaks** (founder, 2026-12-16). The whole eye
+  takes the colour of its ground and keeps its texture, shadow and
+  realism; housing, blades and rail take any palette colour. Only the
+  iris carries colour and state. The old styles (plain, riso, dusk, tiles)
+  are out; the period screens, a few basic terminal displays and their
+  colours stay.
 - **An accessible palette.** Text keeps WCAG 2.x 4.5:1 against its surface,
   large text and graphics 3:1, in every family, checked by a test (U0d).
 - **HTTPS with rustls and ring** (2026-12-12).
@@ -247,16 +254,9 @@ own commit. Watch the CI run after every push before calling a slice done.
    EU AI Act limits on emotion recognition. "Western behaviour borders" and
    "loyalty to the owner" need wording and an order against safety. The
    user's clock is engineering and joins E6.
-9. Look, after round 4 (labs 027, 028): the founder answered the role of
-   black, the terminal and the period screens (moments, 2026-12-16). Still
-   open: the chameleon on housing and blades only (proposed in round 5), or
-   on the rail only? Any retired style (plain, riso, dusk, tiles) kept for a
-   single pane? Which personal cell ships first, and is time outside the
-   right measure for health? Teletext font: Bedstead (CC0) or Pixelify
-   Sans?
-10. Round 5 (lab 029): paste the prompt into Claude Design and bring back
-   its folder. It asks for one complete design file, which ends the missing
-   round 3 file.
+9. Round 5 (lab 029): paste the prompt into the "June desk, early
+   designs" design in Claude and bring back its folder. It asks for one
+   complete design file, which ends the missing round 3 file.
 
 Waiting on the founder, later:
 
@@ -270,6 +270,9 @@ Waiting on the founder, later:
 Brainstorms the founder will lead, later:
 
 - Tools, skills and loading modes.
+- Fonts, all together; OFL only (2026-12-16).
+- The main pages and which personal cell ships first, once June's use of
+  the screen shows what it needs (2026-12-16).
 - SQLite for recall (frozen until then).
 - TLS crypto: ring stays; aws-lc-rs adds post-quantum key exchange
   (X25519MLKEM768) for 8 more packages and 0.5 MB, measured 2026-12-12.
