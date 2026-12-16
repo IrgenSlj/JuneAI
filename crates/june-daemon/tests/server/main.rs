@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod console;
 mod events;
+mod lock;
 mod tasks;
 
 use june_daemon::net::HttpClient;

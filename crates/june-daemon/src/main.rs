@@ -135,7 +135,7 @@ async fn run() -> Result<(), String> {
     let ollama_host = std::env::var("OLLAMA_HOST").ok();
     let ollama_url = providers::ollama_from_env(ollama_host.as_deref());
 
-    let server = start(ServerOptions {
+    let mut server = start(ServerOptions {
         token: token.clone(),
         static_dir: Some(static_dir),
         config_dir,
@@ -153,6 +153,10 @@ async fn run() -> Result<(), String> {
     })
     .await
     .map_err(|error| format!("could not start June: {error}"))?;
+    if let Some(busy) = server.busy_vault.take() {
+        server.close().await;
+        return Err(format!("could not start June: {busy}"));
+    }
 
     println!("JUNE_READY {}", serde_json::json!({ "port": server.port }));
     if environment_token.is_none() {
@@ -205,7 +209,7 @@ async fn run_chat(
 ) -> Result<(), String> {
     let token = random::hex::<32>();
     let ollama_host = std::env::var("OLLAMA_HOST").ok();
-    let server = start(ServerOptions {
+    let mut server = start(ServerOptions {
         token: token.clone(),
         static_dir: None,
         config_dir,
@@ -219,6 +223,13 @@ async fn run_chat(
     })
     .await
     .map_err(|error| format!("could not start June: {error}"))?;
+    // Another vault named with --vault can still be opened.
+    if let Some(busy) = server.busy_vault.take()
+        && vault.is_none()
+    {
+        server.close().await;
+        return Err(busy.to_string());
+    }
     let random = u128::from_be_bytes(random::bytes()) & ((1_u128 << 80) - 1);
     let console = Console {
         http: HttpClient::new(),

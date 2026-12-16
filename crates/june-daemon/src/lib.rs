@@ -9,6 +9,7 @@ pub mod console;
 mod events;
 pub mod key;
 pub mod live;
+pub mod lock;
 pub mod net;
 pub mod owner;
 pub mod paths;

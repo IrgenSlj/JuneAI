@@ -18,6 +18,7 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::lock::{LockError, VaultLock};
 use crate::net::{HttpClient, Io};
 use crate::providers::Preset;
 use crate::secrets::Secrets;
@@ -46,8 +47,12 @@ pub struct ServerOptions {
 
 pub struct RunningServer {
     pub port: u16,
+    /// The remembered vault when another daemon serves it: this one then
+    /// starts with no vault open, and the caller decides whether to go on.
+    pub busy_vault: Option<LockError>,
     shutdown: Arc<Notify>,
     task: Option<JoinHandle<()>>,
+    vault: Arc<vault::VaultState>,
 }
 
 impl RunningServer {
@@ -60,6 +65,7 @@ impl RunningServer {
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
+        self.vault.close();
     }
 }
 
@@ -91,7 +97,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
     let home = paths::absolute(&options.home);
     let config_dir = paths::absolute(&options.config_dir);
     let static_dir = options.static_dir.as_deref().map(paths::absolute);
-    let vault = config::read_vault(&config_dir).await;
+    let remembered = config::read_vault(&config_dir).await;
 
     let listener = TcpListener::bind(("127.0.0.1", options.port)).await?;
     let port = listener.local_addr()?.port();
@@ -100,7 +106,19 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
     allowed_hosts.insert(format!("127.0.0.1:{port}"));
     allowed_hosts.insert(format!("localhost:{port}"));
 
-    let vault = Arc::new(vault::VaultState::new(vault));
+    let vault = Arc::new(vault::VaultState::default());
+    let mut busy_vault = None;
+    if let Some(root) = remembered {
+        match VaultLock::acquire(&root) {
+            Ok(lock) => vault.set(root, lock),
+            Err(busy @ LockError::Busy(_)) => busy_vault = Some(busy),
+            // A missing or unwritable vault: start with none open, as the
+            // first launch does, and let the person open one.
+            Err(LockError::Io(error)) => {
+                eprintln!("june: not opening {}: {error}", root.display());
+            }
+        }
+    }
     let chat = Arc::new(Chat::new(
         vault.clone(),
         config_dir.clone(),
@@ -116,7 +134,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         home,
         version: options.version,
         allowed_hosts,
-        vault,
+        vault: vault.clone(),
         chat,
         running: Arc::default(),
         live: Arc::default(),
@@ -151,8 +169,10 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
 
     Ok(RunningServer {
         port,
+        busy_vault,
         shutdown,
         task: Some(task),
+        vault,
     })
 }
 
@@ -533,10 +553,22 @@ impl App {
             }
             Err(error) => return Err(web::HttpError::internal(error)),
         }
+        // Lock before remembering, so the config only names a vault this
+        // daemon holds; the vault it served before is freed on the switch.
+        let lock = if self.vault.get().as_ref() == Some(&target) {
+            None
+        } else {
+            Some(VaultLock::acquire(&target).map_err(|error| match error {
+                LockError::Busy(_) => web::HttpError::new(409, error.to_string()),
+                LockError::Io(error) => web::HttpError::internal(error),
+            })?)
+        };
         config::update_vault(&self.config_dir, &target)
             .await
             .map_err(web::HttpError::internal)?;
-        self.vault.set(Some(target.clone()));
+        if let Some(lock) = lock {
+            self.vault.set(target, lock);
+        }
         Ok(self.vault_info())
     }
 

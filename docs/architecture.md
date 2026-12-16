@@ -394,14 +394,15 @@ folders.
   receipts/      YYYY-MM.jsonl hash chain (existing)
   salts/         one per conversation, binding its receipts' bodies
   data/          connector copies: calendar, mail, contacts, health
-  .june/         derived: index.sqlite, leases, spills, checkpoints
+  .june/         derived: index.sqlite, leases, spills, checkpoints;
+                 daemon.lock, held by the daemon serving the vault
 ```
 
 ## Infrastructure
 
 - **On the Mac.** The daemon runs as a launchd agent so routines and
   Telegram work with the window closed; the desk attaches to it. One
-  writable daemon per vault. Keys in the Keychain.
+  writable daemon per vault, held by an OS lock. Keys in the Keychain.
 - **Development.** One Cargo workspace and lockfile. Gate: `cargo fmt
   --check`, `cargo clippy -D warnings`, `cargo test --workspace`, the
   privacy check. CI on macOS, Linux and Windows for the pure crates.

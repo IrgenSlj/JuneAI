@@ -2,36 +2,39 @@
 
 use std::io;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use june_core::{Role, Thread, Turn, parse_thread, thread_path};
 use serde_json::{Map, Value, json};
 
-/// The open vault, shared by the HTTP routes and the streaming turn tasks.
+use crate::lock::VaultLock;
+
+/// The open vault, shared by the HTTP routes and the streaming turn tasks,
+/// with the lock that makes this daemon its only writer.
 #[derive(Default)]
 pub struct VaultState {
-    root: Mutex<Option<PathBuf>>,
+    open: Mutex<Option<(PathBuf, VaultLock)>>,
 }
 
 impl VaultState {
-    pub fn new(root: Option<PathBuf>) -> Self {
-        Self {
-            root: Mutex::new(root),
-        }
+    pub fn get(&self) -> Option<PathBuf> {
+        self.slot().as_ref().map(|(root, _)| root.clone())
     }
 
-    pub fn get(&self) -> Option<PathBuf> {
-        self.root
+    /// Serves `root` from now on; the vault served before is freed.
+    pub fn set(&self, root: PathBuf, lock: VaultLock) {
+        *self.slot() = Some((root, lock));
+    }
+
+    /// Frees the vault, for shutdown.
+    pub fn close(&self) {
+        *self.slot() = None;
+    }
+
+    fn slot(&self) -> MutexGuard<'_, Option<(PathBuf, VaultLock)>> {
+        self.open
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .clone()
-    }
-
-    pub fn set(&self, root: Option<PathBuf>) {
-        *self
-            .root
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner()) = root;
     }
 }
 
