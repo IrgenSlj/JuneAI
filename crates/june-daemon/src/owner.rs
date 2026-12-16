@@ -141,6 +141,7 @@ pub struct ReceiptLog {
     conversation: String,
     route: Route,
     protocol: Protocol,
+    last: Option<String>,
 }
 
 impl ReceiptLog {
@@ -151,7 +152,13 @@ impl ReceiptLog {
             conversation: conversation.to_owned(),
             route: provider.route.clone(),
             protocol: provider.protocol,
+            last: None,
         }
+    }
+
+    /// The hash of the last receipt written.
+    pub fn last(&self) -> Option<&str> {
+        self.last.as_deref()
     }
 }
 
@@ -176,16 +183,16 @@ impl Gate for ReceiptLog {
                     .collect(),
             ),
         };
-        self.handle
-            .block_on(receipts::append(&self.root, draft))
-            .map(drop)
+        let receipt = self.handle.block_on(receipts::append(&self.root, draft))?;
+        self.last = Some(receipt.hash);
+        Ok(())
     }
 }
 
 /// The work a task's commands need.
 pub struct Ports<'a> {
     pub model: &'a mut dyn Model,
-    pub gate: &'a mut dyn Gate,
+    pub gate: &'a mut ReceiptLog,
     pub tools: &'a mut Tools,
     pub check: &'a mut dyn FnMut(&Checks) -> BTreeMap<String, bool>,
     /// Whether the person has asked the task to stop. The model port
@@ -215,6 +222,9 @@ pub struct Conversation {
     recovered: Option<Outcome>,
     /// The journal ends inside a task: parked, or stopped by an error.
     open: bool,
+    /// The receipt hash of each reply this owner asked for, by the reply's
+    /// record number.
+    sent: BTreeMap<u64, String>,
 }
 
 impl Conversation {
@@ -251,6 +261,7 @@ impl Conversation {
             records,
             recovered,
             open: false,
+            sent: BTreeMap::new(),
         })
     }
 
@@ -262,6 +273,12 @@ impl Conversation {
     /// Every record of the conversation, closed.
     pub fn records(&self) -> &[Record] {
         &self.records
+    }
+
+    /// The receipt hash of each reply this owner asked for, by the reply's
+    /// record number, counted from 1.
+    pub fn sent(&self) -> &BTreeMap<u64, String> {
+        &self.sent
     }
 
     /// Runs `task` until it ends or parks. An error stops it where it is;
@@ -325,8 +342,12 @@ impl Conversation {
                     // the count here.
                     Command::CallModel(request) => {
                         let until = driver.deadline().map(|at| epoch + at);
-                        let live = Some(driver.journal().records.len() as u64);
-                        inbox.push_back(Input::ModelDone(model.complete(&request, until, live)));
+                        let before = driver.journal().records.len() as u64;
+                        if let Some(hash) = driver.gate().last() {
+                            self.sent.insert(before + 1, hash.to_owned());
+                        }
+                        let reply = model.complete(&request, until, Some(before));
+                        inbox.push_back(Input::ModelDone(reply));
                     }
                     // June's own summary: clients see none of it.
                     Command::Summarise(request) => {

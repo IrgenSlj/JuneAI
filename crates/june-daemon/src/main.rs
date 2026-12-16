@@ -28,7 +28,7 @@ use june_daemon::{ServerOptions, clock, key, paths, providers, random, start};
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 
-const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--memory-secrets]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--config-dir DIR]\n       june key set <route> | june key remove <route>\n\njune chat talks through Ollama's qwen3:8b unless told otherwise; --vault opens and remembers a vault.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
+const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--memory-secrets]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--config-dir DIR] [--resume]\n       june key set <route> | june key remove <route>\n\njune chat talks through Ollama's qwen3:8b unless told otherwise; --vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -46,6 +46,7 @@ async fn run() -> Result<(), String> {
     let mut static_dir: Option<PathBuf> = None;
     let mut config_dir: Option<PathBuf> = None;
     let mut exit_with_stdin = false;
+    let mut resume = false;
     let mut command: Option<String> = None;
     let mut memory_secrets = false;
     let mut key_args: Vec<String> = Vec::new();
@@ -84,6 +85,7 @@ async fn run() -> Result<(), String> {
                 ));
             }
             "--exit-with-stdin" => exit_with_stdin = true,
+            "--resume" => resume = true,
             "--memory-secrets" => memory_secrets = true,
             "--vault" => vault = Some(args.next().ok_or("--vault needs a value")?),
             "--route" => route = args.next().ok_or("--route needs a value")?,
@@ -118,7 +120,7 @@ async fn run() -> Result<(), String> {
         let config_dir = config_dir
             .map(|directory| paths::absolute(&directory))
             .unwrap_or_else(|| paths::default_config_dir(&home));
-        return run_chat(home, config_dir, vault, route, model).await;
+        return run_chat(home, config_dir, vault, route, model, resume).await;
     }
     let environment_token = std::env::var("JUNE_TOKEN")
         .ok()
@@ -206,6 +208,7 @@ async fn run_chat(
     vault: Option<String>,
     route: String,
     model: String,
+    resume: bool,
 ) -> Result<(), String> {
     let token = random::hex::<32>();
     let ollama_host = std::env::var("OLLAMA_HOST").ok();
@@ -231,21 +234,32 @@ async fn run_chat(
         return Err(busy.to_string());
     }
     let random = u128::from_be_bytes(random::bytes()) & ((1_u128 << 80) - 1);
-    let console = Console {
+    let mut console = Console {
         http: HttpClient::new(),
         port: server.port,
         token,
         thread: format_id(IdKind::Thread, clock::now_ms(), random),
         route,
         model,
+        after: None,
     };
-    let result = chat(&console, vault.as_deref()).await;
+    let result = chat(&mut console, vault.as_deref(), resume).await;
     server.close().await;
     result
 }
 
-async fn chat(console: &Console, vault: Option<&str>) -> Result<(), String> {
+async fn chat(console: &mut Console, vault: Option<&str>, resume: bool) -> Result<(), String> {
     let root = console.vault(vault).await?;
+    if resume {
+        let last = console::last_conversation(&root)
+            .await
+            .map_err(|error| format!("could not read the vault's conversations: {error}"))?;
+        console.thread =
+            last.ok_or_else(|| format!("no conversation to resume in {}", root.display()))?;
+        console.after = console::last_seq(&root, &console.thread)
+            .await
+            .map_err(|error| format!("could not read the conversation: {error}"))?;
+    }
     let written = console::seed(&root)
         .await
         .map_err(|error| format!("could not add the chat node to the vault: {error}"))?;

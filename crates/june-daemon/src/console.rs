@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 use std::io::{self, Write};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use http::StatusCode;
@@ -19,7 +19,9 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
 
 use crate::net::{HttpClient, HttpResponse};
-use crate::vault;
+
+mod start;
+pub use start::{last_conversation, last_seq, seed};
 
 /// The node each message runs.
 pub const NODE: &str = "chat";
@@ -31,78 +33,6 @@ const LET_GO: Duration = Duration::from_secs(5);
 /// The largest answer read from the daemon.
 const MAX_ANSWER: usize = 64 * 1024;
 
-/// A core that bounds every run, for a vault with no skills yet. Money is
-/// bounded for when models get prices; tasks are not metered in money yet.
-const CORE: [(&str, &str); 2] = [
-    (
-        "core/SKILL.md",
-        "---\nname: core\ndescription: Who June is and the rules every run keeps.\n---\n\n\
-         You are June, an assistant that runs on this person's own computer.\n\
-         Reply in plain words. Say what you do not know.\n",
-    ),
-    (
-        "core/node.json",
-        r#"{
-  "schema": 1,
-  "kind": "core",
-  "tools": {"allow": []},
-  "caveats": {"effects": ["read"], "data": [], "autonomy": "ask", "egress": ["local", "remote"]},
-  "budget": {"turns": 8, "tokens": 100000, "usd_micros": 250000, "wall_s": 300}
-}
-"#,
-    ),
-];
-
-/// The chat node, for a vault that lacks one.
-const CHAT: [(&str, &str); 2] = [
-    (
-        "chat/SKILL.md",
-        "---\nname: chat\ndescription: A conversation with the person.\n---\n\n\
-         Talk with the person. Answer in a few sentences unless they ask for more.\n",
-    ),
-    (
-        "chat/node.json",
-        "{\"schema\": 1, \"kind\": \"task\", \"parents\": [\"core\"]}\n",
-    ),
-];
-
-/// Writes the nodes the vault at `root` lacks: the core into a vault with no
-/// skills, the chat node into one without it. Returns the folders written.
-pub async fn seed(root: &Path) -> io::Result<Vec<&'static str>> {
-    let skills = root.join("skills");
-    let mut written = Vec::new();
-    if !has_folders(&skills).await? {
-        write(root, &CORE).await?;
-        written.push("core");
-    }
-    if !tokio::fs::try_exists(skills.join(NODE)).await? {
-        write(root, &CHAT).await?;
-        written.push(NODE);
-    }
-    Ok(written)
-}
-
-async fn has_folders(dir: &Path) -> io::Result<bool> {
-    let mut entries = match tokio::fs::read_dir(dir).await {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
-    };
-    while let Some(entry) = entries.next_entry().await? {
-        if entry.file_type().await?.is_dir() {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-async fn write(root: &Path, files: &[(&str, &str)]) -> io::Result<()> {
-    for (path, text) in files {
-        vault::write_bytes(root, &format!("skills/{path}"), text.as_bytes()).await?;
-    }
-    Ok(())
-}
-
 /// One conversation with the daemon on `port`.
 pub struct Console {
     pub http: HttpClient,
@@ -111,6 +41,8 @@ pub struct Console {
     pub thread: String,
     pub route: String,
     pub model: String,
+    /// The seq of the last event already shown, for a resumed conversation.
+    pub after: Option<u64>,
 }
 
 impl Console {
@@ -198,7 +130,11 @@ impl Console {
 
     async fn events(&self) -> Result<Events, String> {
         let url = self.url(&format!("/api/threads/{}/events", self.thread));
-        let response = self.http.get_with(&url, &self.headers(), None).await?;
+        let mut headers = self.headers().to_vec();
+        if let Some(after) = self.after {
+            headers.push(("last-event-id", after.to_string()));
+        }
+        let response = self.http.get_with(&url, &headers, None).await?;
         if response.status != StatusCode::OK {
             return Err(response.error_message("June", MAX_ANSWER).await);
         }

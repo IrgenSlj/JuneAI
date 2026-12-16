@@ -4,8 +4,9 @@ use std::io::Write;
 use std::time::Duration;
 
 use june_agent::{Entry, Outcome as RunOutcome};
-use june_core::{IdKind, format_id};
+use june_core::{IdKind, Role, Thread, format_id};
 use june_daemon::console::{self, Console};
+use june_daemon::transcript;
 use june_harness::task::{Open, Outcome, Record};
 use june_llm::StopReason;
 use june_runtime::Follow;
@@ -22,6 +23,7 @@ fn console(fixture: &ProviderFixture) -> Console {
         thread: format_id(IdKind::Thread, 1_765_000_000_000, 7),
         route: "ollama".to_owned(),
         model: "m".to_owned(),
+        after: None,
     }
 }
 
@@ -79,6 +81,160 @@ async fn a_chat_shows_each_reply_and_carries_the_earlier_turns() {
         (verified["ok"].as_bool(), verified["count"].as_u64()),
         (Some(true), Some(2))
     );
+
+    // The thread Markdown is the readable record of both turns.
+    let thread = thread_of(&fixture.vault, &chat.thread, 4).await;
+    let turns: Vec<(Role, &str)> = thread
+        .turns
+        .iter()
+        .map(|t| (t.role, t.text.as_str()))
+        .collect();
+    assert_eq!(
+        turns,
+        [
+            (Role::User, "I am Ada."),
+            (Role::Assistant, "Hello, Ada."),
+            (Role::User, "Who am I?"),
+            (Role::Assistant, "Ada."),
+        ]
+    );
+    let meta = |key: &str| -> Vec<Option<String>> {
+        let field = |t: &june_core::Turn| t.meta.as_ref()?.get(key)?.as_str().map(str::to_owned);
+        thread.turns.iter().map(field).collect()
+    };
+    let records = journal(&fixture.vault, &chat.thread);
+    let items: Vec<Option<String>> = transcript::said(&chat.thread, &records)
+        .into_iter()
+        .map(|said| Some(said.item))
+        .collect();
+    assert_eq!(meta("item"), items);
+    let sent = send_hashes(&fixture.vault);
+    assert_eq!(
+        meta("receiptHash"),
+        [None, Some(sent[0].clone()), None, Some(sent[1].clone())]
+    );
+
+    // `.june/` is rebuildable: without it the record and the chain stand.
+    std::fs::remove_dir_all(fixture.vault.join(".june")).unwrap();
+    assert_eq!(thread_of(&fixture.vault, &chat.thread, 4).await, thread);
+    let verified = json(&post(fixture.port(), "/api/receipts/verify", "{}").await);
+    assert_eq!(verified["ok"].as_bool(), Some(true), "{verified}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_resumed_chat_carries_the_last_conversation_and_shows_only_new_turns() {
+    let reply = |text: &str| ScriptedTurn {
+        chunks: vec![text.to_string()],
+        complete: true,
+    };
+    let (url, upstream) = fake_provider_scripted(vec![reply("Hello, Ada."), reply("Ada.")]).await;
+    let fixture = ProviderFixture::new(url).await;
+    let first = console(&fixture);
+    first
+        .vault(Some(&fixture.vault.to_string_lossy()))
+        .await
+        .unwrap();
+    console::seed(&fixture.vault).await.unwrap();
+    assert_eq!(
+        console::last_conversation(&fixture.vault).await.unwrap(),
+        None
+    );
+    let (_stop, mut stops) = mpsc::channel(1);
+    let (send, mut said) = lines(&["I am Ada."]).await;
+    drop(send);
+    first
+        .talk(&mut said, &mut stops, &mut Vec::new())
+        .await
+        .unwrap();
+    thread_of(&fixture.vault, &first.thread, 2).await;
+
+    // An older conversation and a stray file are passed over.
+    let journals = fixture.vault.join("journals");
+    let older = journals.join(format!(
+        "{}.jsonl",
+        format_id(IdKind::Thread, 1_700_000_000_000, 3)
+    ));
+    let hour_ago = std::time::SystemTime::now() - Duration::from_secs(3600);
+    std::fs::File::create(&older)
+        .unwrap()
+        .set_modified(hour_ago)
+        .unwrap();
+    std::fs::write(journals.join("notes.jsonl"), "").unwrap();
+
+    let mut resumed = console(&fixture);
+    resumed.thread = console::last_conversation(&fixture.vault)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(resumed.thread, first.thread);
+    resumed.after = console::last_seq(&fixture.vault, &resumed.thread)
+        .await
+        .unwrap();
+    let (send, mut said) = lines(&["Who am I?"]).await;
+    drop(send);
+    let mut out = Vec::new();
+    resumed.talk(&mut said, &mut stops, &mut out).await.unwrap();
+    assert_eq!(
+        String::from_utf8(out).unwrap(),
+        "you> · thinking\njune> Ada.\nyou> \n"
+    );
+    let requests = upstream.await.unwrap();
+    let roles: Vec<&str> = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|message| message["role"].as_str())
+        .filter(|role| *role != "system")
+        .collect();
+    assert_eq!(roles, ["user", "assistant", "user"]);
+    assert_eq!(
+        thread_of(&fixture.vault, &first.thread, 4)
+            .await
+            .turns
+            .len(),
+        4
+    );
+}
+
+/// Conversation `id`'s thread once it holds `turns` turns; the task writes
+/// it after its last event.
+async fn thread_of(vault: &std::path::Path, id: &str, turns: usize) -> Thread {
+    for _ in 0..250 {
+        if let Some((_, _, thread)) = june_daemon::vault::find_thread_file(vault, id).await
+            && thread.turns.len() >= turns
+        {
+            return thread;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("the thread of {id} never held {turns} turns");
+}
+
+fn journal(vault: &std::path::Path, id: &str) -> Vec<Record> {
+    let path = vault.join("journals").join(format!("{id}.jsonl"));
+    Follow::open(&path).unwrap().read().unwrap()
+}
+
+/// The hashes of the vault's `send` receipts, in order.
+fn send_hashes(vault: &std::path::Path) -> Vec<String> {
+    let mut files: Vec<_> = std::fs::read_dir(vault.join("receipts"))
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    files.sort();
+    files
+        .iter()
+        .flat_map(|file| {
+            std::fs::read_to_string(file)
+                .unwrap()
+                .lines()
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .map(|line| serde_json::from_str::<Value>(&line).unwrap())
+        .filter(|receipt| receipt["kind"] == "send")
+        .map(|receipt| receipt["hash"].as_str().unwrap().to_owned())
+        .collect()
 }
 
 /// What the console writes, sent on as it is written.

@@ -209,12 +209,14 @@ later. Use committed sequences for SSE upserts. A client with a stale
 cursor can rebuild from a snapshot. Revisit lease heartbeats when a
 durable scheduler creates another claimant for queued work.
 
-Keep storage records for the run and its model attempts, task checkpoint,
-dispatch request ID, result, and committed item sequence. A draft can be
-shown as provisional before sync. Before publishing `saved`, commit the
-result and item state. Preserve existing readable Markdown and receipt
-verification, and keep payloads deletable under the E3 v2 design. Rebuild
-the client timeline from committed journal data. Keep SQLite derived.
+Keep storage records for the run and its model attempts, task
+checkpoint, dispatch request ID, result, and committed item sequence. A
+draft can be shown as provisional before sync. Before publishing
+`saved`, commit the result and item state. Preserve existing readable
+Markdown, which the owner extends after each task (P1d), and receipt
+verification, and keep payloads deletable under the E3 v2 design.
+Rebuild the client timeline from committed journal data. Keep SQLite
+derived.
 
 Prove restart at two boundaries with a real file-backed store and fakes.
 After the dispatch record but before execution, reopening leaves the turn

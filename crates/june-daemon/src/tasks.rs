@@ -21,6 +21,7 @@ use tokio::sync::watch;
 use crate::chat::Chat;
 use crate::live::Hub;
 use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog};
+use crate::transcript;
 use crate::web::HttpError;
 
 /// The interrupt switch of each conversation with a running task.
@@ -153,7 +154,7 @@ pub async fn start(
         let mut conversation = conversation;
         let mut gate = ReceiptLog::new(&root, handle.clone(), &id, &provider);
         let on = interrupt.clone();
-        let mut model = ProviderModel::new(handle, http, provider)
+        let mut model = ProviderModel::new(handle.clone(), http, provider)
             .interruptible(interrupt)
             .streaming(hub, id.clone());
         let ports = Ports {
@@ -164,10 +165,19 @@ pub async fn start(
             interrupted: &|| *on.borrow(),
         };
         let Start {
-            variables, request, ..
+            variables,
+            request,
+            model: name,
+            ..
         } = start;
         if let Err(error) = conversation.run(task, variables, request, ports) {
             eprintln!("june: a task in conversation {id} stopped: {error}");
+        }
+        // Written while the conversation is held, so the next task waits.
+        let records = conversation.records();
+        let thread = transcript::write(&root, &id, records, conversation.sent(), &name);
+        if let Err(error) = handle.block_on(thread) {
+            eprintln!("june: the thread of conversation {id} was not written: {error}");
         }
         // The switch goes before the journal's lock, so a later start
         // never finds this task's switch.
