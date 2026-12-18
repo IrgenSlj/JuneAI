@@ -14,27 +14,36 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); since R3 the daemon runs it in a task's model step. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
 | Harness | The pure crate holds node manifests and their library, the compiler, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b) and with `--resume` continues the last; tasks write the thread Markdown of their visible turns (P1d). One daemon per vault: an OS lock refuses a second (P1c). |
 | Desk | `june-desk` opens one window (U0c1): the stage, the rail's tiles and the eye in a first shader, fed by a recorded protocol v1 stream; attaching to the daemon is U1. Renderer: egui with egui-wgpu (founder, 2026-12-16). Design round 5's complete design file (lab 030) settles the look; [the desk](docs/architecture.md#the-desk) maps it to the loop. `june-screen` holds the eye, colour, palette, iris and rail placement. The desk scene and Telegram come last. |
-| Repo | Rust-only since E0 (2026-12-12): nine crates, 330 locked packages since the desk's window stack (84 before U0c1, 473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI, which since G1 fails on a second version of a crate. The last TypeScript and Tauri build is tag `workspace-final`. |
+| Repo | Rust-only since E0 (2026-12-12): nine crates, 330 locked packages since the desk's window stack (84 before U0c1, 473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI, which checks duplicate versions against named exceptions in `deny.toml`. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
 
-Binding founder decisions: chat-first, with an optional task on a thread,
-and synthetic routines as the first tests; a library node is a `SKILL.md`
-with a `node.json` beside it, and the harness, not the loop, owns context
-assembly, skills, tool loading and policy (2026-12-14). June leads the
-conversation and delegates to specialist hosts, Ludwig for CAD and
-Confustudio for audio, each usable with AI off; the replays may change
-those repositories, but nothing is pushed there without asking
-(2026-12-15). Design round 5 (lab 030) and the product decisions below
-settle the desk's look. Two UI ideas of 2026-12-15 wait on question 6.
+**Start with M1b** in [Next, in order](#next-in-order). First add failing
+request and prefix tests in `june-llm` and a synthetic unsupported claim in
+the [brief checks](crates/june-daemon/tests/owner/main.rs). Trace the
+setting from [model facts](crates/june-harness/src/model/profile.rs)
+through the compiler to [request encoding](crates/june-llm/src/openai.rs).
+Keep `qwen3:8b` as the local default until the comparison is recorded.
+The terminal preview is `june chat --vault DIR`, with `--resume` for the
+last conversation.
 
-The founder's first preview is `june chat --vault DIR`, on Ollama
-qwen3 8B by default (P1b); `--resume` continues the last conversation
-(P1d).
+**Approved direction, 2026-12-18.** One June, one conversation owner and
+one reusable Rust engine. [Agent profiles](docs/harness-development.md#agent-profiles)
+are ways to work with June. Keep the requested procedure as the target.
+[Context selection](docs/harness-development.md#continuation-and-recovery)
+decides which earlier work a model may see. The same task path must serve
+chat, routines and specialist requests. Keep the nine crates.
 
-Next: the loop slices below, in order; the eye's fidelity (U0c2) follows
-them, measured on the design file's hues (`--spectrum`), which the
-reference renderer holds.
+**Current gaps.** HTTP still has two turn paths. Task start supplies empty
+tool and check registries, no context limit and an unpriced meter. History
+matches the target alone. Profiles, permission-aware continuation and
+host commits through the daemon remain planned. See the [integration
+contract](docs/harness-development.md#starting-a-task).
+
+Chat comes first, with optional tasks on a thread. Test with synthetic
+routines. Ludwig and Confustudio retain their own writers and work with AI
+off. Ask before pushing to either repository. U0c2 follows E6a, measured
+against the design hues with `--spectrum`. Question 6 stays open.
 
 ### Landed
 
@@ -85,7 +94,7 @@ One commit each; the tests are the evidence and the
 
 ### Next, in order
 
-One commit each, with the gate green and CI watched. A slice is one step:
+Commit and push each green step to main. Follow the [gate](#gate). A slice is one step:
 its types and test first, then `cargo check -p` and `cargo test -p <crate>
 <name> -q` while building, the gate once at the end, push on green. Read by
 address (`grep -n`, then a line range); keep files under about 400 lines and
@@ -94,16 +103,26 @@ split one that keeps being re-read.
 | Slice | Work | Done when |
 | --- | --- | --- |
 | **M1b** Thinking switch | A model profile may turn thinking off, which the OpenAI-compatible codec sends as `reasoning_effort: "none"`; unset sends today's bytes. Off, qwen3:8b's brief takes 2.5 s instead of 12-38 s with the same faithful answer, and it is the only setting that bounds qwen3.5's thinking (lab 033). The brief gains a check that it claims no action no tool result shows: its three checks passed briefs that narrate a meeting attended or cancelled. Then `june chat` picks its default by measurement. | Unset, the request fixtures' bytes are unchanged; set, the request carries the field and a change of it is not a prefix extension; the new check fails synthetic briefs that claim an action and passes plain ones; `june chat`'s default is chosen on a measured brief and chat turn. |
-| **P1e** One turn path | Retire the legacy streamed turn (`send_turn` in `chat.rs`, the TypeScript-parity path) now that tasks write the readable record (P1d); move its tests to the task path. First, so that erasure has one write path to undo. | The daemon has one model-turn path; every former turn test passes through tasks; `chat.rs` is under 400 lines. |
-| **E3g** Erasure | Deleting a conversation crypto-shreds, then tombstones it (alignment L3, `research/harness-infra/q3-storage.md`): remove its salt, its journal and its thread Markdown, then append a tombstone receipt naming it. Check the `.june/` state for leftover text first. | The chain still verifies, v1 chains included; nothing of the conversation's text remains in the vault outside rebuildable state; its receipts can no longer be matched to the deleted bodies. |
-| **E4** Cost comparison | The comparison E4 leaves, in `lab/`, on M1's model: total cost, cache use and time per verified result for the brief with and without the capability wiring. | One table per route with counts, and a decision on what to keep. |
-| **E6a** Scheduler | E6's scheduler on a simulated clock: at, every and cron in the user's time zone, jitter, expiry, no catch-up; a synthetic routine fires a task. | A simulated quiet week makes zero model calls; one fire per slot after a crash. |
+| **P1e** One turn path | Route legacy requests through task preparation and the conversation owner. Preserve the client contract and remove the second executor. Reconcile readable edits before continuation. | Former turn tests use tasks. Test a Markdown-only thread, a branch, a correction, refusal, interruption and failed receipt. Preview and actual context agree. One receipt per attempt. `chat.rs` under 400 lines. |
+| **E3g** Erasure | Fence the conversation against new work, remove its salt, journal, Markdown and derived copies, then record a tombstone without recreating the salt. | Restart at every boundary. No stale text returns through resume, rebuild or client replay. The mixed chain verifies. Salt removal breaks v2 body matching. Existing v1 hashes remain unchanged. |
+| **E4f** Capability catalog | Wire a synthetic agenda and checks into normal task start using [one catalog](docs/harness-development.md#starting-a-task). Keep the default vault tool-free. | CLI and direct HTTP exercise the same preparation and owner. Two events yield one checked brief, an empty agenda makes zero model calls, and a revoked grant reaches no tool. |
+| **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
+| **E4** Cost comparison | Compare the same synthetic brief with and without capability wiring on the local default. Use the [evaluation rules](docs/harness-development.md#lab-to-engineering). | Record trials, failures, false claims, tokens, cache use, cold and warm time and cost per verified result by route. Decide what to keep. |
+| **C1** Context records | Record the source scope, task and destination before dispatch. Support compatible default history and safe downgrade. | Existing journal fixtures read unchanged. An older reader refuses a protected history. A crash before commit sends nothing. |
+| **C2** Continuation | Select complete permitted exchanges before compaction. Test alternating scopes A, B, A across restart. | The final A can reuse eligible A messages but sees no B data, including summaries. Cover source revocation, corrected and removed turns, legacy records and changed accounts. |
+| **P2** Agent profiles | Compile two typed profile fixtures against one morning brief, using C2. Keep the profile separate from the model and procedure. | Same required steps, checks and silent case. A narrower profile loses access. A style edit preserves permissions. A missing required tool stops before inference. |
+| **E6a** Scheduler | On a simulated clock support at, every and cron in the user's time zone, jitter, expiry and no catch-up. Start the same task from a synthetic routine. | A quiet week makes zero model calls. One start per slot across restart. Quiet hours hold. An unattended action stops at the outbox. |
 
-Calls run one at a time until a measured latency asks for parallel reads.
-Before a specialist node is tracked, the closed `data` caveat needs a class
-for host documents (X1b). The child's network access is not enforced until
-the first sandbox target in [alignment](docs/alignment.md) lands; warm and
-cold first-token latency stays a lab measurement.
+After E6a, resume U0c2. The remaining engine work includes E6 and E7.
+Before enabling real writes, prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
+through the daemon with a fake host (X2). Close discovery and readiness
+coverage (E3i) before adding network adapters. Before untrusted process access, prove
+the sandbox boundaries. Keep the [later options](#when-to-revisit) available.
+
+Before tracking a specialist node, add a host document class to the
+closed `data` caveat (X1b). Keep calls serial until measured latency
+justifies parallel reads. Measure warm and cold first-token latency in
+the lab.
 
 E1 closes with a real Anthropic turn once the founder adds the key.
 
@@ -118,11 +137,14 @@ for every seam it touches.
 | Slice | Work | Done when |
 | --- | --- | --- |
 | **E1** `june-llm` | Stream vocabulary; partial-JSON parser for streamed tool arguments; codecs for OpenAI-compatible chat (Ollama first; Mistral and OpenAI share it) and Anthropic Messages, with tool calls; catalog; faux provider. Move `reply` and `sse` out of core. In the daemon: HTTPS with rustls and ring, the Anthropic key in the Keychain, and chat through the codecs. | Recorded stream fixtures per codec parse to the same events; a cut stream ends in `error`, never a reply; a real Anthropic turn and a real Ollama turn each leave a verified receipt; daemon tests green. |
-| **E2** `june-agent` loop | E2a: entries; `Run::step` with the inputs and effects in [architecture](docs/architecture.md#the-loop-june-agent); call ids June owns; request building; resume; concurrency from declared effects; steering, follow-ups, abort and an optional turn limit; outcomes. E2b: argument validation with our JSON Schema subset. | Faux-provider runs: a call then an answer; read-only calls run together and results keep model order; a call with effects runs alone; a cut reply runs no tools; the turn limit ends `budget` with no extra call; steering lands after the batch; abort keeps results that report in the grace window. Property tests over random runs: every call has exactly one result, ids are unique, and every prefix of the entries resumes to a provider-valid transcript ending `interrupted`. A live multi-round run against qwen3 8B in Ollama. |
+| **E2** `june-agent` loop | E2a: entries; `Run::step` with the inputs and effects in [architecture](docs/architecture.md#the-loop-june-agent); call ids June owns; request building; resume; concurrency from declared effects; steering, follow-ups, abort and an optional turn limit; outcomes. E2b: argument validation with our JSON Schema subset. | Faux-provider runs: a call then an answer; adjacent reads can share a batch and results keep model order; a call with effects runs alone; a cut reply runs no tools; the turn limit ends `budget` with no extra call; steering lands after the batch; abort keeps results that report in the grace window. Property tests over random runs: every call has exactly one result, ids are unique, and every prefix of the entries resumes to a provider-valid transcript ending `interrupted`. A live multi-round run against qwen3 8B in Ollama. |
 | **E3** `june-runtime` | Landed: R0-R3, E3a-E3f and E3h. Remaining: tombstones (E3g); journal text lives in deletable segments. | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
-| **E4** Capability wiring | E4a-E4e landed. Remaining: the comparison below, run in `lab/` on the local model. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
+| **E4** Capability wiring | E4a-E4e landed. E4f and E4g connect the daemon before the comparison. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
+| **C1–C2, P2** Context and profiles | Apply the [profile and history contracts](docs/harness-development.md#agent-profiles) to one task path. | The person can see a single thread while each request contains only authorised evidence. |
+| **E3i** Egress coverage | Extend the receipt gate to discovery and readiness. Support attempts outside conversations without creating a conversation or its salt. | Fake endpoints see one durable receipt per attempt and no request on a failed append. |
+| **X2** Host decisions | Deliver a decision to a parked task through the owner. Revalidate grants, target, proposal, session and revision. | Restart while parked and after host commit. No stale or duplicate write. Surface unknown outcomes for reconciliation. |
 | **E6** Routines | Scheduler on a simulated clock (at, every, cron in the user's time zone, read from the system zone database by June's own TZif reader; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. An approved procedure runs unattended up to the outbox. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold; an unattended run's send waits in the outbox. |
-| **E7** Sandbox v0 | Lab 010: VM, recording proxy, mail fake; the four first targets in [alignment.md](docs/alignment.md). | Each target has a run with counts in `lab/private/sandbox-runs/` and a register update. |
+| **E7** Sandbox v0 | Use a VM, recording proxy and fake services for the [first sandbox targets](docs/alignment.md#first-sandbox-targets). Exercise file access through `Env`, child network isolation, time and byte limits. | Record scenario counts and update the register. A restricted child cannot send directly or write outside its roots. |
 
 After E7, the daily-life phase: day page, habits, food, calendar and health
 connectors, outbox, recall, consolidation, model router. Planned from
@@ -148,6 +170,25 @@ Telegram and the desk scene come after everything above (founder, 2026-12-16).
 | **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token, which comes later. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
 | **U4** Desk scene (parked) | Parked by the founder on 2026-12-13, kept for later: the lab 014 scene around the screen (a room relit by the real sun, the monitor casing, the residents), drawn by `june-desk`. | The founder reopens it; no code before then. |
 
+## When to revisit
+
+These are options beyond the ordered slices. Keep experiments isolated
+until a real use case and its acceptance test justify a change.
+
+| Option | Revisit when |
+| --- | --- |
+| Scoped helpers or parallel reads | Isolation is needed for untrusted input or a private route, or independent reads improve verified results. Compare with one procedure. Reserve budget, pass cancellation and return evidence references. |
+| Independent agent identities | A real job needs separate ownership of memory, approvals, deletion and concurrent work. Bring those product choices to the founder first. |
+| Profile files and editor | Two fixtures pass P2 and a user needs to edit or exchange settings. Start with versioned data referencing reviewed nodes. |
+| Tool discovery, richer extensions and transports | A larger catalog or named integration demonstrates a gap. Compare with fixed scoped tools, first-party Rust adapters and pinned MCP. |
+| Model handoff during long jobs | A task boundary cannot serve the use case. Try a checkpoint and a fresh scoped task with compatible evidence. Keep one route per task. |
+| Adaptive approval prompts | Repeated safe previews show a usability problem. Compare prompting rules by person, resource and operation. Preserve mandatory releases and denials. |
+| More crates or services | A second consumer needs an independent dependency graph, or a measured isolation or deployment need warrants a process boundary. |
+| Encrypted replication or remote coordination | A second device requires it and ownership, conflicts and erasure have a tested design. Keep the local vault usable offline. |
+
+The [feature map](docs/features.md#features-map) retains longer-term
+product ideas. A timing change does not cancel a feature.
+
 ## Invariants
 
 These hold in every slice and are tested where they live.
@@ -155,8 +196,9 @@ These hold in every slice and are tested where they live.
 - **Receipt before send.** Every outbound request is recorded before its
   bytes leave; a failed receipt means no request. The chain verifies.
 - **Saved means durable.** Nothing is shown as saved before it is on disk.
-  A crash loses at most the last second of streaming text and never repeats
-  a turn.
+  Live text is provisional. Recover committed work without repeating a
+  turn or blindly retrying a mutation. Bound lost draft text to one second
+  when draft persistence is introduced.
 - **The vault is the user's.** Markdown and receipts are authoritative and
   stay readable; existing threads, ids and receipt hashes keep working.
   SQLite and `.june/` can be deleted and rebuilt.
@@ -164,24 +206,31 @@ These hold in every slice and are tested where they live.
   and a pre-check decides first.
 - **Keys stay secret.** Never in files, prompts, receipts, logs or process
   arguments.
+- **Authority only narrows.** A profile, a skill, a routine or a delegated
+  task cannot grant access. Check current permissions for each effect and
+  for reuse of prior evidence. A prompt ID is never an access decision.
 - **Untrusted stays marked.** Mail, web, messages and imports enter as data
   and keep their provenance through summaries and memory.
 
 ## Product decisions
 
-- **Local first.** June runs on the user's Mac; no accounts, hosted
-  inference or telemetry. Telegram is a channel the user opts into.
+- **One assistant, multiple profiles** (2026-12-18). June owns the
+  conversation. A profile can change style and narrow the scope of a
+  procedure. The person controls memory and outside actions. See the
+  [harness contract](docs/harness-development.md#agent-profiles).
+- **Local first.** June runs on the user's Mac without a June account,
+  hosted June inference or telemetry. External channels are opt-in.
 - **Bring your own models.** A local model or the user's API keys. Official
   provider routes only (lab 007).
-- **Background work is allowed only by events and budgets.** The 2026-11
-  rule "no background agents" is replaced by routines with pre-checks,
-  budgets and quiet hours.
+- **Background work is allowed only by events and budgets.** Approved routines
+  run within pre-checks, budgets and quiet hours.
 - **Approved procedures run unattended up to the outbox** (founder,
   2026-12-16). Once the person approves a procedure, June runs it alone;
   whatever it would send, post, pay or delete outside June waits in the
   outbox for the person.
-- **Full capability first, locks from evidence.** Every seam is in the
-  [alignment register](docs/alignment.md); locks turn on after sandbox runs.
+- **Sandbox first for new risks.** Exercise full capabilities with fakes.
+  Keep existing checks in force and use the [register](docs/alignment.md)
+  to track additional protections before exposing real resources.
 - **General audience.** Students and young professionals building healthy
   routines around busy agendas. Coding is one skill pack among many.
 - **Reusable engine and independent specialist hosts.** June coordinates
@@ -200,9 +249,8 @@ These hold in every slice and are tested where they live.
 - **The eye merges, the iris speaks** (founder, 2026-12-16). The whole eye
   takes the colour of its ground and keeps its texture, shadow and
   realism; housing, blades and rail take any palette colour. Only the
-  iris carries colour and state. The old styles (plain, riso, dusk, tiles)
-  are out with their colours, and the palette starts fresh; the period
-  screens and a few basic terminal displays stay, in their own colours.
+  iris carries colour and state. Period screens and basic
+  terminal displays keep their own colours.
   The merge changes colour, never mechanism: the controls, motion,
   housing, seven blades and heptagonal aperture stay and keep working
   down to the rail's 54 px; only below it does the eye become the
@@ -221,10 +269,9 @@ These hold in every slice and are tested where they live.
 - **An accessible palette.** Text keeps WCAG 2.x 4.5:1 against its surface,
   large text and graphics 3:1, in every family, checked by a test (U0d).
 - **HTTPS with rustls and ring** (2026-12-12).
-- **Development models:** the local Ollama models
-  (lab 013): qwen3 8B for reliable tool
-  calls, qwen3-coder 30B for speed, llama3.2 3B as the sloppy-argument
-  target. The Anthropic key comes later.
+- **Development models.** Use `qwen3:8b` for the local baseline (M1).
+  Keep other models as comparison and failure cases when they fit the
+  machine. The Anthropic key comes later.
 - **Open source first.** June is an open-source project; the business model
   waits (2026-12-12).
 - **Health stays non-medical.** One wellbeing purpose stated everywhere; no
@@ -249,8 +296,8 @@ node tools/privacy-check.mjs
 CI runs on the toolchain pinned in `rust-toolchain.toml`, so local and CI
 lints match. A toolchain bump is its own commit. A push runs Linux; pull
 requests, the weekly run and `gh workflow run check` add macOS and Windows.
-Watch the CI run after every push before calling a slice done, and run all
-three by hand after a slice that touches files, locks or processes:
+Read CI once at the start of the next step. Do not wait on it. Trigger
+the three-platform workflow after changes to file I/O, locks or processes.
 Windows locks are mandatory and stop readers too.
 
 ## Open questions for the founder
@@ -264,7 +311,7 @@ Windows locks are mandatory and stop readers too.
    five tasks you actually repeat in life and work, each with how often,
    which apps or data it touches, and what "done" means. Real data stays
    in `lab/private/`; tests use synthetic copies.
-4. Instruction graph (`research/harness-workshop/r3-instruction-graph.md`):
+4. Instruction graph (see [node composition](docs/harness-development.md#compile-a-small-prompt-for-the-task)):
    linked Markdown nodes from core to task, model overlays, and tests that
    prune rules a newer model no longer needs. The format is answered
    (2026-12-14: `SKILL.md` plus `node.json`). Who writes library nodes?

@@ -74,7 +74,8 @@ pub struct RunSpec {
     pub bounds: Bounds,
     /// The nearest node's value for each name.
     pub defaults: BTreeMap<String, Value>,
-    /// The target's data steps and model step.
+    /// Only the target supplies steps. Selecting a child as a new target
+    /// does not preserve the parent's procedure.
     pub steps: Vec<Step>,
     /// Checks that must all pass before the task counts as done.
     pub checks: BTreeSet<String>,

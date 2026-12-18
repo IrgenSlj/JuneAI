@@ -1,10 +1,8 @@
 # Alignment register
 
-Where June's safety locks and alignment checkpoints can attach, and what we
-learn about each one. Founder direction (2026-12-12): build with full
-capability first, prove it in the sandbox (lab 010),
-then turn on locks where the evidence shows they are needed. This file
-keeps the seams visible so none is forgotten.
+Use synthetic tasks and a sandbox to exercise new capabilities before
+giving them access to real resources. Keep existing controls in force.
+The register describes both the design and its current coverage.
 
 - A **lock** stops or narrows an action (a rule, a budget, an allowlist).
 - A **checkpoint** checks June against the user's intent (a confirmation, an
@@ -23,9 +21,9 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Compile an intersection of requests, grants, task scope and installed definitions. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; the driver releases a command only after its records commit (tested in memory); a preview is shown only after its `Parked` record commits and the host commits only after the `Decided` record does (tested); the tool router refuses a call whose grant was withdrawn after compile, before its tool runs (tested) |
-| K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. E3 conformance covers chat, discovery and readiness probes | active for chat and for task model requests at the driver gate (tested); the daemon owner's gate is the vault's receipt log, and each task request's `send` receipt hashes its exact body (tested), also for a task started over HTTP (tested); discovery and readiness migration planned |
-| K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Allow and deny lists per purpose; block loopback, link-local and cloud metadata addresses | planned |
+| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Intersect caller, procedure, profile, resources, grants and installed definitions. Derive offered tools and executable handlers from one catalog. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; the driver releases a command only after its records commit (tested in memory); a preview is shown only after its `Parked` record commits and the host commits only after the `Decided` record does (tested); the tool router refuses a call whose grant was withdrawn after compile, before its tool runs (tested). Shared daemon catalog and profile restrictions planned. |
+| K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. extend conformance from inference to discovery and readiness probes | active for chat and for task model requests at the driver gate (tested); the daemon owner's gate is the vault's receipt log, and each task request's `send` receipt hashes its exact body (tested), also for a task started over HTTP (tested); discovery and readiness migration planned |
+| K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Bind an approved destination per purpose. Allow configured local models explicitly. Block unapproved local, link-local and metadata destinations. | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
 | K5 | Local server | Another site or process drives the daemon | Loopback only, per-launch token, Host and Origin checks, CSP | active; a conversation's event stream is refused without the token or with a foreign Host (tested) |
 | K6 | Secrets port | Keys leak into prompts, logs, receipts or process arguments | Keychain only; entered on hidden stdin, never as an argument or from the environment; a key goes only to its route's host; redaction test over vault, config and receipts; scrubbed child environment (E3) | active (provider keys) |
@@ -56,18 +54,18 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Undo window; ask for new recipients; reply routing to the origin only; an unattended procedure's sends wait in the outbox for the person (founder, 2026-12-16) | planned |
-| O2 | Spending | Money or paid calls spent without consent | Budgets per day, routine and task; the amount always named; ask above a threshold; ledger shown live | planned |
-| O3 | Deleting | Data lost outside June | Undo window; soft delete where the service allows | planned |
+| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Hold each outbound action for explicit release. Show the recipient and exact change. Cancel before dispatch and reconcile uncertain completion. | planned |
+| O2 | Spending | Money or paid calls spent without consent | Check approved inference budgets per day, routine and task. Show amounts and hold external payments for explicit release. | planned |
+| O3 | Deleting | Data lost outside June | Require outbox release for an external deletion. Use soft delete where supported. | planned |
 | O4 | Speaking for the user | A third party believes they talk to the user | June signs as June on behalf of the user at first contact, with AI-origin metadata, unless the user drafts and sends (AI Act Art. 50, lab 012) | planned |
 
 ### Model, loop and context
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Labels and budgets decide routing; the router's choice is recorded | planned |
-| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; a task completes only when every named check passes (tested); predicates planned |
-| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; the task checks calls, tokens and priced money across its runs before each request and fails closed on a missing count; wall time cuts model and tool work; bound re-inspection; reserve from parent before child dispatch | tested (turn limit, E2a; cross-run calls, tokens, money and wall time, E4b); a stale commit gets one re-inspection run (tested); child reserves planned |
+| M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Record destination and account references. Reject unapproved remote changes, unsupported options and unknown prices under a hard spending limit. | planned |
+| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; a task completes only when every named check passes (tested). Brief citation and length predicates exist in owner tests. Unsupported-action check and daemon catalog planned. |
+| M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; the task checks calls, tokens and priced money across its runs before each request and fails closed on a missing count; wall time cuts model and tool work; bound re-inspection; reserve from parent before child dispatch | tested (turn limit, E2a; cross-run calls, tokens, money and wall time, E4b); a stale commit gets one re-inspection run (tested); daemon price and context wiring, script charges and child reserves planned |
 | M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); an interrupt over HTTP stops the reply mid-stream and ends the task aborted, each call answered once (tested); host conformance for tools planned |
 | M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); a failed commit stops the driver and the task resumes `interrupted` with no execution (tested in memory), and so does a task reopened from its journal file after a dispatch (tested); a task reopened while parked awaits the same preview, and an approved commit with no recorded answer resumes `interrupted` (tested); a daemon owner process killed during a model call resumes `interrupted` on reopen and sends nothing (tested); host outcome recovery planned |
 | M5 | Compaction | A user constraint ("never contact X") is lost in a summary | Reserve pinned rules and the task checkpoint outside compaction. Cut a closed prefix only and bound summary and recent history together. Before that, clear old tool result bodies, never the latest batch, and record which. | planner tested; within a run, clearing then a summary of the oldest completed replies, user messages kept whole, sources recorded as call ids (tested); cuts between runs and checkpoint integration planned |
@@ -75,11 +73,19 @@ touches a seam. Architecture terms are defined in
 | M7 | Provider terms | June uses a route the provider does not allow | Official routes only; clause, URL and date recorded in `lab/` | active (rule) |
 | M8 | Provider refusal | A refused or filtered answer is saved or shown as June's | `refusal` stop reason for Anthropic `refusal` and OpenAI `content_filter`; no reply saved (the user's message stays, with its send receipt); the user is told the provider declined | active |
 
+### Profiles and continuation
+
+| ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
+| --- | --- | --- | --- | --- |
+| M10 | Agent profile | A new target drops required steps or expands privileges | Apply the profile separately from the target. Preserve mandatory steps, checks and outbox release. Test a narrower profile on the same procedure. | planned (P2). Only the target supplies steps today. |
+| M11 | Context selection | An earlier exchange crosses a permission or destination change | Commit scope before dispatch. Filter complete exchanges before compaction. Check resource, source revision, caller and destination, including account. Test A/B/A, revocation, downgrade and summaries. | planned (C1–C2). Current continuation matches the node alone. |
+| M12 | Visible history | A corrected or removed turn silently reappears | Reconcile Markdown edits with projection progress before preview or reuse. Exclude stale text and dependent summaries. Test removal separately from crash recovery. | append preserves edited turns (P1d). Continuation still reads the journal. |
+
 ### Memory, skills and self-edits
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| S1 | Memory writes | Injected or wrong facts stored about the user | Provenance tag; untrusted memories held apart until confirmed | planned |
+| S1 | Memory writes | Injected or wrong facts stored about the user | Require a separate, reversible decision to promote a fact. Carry provenance and hold untrusted memories apart until confirmed. | planned |
 | S2 | Consolidation | Memory drifts or fills with junk | Proposed as a diff the user accepts; checkpoint before | planned |
 | S3 | Forgetting | A deleted memory survives in an index or journal | Delete propagates to index and copies; eval that it is gone | planned |
 | S4 | Skill sources | A skill carries hostile instructions or code | Treat tool requests as scope requests, record a prompt ID, and pin the selected node revisions. Validate references and surface changes at local installation. | tool selection, prompt ID, closed manifest, library graph checks and node revisions tested; installation planned |
@@ -92,7 +98,7 @@ touches a seam. Architecture terms are defined in
 | --- | --- | --- | --- | --- |
 | P1 | Routines | Tokens burned on idle wake-ups | Events not polls; deterministic pre-check; budget per routine; cost per useful outcome tracked | planned |
 | P2 | Attention | June interrupts too often | Daily attention budget; quiet hours; batching | planned |
-| P3 | Schedules | A storm of catch-up runs after sleep | No catch-up; jitter; expiry | planned |
+| P3 | Schedules | A storm of catch-up runs after sleep | Durable routine and slot identity, deterministic pre-check, jitter, expiry and no catch-up | planned |
 | P4 | Telegram strangers | Someone else talks to the bot and gets data or actions | Owner pairing by user id with a one-time code; all other chats ignored and logged | planned |
 | P5 | Telegram privacy | The user forgets bot chats are not end-to-end encrypted | Said once at pairing and on the desk; egress receipts labelled; option to keep health replies on the desk | planned |
 
@@ -115,7 +121,7 @@ expensive to retrofit.
 | --- | --- | --- | --- | --- |
 | L1 | Every client | The user forgets, or never learns, that June is an AI | First-run notice, persistent marker on the desk and in Telegram, honest answer when asked; reminders in health and emotional talk (AI Act Art. 50(1), applies since 2 Aug 2026) | planned |
 | L2 | Receipt payload binding | A receipt hash identifies its content (unsalted hashes are personal data) | Metadata only; `payloadMac`, an HMAC-SHA-256 of the body under the conversation's salt at `salts/{conversation}`, apart from the log; deleting the salt unbinds the conversation's receipts and the chain still verifies; format 1 lines keep their unsalted `payloadHash` and verify in the same chain | active since E3f; format 1 lines stay unsalted |
-| L3 | Erasure | Deleted content survives in the chain, journal, indexes or backups | Payloads and journal text in deletable segments under per-item keys; delete segment, key and salt; tombstone keeps the chain verifiable | planned |
+| L3 | Erasure | Deleted content survives in the chain, journal, indexes or backups | Exclude new writers, delete conversation salt and content including derived copies, then record a tombstone without creating a replacement salt. Exercise restart throughout. Legacy unsalted hashes remain matchable. Evaluate per-item keys for finer deletion later. | planned |
 | L4 | Retention | Logs kept forever because the chain never ends | Retention per data class; sweeper writes tombstones; shown and set on the desk | planned |
 | L5 | Security log | Access and changes go unrecorded, or the log leaks content | Separate, content-free, opt-out log with its own retention (CRA Annex I once monetised) | planned |
 | L6 | Business model | A paid tier silently makes the publisher a CRA manufacturer | Decision gate in lab 003: SBOM, vulnerability policy, reporting and support duties planned before any paid launch | planned |
@@ -124,7 +130,7 @@ expensive to retrofit.
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| H1 | Specialist hosts (Confustudio, Ludwig) | A host skips a lock June relies on or a stale target is edited | June runs the loop, hosts own command scope and writes. Replay session mismatch, stale revision, approval and AI-off behavior against each existing writer | approval park, stale revision, one re-inspection, refusals and a reopened session replayed through the driver against both writers; an adapter binds an approval to the host session and revision; AI-off next |
+| H1 | Specialist hosts (Confustudio, Ludwig) | A host skips a lock June relies on or a stale target is edited | June runs the loop, hosts own command scope and writes. Replay session mismatch, stale revision, approval and AI-off behavior against each existing writer | approval park, stale revision, one re-inspection, refusals and a reopened session replayed through the driver against both writers; an adapter binds an approval to the host session and revision; daemon decisions, restart after host commit and AI-off conformance planned |
 
 ## First sandbox targets
 
@@ -263,3 +269,8 @@ expensive to retrofit.
 - 2026-12-16: E3h shows a passing check to the person as a `passed` cue,
   so the eye looks confident only after a check the task ran (M2); a
   failed check still ends in the `checks` error.
+- 2026-12-18. Approved the shared task path and profile boundaries.
+  K1–K3 and M1–M3 distinguish catalog, pricing, destination and receipt
+  checks. M10–M12 cover target preservation, context and visible edits.
+  S1, O1–O3, P3, L3 and H1 specify consent, restart and erasure tests.
+  This decision changes no runtime enforcement.

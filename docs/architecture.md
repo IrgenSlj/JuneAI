@@ -1,10 +1,10 @@
 # June architecture
 
-Accepted 2026-12-12. Evidence: harness studies (labs 008 and 009) and the
-sandbox (lab 010). What June does is in
-[features.md](features.md); how the Rust is written is in [rust.md](rust.md);
-where safety locks attach is in [alignment.md](alignment.md); the order of
-work is in [PLAN.md](../PLAN.md).
+This page describes the target design, including the profile and context
+decisions approved on 2026-12-18. See [current status](../PLAN.md#status)
+for what runs today, [features](features.md) for product scope,
+[Rust patterns](rust.md) for implementation and the [alignment
+register](alignment.md) for enforcement and gaps.
 
 ## Principles
 
@@ -15,31 +15,60 @@ work is in [PLAN.md](../PLAN.md).
    recovery. Markdown is the readable vault record and receipts record
    egress. A specialist host owns its document and committed edits. A
    transient preview and a saved result have distinct states.
-3. **The kernel owns every effect.** The loop only asks. A small kernel
-   performs, leases turns, writes receipts and owns policy. Files and
-   processes go through one `Env` port, network through one egress gate.
-   Both start permissive and record everything; safety locks attach there
-   later ([alignment.md](alignment.md)).
-4. **Frugal by construction.** No model call without a reason. Events wake
-   June, deterministic checks and small local models decide, the cached
-   prompt prefix is never rewritten, and silence is a valid outcome.
+3. **The kernel owns every effect.** The harness computes restrictions.
+   The runtime and host enforce them at dispatch. Route file and process
+   operations through `Env` and outbound requests through the egress gate.
+4. **Frugal by construction.** An event or a person starts work. Run
+   deterministic checks before inference. Reuse an eligible prefix only
+   while its evidence remains permitted. Silence is a valid outcome.
 5. **Grounded.** An answer stands after its checks pass. Claims point to a
-   vault entry, a connector record or a tool receipt.
+   vault entry, a connector record or a committed tool result.
 6. **An engine other apps can use.** The engine knows nothing about June's
    persona, wellness skills or interface. June is its first product;
    Confustudio and Ludwig can embed the same crates or talk to the daemon.
+
+## One assistant, one task path
+
+A profile changes how June approaches a job. A thread stays readable
+across those changes. The model receives a scoped selection of evidence.
+The procedure owns its steps and required checks. A host retains authority
+over each real change. An approved routine can prepare an outside action
+and hold it for the person.
+
+```text
+person via client     approved routine     specialist request
+        └───────────────────┼──────────────────────┘
+                  daemon resolves intent
+                            ↓
+        harness compiles target with profile restrictions
+             and selects permitted context
+                            ↓
+        owner drives Task → zero or more agent runs
+                            ↓
+        runtime commits intent and checks live authority
+                ↙           ↓             ↘
+       gated model    scoped read     held proposal
+                ↘           ↓             ↙
+            typed evidence → checks → outcome
+                            ↓
+            visible thread and protocol items
+```
+
+This is the flow of work. The layers below describe code ownership.
+[Task preparation](harness-development.md#starting-a-task) defines the
+boundary between daemon and engine.
 
 ## Shape
 
 ```
 clients   desk (native Rust) · Telegram · CLI · TUI later · other apps
-          ──────── protocol: threads, items, events, cues (JSON-RPC + SSE) ────────
+          ──────── protocol: threads, items, events, cues (commands + SSE) ────────
                                                             (june-protocol)
 june      product: persona, skills bundle, channels, connectors, server,
           launchd service, composition root                 (june-daemon)
-runtime   kernel: effect executor, turn leases, journal store, egress gate,
+runtime   kernel: effect executor, journal store, egress gate,
           Env hosts, receipts, scheduler clock, secrets port (june-runtime)
-harness   node library (skills), model profiles and tool loading,
+harness   node library, agent and model profiles, tool loading,
           context engine, memory, task reducer, policy      (june-harness)
 agent     loop state machine, journal entries, request building, tool
           definitions and argument schemas                  (june-agent)
@@ -49,10 +78,11 @@ core      ids, canonical JSON, hashing, receipts, labels, vault
           formats                                           (june-core)
 ```
 
-Dependencies point down; `june-protocol` depends on no June crate, so
-clients stay light. `core`, `llm`, `agent`, `harness` and `protocol` do no
-I/O and run no async runtime, so any host can drive them. `runtime` is the reusable async
-kernel. `june-daemon` is the only crate that knows it is June.
+Dependencies point down. `june-protocol` depends on no June crate.
+The desk depends only on protocol and screen among workspace crates.
+`core`, `llm`, `agent`, `harness`, `screen` and `protocol` do no I/O and
+run no async runtime. `june-runtime` holds the reusable synchronous driver.
+`june-daemon` owns the async runtime and June's product configuration.
 
 | Crate | State |
 | --- | --- |
@@ -60,10 +90,10 @@ kernel. `june-daemon` is the only crate that knows it is June.
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
-| `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing comes next |
+| `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing remains an option for new clients |
 | `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement with its guard and undo history, the eye's boxes, and the placer's dwell and key hold; gains the pane solver in U0 |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
-| `june-daemon` | Exists: server, vault, receipts, chat, tasks started over HTTP from the vault's skill library and interrupted mid-reply, each writing its visible turns to the thread Markdown, and a conversation's events over SSE with the reply's text as it streams; becomes the composition root |
+| `june-daemon` | Exists: server, vault, receipts, chat, tasks started over HTTP from the vault's skill library and interrupted mid-reply, each writing its visible turns to the thread Markdown, and a conversation's events over SSE with the reply's text as it streams; composes the engine and product adapters |
 | `june-desk` | Exists: one window with the stage, the rail's tiles and the eye in our WGSL port of round 5's renderer, fed by a recorded protocol v1 stream, and pacing that stops drawing when hidden or settled; attaches to the daemon in U1 |
 
 ## Model layer (`june-llm`)
@@ -73,10 +103,9 @@ kernel. `june-daemon` is the only crate that knows it is June.
   `stop`, `length`, `tool_use`, `refusal`, `error`, `aborted`. A refusal
   (Anthropic `refusal`, OpenAI `content_filter`) is never used as an answer.
   Codecs never panic or throw; a failure is a final message with `error`.
-- A codec per wire protocol (OpenAI-compatible chat for Ollama, Mistral and
-  OpenAI; Anthropic Messages; OpenAI Responses; Gemini): builds request
-  bytes, parses response bytes incrementally. No HTTP inside; the runtime
-  moves bytes through the egress gate.
+- OpenAI-compatible chat and Anthropic Messages have request encoders
+  and incremental decoders. Add protocols such as Responses or Gemini
+  as integrations need them. HTTP stays behind the host's egress gate.
 - Catalog per model: protocol, context window, output limit, inputs (text,
   image, audio), thinking levels, prices, cache rules, and kind: chat,
   embedding, speech, image, classifier. Classifiers answer typed yes or no
@@ -84,12 +113,12 @@ kernel. `june-daemon` is the only crate that knows it is June.
   catalog holds ids, names, context window and output limit, read from the
   provider's model list. A send asks for at most 16,000 output tokens,
   lowered to the model's limit once that model has been listed. A model
-  never listed in this run gets the full ceiling (the gap closes at E4).
-- Cross-model handoff: a conversation can switch models mid-run. Thinking
-  from another model is dropped; text and tool calls pass through. Within
-  one model, thinking blocks are replayed unchanged and history stays
-  append-only: Anthropic accepts a thinking block only in the conversation
-  that produced it, so compaction must not rewrite the prefix it replays.
+  never listed in this run gets the full ceiling. E4g connects the measured
+  input window and price to the task.
+- Keep the route, account, model and options fixed through a task.
+  Switch at a new task boundary. Re-evaluate the destination and history
+  first. Keep opaque reasoning within a compatible provider conversation.
+  Never rewrite signed blocks or forward them to another model.
 - Keep the reusable prefix stable across requests. Measure cache reuse
   for each supported provider before tuning session settings. The daemon
   reports observed cache reads and writes with the saved turn.
@@ -101,17 +130,16 @@ kernel. `june-daemon` is the only crate that knows it is June.
 impl Run {
     fn step(&mut self, input: Input, out: &mut Vec<Effect>);
 }
-// Input:  Prompt | ModelDone | ToolDone | Steer | FollowUp | Abort | GraceOver
+// Input:  Prompt | ModelDone | ToolDone | Steer | FollowUp | Abort | GraceOver | Exhausted
 // Effect: Append | CallModel | Summarise | CancelModel | RunTools | CancelTools | Done
 ```
 
 The host performs effects in order and stops the run if an append fails;
 the next load ends that run `interrupted`.
 Stream deltas go from the host to clients and never pass through the loop;
-the loop sees the finished message. Approval, signals, ticks, parking and
-compaction join the interface with the slices that need them (E3, E4, E6).
-The rules below come from provider contracts and five harnesses
-(`research/agent-loop/`, lab 013).
+the loop sees the finished message. The task reducer handles checks,
+silent outcomes and approval parking. The driver receives time from
+the host. Keep schedule events outside the loop.
 
 - **One result per call.** Every call in a reply gets exactly one result
   before the next model request or the end of the run. June owns call ids:
@@ -122,10 +150,10 @@ The rules below come from provider contracts and five harnesses
   before it started), `aborted` (stopped while running; may have partly
   run) or `interrupted` (a crash while it ran).
 - **Batches follow declared effects.** Calls are handled in model order
-  through a reader-writer barrier: adjacent read-only calls run together;
-  any other call, including one that declares nothing, runs alone. A
-  dispatch entry is appended before tools run. Results are appended as
-  they finish, and requests list them in model order.
+  through a reader-writer barrier: adjacent read-only calls can share a batch.
+  Any other call, including one that declares nothing, runs alone.
+  The current router executes calls serially. Commit dispatch before tool
+  execution. Record results as they finish and list them in model order.
 - **Steering and follow-ups.** Steering is appended in arrival order after
   the batch's results and before the next request; pending steering keeps
   the run going even after a reply with no calls. Follow-ups start the next
@@ -133,8 +161,7 @@ The rules below come from provider contracts and five harnesses
   undelivered, never dropped.
 - **A reply cut at the output limit** runs none of its calls; each gets
   `not run` asking the model to issue it again. A cut reply with no calls
-  ends `cut`. (Anthropic suggests retrying with a higher limit instead;
-  output limits belong to E4.)
+  ends `cut`.
 - **Turn limit.** An optional limit from the host, checked after a batch's
   results are recorded and before the next request. At the limit the run
   ends `budget` with no model call. The default is open. A host's own
@@ -165,16 +192,15 @@ The rules below come from provider contracts and five harnesses
 | aborted | the user stopped it |
 | interrupted | a crash cut it; found on resume |
 | failed | a provider error |
-| silent, parked | later: a routine with nothing to say (E6); waiting on a time, a signal or a person (E6) |
 
 ## Journal and durability (`june-agent` entries, `june-runtime` store)
 
-- Start with a linear append-only journal per conversation. Record an entry
-  ID and parent ID, the run’s prompt identity and model, and enough state
-  to restore committed items and task checkpoints. A first branch can later
-  point at an earlier entry without changing existing IDs.
-- Commit before show. Partial text and tool output commit about every 100
-  ms and reach disk within about 1 s; a crash loses at most that window.
+- One linear journal per conversation records execution. Preserve IDs
+  across replay and branch creation. See [continuation and recovery](harness-development.md#continuation-and-recovery)
+  for scope records, legacy histories and corrections to Markdown.
+- Only committed items are durable. Live text may disappear on a crash.
+  A later draft checkpoint should bound this loss to one second. Measure
+  the cost before choosing the write interval.
 - The driver writes the appends that guard an effect as one group and
   syncs once before performing the effect. On Apple targets std's sync is
   `F_FULLFSYNC`, the only call that survives power loss. A failed sync is
@@ -199,19 +225,20 @@ The rules below come from provider contracts and five harnesses
 - **Effects.** The executor takes the loop's effects and performs them:
   persist, call a model through the egress gate, run tools through `Env`,
   park, emit to clients, compact.
-- **Env.** Files, processes and local resources. Processes run from an argv
-  with no shell unless asked, with output tagged by stream, a timeout and a
-  byte budget. The local host and lab VM use the same conformance suite.
-- **Egress gate.** Every outbound request passes one gate that records a
-  receipt before sending. E3 migrates inference, model discovery and
-  readiness probes first. Telegram, connectors and web use this port when
-  added. The existing receipt path is active for chat.
+- **Env.** The process port uses an argument vector without a shell,
+  a bounded line reader and a timeout. File access through the port,
+  whole-call limits and child network containment still need work.
+  Use the same conformance cases on the local host and in the sandbox.
+- **Egress gate.** Inference requires a durable receipt per attempt.
+  Extend the gate to model discovery and readiness probes. Cover each
+  future channel, connector and web request. A receipt records an attempt.
+  It cannot replace a destination or data check.
 - **Receipts.** The existing hash chain covers egress. For local tool
   completion use the committed dispatch/result pair and host evidence.
   Consider signed tool receipts when an integration needs independent
   verification across an authority boundary.
 - **Secrets.** Keychain on the Mac (service `ai.june.app`, one account per
-  route), a file store in the sandbox. A key enters through `june key set`
+  route), memory-only fakes in the sandbox. A key enters through `june key set`
   on hidden standard input and leaves only as a header to its own route's
   host over HTTPS. Never in prompts, logs, receipts, the environment or
   process arguments.
@@ -223,15 +250,15 @@ The rules below come from provider contracts and five harnesses
 
 ## Context engine (`june-harness`)
 
-- [Harness development](harness-development.md) defines the first
-  compiler slice: June mode, host procedure, deliverable and a scoped
-  tool set compiled before the loop starts.
+- [Agent profiles](harness-development.md#agent-profiles) constrain
+  compilation. Keep the requested target, its mandatory steps and its
+  checks. Filter history by current permissions before compaction.
 - Compile stable identity, rules, selected procedures and ordered tool
   specs before a run. A prompt ID identifies that projection. Time,
   observations and current targets go in the dynamic context. A skills
   catalog or memory index can be added when a task needs discovery.
-- Freeze the compiled plan during a run. Journal a new prompt ID when
-  instructions or offered tools change at the next run boundary.
+- Freeze the compiled plan for a task. Recompile changes at the next task
+  boundary. Recheck live grants before each effect.
 - Budget the output reservation, instruction and tool cost, and recent
   history against the selected model's measured context capacity. Set
   compaction thresholds per profile after measuring the fixture runs.
@@ -255,7 +282,7 @@ The rules below come from provider contracts and five harnesses
 - Metadata: effects (read, write, send, spend, delete), `replay`, callers
   (model, tools, both), exposure (eager or deferred), argument schema,
   output schema, card schema. Effects decide concurrency: only read-only
-  tools run together. An MCP server's read-only hint counts only for a
+  tools are eligible to run together. An MCP server's read-only hint counts only for a
   server the user trusts.
 - Arguments are checked against our own compiled JSON Schema subset before
   every call, whatever the provider promised (`june_agent::schema`). June's
@@ -278,7 +305,7 @@ The rules below come from provider contracts and five harnesses
 First-party Rust adapters supply core tools. Local Agent Skills provide
 selected `SKILL.md` procedures with `node.json` metadata. A later skill
 catalog can disclose names and brief descriptions before loading supporting
-resources on demand. New file revisions apply at the next run boundary.
+resources on demand. New file revisions apply at the next task boundary.
 Routines add a schedule, active hours, a pre-check, a budget and a typed
 outcome. Start MCP integration with one vetted server and a synthetic
 workflow. See [capability wiring](harness-development.md#capability-wiring)
@@ -286,10 +313,10 @@ for the transport, approvals and conformance cases.
 
 ## Memory
 
-- `me/`: Markdown about the user, written by both. `me/MEMORY.md` is a
-  capped index that always loads; typed topic files (who, preferences,
-  health, people, projects) load on demand. The user can read, correct and
-  delete anything.
+- `me/` holds readable user memory. Filter the capped `me/MEMORY.md`
+  index and topic files by the same scope as other evidence. Load only
+  relevant, permitted entries. The person can inspect, correct and delete
+  them. A read grants no permission to promote a fact into memory.
 - `june/`: June's character and principles, plus a dated daily log.
 - Recall: FTS5 over vault, journals, memory and connector copies first;
   local embeddings later; recency decay.
@@ -301,13 +328,15 @@ for the transport, approvals and conformance cases.
 Core connectors (calendar, mail, contacts, health, files) sync into local
 copies under `data/`. June reads the local copy: fast, cheap, offline and
 private. A change becomes an event that can wake a routine. Writes (send,
-post, pay, delete, accept) go through the outbox with an undo window and a
-receipt, because checkpoints cannot undo the outside world. MCP covers the
+post, pay, delete, accept) wait in the outbox for explicit release.
+Allow cancellation before dispatch and offer undo only where the host
+supports it. Record the attempt and check the result. MCP covers the
 long tail.
 
 ## Channels
 
-Telegram first: the Bot API over HTTPS with long polling, so June needs no
+Telegram is the first planned external channel, scheduled last in the
+[plan](../PLAN.md#last). Use the Bot API over HTTPS with long polling, so June needs no
 open port and no server. The bot answers only its paired owner; replies go
 back to the chat they came from. Telegram bot chats are not end-to-end
 encrypted, so every message is an egress receipt with a label saying so.
@@ -315,26 +344,27 @@ Photos (meals), voice notes and documents come later in the same adapter.
 
 ## Proactivity
 
-Events and schedules, never polls. A routine fires, runs a deterministic
-pre-check (anything new, within active hours, budget left), and only then
-calls a model, starting with a local classifier. Its outcome is typed:
-nothing, notify or act. Schedules: at, every, cron with time zone; jitter,
+An event or a scheduled slot wakes a routine. Check for new work,
+active hours and remaining budget before any inference. A local
+classifier can help when needed. The routine may stay silent, notify
+the person or prepare an action within its authority. Schedules: at, every, cron with time zone; jitter,
 expiry, and no catch-up storms after sleep. An attention budget caps
 interruptions per day and quiet hours hold.
 
 ## Policy seam
 
-An approval mode (auto now; ask and smart later) and rules evaluated deny,
-ask, allow, first match wins. Rule subjects are people, accounts and data
-classes (health, money), not paths. Rules are data that carry their own
-match and no-match examples, run as tests. Empty until the sandbox shows
-what they must stop. Every seam is listed in [alignment.md](alignment.md).
+Apply the intersection of procedure limits, caller permissions, profile
+restrictions and current grants. A decision about a specific preview
+binds the proposal, host session, target and revision. A configuration
+change cannot authorise an outside action. Test policy rules with both
+matching and non-matching examples. Use the [register](alignment.md) to
+track which checks run today.
 
 ## Protocol and clients
 
-Threads, turns and items. Calls are JSON-RPC (start, steer, interrupt,
-fork, compact, configure); events stream over SSE as upserts by item id
-with extensible enums. Each committed event's seq and item id are anchored
+The daemon takes HTTP commands. Server-sent events (SSE) update items
+by ID. Protocol v1 defines the client vocabulary, including methods still
+awaiting a handler. Each committed event's seq and item id are anchored
 to the journal record that made it, so `Last-Event-ID` resumes after a
 drop with only what was missed, and new projection rules move no id a
 client holds. A reply shows as it streams, as one live item between
@@ -343,10 +373,10 @@ reply's record, so a client holds only committed items once a reply ends.
 A record that changes what its task is doing also gives a cue: thinking,
 working with the count of open tool calls, waiting on the person, then
 idle or an error code naming the open outcome. The daemon serves them at `GET /api/threads/{id}/events`,
-following the journal file as tasks commit. The desk uses loopback HTTP with
-the existing per-launch token and Host check; the CLI and headless hosts use
-the same JSON-RPC over stdio. Print and JSON modes on the CLI. An ACP
-adapter only if an editor client appears.
+following the journal file as tasks commit. The console uses authenticated
+loopback HTTP. The desk plays recorded v1 streams until U1. Future
+headless clients can add JSON-RPC over stdio, print and JSON output, or
+an editor adapter when a consumer needs one. Keep the same task path.
 
 ## The desk
 
@@ -420,11 +450,14 @@ independent apps exercise the same loop in the lab.
 - **As a service.** June's client protocol exposes threads and run control.
   A specialist adapter uses its host's command surface.
 
-No global state; the host composes everything. Product pieces (persona,
-wellness skills, desk UI, Telegram) stay in `june-daemon` and the skill
-folders.
+The embedding host composes the engine. Persona, channels and wellness
+skills belong in the daemon and skill folders. Only the desk and screen
+crates own native presentation.
 
 ## Data layout
+
+Target vault layout. Keep personal data outside the repository. Durable
+approval and recovery records must survive deletion of derived state.
 
 ```
 ~/June/
@@ -435,22 +468,21 @@ folders.
   skills/        library nodes: each folder a SKILL.md and node.json
   routines/      routine files
   notes/ plans/  as before
-  outbox/        outward actions waiting for their window
+  outbox/        outward actions awaiting human release
   receipts/      YYYY-MM.jsonl hash chain (existing)
   salts/         one per conversation, binding its receipts' bodies
   data/          connector copies: calendar, mail, contacts, health
-  .june/         derived: index.sqlite, leases, spills, checkpoints;
-                 daemon.lock, held by the daemon serving the vault
+  .june/         derived indexes and disposable caches
+  .june/daemon.lock  held by the daemon serving the vault
 ```
 
 ## Infrastructure
 
-- **On the Mac.** The daemon runs as a launchd agent so routines and
+- **On the Mac.** E6 plans a launchd agent so routines and
   Telegram work with the window closed; the desk attaches to it. One
   writable daemon per vault, held by an OS lock. Keys in the Keychain.
-- **Development.** One Cargo workspace and lockfile. Gate: `cargo fmt
-  --check`, `cargo clippy -D warnings`, `cargo test --workspace`, the
-  privacy check. CI on macOS, Linux and Windows for the pure crates.
+- **Development.** One Cargo workspace and lockfile. Follow the
+  [gate and CI matrix](../PLAN.md#gate).
 - **Testing.** Unit tests beside the code, shared fixtures in
   `tests/fixtures/`, recorded provider streams, fault injection on every
   persistence path, replay tests, a simulated clock for the scheduler.

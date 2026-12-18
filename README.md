@@ -2,44 +2,40 @@
 
 **A personal AI agentic system built on five pillars: privacy, alignment, efficiency, performance and customisation.**
 
-June is for students and young professionals building healthy routines around
-busy agendas. It runs on your Mac, keeps everything in plain files you own and
-records every byte that leaves. It covers agenda, habits, food, sleep,
-meditation, people and admin, on a native 1980s-90s desk over a Rust engine. See
-[docs/features.md](docs/features.md).
+June is a local-first personal assistant for people juggling study, work
+and everyday routines. The goal is one assistant that can change how it
+works with you, from a brief look at your day to a specialist task.
+See the [feature map](docs/features.md) for the longer-term vision.
 
 ## Status
 
-Early. The Rust daemon serves a vault and streams a local-model chat turn with
-receipts; the agent loop exists as a library and is next wired into the
-daemon; the desk is built in parallel.
-[PLAN.md](PLAN.md) is the order of work; design lives in
-[docs/architecture.md](docs/architecture.md), [docs/rust.md](docs/rust.md) and
-[docs/alignment.md](docs/alignment.md). The last TypeScript build is tag
-`workspace-final`.
+The Rust daemon serves a local vault and runs the tool loop inside tasks.
+`june chat --vault DIR` uses Ollama's `qwen3:8b` by default. Add
+`--resume` to continue the last conversation. Visible turns go to Markdown
+and model requests have verifiable receipts. The native desk currently
+plays recorded events. Agent profiles and scoped history are planned.
+
+Start with the [handoff](PLAN.md#handoff) and [next step](PLAN.md#next-in-order).
+The [architecture](docs/architecture.md) describes the nine crates.
+The [harness contract](docs/harness-development.md#starting-a-task)
+explains how clients, routines and specialist hosts share one engine.
+The [alignment register](docs/alignment.md) distinguishes active and
+planned checks.
 
 ## Develop
 
-Needs stable Rust with rustfmt and clippy, and Node 26 only for the privacy
-check.
+Use the pinned Rust toolchain, rustfmt, Clippy and cargo-deny. Node 26
+runs the privacy checks. See the [full gate](PLAN.md#gate).
 
 ```sh
 git config core.hooksPath tools/hooks   # once: privacy check before each commit
-cargo test --workspace                  # engine and contracts
+cargo test --workspace --locked         # engine and contracts
 cargo run -p june-daemon -- serve       # daemon on loopback
 ```
 
-| Path | Purpose |
-| --- | --- |
-| `crates/june-core` | Portable formats, receipts and ids. |
-| `crates/june-llm` | Provider stream codecs and the faux provider. |
-| `crates/june-agent` | The agent loop, tool calls and argument schemas. |
-| `crates/june-harness` | Node front matter, model profiles and the tool loading plan. |
-| `crates/june-protocol` | The client contract: thread items, events, cues and method names. |
-| `crates/june-daemon` | The `june` daemon: vault, providers, receipts, local server. |
-| `docs/` | Design. |
-| `tests/fixtures/` | Shared synthetic contracts. |
-| `tools/` | Privacy check and hooks. |
+See the [crate map](docs/architecture.md#shape) and [Rust conventions](docs/rust.md).
+Shared format fixtures live in `tests/fixtures/`. The last TypeScript
+build is tagged `workspace-final`.
 
 Read [AGENTS.md](AGENTS.md) for repo conventions. Keep real data and vaults
 outside the repo. Use GitHub private vulnerability reporting for security

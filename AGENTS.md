@@ -14,6 +14,10 @@ architecture, Rust patterns, features and the alignment register. Check
   `june-daemon` (the rest); `june-desk` owns only its window and reads
   protocol v1, never the vault or a model. Only `june-daemon` knows it is
   June; the engine stays embeddable.
+- Use the [shared task path](docs/harness-development.md#starting-a-task)
+  for chat, routines and hosts. Keep the procedure as target. Agent profiles
+  can narrow authority. Select history by current scope before compaction.
+  Neither a shared target nor a prompt ID permits reuse on its own.
 - Every effect goes through the kernel: processes and files through the `Env`
   port, every outbound request through the egress gate with a receipt.
 - Treat Markdown and receipts as authoritative. SQLite is rebuildable.
@@ -21,8 +25,10 @@ architecture, Rust patterns, features and the alignment register. Check
   per vault. Keep the [invariants](PLAN.md#invariants).
 - When work touches a seam in [docs/alignment.md](docs/alignment.md), update
   its entry and add a log line in the same commit.
-- Clean room: study other projects' behaviour and documents, never read
-  leaked source.
+- For clean-room work, read local notes first (`lab/research/` where
+  present, otherwise `research/INDEX.md` in this checkout). Study public
+  behaviour and documents, never leaked source. Follow the
+  [experiment and adoption process](docs/harness-development.md#lab-to-engineering).
 - Follow the lab workflow in `lab/README.md` for experiments. Bring changes to
   product direction to the founder. List every new crate in
   [docs/rust.md](docs/rust.md).
@@ -32,6 +38,8 @@ architecture, Rust patterns, features and the alignment register. Check
 - Nothing from `lab/` goes into tracked files.
 - Name other companies' products only where a fact needs it.
 - New features plug into an existing contract and cost nothing until used.
+  Keep useful deferred options and their triggers in
+  [When to revisit](PLAN.md#when-to-revisit).
 
 ## Checks and handoff
 

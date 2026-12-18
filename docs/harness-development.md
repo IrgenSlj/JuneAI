@@ -13,7 +13,7 @@ skills through the same engine it uses for its own tasks.
 | Provider | `june-llm` owns request encoding, streamed events, usage normalization and the faux provider. |
 | Execution | `june-agent` owns `Run::step`, transcripts, argument validation and ordering of effects. The run takes a selected tool set. |
 | Composition | `june-harness` accepts node bytes from the host, selects instructions and tool schemas, compiles a run spec, and reduces task state. Reuse the canonical encoder in `june-core` and tool types in `june-agent`. |
-| Effects | E3's `june-runtime` owns the run driver, append-before-dispatch, cancellation, budgets at the effect boundary and egress receipts. Start with a generic driver over test ports. Add shared async infrastructure as a real adapter needs it. |
+| Effects | `june-runtime` owns the driver, durable dispatch, cancellation, effect budgets and receipt gate. Share async infrastructure when an adapter needs it. |
 | Product | `june-daemon` supplies identity, settings, vault, product skills and routing. `june-protocol` is the June client contract. |
 | Host tools | Ludwig's document port and Confustudio's control dispatcher own their commands, bounds, permissions, state changes and undo. Use their existing typed handlers. Translate results and refusals at the adapter. |
 
@@ -38,52 +38,127 @@ The audio callback keeps its existing real-time contract. For Ludwig, a
 scope includes the sheet or view and units because focus can change on the
 same document revision. [Tokio bounded channels and shutdown](https://docs.rs/tokio/latest/tokio/sync/mpsc/index.html)
 
-## Scope by phase
+## Starting a task
 
-| Decision | Work |
+The following is the approved integration contract. Today
+[`tasks::start`](../crates/june-daemon/src/tasks.rs) compiles an HTTP
+request with empty registries. The [owner tests](../crates/june-daemon/tests/owner/main.rs)
+exercise a richer setup. Use those tests as a baseline for connecting
+the parts. The [plan](../PLAN.md#next-in-order) tracks each change.
+
+1. Translate chat, an approved routine or a specialist request into a
+   typed intent. The daemon identifies the caller and binds the vault,
+   conversation, target and requested profile. A transport may request
+   continuation. It cannot provide its own grants or checks.
+2. Resolve reviewed nodes, model facts and current permissions. Maintain
+   one catalog of tool definitions, handler factories and named checks.
+   Derive the compiler view and the scoped runtime router from it.
+   Reject duplicate names and missing handlers. Instantiate adapters on
+   demand. A test catalog may supply a synthetic agenda. Keep a new
+   vault's empty tool allowlist and preserve existing user edits.
+3. Compile the selected procedure. Hold the conversation owner while
+   resolving history and starting work. Bind the preview and execution
+   to the same plan, eligible evidence, destination and limits. If a
+   material input changes, refresh the preview and any affected consent.
+4. Give the owner the task and its ports. It drives the existing reducer
+   and records outcomes. Report typed failures through the requesting
+   adapter. A disconnected observer can reconnect. Only an explicit
+   interrupt or owner shutdown requests cancellation on its behalf.
+
+The same morning brief is the first acceptance case. A manual request
+and a routine use the same agenda read, evidence and checks. With no
+events the task ends silent and the client may show an empty calendar
+without inference. With events, cite their IDs in order. A read cannot
+prove attendance, cancellation or rescheduling. Test both a false claim
+and an accurate description of a proposed change.
+
+## Agent profiles
+
+The founder approved one assistant with multiple ways of working on
+2026-12-18. Begin with typed data in tests. No new node kind or file
+format is required for the first two profiles.
+
+| Input | Decides | Supplied by |
+| --- | --- | --- |
+| Skill | Domain instructions and examples | Reviewed library node |
+| Procedure or task | Target, steps, required tools and completion checks | Explicit selection from the library |
+| Agent profile | Style, eligible targets, requested sources and stricter limits | Person or approved routine |
+| Model profile | Measured window, loading behaviour and supported inference settings | Host model data |
+| Grant | Current permission for an operation on specific resources | Host acting for the person |
+| Routine | Trigger, active hours, pre-check and budget | Approved schedule or event |
+
+Keep the selected target fixed. A specialist child with no steps has
+**zero steps**, even when a parent is a procedure. Pass profile constraints
+into compilation separately. Preserve the existing default selection for
+clients that omit a profile. Resolve explicit references strictly.
+
+- Intersect allowed tools, effects, resources and destinations with the
+  procedure, caller, profile and host grants. Take the smaller budget for
+  each unit and the stricter autonomy ceiling. An empty set grants nothing.
+  Reject a missing required tool before inference. Keep every mandatory
+  step, check and outbox decision. Never accept executable code in a profile.
+- Check the actual resource. A calendar grant scoped to a course calendar
+  excludes a personal calendar even if both use the same tool. Bind the
+  resource at the adapter and recheck it at dispatch, including subcalls.
+- Resolve model settings within the permitted destination and budget.
+  Decline unsupported combinations. Keep unknown prices distinct from
+  free local use. Reserve output space before fitting input. Check every
+  send, including summaries. Never escalate silently to a paid or remote
+  route.
+- Freeze the result for this task. A withdrawn grant takes effect before
+  the next effect. Additional access needs a new compilation. Presentation
+  settings may change verbosity and layout without altering permissions.
+
+Fixture pair for P2: daily planning can read both authorised calendars,
+study can read only the course calendar and has a lower turn ceiling.
+Both run the same brief. Changing just the style keeps the same access.
+If editable files become useful, start with closed versioned JSON using
+stable node and resource references. Keep credentials and grants outside it.
+
+## Continuation and recovery
+
+Separate three questions before selecting context for a model request.
+
+| Question | Evidence |
 | --- | --- |
-| **Essential for a tool-using harness** | Normalise model events, distinguish complete calls from streamed text, validate typed arguments, pair each call with one result, and bound model rounds, context, output and execution time. Support cancellation and distinguish answered, interrupted, refused, failed and budget outcomes. Assemble stable instructions, applicable tools and ordered history. |
-| **Essential for June’s first effectful runtime** | Use an explicit node selection, the scoped tool selector, and existing host writers and approvals. Persist intent before dispatch and results before claiming completion. Route requests through the receipt gate, preserve provenance, recover unknown outcomes and show one reconnectable timeline. Use one daemon, one journal writer per conversation, existing Cargo CI and content-free local diagnostics. |
-| **After the first durable path** | E4 wires foreground compaction, provider cache measurements, one named MCP integration and the tool scripting VM. Start with fixed tool exposure. Evaluate deferred discovery, navigation and child runs against a measured use case. Other ideas stay in the local lab backlog. |
+| What did the model see as stable instructions? | `PromptId` covers system text and ordered tool schemas. Compute it after filtering. Cache reuse depends on codec options and measured provider usage. |
+| What governed this execution? | Persist the target and node revisions, profile and policy revisions, model, route, settings and limits with the task. Use opaque identifiers and canonical JSON for digests. |
+| May this request reuse earlier evidence? | Check the current caller, profile, target, resource permissions, source revisions, tool compatibility and destination including account. A digest or a shared thread alone grants nothing. |
+
+Today [`history`](../crates/june-harness/src/task/history.rs) selects by
+target alone. For C1 and C2, commit the scope decision before dispatch.
+Filter **before** compaction, retrieval and request construction. Start with
+matching scopes. A style-only revision can preserve access. When the scope
+changes, start fresh and explain it. Explicitly selected evidence can cross
+a boundary only after a new permission check.
+
+- Reopen a thread containing A, B and then A again. The last A may use
+  compatible A exchanges. No B text, tool output, memory, opaque reasoning
+  or derived summary may appear. Preserve complete call and result groups.
+  A summary inherits every source restriction. Recheck on revocation.
+- Reconcile visible turns by their Markdown item links. Preserve corrections
+  and suppress stale journal text and derived summaries. Distinguish an
+  intentional removal from a crash before projection, for example with a
+  durable record of the last successful projection. If ambiguous, preserve
+  the user's file and withhold the disputed text. Recover execution from
+  the journal without repeating effects.
+- Preserve compatible default continuation for older threads. Missing scope
+  cannot establish access for a custom profile or a different destination.
+  If the original destination cannot be established, require explicit
+  selection before sending old material. Keep old records readable.
+- The [journal codec](../crates/june-runtime/src/record.rs) ignores unknown
+  optional fields. Use a mandatory record or format version that makes
+  older readers refuse protected histories. Exercise a downgrade, restart
+  and erasure with pinned fixtures. Client protocol versions are independent.
 
 ## Compile a small prompt for the task
 
-Use `SKILL.md` for concise procedures and `node.json` for versioned IDs,
-dependencies, selectors, tool requests, and check references. Start with
-explicit selectors and direct dependencies. A versioned node has one
-purpose. June's interaction mode governs how she works with the person.
-The host skill supplies domain procedure. A deliverable or phase profile
-supplies what evidence counts as done. Keep the matrix in task fixtures
-and data as actual combinations appear.
-
-1. Select the June mode, host, optional role and requested deliverable at
-   the start of the run. Resolve stable node IDs, use deterministic order
-   for ties, and reject missing dependencies, cycles, duplicate IDs and
-   conflicting exclusive fields.
-2. Assemble identity and invariant rules, the applicable June mode, the
-   host skill, and the task's finish criteria. Emit one ordered list of
-   schema-validated tool definitions from the live registry. A skill
-   requests tools. Authority comes from the intersection of explicitly
-   granted scope, task restrictions and installed host capabilities.
-3. Use canonical JSON to identify the ordered compiled instructions and
-   advertised schemas. Record their `PromptId`, node versions and model
-   profile with the run. Keep the chosen plan immutable during a run.
-   The provider adapter controls cache eligibility; verify cache use from
-   provider measurements. Current time, selection, revision, evidence and
-   retrieved documents go in the dynamic context with provenance.
-4. Load longer skill resources on demand within a byte or token budget.
-   Begin with a fixed set of tools for the fixture. Add retrieval or
-   model-specific loading when an eval demonstrates a benefit. Structured
-   errors and terminal predicates belong in Rust or the host's checker.
-   [Agent Skills specification](https://agentskills.io/specification#progressive-disclosure) · [SkillsBench paper](https://arxiv.org/abs/2602.12670)
-
-The first compiler takes borrowed node sources, an explicit selection,
-the host registry and two sets of canonical tool names. One set contains
-the user’s grants and the other the task’s allowed tools. The implemented
-[`scope::select_tools`](../crates/june-harness/src/scope.rs) returns ordered
-`ToolDef`s for `june_agent::Config`. A selected tool still needs a live
-grant, matching target and host validation at dispatch. The separate
-loading planner’s ten-tool threshold remains an experiment variable.
+Compile the stable body and ordered schemas once. Add time, active host
+selection, revision and retrieved observations as dynamic data with
+provenance. Bound resources before loading. Use a fixed scoped tool set
+until a measured comparison justifies discovery. The separate tool loading
+planner's threshold is an experiment variable.
+[Agent Skills specification](https://agentskills.io/specification#progressive-disclosure) · [SkillsBench paper](https://arxiv.org/abs/2602.12670)
 
 A node is a directory with `SKILL.md` and `node.json`. The manifest is
 closed (unknown fields fail) and carries `schema: 1`, a kind (core,
@@ -118,8 +193,8 @@ after its own parents:
 `compile` returns an owned `RunSpec`: the agent `Config` with one system
 string (each node's body and rules in merge order) and the selected tools,
 its `PromptId`, the node revisions, merged caveats, budget and defaults,
-the steps and the check names. Record the model, grant and fixture
-separately for replay and auditing. A revision or selection of the host's
+the steps and the check names. Keep [execution and context records](#continuation-and-recovery)
+separate from the prompt ID. A revision or selection of the host's
 live target belongs with dynamic evidence.
 
 [`task::Task`](../crates/june-harness/src/task/mod.rs) runs one `RunSpec`
@@ -204,9 +279,9 @@ calendar's `Dispatched` resumes `interrupted` without running the call.
 
 Use one writable daemon and an in-process owner per conversation. Start
 with one active run, a bounded inbox and an append-only linear journal.
-Retain entry and parent IDs in the format so branch navigation can come
-later. Use committed sequences for SSE upserts. A client with a stale
-cursor can rebuild from a snapshot. Revisit lease heartbeats when a
+Keep existing IDs stable for future branch navigation. Use committed
+sequences for SSE upserts. A client can replay committed events after its
+last sequence. Revisit lease heartbeats when a
 durable scheduler creates another claimant for queued work.
 
 Keep storage records for the run and its model attempts, task
@@ -223,16 +298,15 @@ After the dispatch record but before execution, reopening leaves the turn
 interrupted without executing the call. After a host write but before the
 outcome record, reconcile with the host using the same stable request ID
 or mark the outcome unknown. A duplicate request ID with different content
-is a conflict. For the first real provider call, test receipt-before-send
-and failed-receipt suppression for inference, model discovery and local
-readiness. Keep append failures, host refusals and provider errors
+is a conflict. Extend the inference receipt tests to model discovery and local
+readiness. A failed receipt must suppress the request. Keep append failures, host refusals and provider errors
 distinguishable to the client.
 
 ## Capability wiring
 
 The [synthetic capability replay](../crates/june-harness/tests/capability_replay.rs)
-joins the pure pieces. Drive it next through the E3 executor. Each mechanism
-keeps its existing owner. The harness produces a plan or intent, the kernel
+joins the pure pieces. The driver now exercises these capabilities in
+tests. Connect them to the daemon through [task preparation](#starting-a-task). The harness produces a plan or intent, the kernel
 persists and authorises dispatch, and providers and specialist hosts perform
 effects. Start with read-only agenda data and a fake receiver.
 
@@ -245,13 +319,21 @@ effects. Start with read-only agenda data and a fake receiver.
 
 The MCP code covers the message layer of the
 [2026-07-28 tool protocol](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
-The first transport should be one explicitly configured stdio fixture
-through `Env`, with no install step and no direct network access from the
-child. Add Streamable HTTP when a named integration needs it and its auth
+The stdio fixture uses `Env` and a pinned tool definition. Child
+network isolation remains unproven. Test it in the sandbox before exposing
+untrusted processes. Add Streamable HTTP when a named integration needs it and its auth
 and egress paths are tested. Legacy handshake and interactive request
 handling can follow interoperability evidence.
 
 ## Persistence and adaptation
+
+The [daemon owner](../crates/june-daemon/src/owner.rs) can return a parked
+preview. Delivering decisions and host commits through it remains open.
+First use a fake writer. Persist the exact proposal, host session, target,
+revision and stable request ID. Revalidate consent, cancellation and live
+scope before commit. Test restart while waiting and loss of the reply
+after a successful mutation. A changed session invalidates approval even
+at the same revision. A model reply or send receipt cannot prove a write.
 
 - The run is a short execution unit. A durable task records its goal,
   completed checks, evidence references, approved and pending work,
@@ -279,15 +361,20 @@ handling can follow interoperability evidence.
 - Later compare one scoped child against the same run with a loaded skill.
   The parent reserves part of its budget, gives the child an explicit
   task, bounded tools and read scope, and receives verified artifacts or
-  evidence references. Both use the same execution engine. Children
-  cannot widen access. A tool result or model-written suggestion can
+  evidence references. Propagate cancellation. Both use the same execution
+  engine. Children cannot widen access. A tool result or model-written suggestion can
   propose a skill change for the lab; installing it is a separate action.
 
 ## Lab to engineering
 
-Each numbered experiment starts with one question and the smallest
-replayable case. Keep attempted prompt variants, transcripts, raw
-measurements, and real data in the ignored lab. Independently author the
+Start from a user task and the smallest observation that could change a
+decision. Check local research first. For external comparisons, record the
+public contract or observable behaviour, source, date and version. Design
+a synthetic case using June's own types. Implement it independently in
+Rust and compare against today's baseline. Include refusals and failure
+cases. Record the decision to adopt, adapt, defer or drop the idea.
+Keep prompt variants, transcripts, raw measurements and real data in
+the ignored lab. Independently author the
 minimal synthetic contract test in the owning repo once the behavior is
 accepted. Use the existing faux provider, host fixtures and format
 conformance tests. Add a shared test helper only when a second test uses
@@ -311,24 +398,18 @@ Keep results and the decision in the lab. Update the owning seam when an
 accepted checkpoint becomes engineering work.
 [Agent evals and outcome graders](https://www.anthropic.com/research/demystifying-evals-for-ai-agents)
 
-## First development session
+## Specialist replay
 
-The order of slices is in [PLAN.md](../PLAN.md#next-in-order). The two
-specialist replays (X1b) run on exports of committed revisions, never on
-the sibling working trees:
+Run against exports of committed revisions in the ignored integration
+workspace. Record the three revisions and any local changes there. Keep
+each host usable with AI off.
 
-| Checkout | First change | Proof |
+| Host | Adapter contract | Replay |
 | --- | --- | --- |
-| Ludwig | Feed the checked line from the scoped, bounded 2D port through the E3 driver. | Sheet switch and stale revision cases, dry preview, host approval, reopened length and one-step undo. |
-| Confustudio | Compose a tempo inspection and preview over `confu-control` in the lab. Use the existing test project and dispatcher. | Preview is dry. A stale base or changed session invalidates approval; an approved edit and undo use existing control commands. |
+| Ludwig | The host owns the bounded 2D command, sheet, frame and units. | Switch sheets, decline a stale preview, approve a fresh one, reopen and check length and one-step undo. |
+| Confustudio | Keep the adapter above the control dispatcher. | Preview a tempo change, reject a stale revision or changed session, then exercise the host's edit and undo. |
 
-A host adapter maps the host's preview to `Proposed`, its revision check
-to `Commit::Stale` and its other refusals to `Commit::Refused`. It binds
-an approval to the host session as well as the revision: a host that
-reopens a document can restart at the same revision number.
-
-Pin with `lab/scripts/ludwig-harness-probe/pin.sh`, then replay with
-`cargo test --offline --locked --manifest-path lab/scripts/ludwig-harness-probe/Cargo.toml`.
-Record the three repo revisions and exact outcomes in the lab. Run the
-full gate before committing. Add a live comparison after the file-backed
-and egress tests pass.
+Map a dry preview to `Proposed`, a revision mismatch to `Commit::Stale`
+and other refusals to `Commit::Refused`. Add a document data class before
+granting a specialist tool. Run a live comparison after file-backed
+recovery and egress tests pass.

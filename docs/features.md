@@ -1,29 +1,24 @@
 # June: what she is and what she does
 
-Accepted 2026-12-12. Engine in [architecture.md](architecture.md); safety
-in [alignment.md](alignment.md); order of work in [PLAN.md](../PLAN.md).
+Product direction and future options. See [current status](../PLAN.md#status),
+[architecture](architecture.md) and [safety checks](alignment.md).
 
 ## Description
 
 **June is a personal AI agentic system built on five pillars: privacy,
 alignment, efficiency, performance and customisation.**
 
-She is for people with full days and good intentions: students, young
-professionals, anyone getting into a healthier life while juggling classes,
-work, people and plans. June keeps the agenda, the habits, the meals, the
-sleep and the small admin in one place, and spends her effort on making
-days calmer rather than busier. She has the reach of the strongest agents
-(terminal, files, web, mail, calendar, messages, health data) and uses it
-for a life, not a codebase. She runs on the user's own computer, keeps
-everything in plain files, and shows herself as a many-coloured eye on a
-screen washed in lively colour, with small terminal touches.
+June is for students, young professionals and anyone balancing work,
+people and everyday routines. The aim is to bring the agenda, meals,
+habits, sleep and small admin together on a native desk. The person
+owns the files and can work offline with a local model.
 
 | Pillar | What it means for the user |
 | --- | --- |
-| Privacy | Everything lives on your computer in files you own. Every byte that leaves is recorded in a receipt you can check. Sensitive work can stay on a local model. |
+| Privacy | Everything lives on your computer in files you own. Check which requests left the device using receipts that keep the contents private. Sensitive work can stay on a local model. |
 | Alignment | June works for you and only you. She asks before acting on the outside world, explains herself, can be corrected, and every safety check is listed in the open. |
-| Efficiency | No tokens or money spent for nothing. Events wake her, not timers. Small local models decide first; a quiet day costs nothing. |
-| Performance | A native Rust engine: instant start, little memory, never loses a word after a crash. |
+| Efficiency | No tokens or money spent for nothing. Events and schedules run cheap pre-checks. A quiet day needs no model calls. |
+| Performance | The Rust engine starts quickly and recovers saved work after a crash. |
 | Customisation | Skills, routines, voice and look are plain files you can edit, share or delete. Coding, cooking or smart home are skill packs like any other. |
 
 What she refuses to be, by construction:
@@ -34,10 +29,27 @@ What she refuses to be, by construction:
 - **No slop.** Claims point to a source. Routines may stay silent. Drafts
   are short and in the user's voice. Checks can send an answer back.
 
+## One June, different ways of working
+
+A daily planning profile can use the calendars the person has approved.
+A study profile can limit the same brief to classes. June keeps the
+conversation visible and explains when a task starts with fresh context.
+Changing the style or display leaves permissions alone. See the
+[profile contract](harness-development.md#agent-profiles).
+
+| What the person can do | What the engine must provide |
+| --- | --- |
+| Inspect a plan | Show the selected sources, destination, tools and budget before execution. |
+| Steer or stop | Accept a command for the active task and report what actually finished. |
+| Verify a claim | Link an answer to a source or a confirmed host result. Distinguish a proposal from an action. |
+| Approve or decline | Show the exact change. Ask again if the target or proposal changes. |
+| Correct, remember or forget | Preserve edits, request consent for durable memory and invalidate obsolete evidence. |
+| Reconnect or undo | Restore committed items and pending decisions. Use the owning application's undo when available. |
+
 ## Features map
 
-Phase: E engine (first), L daily life, R reach, X later. Phases are planned
-in [PLAN.md](../PLAN.md).
+E means engine, L daily life, R reach and X later options. These are
+planning groups. [PLAN.md](../PLAN.md#next-in-order) sets the work order.
 
 ### Days
 
@@ -96,9 +108,9 @@ All the same size and weight; none is the default.
 | Connectors | Calendar, mail, contacts, health, files synced to local copies June reads offline; changes wake routines | L-R |
 | MCP client | Configured servers supply scoped tools through the same dispatcher | E |
 | Tool scripts | Bounded general-purpose scripts combine scoped tools and return a small result | E |
-| Telegram | Talk to June from the phone through a private bot paired to the owner | E |
+| Telegram | First external messaging channel, paired to the owner and scheduled [last](../PLAN.md#last) | X |
 | More channels | iMessage, Signal, mail, voice | X |
-| Outbox | Sends, posts, payments and deletions wait with an undo window and a receipt | L |
+| Outbox | Hold sends, posts, payments and deletions for human release. Offer cancellation and track the result. | L |
 | Helpers | A scoped child run, conditional on a verified improvement over one run | X |
 | Computer use | Drive native apps by screenshot and input | X |
 
@@ -106,17 +118,18 @@ All the same size and weight; none is the default.
 
 | Feature | What it does | Phase |
 | --- | --- | --- |
-| Agent loop | Steering, follow-ups, parallel tools, honest end states | E |
+| Agent profiles | Different styles and permitted sources for one assistant, with scoped continuation | E |
+| Agent loop | Steering, follow-ups, ordered batches and explicit outcomes. Parallel reads when measured. | E |
 | Kernel | Drives effects with one active owner per conversation and owns receipts and policy execution | E |
-| Durable runs | Commit before show; park on time or signal; resume after a crash; never lose or repeat a turn | E |
-| Checkpoints | Taken before June edits her own skills, routines or memory | L |
+| Durable runs | Distinguish drafts from saved items. Recover committed work and reconcile uncertain actions before retrying. | E |
+| Checkpoints | Save a restore point before installing an approved edit to skills, routines or memory | L |
 | Stable prompt | Compiled instructions and tool schemas have a stable ID for the run | E |
 | Compaction | Foreground when context fills. Preserve constraints, verified progress and source provenance. | E |
 | Skills | Agent Skills spec, progressive disclosure, re-attached after compaction | E |
-| Routines | A skill plus schedule, active hours, pre-check, budget and typed outcome | L |
+| Routines | An approved procedure with an event or schedule, active hours, pre-check, budget and typed outcome | E–L |
 | Tool search | Deferred discovery if it beats a fixed scoped set on larger catalogs | R |
-| Any model | Anthropic, OpenAI, Gemini, Mistral, Ollama; handoff mid-conversation | E |
-| Model router | Local classifier and small model first, a frontier model when needed | L |
+| Model choice | Switch supported models between tasks after checking history and destination. Extend provider coverage as needed. | E–R |
+| Model router | Prefer local decisions. Choose a remote route only within explicit permissions and limits. | L |
 | Usage ledger | Tokens and money per turn, routine and day; budgets; cache hits shown | E |
 | Long projects | A progress file the agent reads first and advances one step at a time | L |
 | Doctor | One command checks health, migrates formats, explains problems | L |
@@ -126,7 +139,7 @@ All the same size and weight; none is the default.
 
 | Feature | What it does | Phase |
 | --- | --- | --- |
-| `me/` | Readable notes about the user: a capped index that always loads, topic files on demand | E |
+| `me/` | Readable notes about the user: load permitted index entries and topic files on demand | L |
 | June's files | Her character, principles and a dated daily log | E |
 | Memory promotion | Propose verified facts for user-governed memory after running the task | L |
 | Recall | Full-text search first, local embeddings later, recency decay | L |
@@ -139,9 +152,9 @@ All the same size and weight; none is the default.
 | Feature | What it does | Phase |
 | --- | --- | --- |
 | Plain files | Vault and journals are Markdown and JSONL the user owns | E |
-| Egress receipts | Every outbound request recorded and verifiable; no studied agent has this | E |
-| Tool receipts | A signed record of each tool run, so the model cannot invent one | E |
-| Local models | Sensitive work can stay on a local model | L |
+| Egress receipts | Record each outbound attempt before sending and verify the chain | E |
+| Tool evidence | Verify committed calls and results against host evidence. Add signed receipts if an independent consumer needs proof. | E–R |
+| Local models | Sensitive work can stay on a local model | E |
 | Untrusted wrapping | Mail, web and messages enter the prompt marked as data | E |
 | No open port | Loopback only, with a per-launch token | E |
 | Local skills | Skills come from files the user placed; no remote registry | E |
@@ -164,13 +177,9 @@ All the same size and weight; none is the default.
 | TUI | A terminal desk on the same protocol | X |
 | Notifications | Few, batched, quiet hours respected | L |
 
-## Decisions (2026-12-12)
+## Product decisions
 
-1. Description: the five pillars above, for a general audience.
-2. Order: engine first, interface in parallel; daily life next; reach after.
-3. First channel: Telegram. It is the easiest (long polling, no open port,
-   a token from BotFather). Bot chats are not end-to-end encrypted; the
-   desk says so, and every message is an egress receipt.
-4. Coding is one skill pack among many. Helpers (agent delegation) are
-   studied separately; any helper must pay for itself in quality per token.
-5. The engine is a module other apps (Confustudio, Ludwig) can embed.
+[PLAN.md](../PLAN.md#product-decisions) records the founder's decisions.
+Keep coding as one skill pack among many. A paired Telegram bot uses long
+polling. Explain its privacy limits at pairing. The [later options](../PLAN.md#when-to-revisit)
+cover delegation, extensibility and reuse by independent hosts.

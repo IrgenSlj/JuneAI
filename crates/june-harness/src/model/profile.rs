@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 
-/// Measured data about one model that decides how tools load. A model change
-/// is a data edit.
+/// Measured model capabilities used to plan tool loading. Agent preferences
+/// and host permissions are separate inputs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ModelProfile {

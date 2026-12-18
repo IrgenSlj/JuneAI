@@ -17,6 +17,29 @@ How every crate is written. The shape of the system is in
 
 ## Patterns
 
+### Module boundaries
+
+Keep the nine crates in the [workspace map](architecture.md#shape).
+Add a module when its behaviour lands. Extract a crate when a consumer
+needs an independently usable dependency graph. A new process needs an
+isolation or deployment reason. Use plain functions and closed internal
+enums first. A replaceable I/O adapter or fault-injection test can justify
+a trait.
+
+| Planned location | Boundary |
+| --- | --- |
+| `june-daemon/src/tasks/` | Split today's `tasks.rs` as it grows. Parse transport requests in the adapter, resolve a typed intent in `prepare.rs` and drive the owner in `execute.rs`. Keep HTTP errors out of the engine. |
+| `june-daemon/src/capabilities.rs` | Register reviewed definitions, lazy handlers and checks together. Use the same names at compilation and dispatch. |
+| `june-harness/src/profile.rs` | Validate agent settings and narrow inputs to the existing node compiler. Keep provider facts under `model/`. |
+| `june-harness/src/context.rs` | Select permitted exchanges and evidence from host-supplied data before fitting a request. No vault reads. |
+
+Borrow inputs for compilation, then move the owned `RunSpec` into
+`Task`. Keep `Run::step`, `Task::step` and the synchronous driver as the
+shared execution path. The [harness contract](harness-development.md#starting-a-task)
+defines their inputs and acceptance cases.
+
+### Implementation patterns
+
 **1. Sans-I/O state machines.** The loop, codecs, compaction planner,
 scheduler and channel adapters expose one method that takes an input and
 pushes effects. No callbacks, no hidden I/O.
@@ -29,9 +52,10 @@ Codecs are fed bytes and polled for events. The same machine runs live, in
 replay and in tests.
 
 **2. Ports and adapters.** The runtime boundary is a handful of traits:
-`Model`, `Env`, `Journal`, `Clock`, `Egress`, `Secrets`, `Notifier`. Pure
-crates define data; the runtime defines async traits; each port has a fake
-(`FauxModel`, a memory journal with fault injection, a fixed clock).
+`Model`, `Env`, `Journal`, `Clock`, `Egress`, `Secrets`, `Notifier`. Keep pure
+crates limited to data and decisions. Match each port to its consumer.
+The driver uses synchronous ports, with blocking work off async workers.
+Use scripted models, fault-injecting journals and a simulated clock.
 
 **3. Newtypes and parsing.** Every id is a type (`ThreadId`, `EntryId`,
 `ToolCallId`). Values are parsed once at the boundary into types that cannot
@@ -80,9 +104,8 @@ Consider BM25 for small corpora and SQLite FTS5 for the vault.
 (ids, durations, sizes, outcomes) to a local ring file. Never message text,
 never keys. `june doctor` reads it.
 
-**13. Safe code.** `#![forbid(unsafe_code)]` in every crate. FFI only through
-vetted crates (SQLite). The workspace lints deny unsafe code; a crate that
-needs it allows it in the smallest scope, with a `// SAFETY:` note per block.
+**13. Safe code.** Keep the workspace ban on unsafe Rust. Use approved
+bindings at platform boundaries. New dependencies need founder approval.
 
 **14. API for embedders.** Public types in core, llm and agent are
 documented and change deliberately. No global state; the host composes.
@@ -92,8 +115,8 @@ independent of the engine, and prove a shared API in the
 before generalizing it. Check feature graphs per target.
 
 **15. Style.** rustfmt; clippy with warnings as errors; docs on public
-items; split modules past about 800 lines; macros only when they remove
-real repetition.
+items. Aim for about 400 lines per module and split by responsibility.
+Use macros only when they remove real repetition.
 
 ## Testing pyramid
 
@@ -103,7 +126,8 @@ real repetition.
 | Conformance | Shared fixtures: receipts, threads, canonical JSON, codecs, turn lifecycle | `tests/fixtures/` |
 | Replay | A recorded journal rebuilds the same state | `june-runtime` |
 | Fault | Kill between write and sync, torn tails, full disk, failed receipt | `june-runtime`, `june-daemon` |
-| Integration | Faux-provider runs through the real daemon and protocol | `june-daemon/tests` |
+| Integration | Scripted models through the daemon, shared CLI and HTTP preparation, preview and request parity | `june-daemon/tests` |
+| Context | Scope changes, stale sources, refusal on downgrade and recovery across restart | `june-harness`, `june-runtime`, `june-daemon` |
 | Behaviour | Scenario cards in the sandbox VM | `lab/sandbox/` |
 
 ## Performance budgets
@@ -128,8 +152,8 @@ pure crates stay at serde-level dependencies. CI runs `cargo deny check`
 (`deny.toml`) for advisories, yanked crates, licenses, sources and a
 second version of any crate. One license exception: webpki-roots, the
 bundled certificate list, is CDLA-Permissive-2.0, a permissive license for
-data. A duplicate version is allowed only by name in `deny.toml`, with
-its reason: ring's windows-sys 0.52 and the desk's window stack.
+data. Allow duplicate versions only by name and reason in `deny.toml`, which
+lists the platform and renderer exceptions.
 
 | In use | Why |
 | --- | --- |
