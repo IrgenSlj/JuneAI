@@ -351,24 +351,8 @@ impl Chat {
             ));
         }
         let provider = self.provider(route_id).await?;
-        {
-            let mut busy = self
-                .busy
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if !busy.insert(thread_id.clone()) {
-                return Err(web::HttpError::new(
-                    409,
-                    "a reply is still arriving in this thread; wait for it to finish",
-                ));
-            }
-        }
-
+        let guard = self.reserve_turn(&thread_id)?;
         let (sender, receiver) = mpsc::channel(64);
-        let guard = BusyGuard {
-            chat: self.clone(),
-            thread_id: thread_id.clone(),
-        };
         let chat = self.clone();
         let model = model.to_owned();
         let text = text.to_owned();
@@ -389,9 +373,30 @@ impl Chat {
         });
         Ok(TurnStream(receiver))
     }
+
+    /// Hold a conversation until its streamed turn or task finishes saving.
+    pub(crate) fn reserve_turn(
+        self: &Arc<Self>,
+        thread_id: &str,
+    ) -> Result<BusyGuard, web::HttpError> {
+        let mut busy = self
+            .busy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        if !busy.insert(thread_id.to_owned()) {
+            return Err(web::HttpError::new(
+                409,
+                "a reply is still arriving in this thread; wait for it to finish",
+            ));
+        }
+        Ok(BusyGuard {
+            chat: Arc::clone(self),
+            thread_id: thread_id.to_owned(),
+        })
+    }
 }
 
-struct BusyGuard {
+pub(crate) struct BusyGuard {
     chat: Arc<Chat>,
     thread_id: String,
 }

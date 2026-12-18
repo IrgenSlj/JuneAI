@@ -364,7 +364,9 @@ track which checks run today.
 
 ## Protocol and clients
 
-The daemon takes HTTP commands. Server-sent events (SSE) update items
+The daemon takes HTTP commands. The legacy turn and task endpoints
+share one conversation reservation while the executor is being unified.
+Server-sent events (SSE) update items
 by ID. Protocol v1 defines the client vocabulary, including methods still
 awaiting a handler. Each committed event's seq and item id are anchored
 to the journal record that made it, so `Last-Event-ID` resumes after a

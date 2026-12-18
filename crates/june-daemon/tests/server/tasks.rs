@@ -7,7 +7,7 @@ use june_harness::task::{Open, Outcome, Record};
 use june_llm::StopReason;
 use june_protocol::{Event, EventBody, ItemKind};
 use june_runtime::Follow;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 
 use super::events::Stream;
 use super::*;
@@ -35,13 +35,20 @@ const SKILLS: &[(&str, &str)] = &[
 /// A model upstream that streams its one reply in steps: a first delta at
 /// once, a second at the test's first `next`, the end at its second. It
 /// hands back the request it read.
-async fn staged_provider() -> (String, mpsc::Sender<()>, tokio::task::JoinHandle<Value>) {
+async fn staged_provider() -> (
+    String,
+    mpsc::Sender<()>,
+    oneshot::Receiver<()>,
+    tokio::task::JoinHandle<Value>,
+) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let (next, mut steps) = mpsc::channel(2);
+    let (received, first_request) = oneshot::channel();
     let handle = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = read_http_request(&mut socket).await;
+        let _ = received.send(());
         let delta = |text: &str| {
             let chunk = serde_json::json!({ "choices": [{ "delta": { "content": text } }] });
             format!("data: {chunk}\n\n")
@@ -65,7 +72,12 @@ async fn staged_provider() -> (String, mpsc::Sender<()>, tokio::task::JoinHandle
         }
         request
     });
-    (format!("http://127.0.0.1:{port}/v1"), next, handle)
+    (
+        format!("http://127.0.0.1:{port}/v1"),
+        next,
+        first_request,
+        handle,
+    )
 }
 
 /// A model upstream that sends the start of a reply and waits for the
@@ -134,8 +146,46 @@ async fn lines(stream: &mut Stream, count: usize) -> Vec<String> {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn task_and_legacy_turn_share_one_conversation_reservation() {
+    for legacy_first in [true, false] {
+        let (url, next, received, upstream) = staged_provider().await;
+        let fixture = ProviderFixture::new(url).await;
+        let port = fixture.open_vault().await;
+        library(&fixture);
+        let id = fixture.new_thread().await;
+        let task_route = format!("/api/threads/{id}/tasks");
+        let turn_route = format!("/api/threads/{id}/turns");
+        let task_body = start("reply");
+        let turn_body = r#"{"route":"ollama","model":"m","text":"Hello"}"#;
+        let (first_path, first_body, second_path, second_body, status) = if legacy_first {
+            (&turn_route, turn_body, &task_route, task_body.as_str(), 200)
+        } else {
+            (&task_route, task_body.as_str(), &turn_route, turn_body, 202)
+        };
+        let path = first_path.clone();
+        let body = first_body.to_owned();
+        let first = tokio::spawn(async move { post(port, &path, &body).await });
+        tokio::time::timeout(Duration::from_secs(3), received)
+            .await
+            .expect("first request reached the provider")
+            .unwrap();
+        let conflict =
+            tokio::time::timeout(Duration::from_secs(3), post(port, second_path, second_body))
+                .await
+                .expect("the conflicting request returns immediately");
+        assert_eq!(conflict.status, 409, "legacy first: {legacy_first}");
+        next.send(()).await.unwrap();
+        next.send(()).await.unwrap();
+        upstream.await.unwrap();
+        assert_eq!(first.await.unwrap().status, status);
+        let verified = json(&post(port, "/api/receipts/verify", "{}").await);
+        assert_eq!(verified["count"], 1);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_task_started_over_http_streams_its_reply_live_and_holds_the_conversation() {
-    let (url, next, upstream) = staged_provider().await;
+    let (url, next, _received, upstream) = staged_provider().await;
     let fixture = ProviderFixture::new(url).await;
     let port = fixture.open_vault().await;
     let (id, route) = library(&fixture);

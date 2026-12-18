@@ -135,7 +135,7 @@ impl Start {
 /// once the conversation is held and its switch registered, so a second
 /// start gets 409 and an interrupt reaches the task.
 pub async fn start(
-    chat: &Chat,
+    chat: &Arc<Chat>,
     running: Arc<Running>,
     hub: Arc<Hub>,
     root: PathBuf,
@@ -174,6 +174,7 @@ pub async fn start(
         protocol: provider.protocol,
         price: None,
     };
+    let reservation = chat.reserve_turn(&id)?;
     let (held, path) = (root.clone(), id.clone());
     let conversation = tokio::task::spawn_blocking(move || Conversation::open(&held, &path))
         .await
@@ -225,6 +226,7 @@ pub async fn start(
         // never finds this task's switch.
         running.end(&id);
         drop(conversation);
+        drop(reservation);
     });
     Ok(())
 }
