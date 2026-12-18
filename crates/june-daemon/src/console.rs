@@ -41,6 +41,7 @@ pub struct Console {
     pub thread: String,
     pub route: String,
     pub model: String,
+    pub disable_thinking: bool,
     /// The seq of the last event already shown, for a resumed conversation.
     pub after: Option<u64>,
 }
@@ -111,6 +112,7 @@ impl Console {
         let body = json!({
             "route": self.route,
             "model": self.model,
+            "disableThinking": self.disable_thinking,
             "target": NODE,
             "request": message,
             "continue": true,

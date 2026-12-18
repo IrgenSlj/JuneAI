@@ -207,6 +207,7 @@ pub fn config(tools: Vec<ToolDef>) -> Config {
         system: None,
         tools,
         max_tokens: None,
+        disable_thinking: false,
         turn_limit: None,
         context: None,
     }

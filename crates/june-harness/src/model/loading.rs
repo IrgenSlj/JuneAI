@@ -90,6 +90,7 @@ mod tests {
             window,
             max_eager_tools,
             self_search,
+            disable_thinking: false,
         }
     }
 

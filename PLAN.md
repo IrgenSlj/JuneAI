@@ -18,14 +18,11 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with M1b** in [Next, in order](#next-in-order). First add failing
-request and prefix tests in `june-llm` and a synthetic unsupported claim in
-the [brief checks](crates/june-daemon/tests/owner/main.rs). Trace the
-setting from [model facts](crates/june-harness/src/model/profile.rs)
-through the compiler to [request encoding](crates/june-llm/src/openai.rs).
-Keep `qwen3:8b` as the local default until the comparison is recorded.
-The terminal preview is `june chat --vault DIR`, with `--resume` for the
-last conversation.
+**Start with P1e** in [Next, in order](#next-in-order). Trace the legacy
+`POST /turns` frame contract before routing it through the task owner.
+Preserve existing labels, saved turns and failure stages. The terminal
+preview is `june chat --vault DIR`, with `--resume` for the last
+conversation. Use `--thinking default` for the provider's own setting.
 
 **Approved direction, 2026-12-18.** One June, one conversation owner and
 one reusable Rust engine. [Agent profiles](docs/harness-development.md#agent-profiles)
@@ -74,6 +71,7 @@ One commit each; the tests are the evidence and the
 | **U0c1** First window (2026-12-16) | `june-desk`, 8 tests, and 5 more in `june-screen` for black-body light, the eye's boxes and the placer. One window draws the stage in a family, the rail's tiles with the housing's lit and occluded edges, and the eye in a WGSL port of round 5's merge renderer without its blurs and ghosts; the eye glides between its rail cell, the corner and the centre in 450 ms, at most once in 3 s and never within 1.5 s of a key. A v1 recording moves the eye cue by cue; a passed check shows nothing when late or hidden. The shader validates under naga with the relief module's steps. On the founder's Mac, settled, the desk drew no frame for 63 s at 0% CPU; the breathing idle eye took 19% of a core at 120 Hz; the first frame took 151 to 155 ms in release, 394 ms on the first launch after a build. 330 locked packages, 191 to 197 built per target. Hidden is not yet measured. |
 | **U0e3** Warm iris (2026-12-17) | `june-screen`, 1 new iris test and the eye test extended: by default every iris colour's hue lies in 47-100° at the design file's lightness, the design file's orange and yellow colours are kept exactly, and only listening, working and error move; the 3:1 ring check passes in both looks on all 13 grounds; without the warm rule the new test fails. `june-desk --spectrum` shows the design file's hues, and the desk now hands its `--family` to the eye, which before stayed in ceramic. |
 | **M1** Local model choice (2026-12-17) | Five models through the brief, the loop's live test, lab 018's tool probe at 10 tools and two `june chat` turns (lab 033). qwen3:8b stays the default: the only one whose briefs are faithful, 5 of 6 complete with thinking on. qwen3.5:9b chooses tools best (20 of 20) but narrates actions that never ran and, thinking, runs past the brief's 60 s; qwen3.5:4b invents actions in every brief; llama3.2:3b fails the brief; qwen4 (36 GB) and qwen3-coder:30b exceed the memory; the gemma4 files on disk do not load. |
+| **M1b** Thinking switch (2026-12-19) | Existing request bodies retain their fields when unset. HTTP task tests capture `reasoning_effort: "none"` when set on Ollama. Changing it breaks prefix eligibility. The synthetic read-only brief rejects the observed past-tense action claims. On qwen3:8b each setting passed 2 of 2 briefs and recalled the city in 2 of 2 chats. Thinking off took 2.1 s per brief and 1.72–2.00 s per two-turn chat. The provider default took 12.0–16.3 s and 11.80–12.48 s respectively. The CLI defaults to off for that route and model. This small trial does not measure other tasks. |
 | **P1a** Conversation history (2026-12-16) | With `"continue": true` a second turn over HTTP sends the first turn and its reply upstream and both receipts verify; ignoring the flag fails it; a task on another node is left out; a malformed flag is a 400. |
 | **P1b** Chat preview (2026-12-16) | Against a scripted upstream `june chat` prints the prompt, `· thinking` and the streamed reply, and the second request carries user, assistant, user, which fails with `continue` off. A stop mid-reply ends the task open `Aborted`, which fails with the interrupt removed. Live on qwen3 8B the second turn answered from the first and both receipts verify. |
 | **P1c** Vault lock (2026-12-16) | A daemon holds an OS lock on the vault's `.june/daemon.lock`. With two daemons on one vault, in one process or as two, the second is refused in plain words: `june serve` and `june chat` exit with it, and an open gets 409. The first keeps serving. A close, a vault switch or a kill frees the vault, and a missing remembered vault is not recreated. Without the lock three of the four tests fail. |
@@ -102,7 +100,6 @@ split one that keeps being re-read.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **M1b** Thinking switch | A model profile may turn thinking off, which the OpenAI-compatible codec sends as `reasoning_effort: "none"`; unset sends today's bytes. Off, qwen3:8b's brief takes 2.5 s instead of 12-38 s with the same faithful answer, and it is the only setting that bounds qwen3.5's thinking (lab 033). The brief gains a check that it claims no action no tool result shows: its three checks passed briefs that narrate a meeting attended or cancelled. Then `june chat` picks its default by measurement. | Unset, the request fixtures' bytes are unchanged; set, the request carries the field and a change of it is not a prefix extension; the new check fails synthetic briefs that claim an action and passes plain ones; `june chat`'s default is chosen on a measured brief and chat turn. |
 | **P1e** One turn path | Route legacy requests through task preparation and the conversation owner. Preserve the client contract and remove the second executor. Reconcile readable edits before continuation. | Former turn tests use tasks. Test a Markdown-only thread, a branch, a correction, refusal, interruption and failed receipt. Preview and actual context agree. One receipt per attempt. `chat.rs` under 400 lines. |
 | **E3g** Erasure | Fence the conversation against new work, remove its salt, journal, Markdown and derived copies, then record a tombstone without recreating the salt. | Restart at every boundary. No stale text returns through resume, rebuild or client replay. The mixed chain verifies. Salt removal breaks v2 body matching. Existing v1 hashes remain unchanged. |
 | **E4f** Capability catalog | Wire a synthetic agenda and checks into normal task start using [one catalog](docs/harness-development.md#starting-a-task). Keep the default vault tool-free. | CLI and direct HTTP exercise the same preparation and owner. Two events yield one checked brief, an empty agenda makes zero model calls, and a revoked grant reaches no tool. |

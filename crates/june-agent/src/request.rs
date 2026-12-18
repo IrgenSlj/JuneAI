@@ -52,6 +52,7 @@ fn request(config: &Config, messages: Vec<Wire>, max_tokens: Option<u32>) -> Req
             .map(|tool| tool.spec().clone())
             .collect(),
         max_tokens,
+        disable_thinking: config.disable_thinking,
     }
 }
 

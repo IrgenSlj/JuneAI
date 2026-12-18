@@ -136,6 +136,7 @@ impl World {
         let model = Model {
             name: "local",
             max_tokens: None,
+            disable_thinking: false,
             context: None,
         };
         compile(&Library::load(files).unwrap(), target, model, host)

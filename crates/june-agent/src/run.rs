@@ -19,6 +19,7 @@ pub struct Config {
     pub system: Option<String>,
     pub tools: Vec<ToolDef>,
     pub max_tokens: Option<u32>,
+    pub disable_thinking: bool,
     /// Model calls allowed in one run; `None` means no limit. The default
     /// is the host's.
     pub turn_limit: Option<u32>,

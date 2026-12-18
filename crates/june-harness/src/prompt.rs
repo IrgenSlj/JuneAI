@@ -72,6 +72,7 @@ mod tests {
                 tool("clock", "Read clock"),
             ],
             max_tokens: Some(200),
+            disable_thinking: false,
             turn_limit: Some(2),
             context: None,
         };

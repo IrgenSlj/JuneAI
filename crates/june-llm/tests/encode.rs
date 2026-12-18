@@ -81,6 +81,7 @@ fn openai_full_request() {
         ],
         tools: vec![tool()],
         max_tokens: Some(256),
+        disable_thinking: false,
     };
     let wire = encode(Protocol::OpenAiCompatible, &request);
     assert_eq!(
@@ -157,6 +158,7 @@ fn anthropic_request_merges_tool_results() {
         ],
         tools: vec![tool()],
         max_tokens: None,
+        disable_thinking: false,
     };
     let wire = encode(Protocol::Anthropic, &request);
     assert_eq!(wire.path, "/messages");
@@ -302,5 +304,27 @@ fn anthropic_default_max_tokens_is_the_exported_constant() {
     assert_eq!(
         body(Protocol::Anthropic, &request)["max_tokens"],
         json!(june_llm::DEFAULT_MAX_TOKENS)
+    );
+}
+
+#[test]
+fn openai_only_sends_reasoning_effort_when_thinking_is_disabled() {
+    let mut request = Request {
+        model: "fixture".into(),
+        ..Request::default()
+    };
+    let default = body(Protocol::OpenAiCompatible, &request);
+    assert!(default.get("reasoning_effort").is_none());
+    request.disable_thinking = true;
+    let mut changed = body(Protocol::OpenAiCompatible, &request);
+    assert_eq!(
+        changed.as_object_mut().unwrap().remove("reasoning_effort"),
+        Some(json!("none"))
+    );
+    assert_eq!(changed, default);
+    assert!(
+        body(Protocol::Anthropic, &request)
+            .get("reasoning_effort")
+            .is_none()
     );
 }

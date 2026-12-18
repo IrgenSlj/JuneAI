@@ -54,6 +54,7 @@ fn compiled(offer: &Offer) -> Task {
     let model = Model {
         name: "m",
         max_tokens: Some(256),
+        disable_thinking: false,
         context: None,
     };
     let library = Library::load(FILES).unwrap();

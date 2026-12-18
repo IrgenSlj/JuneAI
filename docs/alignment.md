@@ -64,7 +64,7 @@ touches a seam. Architecture terms are defined in
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | M1 | Model router | A sensitive task goes to the wrong model or the most expensive one | Record destination and account references. Reject unapproved remote changes, unsupported options and unknown prices under a hard spending limit. | planned |
-| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; a task completes only when every named check passes (tested). Brief citation and length predicates exist in owner tests. Unsupported-action check and daemon catalog planned. |
+| M2 | Yield checks | Ungrounded claims, slop, or an answer that ignores the user's rules | Use task-specific predicates and host evidence to check a claimed outcome; an unresolved check can park the task | check names resolved at compile; a task completes only when every named check passes (tested). Owner tests check citations, length and the observed unsupported actions in synthetic read-only briefs. The action check covers a limited vocabulary. Daemon catalog wiring remains planned. |
 | M3 | Turn and money limits | A run loops or spends without end | Turn limit checked before each model request, ending `budget`; the task checks calls, tokens and priced money across its runs before each request and fails closed on a missing count; wall time cuts model and tool work; bound re-inspection; reserve from parent before child dispatch | tested (turn limit, E2a; cross-run calls, tokens, money and wall time, E4b); a stale commit gets one re-inspection run (tested); daemon price and context wiring, script charges and child reserves planned |
 | M4 | Stop | The user cannot stop June, or a stopped action is reported as not done | Abort cancels the stream and running tools with a grace window; late completion cannot apply unapproved work. Keep host edits available and reconcile any already committed effect | tested (E2a loop); an interrupt over HTTP stops the reply mid-stream and ends the task aborted, each call answered once (tested); host conformance for tools planned |
 | M9 | Crash resume | A crash repeats a tool call or leaves a dangling one | An unfinished run ends `interrupted`. Reconcile a dispatched mutation using the owner's recorded outcome when available; otherwise surface the unknown outcome and inspect before a fresh decision | tested (E2a loop); a failed commit stops the driver and the task resumes `interrupted` with no execution (tested in memory), and so does a task reopened from its journal file after a dispatch (tested); a task reopened while parked awaits the same preview, and an approved commit with no recorded answer resumes `interrupted` (tested); a daemon owner process killed during a model call resumes `interrupted` on reopen and sends nothing (tested); host outcome recovery planned |
@@ -274,3 +274,8 @@ expensive to retrofit.
   checks. M10–M12 cover target preservation, context and visible edits.
   S1, O1–O3, P3, L3 and H1 specify consent, restart and erasure tests.
   This decision changes no runtime enforcement.
+
+- 2026-12-19. M2 adds an action-claim check to the synthetic brief. M1b
+  keeps model request options stable per task and includes the thinking
+  setting in prefix comparison. The local chat default follows the measured
+  qwen3:8b comparison.

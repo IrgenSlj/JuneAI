@@ -92,6 +92,7 @@ async fn the_loop_drives_a_local_model() {
             ),
         ],
         max_tokens: Some(2000),
+        disable_thinking: false,
         turn_limit: Some(4),
         context: None,
     };

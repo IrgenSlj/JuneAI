@@ -28,7 +28,7 @@ use june_daemon::{ServerOptions, clock, key, paths, providers, random, start};
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 
-const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--memory-secrets]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--config-dir DIR] [--resume]\n       june key set <route> | june key remove <route>\n\njune chat talks through Ollama's qwen3:8b unless told otherwise; --vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
+const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--memory-secrets]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june key set <route> | june key remove <route>\n\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -47,6 +47,7 @@ async fn run() -> Result<(), String> {
     let mut config_dir: Option<PathBuf> = None;
     let mut exit_with_stdin = false;
     let mut resume = false;
+    let mut disable_thinking = None;
     let mut command: Option<String> = None;
     let mut memory_secrets = false;
     let mut key_args: Vec<String> = Vec::new();
@@ -90,6 +91,13 @@ async fn run() -> Result<(), String> {
             "--vault" => vault = Some(args.next().ok_or("--vault needs a value")?),
             "--route" => route = args.next().ok_or("--route needs a value")?,
             "--model" => model = args.next().ok_or("--model needs a value")?,
+            "--thinking" => {
+                disable_thinking = Some(match args.next().as_deref() {
+                    Some("default") => false,
+                    Some("off") => true,
+                    _ => return Err("--thinking expects default or off".into()),
+                });
+            }
             "-h" | "--help" => {
                 println!("{USAGE}");
                 return Ok(());
@@ -120,7 +128,20 @@ async fn run() -> Result<(), String> {
         let config_dir = config_dir
             .map(|directory| paths::absolute(&directory))
             .unwrap_or_else(|| paths::default_config_dir(&home));
-        return run_chat(home, config_dir, vault, route, model, resume).await;
+        let disable_thinking = disable_thinking.unwrap_or(route == "ollama" && model == "qwen3:8b");
+        if disable_thinking && route != "ollama" {
+            return Err("--thinking off requires the Ollama route".into());
+        }
+        return run_chat(
+            home,
+            config_dir,
+            vault,
+            route,
+            model,
+            resume,
+            disable_thinking,
+        )
+        .await;
     }
     let environment_token = std::env::var("JUNE_TOKEN")
         .ok()
@@ -209,6 +230,7 @@ async fn run_chat(
     route: String,
     model: String,
     resume: bool,
+    disable_thinking: bool,
 ) -> Result<(), String> {
     let token = random::hex::<32>();
     let ollama_host = std::env::var("OLLAMA_HOST").ok();
@@ -241,6 +263,7 @@ async fn run_chat(
         thread: format_id(IdKind::Thread, clock::now_ms(), random),
         route,
         model,
+        disable_thinking,
         after: None,
     };
     let result = chat(&mut console, vault.as_deref(), resume).await;

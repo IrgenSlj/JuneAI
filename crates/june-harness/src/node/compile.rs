@@ -33,6 +33,7 @@ pub struct Host<'a> {
 pub struct Model<'a> {
     pub name: &'a str,
     pub max_tokens: Option<u32>,
+    pub disable_thinking: bool,
     /// Most tokens one request may take: the model's window less room for
     /// the output. `None` means no limit.
     pub context: Option<u32>,
@@ -272,6 +273,7 @@ pub fn compile(
         system: Some(system(&lineage, &rules)),
         tools,
         max_tokens: model.max_tokens,
+        disable_thinking: model.disable_thinking,
         turn_limit: Some(bounds.turns),
         context: model.context,
     };

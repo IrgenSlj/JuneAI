@@ -87,6 +87,7 @@ struct Start {
     variables: BTreeMap<String, Value>,
     /// The task carries the earlier turns of the conversation on its node.
     continues: bool,
+    disable_thinking: bool,
 }
 
 impl Start {
@@ -107,6 +108,17 @@ impl Start {
             Some(Value::Bool(flag)) => *flag,
             Some(_) => return Err(HttpError::new(400, "continue must be true or false")),
         };
+        let disable_thinking = match body.get("disableThinking") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) if route == "ollama" => true,
+            Some(Value::Bool(true)) => {
+                return Err(HttpError::new(
+                    400,
+                    "disabling thinking requires the Ollama route",
+                ));
+            }
+            Some(_) => return Err(HttpError::new(400, "disableThinking must be true or false")),
+        };
         Ok(Self {
             route,
             model,
@@ -114,6 +126,7 @@ impl Start {
             request: text("request"),
             variables,
             continues,
+            disable_thinking,
         })
     }
 }
@@ -152,6 +165,7 @@ pub async fn start(
     let profile = Profile {
         name: &start.model,
         max_tokens: cap,
+        disable_thinking: start.disable_thinking,
         context: None,
     };
     let spec = compile(&library, &start.target, profile, host)

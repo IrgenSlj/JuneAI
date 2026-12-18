@@ -47,6 +47,9 @@ pub(crate) fn encode(request: &Request) -> WireRequest {
     if let Some(max) = request.max_tokens {
         pairs.push(("max_tokens", json!(max)));
     }
+    if request.disable_thinking {
+        pairs.push(("reasoning_effort", json!("none")));
+    }
     WireRequest {
         path: "/chat/completions",
         headers: Vec::new(),

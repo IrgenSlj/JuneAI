@@ -115,7 +115,9 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
   lowered to the model's limit once that model has been listed. A model
   never listed in this run gets the full ceiling. E4g connects the measured
   input window and price to the task.
-- Keep the route, account, model and options fixed through a task.
+- Keep the route, account, model and options fixed through a task. On the
+  measured Ollama route the CLI defaults to thinking off for qwen3:8b.
+  A changed setting breaks logical prefix reuse.
   Switch at a new task boundary. Re-evaluate the destination and history
   first. Keep opaque reasoning within a compatible provider conversation.
   Never rewrite signed blocks or forward them to another model.

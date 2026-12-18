@@ -7,6 +7,7 @@ use super::*;
 #[ignore = "needs a local Ollama with the model pulled"]
 fn the_morning_brief_runs_on_a_local_model() {
     let name = std::env::var("JUNE_LIVE_MODEL").unwrap_or_else(|_| "qwen3:8b".to_owned());
+    let disable_thinking = std::env::var_os("JUNE_LIVE_NO_THINKING").is_some();
     let vault = TempDir::new();
     let root = vault.0.clone();
     let runtime = tokio::runtime::Runtime::new().unwrap();
@@ -33,7 +34,12 @@ fn the_morning_brief_runs_on_a_local_model() {
         reply
     };
     let mut conversation = Conversation::open(&root, &conversation_id()).unwrap();
-    let stopped = run(&mut conversation, brief(&name), &mut model, &mut gate);
+    let stopped = run(
+        &mut conversation,
+        brief(&name, disable_thinking),
+        &mut model,
+        &mut gate,
+    );
     let seconds = began.elapsed().as_secs_f32();
     drop(conversation);
 

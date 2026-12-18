@@ -150,6 +150,8 @@ pub struct Request {
     pub messages: Vec<Input>,
     pub tools: Vec<ToolSpec>,
     pub max_tokens: Option<u32>,
+    /// Use the provider’s no-thinking setting on a supported route.
+    pub disable_thinking: bool,
 }
 
 impl Request {
@@ -161,6 +163,7 @@ impl Request {
             && self.system == earlier.system
             && self.tools == earlier.tools
             && self.max_tokens == earlier.max_tokens
+            && self.disable_thinking == earlier.disable_thinking
             && self.messages.starts_with(&earlier.messages)
     }
 }
@@ -185,10 +188,11 @@ mod tests {
         assert!(!next.extends_prefix(&earlier));
         next.messages[0] = earlier.messages[0].clone();
         assert!(next.extends_prefix(&earlier));
-        let changes: [fn(&mut Request); 4] = [
+        let changes: [fn(&mut Request); 5] = [
             |r| r.model = "different".into(),
             |r| r.system = Some("Evidence last".into()),
             |r| r.max_tokens = Some(64),
+            |r| r.disable_thinking = true,
             |r| {
                 r.tools.push(ToolSpec {
                     name: "notes.search".into(),

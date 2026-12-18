@@ -292,7 +292,12 @@ async fn a_task_that_continues_sends_the_conversations_earlier_turns() {
 
     let wrong = body("Who am I?", serde_json::json!({ "continue": "yes" }));
     assert_eq!(post(port, &route, &wrong).await.status, 400);
-    let next = body("Who am I?", serde_json::json!({ "continue": true }));
+    let wrong = body("Who am I?", serde_json::json!({ "disableThinking": "yes" }));
+    assert_eq!(post(port, &route, &wrong).await.status, 400);
+    let next = body(
+        "Who am I?",
+        serde_json::json!({ "continue": true, "disableThinking": true }),
+    );
     let began = std::time::Instant::now();
     loop {
         let started = post(port, &route, &next).await;
@@ -309,6 +314,8 @@ async fn a_task_that_continues_sends_the_conversations_earlier_turns() {
     until_idle(&mut events).await;
 
     let requests = upstream.await.unwrap();
+    assert!(requests[0].get("reasoning_effort").is_none());
+    assert_eq!(requests[1]["reasoning_effort"], "none");
     let turns: Vec<(String, String)> = requests[1]["messages"]
         .as_array()
         .unwrap()

@@ -81,18 +81,25 @@ fn tool(name: &str, properties: Value) -> ToolDef {
     ToolDef::new(spec, vec![ToolEffect::Read]).unwrap()
 }
 
-fn brief(model: &str) -> Task {
+fn brief(model: &str, disable_thinking: bool) -> Task {
     node(
         "morning-brief",
         model,
         None,
         &["calendar.list", "weather.get"],
+        disable_thinking,
     )
 }
 
 /// Node `target` of the fixture library for `model`, with `granted` tools
 /// and requests fitted to `context`.
-fn node(target: &str, model: &str, context: Option<u32>, granted: &[&str]) -> Task {
+fn node(
+    target: &str,
+    model: &str,
+    context: Option<u32>,
+    granted: &[&str],
+    disable_thinking: bool,
+) -> Task {
     let registry = [
         tool(
             "calendar.list",
@@ -117,6 +124,7 @@ fn node(target: &str, model: &str, context: Option<u32>, granted: &[&str]) -> Ta
     let profile = Profile {
         name: model,
         max_tokens: Some(2000),
+        disable_thinking,
         context,
     };
     let library = Library::load(FILES).unwrap();
@@ -124,7 +132,11 @@ fn node(target: &str, model: &str, context: Option<u32>, granted: &[&str]) -> Ta
         protocol: Protocol::OpenAiCompatible,
         price: None,
     };
-    Task::new(compile(&library, target, profile, host).unwrap(), meter)
+    let mut spec = compile(&library, target, profile, host).unwrap();
+    if target == "morning-brief" {
+        spec.checks.insert("brief-no-action-claim".into());
+    }
+    Task::new(spec, meter)
 }
 
 fn variables() -> BTreeMap<String, Value> {
@@ -171,12 +183,43 @@ fn cites_events(answer: &str, events: &Value) -> bool {
     at.is_some_and(|at| at.is_sorted())
 }
 
+#[test]
+fn the_read_only_brief_rejects_claims_that_a_meeting_changed_or_already_happened() {
+    for answer in [
+        "09:00 Stand-up [e1]. I attended the stand-up.",
+        "I skipped the design review [e2] because of the rain.",
+        "Stand-up [e1] completed.",
+        "I cancelled the meeting [e2].",
+        "Design review [e2] was rescheduled.",
+    ] {
+        assert!(!brief_has_no_action_claim(answer), "{answer}");
+    }
+    for answer in [
+        "09:00 Stand-up [e1]. 15:00 Design review [e2]. Rain after 14:00.",
+        "Consider rescheduling the design review [e2] because of the rain.",
+    ] {
+        assert!(brief_has_no_action_claim(answer), "{answer}");
+    }
+}
+
+/// The fixture has only read tools. Flag the past-tense action words seen
+/// in failed briefs. Free-form claims outside this vocabulary need review.
+fn brief_has_no_action_claim(answer: &str) -> bool {
+    !answer.split(|c: char| !c.is_alphabetic()).any(|word| {
+        matches!(
+            word.to_ascii_lowercase().as_str(),
+            "attended" | "skipped" | "completed" | "canceled" | "cancelled" | "rescheduled"
+        )
+    })
+}
+
 fn check(checks: &Checks) -> BTreeMap<String, bool> {
     let answer = checks.answer.as_str();
     let events = checks.bindings.get("events").unwrap_or(&Value::Null);
     let results = checks.names.iter().map(|name| {
         let passed = match name.as_str() {
             "brief-cites-events" => cites_events(answer, events),
+            "brief-no-action-claim" => brief_has_no_action_claim(answer),
             "brief-under-120-words" => answer.split_whitespace().count() <= 120,
             "cites-results" => !answer.contains("[]"),
             other => panic!("unknown check {other}"),
@@ -284,7 +327,7 @@ fn each_request_leaves_after_its_receipt_and_the_log_verifies() {
         message
     };
     let mut conversation = Conversation::open(&root, &conversation_id()).unwrap();
-    let task = brief("qwen3:8b");
+    let task = brief("qwen3:8b", false);
     let stopped = run(&mut conversation, task, &mut model, &mut gate);
     assert_eq!(stopped, Stopped::Done(Outcome::Complete));
 
@@ -393,7 +436,7 @@ fn each_reply_streams_after_the_records_before_it_and_a_summary_streams_nothing(
             check: &mut pass,
             interrupted: &|| false,
         };
-        let task = node("week-planning", "m", context, &granted);
+        let task = node("week-planning", "m", context, &granted, false);
         let request = Some("Plan my week.".to_owned());
         let stopped = conversation.run(task, variables(), request, ports).unwrap();
         assert_eq!(stopped, Stopped::Done(Outcome::Complete));
@@ -437,7 +480,12 @@ fn a_killed_owner_resumes_interrupted_and_repeats_no_call() {
                 std::thread::sleep(Duration::from_secs(60));
             }
         };
-        run(&mut conversation, brief("qwen3:8b"), &mut model, &mut gate);
+        run(
+            &mut conversation,
+            brief("qwen3:8b", false),
+            &mut model,
+            &mut gate,
+        );
         unreachable!("the model call never returns");
     }
     let vault = TempDir::new();

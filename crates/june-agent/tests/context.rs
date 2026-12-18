@@ -29,6 +29,7 @@ fn read(id: &str) -> Script {
 fn limited(context: u32) -> Config {
     Config {
         context: Some(context),
+        disable_thinking: false,
         ..config(vec![def("read", vec![ToolEffect::Read])])
     }
 }

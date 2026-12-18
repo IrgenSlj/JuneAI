@@ -85,6 +85,7 @@ fn task_within(target: &str, context: Option<u32>) -> Task {
     let model = Model {
         name: "m",
         max_tokens: Some(512),
+        disable_thinking: false,
         context,
     };
     let library = Library::load(FILES).unwrap();

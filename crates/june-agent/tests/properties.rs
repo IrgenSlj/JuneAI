@@ -180,6 +180,7 @@ fn config(rng: &mut SplitMix64) -> Config {
             def("plain", vec![]),
         ],
         max_tokens: None,
+        disable_thinking: false,
         turn_limit: if rng.chance(40) {
             Some(1 + rng.below(3) as u32)
         } else {
@@ -355,6 +356,7 @@ fn check_run(d: &Driver, delivered: &[(u64, String)], history_len: usize, contex
             system: None,
             tools: Vec::new(),
             max_tokens: None,
+            disable_thinking: false,
             turn_limit: None,
             context: None,
         };
