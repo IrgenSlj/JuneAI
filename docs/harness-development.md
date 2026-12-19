@@ -125,8 +125,11 @@ Separate three questions before selecting context for a model request.
 | What governed this execution? | Persist the target and node revisions, profile and policy revisions, model, route, settings and limits with the task. Use opaque identifiers and canonical JSON for digests. |
 | May this request reuse earlier evidence? | Check the current caller, profile, target, resource permissions, source revisions, tool compatibility and destination including account. A digest or a shared thread alone grants nothing. |
 
-Today [`history`](../crates/june-harness/src/task/history.rs) selects by
-target alone. For C1 and C2, commit the scope decision before dispatch.
+Journal [history](../crates/june-harness/src/task/history.rs) currently
+selects by target. P1e2 adds the Markdown opening text for local chat,
+including a copied branch prefix. The prefix carries user and assistant
+text only. Branch item references before the branch point belong to the
+parent. For C1 and C2, commit the scope decision before dispatch.
 Filter **before** compaction, retrieval and request construction. Start with
 matching scopes. A style-only revision can preserve access. When the scope
 changes, start fresh and explain it. Explicitly selected evidence can cross

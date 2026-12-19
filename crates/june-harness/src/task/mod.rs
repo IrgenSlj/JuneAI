@@ -64,7 +64,7 @@ mod resume;
 mod run;
 
 pub use budget::{Charge, Limit, Meter, Spent};
-pub use history::history;
+pub use history::{history, text_history};
 pub use resume::resume;
 
 /// What the host tells a task.

@@ -67,6 +67,34 @@ pub fn said(thread: &str, records: &[Record]) -> Vec<Said> {
         .collect()
 }
 
+/// The copied turns end at the branch point. Their item references belong
+/// to the parent journal even when the branch reuses the same item numbers.
+fn inherited_len(thread: &Thread) -> usize {
+    thread
+        .parent
+        .as_deref()
+        .and_then(|parent| parent.rsplit_once('#'))
+        .and_then(|(_, turn_id)| thread.turns.iter().position(|turn| turn.id == turn_id))
+        .map_or(0, |index| index + 1)
+}
+
+fn item_of(turn: &Turn) -> Option<&str> {
+    turn.meta.as_ref()?.get("item")?.as_str()
+}
+
+/// Turns published before this conversation acquired a journal.
+pub(crate) fn opening_turns(thread: &Thread) -> &[Turn] {
+    if thread.source != "june" {
+        return &[];
+    }
+    let inherited = inherited_len(thread);
+    let additional = thread.turns[inherited..]
+        .iter()
+        .take_while(|turn| item_of(turn).is_none())
+        .count();
+    &thread.turns[..inherited + additional]
+}
+
 /// Appends to conversation `id`'s thread in the vault at `root` what it
 /// lacks of `records`, creating the thread on first use. `sent` gives
 /// replies their receipt hash by record number; `model` names the model.
@@ -95,10 +123,9 @@ pub async fn write(
             (thread_path(&thread), thread)
         }
     };
-    let held: BTreeSet<String> = thread
-        .turns
+    let held: BTreeSet<String> = thread.turns[inherited_len(&thread)..]
         .iter()
-        .filter_map(|turn| turn.meta.as_ref()?.get("item")?.as_str())
+        .filter_map(item_of)
         .map(str::to_owned)
         .collect();
     let before = thread.turns.len();

@@ -79,7 +79,7 @@ touches a seam. Architecture terms are defined in
 | --- | --- | --- | --- | --- |
 | M10 | Agent profile | A new target drops required steps or expands privileges | Apply the profile separately from the target. Preserve mandatory steps, checks and outbox release. Test a narrower profile on the same procedure. | planned (P2). Only the target supplies steps today. |
 | M11 | Context selection | An earlier exchange crosses a permission or destination change | Commit scope before dispatch. Filter complete exchanges before compaction. Check resource, source revision, caller and destination, including account. Test A/B/A, revocation, downgrade and summaries. | planned (C1–C2). Current continuation matches the node alone. |
-| M12 | Visible history | A corrected or removed turn silently reappears | Reconcile Markdown edits with projection progress before preview or reuse. Exclude stale text and dependent summaries. Test removal separately from crash recovery. | append preserves edited turns (P1d). Continuation still reads the journal. |
+| M12 | Visible history | A corrected or removed turn silently reappears | Reconcile Markdown edits with projection progress before preview or reuse. Exclude stale text and dependent summaries. Test removal separately from crash recovery. | append preserves edited turns (P1d). Local chat reuses the visible Markdown opening prefix (P1e2). Corrections to journal-linked turns still need reconciliation. |
 
 ### Memory, skills and self-edits
 
@@ -283,3 +283,7 @@ expensive to retrofit.
 - 2026-12-19. M9 covers overlapping legacy and task starts. Both reserve
   the conversation through save, and either rejects a competing request
   with 409 before another provider attempt.
+
+- 2026-12-19. M11 and M12 record local reuse of Markdown opening turns.
+  Parent item references are excluded from branch write deduplication.
+  Journal-linked corrections and destination scope remain open.

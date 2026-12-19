@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use june_harness::node::{Host, Library, Model as Profile, compile};
-use june_harness::task::{Meter, Task, history};
+use june_harness::task::{Meter, Task, history, text_history};
 use june_runtime::Tools;
 use serde_json::Value;
 use tokio::runtime::Handle;
@@ -21,8 +21,8 @@ use tokio::sync::{Notify, watch};
 use crate::chat::Chat;
 use crate::live::Hub;
 use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog};
-use crate::transcript;
 use crate::web::HttpError;
+use crate::{console, transcript, vault};
 
 /// The interrupt switch of each conversation with a running task.
 #[derive(Default)]
@@ -188,7 +188,15 @@ pub async fn start(
         })?;
     let mut task = Task::new(spec, meter);
     if start.continues {
-        task = task.continuing(history(conversation.records(), &start.target));
+        let mut entries = Vec::new();
+        if start.target == console::NODE
+            && !provider.route.leaves_device
+            && let Some(thread) = vault::find_thread(&root, &id).await
+        {
+            entries = text_history(transcript::opening_turns(&thread));
+        }
+        entries.extend(history(conversation.records(), &start.target));
+        task = task.continuing(entries);
     }
     let (switch, interrupt) = watch::channel(false);
     running.switches().insert(id.clone(), switch);

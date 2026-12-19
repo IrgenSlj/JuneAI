@@ -1,4 +1,6 @@
-use june_agent::Entry;
+use june_agent::{Entry, Origin};
+use june_core::{Role, Turn};
+use june_llm::{Part, StopReason, Usage};
 
 use super::Record;
 
@@ -18,4 +20,24 @@ pub fn history(records: &[Record], target: &str) -> Vec<Entry> {
         }
     }
     entries
+}
+
+/// Reuse plain conversation text from a caller-selected Markdown prefix.
+/// A historical system or tool turn confers no instruction or tool result.
+pub fn text_history(turns: &[Turn]) -> Vec<Entry> {
+    turns
+        .iter()
+        .filter_map(|turn| match turn.role {
+            Role::User => Some(Entry::User {
+                text: turn.text.clone(),
+                origin: Origin::Prompt,
+            }),
+            Role::Assistant => Some(Entry::Assistant {
+                parts: vec![Part::Text(turn.text.clone())],
+                stop: StopReason::Stop,
+                usage: Usage::default(),
+            }),
+            Role::System | Role::Tool => None,
+        })
+        .collect()
 }

@@ -197,6 +197,129 @@ async fn a_resumed_chat_carries_the_last_conversation_and_shows_only_new_turns()
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_can_continue_a_markdown_branch_and_save_its_own_turns() {
+    let reply = |text: &str| ScriptedTurn {
+        chunks: vec![text.to_owned()],
+        complete: true,
+    };
+    let (url, upstream) = fake_provider_scripted(vec![
+        reply("Hello, Ada."),
+        reply("Ada."),
+        reply("Hello again."),
+    ])
+    .await;
+    let fixture = ProviderFixture::new(url).await;
+    let port = fixture.open_vault().await;
+    console::seed(&fixture.vault).await.unwrap();
+    let mut chat = console(&fixture);
+    let (_stop, mut stops) = mpsc::channel(1);
+
+    let (send, mut input) = lines(&["I am Ada."]).await;
+    drop(send);
+    chat.talk(&mut input, &mut stops, &mut Vec::new())
+        .await
+        .unwrap();
+    let parent = thread_of(&fixture.vault, &chat.thread, 2).await;
+    let branch = post(
+        port,
+        &format!("/api/threads/{}/branch", parent.id),
+        &serde_json::json!({"turn": parent.turns[1].id}).to_string(),
+    )
+    .await;
+    assert_eq!(branch.status, 201);
+    chat.thread = json(&branch)["id"].as_str().unwrap().to_owned();
+
+    let (send, mut input) = lines(&["Who am I?"]).await;
+    drop(send);
+    chat.talk(&mut input, &mut stops, &mut Vec::new())
+        .await
+        .unwrap();
+
+    thread_of(&fixture.vault, &chat.thread, 4).await;
+    chat.after = console::last_seq(&fixture.vault, &chat.thread)
+        .await
+        .unwrap();
+    let (send, mut input) = lines(&["Hello again."]).await;
+    drop(send);
+    chat.talk(&mut input, &mut stops, &mut Vec::new())
+        .await
+        .unwrap();
+
+    let requests = upstream.await.unwrap();
+    let turns: Vec<_> = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] != "system")
+        .map(|message| message["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(turns, ["I am Ada.", "Hello, Ada.", "Who am I?"]);
+
+    let resumed: Vec<_> = requests[2]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] != "system")
+        .map(|message| message["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        resumed,
+        [
+            "I am Ada.",
+            "Hello, Ada.",
+            "Who am I?",
+            "Ada.",
+            "Hello again."
+        ]
+    );
+
+    let branch = thread_of(&fixture.vault, &chat.thread, 6).await;
+    assert_eq!(branch.turns[2].text, "Who am I?");
+    assert_eq!(branch.turns[3].text, "Ada.");
+    assert_eq!(thread_of(&fixture.vault, &parent.id, 2).await, parent);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn chat_can_continue_a_legacy_markdown_thread() {
+    let reply = |text: &str| ScriptedTurn {
+        chunks: vec![text.to_owned()],
+        complete: true,
+    };
+    let (url, upstream) = fake_provider_scripted(vec![reply("Hello, Ada."), reply("Ada.")]).await;
+    let fixture = ProviderFixture::new(url).await;
+    fixture.open_vault().await;
+    console::seed(&fixture.vault).await.unwrap();
+    let mut chat = console(&fixture);
+    chat.thread = fixture.new_thread().await;
+    assert_eq!(
+        fixture.turn(&chat.thread, "m", "I am Ada.").await.status,
+        200
+    );
+    assert!(!fixture.vault.join("journals").exists());
+
+    let (send, mut input) = lines(&["Who am I?"]).await;
+    drop(send);
+    let (_stop, mut stops) = mpsc::channel(1);
+    chat.talk(&mut input, &mut stops, &mut Vec::new())
+        .await
+        .unwrap();
+
+    let requests = upstream.await.unwrap();
+    let turns: Vec<_> = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] != "system")
+        .map(|message| message["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(turns, ["I am Ada.", "Hello, Ada.", "Who am I?"]);
+    assert_eq!(
+        thread_of(&fixture.vault, &chat.thread, 4).await.turns[3].text,
+        "Ada."
+    );
+}
+
 /// Conversation `id`'s thread once it holds `turns` turns; the task writes
 /// it after its last event.
 async fn thread_of(vault: &std::path::Path, id: &str, turns: usize) -> Thread {
