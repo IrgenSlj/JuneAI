@@ -359,8 +359,10 @@ uses numeric five-field cron with inclusive ranges, lists and steps. A
 bare wildcard leaves the other day field in control. When both day
 fields are restricted, either one can match. Cron can launch only in the
 current local minute and uses the first occurrence of a repeated minute.
-The simulator supplies local clock readings. The system zone adapter and
-attention budget are planned.
+The daemon's clock adapter reads named zones from the Unix system TZif
+database and evaluates footer rules beyond stored transitions. It
+withholds unspecified time and minutes without a valid local start.
+The daemon wake loop and attention budget are planned.
 
 ## Policy seam
 
