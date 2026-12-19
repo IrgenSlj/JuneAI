@@ -98,7 +98,7 @@ touches a seam. Architecture terms are defined in
 | --- | --- | --- | --- | --- |
 | P1 | Routines | Tokens burned on idle wake-ups | Events not polls; deterministic pre-check; budget per routine; cost per useful outcome tracked | synthetic timed brief stays silent for seven empty agendas; host wake loop and routine budgets planned |
 | P2 | Attention | June interrupts too often | Daily attention budget; quiet hours; batching | active hours checked before slot selection; notifications and attention budget planned |
-| P3 | Schedules | A storm of catch-up runs after sleep | Durable routine and slot identity, deterministic pre-check, jitter, expiry and no catch-up | at and every select at most one fresh slot; exclusive journal claim tested across reopen; cron and erasure fence planned |
+| P3 | Schedules | A storm of catch-up runs after sleep | Durable routine and slot identity, deterministic pre-check, jitter, expiry and no catch-up | at, every and cron select one fresh slot at most; cron skips repeats on simulated local readings; exclusive claim tested across reopen; system zone adapter and erasure fence planned |
 | P4 | Telegram strangers | Someone else talks to the bot and gets data or actions | Owner pairing by user id with a one-time code; all other chats ignored and logged | planned |
 | P5 | Telegram privacy | The user forgets bot chats are not end-to-end encrypted | Said once at pairing and on the desk; egress receipts labelled; option to keep health replies on the desk | planned |
 
@@ -290,3 +290,6 @@ expensive to retrofit.
 
 - 2026-12-19: E6a1 checks active hours and expiry before offering a timed
   slot. The existing journal claims the slot before task start (P1–P3).
+
+- 2026-12-19: E6a2a uses the same slot identity for cron and elapsed
+  schedules. Simulated clock readings cover gaps and repeats (P3).

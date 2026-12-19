@@ -4,6 +4,9 @@
 use june_core::{IdKind, canonical_json, format_id, sha256_hex};
 use serde_json::json;
 
+mod cron;
+pub use cron::{Cron, CronError, LocalClock};
+
 const DAY_MINUTES: u16 = 24 * 60;
 const MAX_SLOT_MS: i64 = (1 << 48) - 1;
 
@@ -35,6 +38,11 @@ impl ActiveHours {
 pub struct Schedule {
     first_ms: i64,
     period_ms: Option<i64>,
+    window: Window,
+}
+
+#[derive(Clone, Debug)]
+struct Window {
     window_ms: u32,
     jitter_ms: u32,
     hours: Option<ActiveHours>,
@@ -64,12 +72,11 @@ impl Schedule {
         jitter_ms: u32,
         hours: Option<ActiveHours>,
     ) -> Option<Self> {
-        ((0..=MAX_SLOT_MS).contains(&at_ms) && jitter_ms < window_ms).then_some(Self {
+        let window = Window::new(window_ms, jitter_ms, hours)?;
+        (0..=MAX_SLOT_MS).contains(&at_ms).then_some(Self {
             first_ms: at_ms,
             period_ms: None,
-            window_ms,
-            jitter_ms,
-            hours,
+            window,
         })
     }
 
@@ -93,8 +100,28 @@ impl Schedule {
     /// at a deterministic jittered time and ends at nominal time plus expiry.
     /// The host supplies the current local minute (including any UTC offset).
     pub fn due(&self, routine: &str, now_ms: i64, local_minute: u16) -> Option<Slot> {
+        if !(self.first_ms..=MAX_SLOT_MS).contains(&now_ms) {
+            return None;
+        }
+        let elapsed = now_ms - self.first_ms;
+        let age = self.period_ms.map_or(elapsed, |period| elapsed % period);
+        self.window.select(routine, now_ms - age, age, local_minute)
+    }
+}
+
+impl Window {
+    fn new(window_ms: u32, jitter_ms: u32, hours: Option<ActiveHours>) -> Option<Self> {
+        (jitter_ms < window_ms).then_some(Self {
+            window_ms,
+            jitter_ms,
+            hours,
+        })
+    }
+
+    fn select(&self, routine: &str, at_ms: i64, age: i64, local_minute: u16) -> Option<Slot> {
         if routine.is_empty()
-            || !(self.first_ms..=MAX_SLOT_MS).contains(&now_ms)
+            || !(0..=MAX_SLOT_MS).contains(&at_ms)
+            || age >= i64::from(self.window_ms)
             || local_minute >= DAY_MINUTES
             || self
                 .hours
@@ -102,12 +129,6 @@ impl Schedule {
         {
             return None;
         }
-        let elapsed = now_ms - self.first_ms;
-        let age = self.period_ms.map_or(elapsed, |period| elapsed % period);
-        if age >= i64::from(self.window_ms) {
-            return None;
-        }
-        let at_ms = now_ms - age;
         let hash = sha256_hex(&canonical_json(&json!([
             "june.routine.slot.v1",
             routine,

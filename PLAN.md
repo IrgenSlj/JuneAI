@@ -18,10 +18,10 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Scheduled tasks.** E6a1 landed. Continue with cron and system time
-zones. The simulator can start the existing task owner on a fresh slot.
-Keep real routines disabled until the daemon uses shared task preparation
-with the routine's permissions, pre-check and budget.
+**Scheduled tasks.** At, every and numeric cron can start the existing
+task owner from a simulated clock. Continue with the system time zone
+adapter (E6a2b). Keep real routines disabled until the daemon uses shared
+task preparation with the routine's permissions, pre-check and budget.
 
 **Continue with P1e** in [Next, in order](#next-in-order). The endpoints
 share a conversation reservation. The task path can already continue a
@@ -79,6 +79,7 @@ One commit each; the tests are the evidence and the
 | **U0c1** First window (2026-12-16) | `june-desk`, 8 tests, and 5 more in `june-screen` for black-body light, the eye's boxes and the placer. One window draws the stage in a family, the rail's tiles with the housing's lit and occluded edges, and the eye in a WGSL port of round 5's merge renderer without its blurs and ghosts; the eye glides between its rail cell, the corner and the centre in 450 ms, at most once in 3 s and never within 1.5 s of a key. A v1 recording moves the eye cue by cue; a passed check shows nothing when late or hidden. The shader validates under naga with the relief module's steps. On the founder's Mac, settled, the desk drew no frame for 63 s at 0% CPU; the breathing idle eye took 19% of a core at 120 Hz; the first frame took 151 to 155 ms in release, 394 ms on the first launch after a build. 330 locked packages, 191 to 197 built per target. Hidden is not yet measured. |
 | **U0e3** Warm iris (2026-12-17) | `june-screen`, 1 new iris test and the eye test extended: by default every iris colour's hue lies in 47-100° at the design file's lightness, the design file's orange and yellow colours are kept exactly, and only listening, working and error move; the 3:1 ring check passes in both looks on all 13 grounds; without the warm rule the new test fails. `june-desk --spectrum` shows the design file's hues, and the desk now hands its `--family` to the eye, which before stayed in ceramic. |
 | **M1** Local model choice (2026-12-17) | Five models through the brief, the loop's live test, lab 018's tool probe at 10 tools and two `june chat` turns (lab 033). qwen3:8b stays the default: the only one whose briefs are faithful, 5 of 6 complete with thinking on. qwen3.5:9b chooses tools best (20 of 20) but narrates actions that never ran and, thinking, runs past the brief's 60 s; qwen3.5:4b invents actions in every brief; llama3.2:3b fails the brief; qwen4 (36 GB) and qwen3-coder:30b exceed the memory; the gemma4 files on disk do not load. |
+| **E6a2a** Cron selection (2026-12-19) | Numeric cron is compiled once and matches only the current local minute. Simulated leap dates, skipped and repeated minutes, and a half-hour offset pass. A cron wake runs the busy brief and the same slot from an elapsed schedule cannot repeat it. |
 | **E6a1** Timed slots (2026-12-19) | Simulated at and every select one fresh slot, enforce active hours and skip expired slots. Seven empty agendas produce seven silent outcomes and zero model requests or receipts. The next busy slot produces one request and receipt. An existing journal, including an empty pre-start claim, consumes the slot across reopen. |
 | **P1e2** Markdown opening context (2026-12-19) | Local chat tasks carry visible text from Markdown-only conversations and the copied prefix of a branch. The fake provider sees the prefix exactly once on each of two branch turns. The branch saves new turns even when its item numbers match the parent. The parent stays unchanged. |
 | **P1e1** Shared turn admission (2026-12-19) | With either endpoint held at a staged provider, the competing endpoint returns 409 and the receipt chain has one attempt. Before the change the task endpoint accepted a second turn while the legacy endpoint was active. |
@@ -119,7 +120,7 @@ split one that keeps being re-read.
 | **C1** Context records | Record the source scope, task and destination before dispatch. Support compatible default history and safe downgrade. | Existing journal fixtures read unchanged. An older reader refuses a protected history. A crash before commit sends nothing. |
 | **C2** Continuation | Select complete permitted exchanges before compaction. Test alternating scopes A, B, A across restart. | The final A can reuse eligible A messages but sees no B data, including summaries. Cover source revocation, corrected and removed turns, legacy records and changed accounts. |
 | **P2** Agent profiles | Compile two typed profile fixtures against one morning brief, using C2. Keep the profile separate from the model and procedure. | Same required steps, checks and silent case. A narrower profile loses access. A style edit preserves permissions. A missing required tool stops before inference. |
-| **E6a2** Calendar schedules | Add cron and an adapter for the system time zone database. Use the same slot claim as at and every. | Spring gaps are skipped, repeated autumn minutes fire once, and leap-day and non-hour offset fixtures pass. |
+| **E6a2b** Time zones | Read system TZif data and supply cron with the local clock reading, including repeated minutes. | Pinned zone fixtures cover spring skips, autumn repeats, non-hour offsets, malformed input and future transitions. |
 | **E6a3** Routine start | Wake approved routines through shared task preparation and use the scheduled slot's owner. Keep grants and budgets current, and fence slot claims against erasure. | A quiet week makes zero model calls through the daemon. A restart cannot start the same slot again. An unattended action stops at the outbox. |
 
 After E6a, resume U0c2. The remaining engine work includes E6 and E7.

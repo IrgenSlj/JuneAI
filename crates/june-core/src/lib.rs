@@ -2,12 +2,14 @@
 
 #![forbid(unsafe_code)]
 
+mod calendar;
 mod canonical;
 mod ids;
 mod receipts;
 mod thread;
 mod turn;
 
+pub use calendar::civil_date;
 pub use canonical::{canonical_json, hex, hmac_sha256, sha256_hex};
 pub use ids::{IdError, IdKind, IdState, format_id, id_time, is_id, is_id_kind, is_thread_id};
 pub use receipts::{

@@ -355,7 +355,12 @@ elapsed-time `every` use a half-open launch window. Deterministic jitter
 delays the opening, and expiry is measured from the nominal slot. A
 wakeup can start only the most recent slot while its window is open and
 its dispatch time is within local active hours. Wall-clock recurrence
-belongs to cron. System time zones and the attention budget are planned.
+uses numeric five-field cron with inclusive ranges, lists and steps. A
+bare wildcard leaves the other day field in control. When both day
+fields are restricted, either one can match. Cron can launch only in the
+current local minute and uses the first occurrence of a repeated minute.
+The simulator supplies local clock readings. The system zone adapter and
+attention budget are planned.
 
 ## Policy seam
 
