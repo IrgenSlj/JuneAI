@@ -217,8 +217,9 @@ the host. Keep schedule events outside the loop.
   mutation. Reconcile unknown outcomes at the owner on reopen. A fresh
   attempt can follow confirmed host state or a host idempotency guarantee.
 - One in-process owner drives each active conversation. Consider leases
-  when the durable scheduler needs them. A scheduled fire’s ID derives
-  from the routine and its time slot.
+  if multiple scheduler owners are introduced. A scheduled fire uses an
+  exclusive journal keyed by routine ID and nominal slot time. A crash
+  after creating the journal consumes the slot even if the task never starts.
 - Before June edits her own skills, routines or memory, the kernel takes a
   checkpoint the user can restore.
 
@@ -349,9 +350,12 @@ Photos (meals), voice notes and documents come later in the same adapter.
 An event or a scheduled slot wakes a routine. Check for new work,
 active hours and remaining budget before any inference. A local
 classifier can help when needed. The routine may stay silent, notify
-the person or prepare an action within its authority. Schedules: at, every, cron with time zone; jitter,
-expiry, and no catch-up storms after sleep. An attention budget caps
-interruptions per day and quiet hours hold.
+the person or prepare an action within its authority. One-shot `at` and
+elapsed-time `every` use a half-open launch window. Deterministic jitter
+delays the opening, and expiry is measured from the nominal slot. A
+wakeup can start only the most recent slot while its window is open and
+its dispatch time is within local active hours. Wall-clock recurrence
+belongs to cron. System time zones and the attention budget are planned.
 
 ## Policy seam
 

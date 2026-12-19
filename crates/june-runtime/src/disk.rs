@@ -34,10 +34,13 @@ impl Disk {
     /// deep, and its own entry made durable too.
     pub fn create(path: &Path) -> io::Result<Self> {
         match fs::create_dir(parent(path)) {
-            Ok(()) => sync_parent(parent(path))?,
+            Ok(()) => {}
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
             Err(error) => return Err(error),
         }
+        // Another conversation may have just created the directory, or its
+        // creator may have stopped before syncing the directory entry.
+        sync_parent(parent(path))?;
         let file = writer(OpenOptions::new().create_new(true), path)?;
         sync_parent(path)?;
         Ok(Self::new(file))

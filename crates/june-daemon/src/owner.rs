@@ -29,6 +29,8 @@ use crate::live::Hub;
 use crate::providers::{HttpClient, Provider, Route};
 use crate::receipts;
 
+mod scheduled;
+
 /// How long running tools get after a cancel. The owner's tools return
 /// before it takes the next input, so a cancel finds none running.
 const GRACE: Duration = Duration::from_secs(2);

@@ -24,6 +24,8 @@ use june_llm::{
 use june_runtime::{Answer, Disk, Follow, Tools};
 use serde_json::{Value, json};
 
+mod scheduled;
+
 macro_rules! node_files {
     ($($id:literal),*) => {
         &[$(

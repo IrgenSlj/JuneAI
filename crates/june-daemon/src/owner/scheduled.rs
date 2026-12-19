@@ -1,0 +1,26 @@
+use std::io;
+use std::path::Path;
+
+use june_harness::schedule::Slot;
+use june_runtime::Disk;
+
+use super::{Conversation, journal_path};
+
+impl Conversation {
+    /// Claims a slot by creating its journal exclusively. An existing journal
+    /// consumes the slot, even if a crash happened before the first append.
+    pub fn claim_slot(root: &Path, slot: &Slot) -> io::Result<Option<Self>> {
+        let disk = match Disk::create(&journal_path(root, slot.conversation())) {
+            Ok(disk) => disk,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),
+            Err(error) => return Err(error),
+        };
+        Ok(Some(Self {
+            disk,
+            records: Vec::new(),
+            recovered: None,
+            open: false,
+            sent: Default::default(),
+        }))
+    }
+}

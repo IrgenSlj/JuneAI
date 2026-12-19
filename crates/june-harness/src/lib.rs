@@ -7,6 +7,7 @@ pub mod mcp;
 pub mod model;
 pub mod node;
 pub mod prompt;
+pub mod schedule;
 pub mod scope;
 pub mod script;
 pub mod task;
