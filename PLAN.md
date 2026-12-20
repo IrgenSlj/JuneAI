@@ -298,7 +298,7 @@ These hold in every slice and are tested where they live.
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked
+cargo test --workspace --locked -q
 cargo deny check
 node --test tools/
 node tools/privacy-check.mjs
