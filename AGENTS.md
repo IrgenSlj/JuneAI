@@ -98,6 +98,9 @@ leads; their word beats these rules and any tool default.
 - **Tests.** Tests are the contract. A new test fails before its fix. A test you did not write
   changes only when the task says so, and the report names it. A golden-file update shows its
   diff.
+- **CI.** Until a product ships, a red run means broken: format, build or tests failed. Lints,
+  supply-chain checks and slow suites (mutation, model checking, browsers, phones, release builds)
+  run as advice or nightly; fix what they find when you next touch that code.
 - **Speed.** Measure before you tune; the numbers before and after go in the commit. Edit and
   test one crate; the full check runs once per step.
 - **Effort.** High. One level up only to retry a verified failure, best after a compaction or
