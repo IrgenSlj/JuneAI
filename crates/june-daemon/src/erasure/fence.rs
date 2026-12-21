@@ -49,12 +49,7 @@ impl Fence {
         };
         let fence: Self = serde_json::from_slice(&bytes)
             .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        if fence.version != 1
-            || fence.jobs.iter().any(|(id, job)| {
-                !job.conversations.contains(id)
-                    || job.conversations.iter().any(|id| !is_thread_id(id))
-            })
-        {
+        if !fence.valid() {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 "invalid erasure state",
@@ -63,12 +58,44 @@ impl Fence {
         Ok(fence)
     }
 
+    /// Each job names itself among its conversations, all thread ids.
+    fn valid(&self) -> bool {
+        self.version == 1
+            && self.jobs.iter().all(|(id, job)| {
+                job.conversations.contains(id)
+                    && job.conversations.iter().all(|id| is_thread_id(id))
+            })
+    }
+
     /// Jobs whose cleanup has not finished, by job id.
     pub(crate) fn pending(&self) -> impl Iterator<Item = (&String, &BTreeSet<String>)> {
         self.jobs
             .iter()
             .filter(|(_, job)| !job.complete)
             .map(|(id, job)| (id, &job.conversations))
+    }
+
+    /// Record a pending job, which fences `conversations` before any of
+    /// their files is removed.
+    pub(crate) async fn add(
+        root: &Path,
+        job: &str,
+        conversations: &BTreeSet<String>,
+    ) -> io::Result<()> {
+        let _guard = WRITE_LOCK.lock().await;
+        let mut fence = Self::read(root).await?;
+        if fence.jobs.contains_key(job) {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "erasure job already recorded",
+            ));
+        }
+        let pending = Job {
+            conversations: conversations.clone(),
+            complete: false,
+        };
+        fence.jobs.insert(job.to_owned(), pending);
+        fence.save(root).await
     }
 
     /// Record that the cleanup of `job` finished. Its conversations stay fenced.
@@ -80,7 +107,19 @@ impl Fence {
             .get_mut(job)
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no such erasure job"))?;
         entry.complete = true;
-        let mut bytes = serde_json::to_vec(&fence).map_err(io::Error::other)?;
+        fence.save(root).await
+    }
+
+    /// A state that would fail to load is never written: it would close
+    /// every conversation.
+    async fn save(&self, root: &Path) -> io::Result<()> {
+        if !self.valid() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid erasure state",
+            ));
+        }
+        let mut bytes = serde_json::to_vec(self).map_err(io::Error::other)?;
         bytes.push(b'\n');
         vault::write_bytes(root, FILE, &bytes).await
     }

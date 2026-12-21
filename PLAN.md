@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with E3g3b** in [Next, in order](#next-in-order). The console and
+**Start with E4f** in [Next, in order](#next-in-order). The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges.
 Scheduled tasks share the owner and read named system time zones.
@@ -51,7 +51,6 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **E3g3b** Erasure confirmation | Accept explicit confirmation of the affected ids from E3g1. Recheck scope and refuse running tasks and writes already admitted while the fence is written. Close open streams and clear live replies, then run the cleanup that recovery uses. | Stale confirmation changes nothing. No stale text returns through resume, rebuild or client replay. A write admitted before the fence finishes first; none lands after it. |
 | **E4f** Capability catalog | Wire a synthetic agenda and checks into normal task start using [one catalog](docs/harness-development.md#starting-a-task). Keep the default vault tool-free. | CLI and direct HTTP exercise the same preparation and owner. Two events yield one checked brief, an empty agenda makes zero model calls, and a revoked grant reaches no tool. |
 | **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
 | **E4** Cost comparison | Compare the same synthetic brief with and without capability wiring on the local default. Use the [evaluation rules](docs/harness-development.md#lab-to-engineering). | Record trials, failures, false claims, tokens, cache use, cold and warm time and cost per verified result by route. Decide what to keep. |
@@ -85,7 +84,7 @@ for every seam it touches.
 | --- | --- | --- |
 | **E1** `june-llm` | Landed (E1a-b): codecs for OpenAI-compatible chat and Anthropic Messages, HTTPS with rustls and ring, Keychain keys. | A real Anthropic turn leaves a verified receipt, once the founder adds the key. |
 | **E2** `june-agent` loop | Landed 2026-12-12 (E2a-b): the loop and argument validation; its property tests hold the contract. | Done. |
-| **E3** `june-runtime` | Landed: R0-R3, E3a-E3f and E3h. Erasure preview, the durable fence and cleanup resumed on open are in place (E3g1–3a). Remaining: confirmation and stream closure (E3g3b). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
+| **E3** `june-runtime` | Landed: R0-R3 and E3a-E3h, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4e landed. E4f and E4g connect the daemon before the comparison. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
 | **C1–C2, P2** Context and profiles | Apply the [profile and history contracts](docs/harness-development.md#agent-profiles) to one task path. | The person can see a single thread while each request contains only authorised evidence. |
 | **E3i** Egress coverage | Extend the receipt gate to discovery and readiness. Support attempts outside conversations without creating a conversation or its salt. | Fake endpoints see one durable receipt per attempt and no request on a failed append. |

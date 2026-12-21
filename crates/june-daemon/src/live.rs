@@ -3,7 +3,7 @@
 //! by any change, reads what its client lacks. Nothing here is saved: the
 //! reply's record replaces it.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Mutex, MutexGuard};
 
 use tokio::sync::watch;
@@ -15,6 +15,8 @@ const VERSIONS: u32 = (u32::MAX >> 1) - 1;
 /// The reply each conversation is streaming now.
 pub struct Hub {
     replies: Mutex<HashMap<String, Reply>>,
+    /// Conversations fenced for erasure, whose streams end.
+    closed: Mutex<HashSet<String>>,
     wake: watch::Sender<u64>,
 }
 
@@ -34,6 +36,7 @@ impl Default for Hub {
     fn default() -> Self {
         Self {
             replies: Mutex::default(),
+            closed: Mutex::default(),
             wake: watch::Sender::new(0),
         }
     }
@@ -78,6 +81,25 @@ impl Hub {
         self.replies().remove(thread);
     }
 
+    /// Ends the streams of `threads` and drops their replies.
+    pub fn close<'a>(&self, threads: impl IntoIterator<Item = &'a String>) {
+        {
+            let mut replies = self.replies();
+            let mut closed = self.closed();
+            for thread in threads {
+                replies.remove(thread);
+                closed.insert(thread.clone());
+            }
+        }
+        self.wake
+            .send_modify(|count| *count = count.wrapping_add(1));
+    }
+
+    /// Whether `thread`'s streams must end.
+    pub fn is_closed(&self, thread: &str) -> bool {
+        self.closed().contains(thread)
+    }
+
     /// Applies `read` to `thread`'s reply, if one is streaming.
     pub fn view<T>(&self, thread: &str, read: impl FnOnce(&Reply) -> T) -> Option<T> {
         self.replies().get(thread).map(read)
@@ -90,6 +112,12 @@ impl Hub {
 
     fn replies(&self) -> MutexGuard<'_, HashMap<String, Reply>> {
         self.replies
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn closed(&self) -> MutexGuard<'_, HashSet<String>> {
+        self.closed
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }

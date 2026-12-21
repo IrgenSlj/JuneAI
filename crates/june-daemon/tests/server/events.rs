@@ -111,6 +111,22 @@ impl Stream {
         events
     }
 
+    /// Whether the daemon ends the stream within five seconds. Events still
+    /// unread are skipped.
+    pub(super) async fn ends(&mut self) -> bool {
+        let end = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match self.lines.next_line().await {
+                    // The body's last chunk has size zero.
+                    Ok(Some(line)) if line == "0" => return,
+                    Ok(Some(_)) => {}
+                    Ok(None) | Err(_) => return,
+                }
+            }
+        });
+        end.await.is_ok()
+    }
+
     /// Whether another event arrives within half a second.
     pub(super) async fn quiet(&mut self) -> bool {
         let wait = tokio::time::timeout(Duration::from_millis(500), async {

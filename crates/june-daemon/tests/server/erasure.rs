@@ -242,3 +242,115 @@ async fn erasure_recovery_finishes_each_partial_cleanup_once() {
         assert!(!salt.exists());
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn confirmed_erasure_refuses_busy_or_stale_scope_then_closes_streams_and_removes_content() {
+    use super::events::Stream;
+    use super::tasks::{library, stalled_provider, start};
+    use june_daemon::{receipts, vault};
+
+    let fixture = ProviderFixture::new(stalled_provider().await).await;
+    let port = fixture.open_vault().await;
+    let root = fixture.vault.clone();
+    library(&fixture);
+    let id = fixture.new_thread().await;
+    let thread = format!("/api/threads/{id}");
+    let route = format!("{thread}/tasks");
+    let erasure = format!("{thread}/erasure");
+    let confirm = |ids: &[&String]| serde_json::json!({ "conversations": ids }).to_string();
+    let state = root.join("erasures.json");
+
+    assert_eq!(post(port, &route, &start("reply")).await.status, 202);
+    let mut events = Stream::get(port, &format!("{thread}/events"), None).await;
+    let shown = events.take(3).await;
+    assert_eq!(
+        json(&get(port, &erasure).await)["conversations"],
+        serde_json::json!([id])
+    );
+    let busy = post(port, &erasure, &confirm(&[&id])).await;
+    assert_eq!(busy.status, 409, "{}", busy.body);
+    assert!(!state.exists());
+
+    let interrupt = format!("{thread}/interrupt");
+    let began = std::time::Instant::now();
+    while post(port, &interrupt, "{}").await.status == 202 {
+        assert!(began.elapsed() < Duration::from_secs(5), "the task ended");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    let turn = json(&get(port, &thread).await)["turns"][0]["id"].clone();
+    let branch = || async {
+        let body = serde_json::json!({ "turn": turn }).to_string();
+        post(port, &format!("{thread}/branch"), &body).await
+    };
+    let child = branch().await;
+    assert_eq!(child.status, 201, "{}", child.body);
+    let child = json(&child)["id"].as_str().unwrap().to_owned();
+    // Refused as busy until the task lets go, then as stale.
+    let stale = loop {
+        let stale = post(port, &erasure, &confirm(&[&id])).await;
+        if !stale.body.contains("still running") {
+            break stale;
+        }
+        assert!(began.elapsed() < Duration::from_secs(5), "the task let go");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    };
+    assert_eq!(stale.status, 409, "{}", stale.body);
+    assert!(!state.exists());
+    assert!(root.join("salts").join(&id).exists());
+    assert_eq!(vault::thread_files(&root).len(), 2);
+
+    // A branch either lands before the fence and makes the confirmation
+    // stale, or comes after it and is refused.
+    let before = receipts::verify(&root).await.unwrap().count;
+    let earlier = receipts::list(&root, 0, 100).await.unwrap();
+    let both = confirm(&[&id, &child]);
+    let (erased, late) = tokio::join!(post(port, &erasure, &both), branch());
+    let erased = if erased.status == 200 {
+        assert_eq!(late.status, 410, "{}", late.body);
+        erased
+    } else {
+        assert_eq!((erased.status, late.status), (409, 201), "{}", erased.body);
+        let scope = json(&get(port, &erasure).await)["conversations"].clone();
+        post(
+            port,
+            &erasure,
+            &serde_json::json!({ "conversations": scope }).to_string(),
+        )
+        .await
+    };
+    assert_eq!(erased.status, 200, "{}", erased.body);
+    let erased = json(&erased);
+    assert_eq!(erased["complete"], true);
+    let scope = erased["conversations"].as_array().unwrap();
+    assert!(scope.len() >= 2 && scope.contains(&Value::from(id.clone())));
+
+    assert!(events.ends().await, "the open stream ends");
+    assert!(vault::thread_files(&root).is_empty());
+    for conversation in scope {
+        let conversation = conversation.as_str().unwrap();
+        assert!(!root.join("salts").join(conversation).exists());
+        assert!(
+            !root
+                .join("journals")
+                .join(format!("{conversation}.jsonl"))
+                .exists()
+        );
+    }
+    let chain = receipts::verify(&root).await.unwrap();
+    assert!(chain.ok);
+    assert_eq!(chain.count, before + 1);
+    let all = receipts::list(&root, 0, 100).await.unwrap();
+    assert_eq!(all[..before as usize], earlier[..]);
+    assert_eq!(all[before as usize]["kind"], "conversation.erase");
+    assert_eq!(&all[before as usize]["targets"], &erased["conversations"]);
+    let fence: Value = serde_json::from_slice(&std::fs::read(&state).unwrap()).unwrap();
+    assert_eq!(fence["jobs"][&id]["complete"], true);
+
+    assert_eq!(get(port, &thread).await.status, 410);
+    assert_eq!(get(port, &erasure).await.status, 410);
+    assert_eq!(post(port, &erasure, &confirm(&[&id])).await.status, 410);
+    assert_eq!(branch().await.status, 410);
+    let last = shown[2].seq.0.to_string();
+    let replay = Stream::get(port, &format!("{thread}/events"), Some(&last)).await;
+    assert_eq!(replay.status, 410);
+}

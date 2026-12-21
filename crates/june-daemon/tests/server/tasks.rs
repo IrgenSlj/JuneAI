@@ -102,7 +102,7 @@ pub(super) async fn stalled_provider() -> String {
 }
 
 /// The vault's skills written, the conversation's id and its task route.
-fn library(fixture: &ProviderFixture) -> (String, String) {
+pub(super) fn library(fixture: &ProviderFixture) -> (String, String) {
     for (path, text) in SKILLS {
         let file = fixture.vault.join("skills").join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -113,7 +113,7 @@ fn library(fixture: &ProviderFixture) -> (String, String) {
     (id, route)
 }
 
-fn start(target: &str) -> String {
+pub(super) fn start(target: &str) -> String {
     serde_json::json!({
         "route": "ollama",
         "model": "m",

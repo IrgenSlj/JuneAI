@@ -147,6 +147,9 @@ async fn send(
     let mut wake = hub.watch();
     let (mut spoke, mut poll) = (Instant::now(), Instant::now() + POLL);
     loop {
+        if hub.is_closed(&follower.thread) {
+            return;
+        }
         let mut events = Vec::new();
         follower.records(&records, &mut events);
         records.clear();

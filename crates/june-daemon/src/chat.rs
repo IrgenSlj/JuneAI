@@ -284,6 +284,15 @@ impl Chat {
             thread_id: thread_id.to_owned(),
         })
     }
+
+    /// Whether a turn or task holds any of `threads`.
+    pub(crate) fn any_reserved<'a>(&self, mut threads: impl Iterator<Item = &'a String>) -> bool {
+        let busy = self
+            .busy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        threads.any(|thread| busy.contains(thread))
+    }
 }
 
 pub(crate) struct BusyGuard {

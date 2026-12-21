@@ -39,21 +39,22 @@ pub(crate) async fn recover(root: &Path) {
         }
     };
     for (job, conversations) in fence.pending() {
-        if let Err(error) = erase(root, job, conversations).await {
-            eprintln!(
-                "june: an erasure is still pending and will resume on the next open: {error}"
-            );
-        }
+        erase(root, job, conversations).await;
     }
 }
 
 /// Remove every file of `conversations`, record the tombstone and complete
-/// `job`. Stops at the first error, leaving the job pending.
-pub(crate) async fn erase(
-    root: &Path,
-    job: &str,
-    conversations: &BTreeSet<String>,
-) -> io::Result<()> {
+/// `job`, which is whether it returns true. The first error is logged and
+/// leaves the job pending for the next open.
+pub(crate) async fn erase(root: &Path, job: &str, conversations: &BTreeSet<String>) -> bool {
+    let result = run(root, job, conversations).await;
+    if let Err(error) = &result {
+        eprintln!("june: an erasure is still pending and will resume on the next open: {error}");
+    }
+    result.is_ok()
+}
+
+async fn run(root: &Path, job: &str, conversations: &BTreeSet<String>) -> io::Result<()> {
     let (owned_root, owned) = (root.to_path_buf(), conversations.clone());
     tokio::task::spawn_blocking(move || remove(&owned_root, &owned))
         .await

@@ -121,7 +121,7 @@ expensive to retrofit.
 | --- | --- | --- | --- | --- |
 | L1 | Every client | The user forgets, or never learns, that June is an AI | First-run notice, persistent marker on the desk and in Telegram, honest answer when asked; reminders in health and emotional talk (AI Act Art. 50(1), applies since 2 Aug 2026) | planned |
 | L2 | Receipt payload binding | A receipt hash identifies its content (unsalted hashes are personal data) | Metadata only; `payloadMac`, an HMAC-SHA-256 of the body under the conversation's salt at `salts/{conversation}`, apart from the log; deleting the salt unbinds the conversation's receipts and the chain still verifies; format 1 lines keep their unsalted `payloadHash` and verify in the same chain | active since E3f; format 1 lines stay unsalted |
-| L3 | Erasure | Deleted content survives in the chain, journal, indexes or backups | Exclude new writers, delete conversation salt and content including derived copies, then record a tombstone without creating a replacement salt. Exercise restart throughout. Legacy unsalted hashes remain matchable. Evaluate per-item keys for finer deletion later. | branch scope preview, durable fence and cleanup with a tombstone, resumed on open (E3g1–3a); confirmation and open stream closure pending |
+| L3 | Erasure | Deleted content survives in the chain, journal, indexes or backups | Exclude new writers, delete conversation salt and content including derived copies, then record a tombstone without creating a replacement salt. Exercise restart throughout. Legacy unsalted hashes remain matchable. Evaluate per-item keys for finer deletion later. | branch scope preview, durable fence, confirmation that closes open streams, and cleanup with a tombstone, resumed on open (E3g) |
 | L4 | Retention | Logs kept forever because the chain never ends | Retention per data class; sweeper writes tombstones; shown and set on the desk | planned |
 | L5 | Security log | Access and changes go unrecorded, or the log leaks content | Separate, content-free, opt-out log with its own retention (CRA Annex I once monetised) | planned |
 | L6 | Business model | A paid tier silently makes the publisher a CRA manufacturer | Decision gate in lab 003: SBOM, vulnerability policy, reporting and support duties planned before any paid launch | planned |
@@ -319,3 +319,9 @@ expensive to retrofit.
   salts first, then journals, Markdown and abandoned temporary copies,
   then one tombstone under a discarded salt. Each step can repeat, and
   an unreadable thread record keeps the job pending.
+
+- 2026-12-21. L3 erasure needs the previewed ids. Thread requests share
+  a gate from their fence check through their write or task admission.
+  The confirmation holds it alone while it refuses busy conversations,
+  rechecks the scope, writes the fence and cleans up. Open event streams
+  end once the fence is written.

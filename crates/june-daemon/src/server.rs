@@ -2,7 +2,7 @@
 //! Every /api route except health needs the per-launch token; a foreign Host
 //! header is refused (DNS rebinding); no CORS headers; a strict CSP.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -91,6 +91,9 @@ struct App {
     running: Arc<tasks::Running>,
     /// The replies streaming now, for event streams to show.
     live: Arc<live::Hub>,
+    /// A thread request shares it from its fence check through its write or
+    /// admission; an erasure confirmation holds it alone.
+    erasing: tokio::sync::RwLock<()>,
     statics: Mutex<HashMap<PathBuf, Arc<StaticFile>>>,
     log_requests: bool,
 }
@@ -144,6 +147,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         chat,
         running: running.clone(),
         live: Arc::default(),
+        erasing: tokio::sync::RwLock::default(),
         statics: Mutex::new(HashMap::new()),
         log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),
     });
@@ -447,6 +451,11 @@ impl App {
         if !is_thread_id(id) {
             return Err(web::HttpError::new(404, "no such thread"));
         }
+        if method.as_str() == "POST" && parts.len() == 2 && parts[1] == "erasure" {
+            let request = web::read_json(body, web::MAX_BODY).await?;
+            return self.erase(id, &request).await;
+        }
+        let _admitted = self.erasing.read().await;
         if let Some(root) = self.vault.get()
             && crate::erasure::Fence::read(&root)
                 .await
@@ -551,6 +560,56 @@ impl App {
             }
         }
         Err(web::HttpError::new(404, "not found"))
+    }
+
+    /// Erases the conversations a preview listed, if they are still all of
+    /// its scope and none is in use.
+    async fn erase(&self, id: &str, request: &Value) -> Result<web::Resp, web::HttpError> {
+        let confirmed = request
+            .get("conversations")
+            .and_then(Value::as_array)
+            .and_then(|ids| {
+                ids.iter()
+                    .map(|id| id.as_str().filter(|id| is_thread_id(id)).map(str::to_owned))
+                    .collect::<Option<BTreeSet<_>>>()
+            })
+            .ok_or_else(|| {
+                web::HttpError::new(400, "conversations must list the ids the preview gave")
+            })?;
+        let _alone = self.erasing.write().await;
+        let root = self
+            .vault
+            .get()
+            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        let fence = crate::erasure::Fence::read(&root)
+            .await
+            .map_err(web::HttpError::internal)?;
+        if fence.contains(id) {
+            return Err(web::HttpError::new(
+                410,
+                "conversation has been fenced for erasure",
+            ));
+        }
+        if self.chat.any_reserved(confirmed.iter()) {
+            return Err(web::HttpError::new(
+                409,
+                "a reply or task is still running in a conversation to erase; stop it first",
+            ));
+        }
+        let scope = crate::erasure::preview(root.clone(), id.to_owned()).await?;
+        if scope != confirmed {
+            return Err(web::HttpError::new(
+                409,
+                "the conversations to erase have changed; preview again",
+            ));
+        }
+        crate::erasure::Fence::add(&root, id, &scope)
+            .await
+            .map_err(web::HttpError::internal)?;
+        self.live.close(&scope);
+        let complete = crate::erasure::erase(&root, id, &scope).await;
+        let erased = serde_json::json!({ "conversations": scope, "complete": complete });
+        Ok(web::json_response(StatusCode::OK, &erased))
     }
 
     fn vault_info(&self) -> Value {
