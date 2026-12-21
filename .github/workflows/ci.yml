@@ -43,7 +43,7 @@ jobs:
       # weekly and manual runs (the shared CI rule). Privacy stays a hard gate.
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         continue-on-error: ${{ github.event_name == 'push' }}
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
 
   deny:
     runs-on: ubuntu-latest

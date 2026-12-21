@@ -60,7 +60,7 @@ architecture, Rust patterns, features and the alignment register. Check
 ```sh
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked -q
+cargo test --workspace --locked -q --no-fail-fast
 cargo deny check
 node --test tools/
 node tools/privacy-check.mjs
