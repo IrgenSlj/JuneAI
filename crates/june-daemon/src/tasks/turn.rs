@@ -32,6 +32,7 @@ pub(crate) async fn preview(
     let spec = start
         .compile(
             root,
+            &preset.route,
             chat.cap_for(&start.route, &start.model),
             &chat.catalog,
         )

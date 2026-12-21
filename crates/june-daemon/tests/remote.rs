@@ -16,6 +16,9 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+#[path = "remote/limits.rs"]
+mod limits;
+
 const TOKEN: &str = "test-token-0123456789";
 const KEY: &str = "test-key-0123456789";
 const CA: &[u8] = include_bytes!("fixtures/tls/ca.der");

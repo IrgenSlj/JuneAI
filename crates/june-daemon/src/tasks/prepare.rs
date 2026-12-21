@@ -2,7 +2,9 @@
 use super::{HttpError, transcript};
 use crate::catalog::Catalog;
 use crate::console;
+use crate::providers::Route;
 use june_core::Thread;
+use june_harness::node::spec::Egress;
 use june_harness::node::{Library, Model as Profile, RunSpec, compile};
 use june_harness::task::{Meter, Task};
 use june_llm::Protocol;
@@ -85,9 +87,13 @@ impl Start {
         })
     }
 
+    /// The target compiled for `route`, refused when its egress does not
+    /// allow where the route sends; one route serves every request of the
+    /// task, summaries included.
     pub(super) async fn compile(
         &self,
         root: Option<&Path>,
+        route: &Route,
         cap: Option<u32>,
         catalog: &Catalog,
     ) -> Result<RunSpec, HttpError> {
@@ -121,11 +127,26 @@ impl Start {
             disable_thinking: self.disable_thinking,
             context: None,
         };
-        catalog
+        let spec = catalog
             .compile(&names, |host| {
                 compile(&library, &self.target, profile, host)
             })
-            .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))
+            .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))?;
+        let (destination, place) = if route.leaves_device {
+            (Egress::Remote, "leaves this device")
+        } else {
+            (Egress::Local, "stays on this device")
+        };
+        if !spec.bounds.egress.contains(&destination) {
+            return Err(HttpError::new(
+                403,
+                format!(
+                    "node `{}` does not allow route `{}`, which {place}",
+                    self.target, route.id
+                ),
+            ));
+        }
+        Ok(spec)
     }
 
     pub(super) fn task(

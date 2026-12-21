@@ -127,7 +127,9 @@ async fn launch(
 ) -> Result<(), HttpError> {
     let reservation = chat.reserve_turn(&id)?;
     let (provider, cap, http) = chat.task_model(&start.route, &start.model).await?;
-    let spec = start.compile(Some(&root), cap, &chat.catalog).await?;
+    let spec = start
+        .compile(Some(&root), &provider.route, cap, &chat.catalog)
+        .await?;
     let mut tools = chat.catalog.router(&spec.config.tools);
     let catalog = Arc::clone(&chat.catalog);
     let file = vault::find_thread_file(&root, &id).await;
