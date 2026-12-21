@@ -53,34 +53,50 @@ pub struct Summary {
 
 pub fn thread_files(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
-    collect(&root.join("threads"), &mut files);
+    let _ = collect(&root.join("threads"), &mut files, false);
     files.sort();
     files
 }
 
-fn collect(dir: &Path, files: &mut Vec<PathBuf>) {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(_) => return,
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
+/// Erasure needs the whole branch graph even when the ordinary view can
+/// show a partial list. A symlink could hide files outside this vault.
+pub(crate) fn checked_thread_files(root: &Path) -> io::Result<Vec<PathBuf>> {
+    let dir = root.join("threads");
+    let mut files = Vec::new();
+    match std::fs::symlink_metadata(&dir) {
+        Ok(metadata) if metadata.is_dir() => collect(&dir, &mut files, true)?,
+        Ok(_) => {
+            return Err(io::Error::other(
+                "threads must be a directory in this vault",
+            ));
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    files.sort();
+    Ok(files)
+}
+
+fn collect(dir: &Path, files: &mut Vec<PathBuf>, checked: bool) -> io::Result<()> {
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry.and_then(|entry| Ok((entry.path(), entry.file_type()?)));
+        let (path, file_type) = match entry {
+            Ok(entry) => entry,
+            Err(error) if checked => return Err(error),
             Err(_) => continue,
         };
         if file_type.is_dir() {
-            collect(&path, files);
-        } else if file_type.is_file() {
-            let is_markdown = path
-                .extension()
-                .map(|extension| extension == "md")
-                .unwrap_or(false);
-            if is_markdown {
-                files.push(path);
+            let result = collect(&path, files, checked);
+            if checked {
+                result?;
             }
+        } else if file_type.is_file() && path.extension().is_some_and(|ext| ext == "md") {
+            files.push(path);
+        } else if checked && file_type.is_symlink() {
+            return Err(io::Error::other("symbolic link in the threads directory"));
         }
     }
+    Ok(())
 }
 
 pub async fn read_threads(root: &Path) -> Vec<Thread> {

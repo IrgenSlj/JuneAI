@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with E3g** in [Next, in order](#next-in-order). The console and
+**Start with E3g2** in [Next, in order](#next-in-order). The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges.
 Scheduled tasks share the owner and read named system time zones.
@@ -51,7 +51,8 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **E3g** Erasure | Resolve branch scope (question 7). Fence new work and event readers before removing the salt, journal, Markdown and derived copies. Record one tombstone without recreating the salt. | Restart at every boundary. No stale text returns through resume, rebuild or client replay. The mixed chain verifies. Salt removal breaks v2 body matching. Existing v1 hashes remain unchanged. |
+| **E3g2** Erasure fence | Use one durable set of conversation ids to fence an erasure, outside rebuildable state. Apply it to journal owners, scheduled claims, receipt writers, Markdown readers, branch creation, resume and event streams. | Pending erasure stays fenced across restart even with the original files present. No new journal or salt is created. Open event streams stop and reconnects are refused. |
+| **E3g3** Erasure recovery | Accept explicit confirmation of the affected ids from E3g1. Recheck scope and reject active writers before fencing. Remove salts, journals and Markdown and append a content-free tombstone without recreating a salt. Resume interrupted cleanup on reopen. | Stale confirmation changes nothing. Restart at every boundary. No stale text returns through resume, rebuild or client replay. The mixed chain verifies and the previous receipt hashes stay intact. |
 | **E4f** Capability catalog | Wire a synthetic agenda and checks into normal task start using [one catalog](docs/harness-development.md#starting-a-task). Keep the default vault tool-free. | CLI and direct HTTP exercise the same preparation and owner. Two events yield one checked brief, an empty agenda makes zero model calls, and a revoked grant reaches no tool. |
 | **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
 | **E4** Cost comparison | Compare the same synthetic brief with and without capability wiring on the local default. Use the [evaluation rules](docs/harness-development.md#lab-to-engineering). | Record trials, failures, false claims, tokens, cache use, cold and warm time and cost per verified result by route. Decide what to keep. |
@@ -85,7 +86,7 @@ for every seam it touches.
 | --- | --- | --- |
 | **E1** `june-llm` | Landed (E1a-b): codecs for OpenAI-compatible chat and Anthropic Messages, HTTPS with rustls and ring, Keychain keys. | A real Anthropic turn leaves a verified receipt, once the founder adds the key. |
 | **E2** `june-agent` loop | Landed 2026-12-12 (E2a-b): the loop and argument validation; its property tests hold the contract. | Done. |
-| **E3** `june-runtime` | Landed: R0-R3, E3a-E3f and E3h. Remaining: tombstones (E3g); journal text lives in deletable segments. | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
+| **E3** `june-runtime` | Landed: R0-R3, E3a-E3f and E3h. Erasure preview (E3g1) is read-only. Remaining: fencing and tombstones (E3g2–3). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4e landed. E4f and E4g connect the daemon before the comparison. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
 | **C1–C2, P2** Context and profiles | Apply the [profile and history contracts](docs/harness-development.md#agent-profiles) to one task path. | The person can see a single thread while each request contains only authorised evidence. |
 | **E3i** Egress coverage | Extend the receipt gate to discovery and readiness. Support attempts outside conversations without creating a conversation or its salt. | Fake endpoints see one durable receipt per attempt and no request on a failed append. |
@@ -251,10 +252,6 @@ These hold in every slice and are tested where they live.
    EU AI Act limits on emotion recognition. "Western behaviour borders" and
    "loyalty to the owner" need wording and an order against safety. The
    user's clock is engineering and joins E6.
-7. Erasing a parent conversation also affects branches. They copy the
-   original turns and can contain new work. Should erasure require
-   confirmation of the entire affected set or block until each branch
-   has been handled? Removing the prefix alone can leave quotes behind.
 
 Waiting on the founder, later:
 

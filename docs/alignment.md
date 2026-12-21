@@ -121,7 +121,7 @@ expensive to retrofit.
 | --- | --- | --- | --- | --- |
 | L1 | Every client | The user forgets, or never learns, that June is an AI | First-run notice, persistent marker on the desk and in Telegram, honest answer when asked; reminders in health and emotional talk (AI Act Art. 50(1), applies since 2 Aug 2026) | planned |
 | L2 | Receipt payload binding | A receipt hash identifies its content (unsalted hashes are personal data) | Metadata only; `payloadMac`, an HMAC-SHA-256 of the body under the conversation's salt at `salts/{conversation}`, apart from the log; deleting the salt unbinds the conversation's receipts and the chain still verifies; format 1 lines keep their unsalted `payloadHash` and verify in the same chain | active since E3f; format 1 lines stay unsalted |
-| L3 | Erasure | Deleted content survives in the chain, journal, indexes or backups | Exclude new writers, delete conversation salt and content including derived copies, then record a tombstone without creating a replacement salt. Exercise restart throughout. Legacy unsalted hashes remain matchable. Evaluate per-item keys for finer deletion later. | planned |
+| L3 | Erasure | Deleted content survives in the chain, journal, indexes or backups | Exclude new writers, delete conversation salt and content including derived copies, then record a tombstone without creating a replacement salt. Exercise restart throughout. Legacy unsalted hashes remain matchable. Evaluate per-item keys for finer deletion later. | read-only branch scope preview (E3g1); fence and cleanup pending |
 | L4 | Retention | Logs kept forever because the chain never ends | Retention per data class; sweeper writes tombstones; shown and set on the desk | planned |
 | L5 | Security log | Access and changes go unrecorded, or the log leaks content | Separate, content-free, opt-out log with its own retention (CRA Annex I once monetised) | planned |
 | L6 | Business model | A paid tier silently makes the publisher a CRA manufacturer | Decision gate in lab 003: SBOM, vulnerability policy, reporting and support duties planned before any paid launch | planned |
@@ -305,3 +305,8 @@ expensive to retrofit.
 - 2026-12-21. K2, M8, M9 and M12 cover the streaming adapter on the
   shared owner. Tests check refusal, failed admission followed by retry,
   import labels, corrected branches and a file edited during streaming.
+
+- 2026-12-21. L3 previews the complete branch set before confirmation.
+  Branches keep copies of inherited turns and may quote them later.
+  The erasure request will require explicit confirmation of every
+  affected id, including branches that contain independent work.

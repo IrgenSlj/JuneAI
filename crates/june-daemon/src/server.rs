@@ -455,6 +455,17 @@ impl App {
         }
         if parts.len() == 2 {
             let action = parts[1].as_str();
+            if method.as_str() == "GET" && action == "erasure" {
+                let root = self
+                    .vault
+                    .get()
+                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let conversations = crate::erasure::preview(root, id.clone()).await?;
+                return Ok(web::json_response(
+                    StatusCode::OK,
+                    &serde_json::json!({ "conversations": conversations }),
+                ));
+            }
             if method.as_str() == "GET" && action == "events" {
                 let root = self
                     .vault
