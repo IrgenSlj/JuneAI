@@ -255,10 +255,17 @@ pub async fn append_file(root: &Path, relative: &str, contents: &str) -> io::Res
 }
 
 async fn sync_dir(path: &Path) {
+    let path = path.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || sync_dir_now(&path)).await;
+}
+
+/// Make the entries of a directory durable, such as a removal. Only Unix
+/// needs it; elsewhere it does nothing.
+pub(crate) fn sync_dir_now(path: &Path) {
     #[cfg(unix)]
     {
         if let Ok(dir) = std::fs::File::open(path) {
-            let _ = tokio::task::spawn_blocking(move || dir.sync_all()).await;
+            let _ = dir.sync_all();
         }
     }
     #[cfg(not(unix))]

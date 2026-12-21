@@ -6,6 +6,7 @@
 //! file unbinds every receipt of the conversation for good, and the chain
 //! still verifies.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -15,6 +16,8 @@ use serde_json::Value;
 use crate::{clock, random, vault};
 
 static RECEIPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+const TOMBSTONE: &str = "conversation.erase";
 
 fn last_line(contents: &[u8]) -> Option<&[u8]> {
     contents
@@ -135,9 +138,50 @@ pub async fn append(root: &Path, draft: ReceiptDraft) -> io::Result<Receipt> {
             salt
         }
     };
+    chain(root, &draft, &salt).await
+}
+
+/// Record that an erasure job removed `conversations`. The tombstone holds no
+/// content and its salt is discarded at once, so it creates no salt file. A
+/// job repeated after a crash finds its tombstone and adds no second one.
+pub(crate) async fn tombstone(root: &Path, conversations: &BTreeSet<String>) -> io::Result<()> {
+    let _guard = RECEIPT_LOCK.lock().await;
+    let targets: Vec<String> = conversations.iter().cloned().collect();
+    if has_tombstone(root, &targets).await? {
+        return Ok(());
+    }
+    let draft = ReceiptDraft {
+        kind: TOMBSTONE.to_owned(),
+        actor: "june".to_owned(),
+        targets,
+        payload: Value::Null,
+        meta: None,
+    };
+    chain(root, &draft, &random::bytes()).await.map(drop)
+}
+
+/// Reads the whole log, so it runs only while an erasure job is pending.
+async fn has_tombstone(root: &Path, targets: &[String]) -> io::Result<bool> {
+    for file in vault::receipt_files(root) {
+        let Some(contents) = vault::read_bytes(root, &file).await? else {
+            continue;
+        };
+        for line in contents.split(|byte| *byte == b'\n') {
+            let Ok(receipt) = serde_json::from_slice::<Value>(line) else {
+                continue;
+            };
+            if receipt["kind"] == TOMBSTONE && receipt["targets"] == serde_json::json!(targets) {
+                return Ok(true);
+            }
+        }
+    }
+    Ok(false)
+}
+
+async fn chain(root: &Path, draft: &ReceiptDraft, salt: &[u8; 32]) -> io::Result<Receipt> {
     let (seq, prev) = tail(root).await?;
     let at = clock::now_iso();
-    let receipt = make_receipt(&draft, &salt, seq + 1, &at, &prev);
+    let receipt = make_receipt(draft, salt, seq + 1, &at, &prev);
     vault::append_file(
         root,
         &format!("receipts/{}.jsonl", &at[..7]),

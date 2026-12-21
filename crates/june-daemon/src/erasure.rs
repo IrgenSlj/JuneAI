@@ -9,7 +9,9 @@ use june_core::{is_thread_id, parse_thread};
 
 use crate::{owner, vault, web::HttpError};
 
+mod cleanup;
 mod fence;
+pub(crate) use cleanup::recover;
 pub(crate) use fence::Fence;
 
 pub(crate) async fn preview(root: PathBuf, id: String) -> Result<BTreeSet<String>, HttpError> {

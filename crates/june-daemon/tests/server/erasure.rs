@@ -108,6 +108,9 @@ async fn pending_erasure_fences_replay_writers_and_salt_creation_after_restart()
         "jobs": { (&id): { "conversations": [&id, slot.conversation()], "complete": false } }
     });
     std::fs::write(root.join("erasures.json"), job.to_string()).unwrap();
+    // This record might belong to the job, so the job stays pending.
+    let blocker = root.join("threads/damaged.md");
+    std::fs::write(&blocker, "incomplete thread").unwrap();
     fixture.restart(false).await;
     let port = fixture.port();
 
@@ -142,8 +145,17 @@ async fn pending_erasure_fences_replay_writers_and_salt_creation_after_restart()
     };
     assert!(receipts::append(&root, draft).await.is_err());
     assert!(!root.join("salts").join(&id).exists());
-    assert!(root.join("journals").join(format!("{id}.jsonl")).exists());
-    assert_eq!(vault::thread_files(&root).len(), 1);
+    assert!(!root.join("journals").join(format!("{id}.jsonl")).exists());
+    assert_eq!(vault::thread_files(&root), std::slice::from_ref(&blocker));
+
+    // Once the record is repaired, the next open finishes the job.
+    std::fs::remove_file(&blocker).unwrap();
+    fixture.restart(false).await;
+    let port = fixture.port();
+    let state = std::fs::read(root.join("erasures.json")).unwrap();
+    let state: Value = serde_json::from_slice(&state).unwrap();
+    assert_eq!(state["jobs"][&id]["complete"], true);
+    assert_eq!(get(port, &thread).await.status, 410);
 
     // Refuse to serve or continue content if the durable decision is unreadable.
     std::fs::write(root.join("erasures.json"), "{").unwrap();
@@ -151,4 +163,82 @@ async fn pending_erasure_fences_replay_writers_and_salt_creation_after_restart()
     assert_eq!(get(port, &thread).await.status, 500);
     assert!(console::last_conversation(&root).await.is_err());
     assert!(Conversation::open(&root, &id).is_err());
+}
+
+#[tokio::test]
+async fn erasure_recovery_finishes_each_partial_cleanup_once() {
+    use june_daemon::{owner::Conversation, receipts, vault};
+
+    const V1: &str = include_str!("../../../../tests/fixtures/receipts/valid/2026-11.jsonl");
+    for removed in 0..=3 {
+        let mut fixture = Fixture::new(false).await;
+        let port = fixture.port();
+        assert_eq!(
+            post(port, "/api/vault/open", r#"{"path":"~/June"}"#)
+                .await
+                .status,
+            200
+        );
+        let root = fixture.home.join("June");
+        let created = post(port, "/api/threads", r#"{"title":"Synthetic draft"}"#).await;
+        let id = json(&created)["id"].as_str().unwrap().to_owned();
+        let thread = vault::thread_files(&root).pop().unwrap();
+        drop(Conversation::open(&root, &id).unwrap());
+        std::fs::create_dir_all(root.join("receipts")).unwrap();
+        let legacy = root.join("receipts/2000-01.jsonl");
+        std::fs::write(&legacy, V1).unwrap();
+        let draft = june_core::ReceiptDraft {
+            kind: "send".into(),
+            actor: "june".into(),
+            targets: vec![id.clone()],
+            payload: serde_json::json!("Synthetic input"),
+            meta: None,
+        };
+        let original = receipts::append(&root, draft).await.unwrap();
+        let salt = root.join("salts").join(&id);
+        let journal = root.join("journals").join(format!("{id}.jsonl"));
+        let scratch = root.join("threads/scratch");
+        std::fs::create_dir_all(&scratch).unwrap();
+        let scratch = scratch.join(".june-00000000000000000000000000000001.tmp");
+        let salt_temp = root.join("salts/.june-00000000000000000000000000000002.tmp");
+        std::fs::write(&scratch, "Synthetic abandoned copy").unwrap();
+        std::fs::write(&salt_temp, [5; 32]).unwrap();
+
+        let job = serde_json::json!({
+            "version": 1,
+            "jobs": { (&id): { "conversations": [&id], "complete": false } }
+        });
+        let state = root.join("erasures.json");
+        std::fs::write(&state, job.to_string()).unwrap();
+        for path in [&salt, &journal, &thread].into_iter().take(removed) {
+            std::fs::remove_file(path).unwrap();
+        }
+        fixture.restart(false).await;
+        for path in [&salt, &journal, &thread, &scratch, &salt_temp] {
+            assert!(!path.exists(), "cleanup stopped after boundary {removed}");
+        }
+        let chain = receipts::verify(&root).await.unwrap();
+        assert!(chain.ok);
+        assert_eq!(chain.count, original.seq + 1);
+        assert_eq!(std::fs::read_to_string(&legacy).unwrap(), V1);
+        let tail = receipts::list(&root, original.seq - 1, 2).await.unwrap();
+        assert_eq!(tail[0]["hash"], original.hash);
+        assert_eq!(tail[1]["kind"], "conversation.erase");
+        assert_eq!(tail[1]["targets"], serde_json::json!([id]));
+        assert!(tail[1].get("meta").is_none());
+        assert_eq!(
+            serde_json::from_slice::<Value>(&std::fs::read(&state).unwrap()).unwrap()["jobs"][&id]
+                ["complete"],
+            true
+        );
+
+        // A crash after the tombstone flush but before the completion update.
+        std::fs::write(&state, job.to_string()).unwrap();
+        fixture.restart(false).await;
+        assert_eq!(
+            receipts::list(&root, original.seq - 1, 3).await.unwrap(),
+            tail
+        );
+        assert!(!salt.exists());
+    }
 }

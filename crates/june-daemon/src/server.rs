@@ -112,7 +112,10 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
     let mut busy_vault = None;
     if let Some(root) = remembered {
         match VaultLock::acquire(&root) {
-            Ok(lock) => vault.set(root, lock),
+            Ok(lock) => {
+                crate::erasure::recover(&root).await;
+                vault.set(root, lock);
+            }
             Err(busy @ LockError::Busy(_)) => busy_vault = Some(busy),
             // A missing or unwritable vault: start with none open, as the
             // first launch does, and let the person open one.
@@ -607,6 +610,8 @@ impl App {
             .await
             .map_err(web::HttpError::internal)?;
         if let Some(lock) = lock {
+            // Not when reopening the vault already served: its writes are in flight.
+            crate::erasure::recover(&target).await;
             self.vault.set(target, lock);
         }
         Ok(self.vault_info())
