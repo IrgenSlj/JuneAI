@@ -181,7 +181,6 @@ fn ollama() -> Provider {
     }
 }
 
-/// The receipt lines in the vault, read without the daemon.
 /// What `check` gives once it gives something, asked every few
 /// milliseconds; after `limit` the test fails with `what`.
 fn wait_until<T>(what: &str, limit: Duration, mut check: impl FnMut() -> Option<T>) -> T {
@@ -195,6 +194,7 @@ fn wait_until<T>(what: &str, limit: Duration, mut check: impl FnMut() -> Option<
     }
 }
 
+/// The receipt lines in the vault, read without the daemon.
 fn receipts(root: &Path) -> Vec<Value> {
     let mut lines = Vec::new();
     for file in june_daemon::vault::receipt_files(root) {
