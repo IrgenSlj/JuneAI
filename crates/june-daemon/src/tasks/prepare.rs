@@ -2,12 +2,12 @@
 use super::{HttpError, transcript};
 use crate::catalog::Catalog;
 use crate::chat::Limits;
-use crate::console;
 use crate::providers::Route;
+use crate::{console, prices};
 use june_core::Thread;
 use june_harness::node::spec::Egress;
 use june_harness::node::{Library, Model as Profile, RunSpec, compile};
-use june_harness::task::{Meter, Task};
+use june_harness::task::{Meter, Pricing, Task};
 use june_llm::Protocol;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -89,8 +89,10 @@ impl Start {
     }
 
     /// The target compiled for `route`, refused when its egress does not
-    /// allow where the route sends; one route serves every request of the
-    /// task, summaries included.
+    /// allow where the route sends, or when the route leaves this device
+    /// for a model without a known price, whose spend no money limit can
+    /// hold; one route serves every request of the task, summaries
+    /// included.
     pub(super) async fn compile(
         &self,
         root: Option<&Path>,
@@ -147,6 +149,15 @@ impl Start {
                 ),
             ));
         }
+        if prices::pricing(route, &self.model) == Pricing::Unknown {
+            return Err(HttpError::new(
+                403,
+                format!(
+                    "model `{}` on route `{}` has no known price, so node `{}` cannot keep its money limit",
+                    self.model, route.id, self.target
+                ),
+            ));
+        }
         Ok(spec)
     }
 
@@ -156,18 +167,14 @@ impl Start {
         protocol: Protocol,
         records: &[june_harness::task::Record],
         thread: Option<&Thread>,
-        local: bool,
+        route: &Route,
     ) -> Task {
-        let task = Task::new(
-            spec,
-            Meter {
-                protocol,
-                price: None,
-            },
-        );
+        let price = prices::pricing(route, &self.model);
+        let task = Task::new(spec, Meter { protocol, price });
         if !self.continues {
             return task;
         }
+        let local = !route.leaves_device;
         transcript::continue_task(task, thread, records, &self.target, local)
     }
 }

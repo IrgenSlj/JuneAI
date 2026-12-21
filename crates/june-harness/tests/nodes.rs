@@ -7,7 +7,7 @@ use june_agent::{Entry, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::spec::Autonomy;
 use june_harness::node::{CompileError, Host, Library, Lint, Model, RunSpec, compile};
 use june_harness::scope::ScopeError;
-use june_harness::task::{Effect, Input, Meter, Open, Outcome, Record, Task};
+use june_harness::task::{Effect, Input, Meter, Open, Outcome, Pricing, Record, Task};
 use june_llm::{Message, Part, Protocol, StopReason, ToolSpec, Usage};
 use serde_json::{Value, json};
 
@@ -272,7 +272,7 @@ fn calls(effects: &[Effect]) -> Vec<(&str, &Value)> {
 
 const LOCAL: Meter = Meter {
     protocol: Protocol::OpenAiCompatible,
-    price: None,
+    price: Pricing::Free,
 };
 
 fn ended(effects: &[Effect]) -> Option<&Outcome> {

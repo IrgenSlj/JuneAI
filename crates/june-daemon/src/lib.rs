@@ -15,6 +15,7 @@ pub mod lock;
 pub mod net;
 pub mod owner;
 pub mod paths;
+mod prices;
 pub mod providers;
 pub mod random;
 pub mod receipts;

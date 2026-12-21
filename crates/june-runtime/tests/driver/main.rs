@@ -15,7 +15,7 @@ use common::TempDir;
 use june_agent::{Entry, Reason, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::{Host, Library, Model, compile};
 use june_harness::task::{
-    Approval, Checks, Commit, Input, Limit, Meter, Open, Outcome, Record, Task, resume,
+    Approval, Checks, Commit, Input, Limit, Meter, Open, Outcome, Pricing, Record, Task, resume,
 };
 use june_llm::{Event, FauxProvider, Part, Protocol, Script, StopReason, ToolSpec, Usage};
 use june_runtime::{
@@ -91,7 +91,7 @@ fn task_within(target: &str, context: Option<u32>) -> Task {
     let library = Library::load(FILES).unwrap();
     let meter = Meter {
         protocol: Protocol::OpenAiCompatible,
-        price: None,
+        price: Pricing::Free,
     };
     Task::new(compile(&library, target, model, host).unwrap(), meter)
 }

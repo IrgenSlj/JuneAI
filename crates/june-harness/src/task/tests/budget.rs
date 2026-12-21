@@ -1,5 +1,5 @@
 use super::*;
-use june_llm::Price;
+use june_llm::{Price, Rates};
 
 /// The model asks for read tool `a`, having read `input` and written `output`.
 fn asks(input: Option<u64>, output: Option<u64>) -> Input {
@@ -77,12 +77,12 @@ fn a_missing_count_stops_the_next_request_and_a_reported_zero_does_not() {
 fn a_priced_route_is_held_to_the_money_budget() {
     let priced = Meter {
         protocol: Protocol::OpenAiCompatible,
-        price: Some(Price {
+        price: Pricing::Priced(Rates::flat(Price {
             input: 1_000_000,
             output: 5_000_000,
             cache_read: 100_000,
             cache_write: 0,
-        }),
+        })),
     };
     // The core fixture allows no money, so nothing is sent at all.
     let mut task = task_with(json!({}), json!({"kind": "task"}), priced);
@@ -106,6 +106,22 @@ fn a_priced_route_is_held_to_the_money_budget() {
         ended(&out),
         Some(&Outcome::Open(Open::Budget(Limit::Money)))
     );
+}
+
+/// A remote model without a known price cannot be held to a money limit,
+/// however large, so the task sends nothing.
+#[test]
+fn a_route_without_a_known_price_sends_nothing() {
+    let unknown = Meter {
+        protocol: Protocol::Anthropic,
+        price: Pricing::Unknown,
+    };
+    let roomy =
+        json!({"budget": {"turns": 4, "tokens": 1000, "usd_micros": 1_000_000, "wall_s": 60}});
+    let mut task = task_with(roomy, json!({"kind": "task"}), unknown);
+    let out = start(&mut task, Some("Find x."));
+    assert_eq!(requests(&out), 0);
+    assert_eq!(ended(&out), Some(&Outcome::Open(Open::Unmetered)));
 }
 
 #[test]

@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use june_agent::{Call, Entry, ToolResult};
 use june_harness::node::{Host, Library, Model, compile};
-use june_harness::task::{Input, Meter, Outcome, Record, Task};
+use june_harness::task::{Input, Meter, Outcome, Pricing, Record, Task};
 use june_llm::{Event, FauxProvider, Part, Protocol, Script, StopReason, Usage};
 use june_runtime::mcp::Offer;
 use june_runtime::{Command, Driver, Error, Fault, Gate, Journal, Memory, Receipts, Tools};
@@ -60,7 +60,7 @@ fn compiled(offer: &Offer) -> Task {
     let library = Library::load(FILES).unwrap();
     let meter = Meter {
         protocol: Protocol::OpenAiCompatible,
-        price: None,
+        price: Pricing::Free,
     };
     Task::new(compile(&library, "agenda", model, host).unwrap(), meter)
 }

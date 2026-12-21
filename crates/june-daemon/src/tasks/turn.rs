@@ -50,13 +50,7 @@ pub(crate) async fn preview(
     } else {
         Vec::new()
     };
-    let mut task = start.task(
-        spec,
-        preset.protocol,
-        &records,
-        thread,
-        !preset.route.leaves_device,
-    );
+    let mut task = start.task(spec, preset.protocol, &records, thread, &preset.route);
     let mut effects = Vec::new();
     task.step(
         Input::Start {

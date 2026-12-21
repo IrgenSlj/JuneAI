@@ -12,7 +12,8 @@ use crate::owner::journal_path;
 use crate::vault;
 
 /// A core that bounds every run, for a vault with no skills yet. Money is
-/// bounded for when models get prices; tasks are not metered in money yet.
+/// estimated from the indicative price table, so a remote model without a
+/// listed price is refused.
 pub(crate) const CORE: [(&str, &str); 2] = [
     (
         "core/SKILL.md",
@@ -27,7 +28,7 @@ pub(crate) const CORE: [(&str, &str); 2] = [
   "kind": "core",
   "tools": {"allow": []},
   "caveats": {"effects": ["read"], "data": [], "autonomy": "ask", "egress": ["local", "remote"]},
-  "budget": {"turns": 8, "tokens": 100000, "usd_micros": 250000, "wall_s": 300}
+  "budget": {"turns": 8, "tokens": 100000, "usd_micros": 1000000, "wall_s": 300}
 }
 "#,
     ),

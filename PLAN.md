@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with E4g3**, the price, in [Next, in order](#next-in-order). The console and
+**Start with E4**, the cost comparison, in [Next, in order](#next-in-order). The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges.
 Scheduled tasks share the owner and read named system time zones.
@@ -33,9 +33,10 @@ are ways to work with June. Keep the requested procedure as the target.
 decides which earlier work a model may see. The same task path must serve
 chat, routines and specialist requests. Keep the nine crates.
 
-**Current gaps.** Task start meters no price, and its tool catalog is
-empty outside tests. A model not listed in this run has no context
-limit. History
+**Current gaps.** Task start's tool catalog is empty outside tests.
+Prices are an indicative table checked by hand, and a remote model
+outside it is refused. A model neither listed in this run nor in the
+table has no context limit. History
 matches the target alone. Profiles, permission-aware continuation and
 host commits through the daemon remain planned. See the [integration
 contract](docs/harness-development.md#starting-a-task).
@@ -52,7 +53,6 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. E4g1 (destination) and E4g2 (context) landed; E4g3 connects the price. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
 | **E4** Cost comparison | Compare the same synthetic brief with and without capability wiring on the local default. Use the [evaluation rules](docs/harness-development.md#lab-to-engineering). | Record trials, failures, false claims, tokens, cache use, cold and warm time and cost per verified result by route. Decide what to keep. |
 | **C1** Context records | Record the source scope, task and destination before dispatch. Support compatible default history and safe downgrade. | Existing journal fixtures read unchanged. An older reader refuses a protected history. A crash before commit sends nothing. |
 | **C2** Continuation | Select complete permitted exchanges before compaction. Test alternating scopes A, B, A across restart. | The final A can reuse eligible A messages but sees no B data, including summaries. Cover revocation, corrected and removed turns, legacy records and changed accounts. Persist projection progress to distinguish deletion from a crash before Markdown save. |
@@ -85,7 +85,7 @@ for every seam it touches.
 | **E1** `june-llm` | Landed (E1a-b): codecs for OpenAI-compatible chat and Anthropic Messages, HTTPS with rustls and ring, Keychain keys. | A real Anthropic turn leaves a verified receipt, once the founder adds the key. |
 | **E2** `june-agent` loop | Landed 2026-12-12 (E2a-b): the loop and argument validation; its property tests hold the contract. | Done. |
 | **E3** `june-runtime` | Landed: R0-R3 and E3a-E3h, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
-| **E4** Capability wiring | E4a-E4f landed. E4g connects model limits before the comparison. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
+| **E4** Capability wiring | E4a-E4g landed. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
 | **C1–C2, P2** Context and profiles | Apply the [profile and history contracts](docs/harness-development.md#agent-profiles) to one task path. | The person can see a single thread while each request contains only authorised evidence. |
 | **E3i** Egress coverage | Extend the receipt gate to discovery and readiness. Support attempts outside conversations without creating a conversation or its salt. | Fake endpoints see one durable receipt per attempt and no request on a failed append. |
 | **X2** Host decisions | Deliver a decision to a parked task through the owner. Revalidate grants, target, proposal, session and revision. | Restart while parked and after host commit. No stale or duplicate write. Surface unknown outcomes for reconciliation. |

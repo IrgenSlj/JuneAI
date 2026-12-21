@@ -12,7 +12,7 @@ use crate::catalog::Catalog;
 use crate::net::HttpClient;
 use crate::providers::{self, Preset, Provider};
 use crate::secrets::{Account, Secrets};
-use crate::{clock, vault, web};
+use crate::{clock, prices, vault, web};
 
 /// What a provider's listing gave for one model.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -22,14 +22,29 @@ struct Listed {
 }
 
 /// The model limits a task compiles with.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct Limits {
     /// The output a request asks for, when the model allows less than the
     /// default.
     pub cap: Option<u32>,
-    /// Most tokens a request may take: the listed window less the output
-    /// a request asks for. `None` when no listing gave a window.
+    /// Most tokens a request may take: the window less the output a
+    /// request asks for. `None` when neither a listing nor the price table
+    /// gave a window.
     pub context: Option<u32>,
+}
+
+impl Limits {
+    /// Each limit from the listing where it gave one, else from the table.
+    fn of(listed: Listed, table: Option<&prices::Model>) -> Self {
+        let window = listed.window.or(table.map(|row| row.window));
+        let output = listed.output.or(table.and_then(|row| row.output));
+        let cap = output.filter(|cap| *cap < june_llm::DEFAULT_MAX_TOKENS);
+        let asked = cap.unwrap_or(june_llm::DEFAULT_MAX_TOKENS);
+        Self {
+            cap,
+            context: window.map(|window| window.saturating_sub(asked)),
+        }
+    }
 }
 
 pub struct Chat {
@@ -189,6 +204,9 @@ impl Chat {
                 if let Some(cap) = model.max_output {
                     object.insert("maxOutput".to_owned(), json!(cap));
                 }
+                if let Some(row) = prices::find(route_id, &model.id) {
+                    object.insert("price".to_owned(), prices::json(row));
+                }
                 Value::Object(object)
             })
             .collect();
@@ -207,7 +225,7 @@ impl Chat {
         Ok((provider, self.limits(route_id, model), self.http.clone()))
     }
 
-    /// The limits from the model's last listing; none before one.
+    /// The limits from the model's last listing, else from the price table.
     pub(crate) fn limits(&self, route_id: &str, model: &str) -> Limits {
         let listed = self
             .listed
@@ -216,14 +234,7 @@ impl Chat {
             .get(&(route_id.to_owned(), model.to_owned()))
             .copied()
             .unwrap_or_default();
-        let cap = listed
-            .output
-            .filter(|cap| *cap < june_llm::DEFAULT_MAX_TOKENS);
-        let output = cap.unwrap_or(june_llm::DEFAULT_MAX_TOKENS);
-        Limits {
-            cap,
-            context: listed.window.map(|window| window.saturating_sub(output)),
-        }
+        Limits::of(listed, prices::find(route_id, model))
     }
 
     pub async fn create_thread(&self, request: &Value) -> Result<Value, web::HttpError> {
@@ -359,4 +370,33 @@ fn truncate_utf16(text: &str, max: usize) -> String {
         out.push(character);
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use june_llm::DEFAULT_MAX_TOKENS;
+
+    #[test]
+    fn a_listing_beats_the_price_table_which_fills_what_it_left_out() {
+        let table = prices::find("openai", "gpt-6-luna");
+        let unlisted = Limits::of(Listed::default(), table);
+        assert_eq!(
+            unlisted,
+            Limits {
+                cap: None,
+                context: Some(922_000 - DEFAULT_MAX_TOKENS),
+            }
+        );
+        let listed = Listed {
+            window: Some(200_000),
+            output: Some(8_000),
+        };
+        let expected = Limits {
+            cap: Some(8_000),
+            context: Some(192_000),
+        };
+        assert_eq!(Limits::of(listed, table), expected);
+        assert_eq!(Limits::of(Listed::default(), None), Limits::default());
+    }
 }

@@ -165,7 +165,7 @@ async fn launch(
         provider.protocol,
         conversation.records(),
         file.as_ref().map(|(_, _, thread)| thread),
-        !provider.route.leaves_device,
+        &provider.route,
     );
     let turn = frames.zip(file).map(|(frames, file)| {
         turn::Turn::new(

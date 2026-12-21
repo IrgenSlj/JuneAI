@@ -141,15 +141,16 @@ async fn read_request<S: AsyncRead + Unpin>(stream: &mut S) -> Option<Seen> {
 }
 
 fn models_page(target: &str) -> Value {
-    if target.contains("after_id=claude-b") {
+    if target.contains("after_id=claude-haiku-5-5") {
         json!({"data": [
-            {"id": "claude-a", "display_name": "Claude A", "max_input_tokens": 1000000, "max_tokens": 64000, "lifecycle": "active"},
+            {"id": "claude-fable-5-2", "display_name": "Claude A", "max_input_tokens": 1000000, "max_tokens": 64000, "lifecycle": "active"},
             {"id": "claude-old", "lifecycle": "retired"}
-        ], "has_more": false, "first_id": "claude-a", "last_id": "claude-old"})
+        ], "has_more": false, "first_id": "claude-fable-5-2", "last_id": "claude-old"})
     } else {
         json!({"data": [
-            {"id": "claude-b", "display_name": "Claude B", "max_input_tokens": 200000, "max_tokens": 8000, "lifecycle": "active"}
-        ], "has_more": true, "first_id": "claude-b", "last_id": "claude-b"})
+            {"id": "claude-haiku-5-5", "display_name": "Claude B", "max_input_tokens": 200000, "max_tokens": 8000, "lifecycle": "active"},
+            {"id": "claude-test", "display_name": "Claude Test", "lifecycle": "active"}
+        ], "has_more": true, "first_id": "claude-haiku-5-5", "last_id": "claude-haiku-5-5"})
     }
 }
 
@@ -476,7 +477,7 @@ async fn a_remote_turn_sends_the_key_and_saves_the_reply_without_the_key() {
     assert_eq!(openai["ready"], false);
 
     let thread = rig.new_thread().await;
-    let (status, body) = rig.turn(&thread, "claude-test").await;
+    let (status, body) = rig.turn(&thread, "claude-sonnet-5-6").await;
     assert_eq!(status, 200, "{body}");
     let frames = frames(&body);
     assert!(
@@ -507,7 +508,7 @@ async fn a_remote_turn_sends_the_key_and_saves_the_reply_without_the_key() {
         requests[0].headers["host"],
         format!("localhost:{}", faux.port)
     );
-    assert_eq!(requests[0].body["model"], "claude-test");
+    assert_eq!(requests[0].body["model"], "claude-sonnet-5-6");
     assert_eq!(requests[0].body["max_tokens"], 16000);
 
     assert_key_nowhere(&rig, KEY);
@@ -531,7 +532,7 @@ async fn a_missing_key_is_refused_before_anything_is_sent() {
     assert_eq!(anthropic["ready"], false);
 
     let thread = rig.new_thread().await;
-    let (status, body) = rig.turn(&thread, "claude-test").await;
+    let (status, body) = rig.turn(&thread, "claude-sonnet-5-6").await;
     assert_eq!(status, 400, "{body}");
     assert!(body.contains("june key set anthropic"), "{body}");
     let (status, body) = rig
@@ -555,7 +556,7 @@ async fn a_key_is_never_sent_to_a_host_that_is_not_its_own() {
     let rig = Rig::new(&faux, Some("api.anthropic.com"), true).await;
     let thread = rig.new_thread().await;
 
-    let (status, body) = rig.turn(&thread, "claude-test").await;
+    let (status, body) = rig.turn(&thread, "claude-sonnet-5-6").await;
     assert_eq!(status, 400, "{body}");
     assert!(
         body.contains("June will not send the Anthropic key to"),
@@ -582,7 +583,7 @@ async fn a_refusal_saves_no_reply() {
     let rig = Rig::new(&faux, None, true).await;
     let thread = rig.new_thread().await;
 
-    let (status, body) = rig.turn(&thread, "claude-test").await;
+    let (status, body) = rig.turn(&thread, "claude-sonnet-5-6").await;
     assert_eq!(status, 200, "{body}");
     let frames = frames(&body);
     assert!(
@@ -609,7 +610,7 @@ async fn an_error_that_echoes_the_key_reaches_the_client_redacted() {
     let rig = Rig::new(&faux, None, true).await;
     let thread = rig.new_thread().await;
 
-    let (status, body) = rig.turn(&thread, "claude-test").await;
+    let (status, body) = rig.turn(&thread, "claude-sonnet-5-6").await;
     assert_eq!(status, 200, "{body}");
     assert!(!body.contains(KEY), "{body}");
     let frames = frames(&body);
@@ -631,25 +632,58 @@ async fn model_pages_are_followed_and_a_listed_cap_limits_max_tokens() {
         .await;
     assert_eq!(status, 200, "{body}");
     let listing: Value = serde_json::from_str(&body).unwrap();
-    assert_eq!(listing["models"], json!(["claude-a", "claude-b"]));
     assert_eq!(
-        listing["details"],
+        listing["models"],
+        json!(["claude-fable-5-2", "claude-haiku-5-5", "claude-test"])
+    );
+    let mut details = listing["details"].as_array().unwrap().clone();
+    let prices: Vec<Value> = details
+        .iter_mut()
+        .map(|model| model.as_object_mut().unwrap().remove("price"))
+        .map(Option::unwrap_or_default)
+        .collect();
+    assert_eq!(
+        Value::Array(details),
         json!([
-            {"id": "claude-a", "name": "Claude A", "contextWindow": 1000000, "maxOutput": 64000},
-            {"id": "claude-b", "name": "Claude B", "contextWindow": 200000, "maxOutput": 8000},
+            {"id": "claude-fable-5-2", "name": "Claude A", "contextWindow": 1000000, "maxOutput": 64000},
+            {"id": "claude-haiku-5-5", "name": "Claude B", "contextWindow": 200000, "maxOutput": 8000},
+            {"id": "claude-test", "name": "Claude Test"},
         ])
     );
+    // Each listed model in the price table shows its price, where it came
+    // from and when, and that it is only indicative; others show none.
+    let [fable, haiku, unpriced] = &prices[..] else {
+        panic!("{prices:?}")
+    };
+    assert_eq!(fable["input"], 8_000_000);
+    assert_eq!(fable["output"], 40_000_000);
+    assert_eq!(fable["unit"], "micro-dollars per million tokens");
+    assert_eq!(fable["checked"], "2026-12-21");
+    assert!(fable["source"].as_str().unwrap().starts_with("https://"));
+    assert!(
+        fable["note"]
+            .as_str()
+            .unwrap()
+            .starts_with("Indicative only")
+    );
+    assert!(fable.get("long").is_none());
+    assert_eq!(haiku["longAbove"], 100_000);
+    assert_eq!(haiku["long"]["input"], 500_000);
+    assert!(unpriced.is_null());
     let listed = faux.requests();
     assert_eq!(listed.len(), 2);
     assert_eq!(listed[0].target, "/v1/models?limit=1000");
-    assert_eq!(listed[1].target, "/v1/models?limit=1000&after_id=claude-b");
+    assert_eq!(
+        listed[1].target,
+        "/v1/models?limit=1000&after_id=claude-haiku-5-5"
+    );
     assert!(listed.iter().all(|request| request.method == "GET"));
 
     let capped = rig.new_thread().await;
-    let (status, body) = rig.turn(&capped, "claude-b").await;
+    let (status, body) = rig.turn(&capped, "claude-haiku-5-5").await;
     assert_eq!(status, 200, "{body}");
     let roomy = rig.new_thread().await;
-    let (status, body) = rig.turn(&roomy, "claude-a").await;
+    let (status, body) = rig.turn(&roomy, "claude-fable-5-2").await;
     assert_eq!(status, 200, "{body}");
     let sent: Vec<Seen> = faux
         .requests()
@@ -657,14 +691,14 @@ async fn model_pages_are_followed_and_a_listed_cap_limits_max_tokens() {
         .filter(|request| request.method == "POST")
         .collect();
     assert_eq!(sent.len(), 2);
-    assert_eq!(sent[0].body["model"], "claude-b");
+    assert_eq!(sent[0].body["model"], "claude-haiku-5-5");
     assert_eq!(sent[0].body["max_tokens"], 8000);
-    assert_eq!(sent[1].body["model"], "claude-a");
+    assert_eq!(sent[1].body["model"], "claude-fable-5-2");
     assert_eq!(sent[1].body["max_tokens"], 16000);
 }
 
 async fn failed_turn(rig: &Rig, thread: &str) -> String {
-    let (status, body) = rig.turn(thread, "claude-test").await;
+    let (status, body) = rig.turn(thread, "claude-sonnet-5-6").await;
     assert_eq!(status, 200, "{body}");
     let frames = frames(&body);
     assert!(
@@ -736,7 +770,7 @@ async fn an_error_with_a_stalled_body_still_ends_with_its_status() {
     let message = failed_turn(&rig, &thread).await;
     assert!(message.contains("answered 401"), "{message}");
     // The busy guard was released: the thread takes another turn.
-    let (status, _) = rig.turn(&thread, "claude-test").await;
+    let (status, _) = rig.turn(&thread, "claude-sonnet-5-6").await;
     assert_eq!(status, 200);
 }
 

@@ -21,7 +21,7 @@ pub use catalog::{ListRequest, ModelInfo, ModelPage, list_request, parse_models}
 pub use codec::{Auth, Decoder, WireRequest, auth, decoder, encode};
 pub use faux::{FauxProvider, Script};
 pub use partial_json::parse_partial;
-pub use price::Price;
+pub use price::{Price, Rates};
 pub use sse::SseDecoder;
 pub use types::{
     Event, Failure, Input, Message, Part, Protocol, Request, StopReason, ToolSpec, Usage,

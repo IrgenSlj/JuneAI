@@ -36,7 +36,8 @@
 //!   request the task checks the node budget across all its runs: calls,
 //!   tokens, and money where the [`Meter`] has a price. A request that
 //!   would break a limit is not sent, and the task ends open with the
-//!   limit named; a reply missing a count it needs ends it `Unmetered`.
+//!   limit named; a reply missing a count it needs, or a remote route
+//!   without a known price, ends it `Unmetered`.
 //! - The host counts the node's wall time from `Start` and sends `Expired`
 //!   when it runs out. Model and tool work stops as on `Abort`, and the
 //!   task ends open on the wall limit. A parked preview, a commit and the
@@ -63,7 +64,7 @@ mod history;
 mod resume;
 mod run;
 
-pub use budget::{Charge, Limit, Meter, Spent};
+pub use budget::{Charge, Limit, Meter, Pricing, Spent};
 pub use history::{history, text_history};
 pub use resume::resume;
 

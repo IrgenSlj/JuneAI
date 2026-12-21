@@ -27,10 +27,10 @@ fn task_with(extra: Value, manifest: Value, meter: Meter) -> Task {
     Task::new(Fixture::new().compile(&files, "proc").unwrap(), meter)
 }
 
-/// A local route: OpenAI-compatible and without a price.
+/// A local route: OpenAI-compatible and free.
 const LOCAL: Meter = Meter {
     protocol: Protocol::OpenAiCompatible,
-    price: None,
+    price: Pricing::Free,
 };
 
 /// What a small local reply reports.

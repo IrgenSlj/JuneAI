@@ -111,11 +111,13 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
   embedding, speech, image, classifier. Classifiers answer typed yes or no
   questions cheaply; they drive routing, wake-ups and checks. Today the
   catalog holds ids, names, context window and output limit, read from the
-  provider's model list. A send asks for at most 16,000 output tokens,
-  lowered to the model's limit once that model has been listed. A model
-  never listed in this run gets the full ceiling and no context limit; a
-  listed window less that output is the task's context limit. E4g3
-  connects the price to the task.
+  provider's model list, and a dated table of first-party prices and
+  limits copied by hand. The table's prices are indicative: each person
+  checks the rates for their own account. A send asks for at most 16,000
+  output tokens, lowered to the model's limit. The window less that output
+  is the task's context limit; the listing wins over the table, and a
+  model in neither has no context limit. A task is metered at the table's
+  price, and a remote model outside it is refused.
 - Keep the route, account, model and options fixed through a task. On the
   measured Ollama route the CLI defaults to thinking off for qwen3:8b.
   A changed setting breaks logical prefix reuse.

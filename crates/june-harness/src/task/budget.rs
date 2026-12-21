@@ -13,16 +13,26 @@
 //! are not the model's work and go on.
 
 use june_agent::Input as RunInput;
-use june_llm::{Message, Price, Protocol, Request, Usage};
+use june_llm::{Message, Protocol, Rates, Request, Usage};
 
 use super::{Effect, Open, State, Task};
 
 /// The route the model step uses: how it reports usage and what it costs.
-/// A route without a price, such as a local model, costs nothing.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Meter {
     pub protocol: Protocol,
-    pub price: Option<Price>,
+    pub price: Pricing,
+}
+
+/// What the route's tokens cost.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Pricing {
+    /// A model on this device spends no money.
+    Free,
+    Priced(Rates),
+    /// A remote model without a known price: its spend cannot be held to
+    /// the money limit, so the task sends nothing.
+    Unknown,
 }
 
 /// A limit of the node budget.
@@ -50,7 +60,8 @@ pub struct Spent {
     pub calls: u32,
     /// `None` once a reply left out a count it needs.
     pub tokens: Option<u64>,
-    /// Zero on a route without a price; `None` as for tokens.
+    /// Zero on a free route; `None` as for tokens, or on a route without a
+    /// known price.
     pub usd_micros: Option<u64>,
 }
 
@@ -71,7 +82,11 @@ impl Task {
             spent.calls = spent.calls.saturating_add(1);
             let tokens = charge.usage.tokens(protocol);
             spent.tokens = add(spent.tokens, tokens);
-            let cost = price.map_or(Some(0), |price| price.cost(protocol, &charge.usage));
+            let cost = match price {
+                Pricing::Free => Some(0),
+                Pricing::Priced(rates) => rates.cost(protocol, &charge.usage),
+                Pricing::Unknown => None,
+            };
             spent.usd_micros = add(spent.usd_micros, cost);
         }
         spent
@@ -121,8 +136,12 @@ impl Task {
         if tokens.saturating_add(prompt.max(1)) > bounds.tokens {
             return Some(Open::Budget(Limit::Tokens));
         }
-        let price = self.meter.price?;
-        (usd_micros.saturating_add(price.floor(prompt)) > bounds.usd_micros)
+        let rates = match self.meter.price {
+            Pricing::Free => return None,
+            Pricing::Priced(rates) => rates,
+            Pricing::Unknown => return Some(Open::Unmetered),
+        };
+        (usd_micros.saturating_add(rates.floor(prompt)) > bounds.usd_micros)
             .then_some(Open::Budget(Limit::Money))
     }
 

@@ -17,7 +17,7 @@ use june_daemon::owner::{
 use june_daemon::providers::{self, Provider};
 use june_daemon::receipts;
 use june_harness::node::{Host, Library, Model as Profile, compile};
-use june_harness::task::{Checks, Meter, Open, Outcome, Record, Task};
+use june_harness::task::{Checks, Meter, Open, Outcome, Pricing, Record, Task};
 use june_llm::{Event, FauxProvider, Message, Part, Protocol, Request, Script, StopReason, Usage};
 use june_runtime::{Answer, Disk, Follow, Tools};
 use serde_json::{Value, json};
@@ -107,7 +107,7 @@ fn node(
     let library = Library::load(FILES).unwrap();
     let meter = Meter {
         protocol: Protocol::OpenAiCompatible,
-        price: None,
+        price: Pricing::Free,
     };
     let mut spec = compile(&library, target, profile, host).unwrap();
     if target == "morning-brief" {

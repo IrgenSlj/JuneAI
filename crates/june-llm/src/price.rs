@@ -65,6 +65,40 @@ impl Price {
     }
 }
 
+/// What a model charges: one price, or a second that every token of a
+/// request pays once its prompt is longer than a threshold, as some
+/// providers price long prompts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Rates {
+    pub base: Price,
+    /// The threshold in prompt tokens, and the price past it.
+    pub long: Option<(u64, Price)>,
+}
+
+impl Rates {
+    pub const fn flat(base: Price) -> Self {
+        Self { base, long: None }
+    }
+
+    fn at(&self, prompt_tokens: u64) -> &Price {
+        match &self.long {
+            Some((above, long)) if prompt_tokens > *above => long,
+            _ => &self.base,
+        }
+    }
+
+    /// As [`Price::cost`], at the price for the request's prompt length.
+    pub fn cost(&self, protocol: Protocol, usage: &Usage) -> Option<u64> {
+        self.at(usage.prompt_tokens(protocol)?)
+            .cost(protocol, usage)
+    }
+
+    /// As [`Price::floor`]: a longer prompt never pays less.
+    pub fn floor(&self, prompt_tokens: u64) -> u64 {
+        self.at(prompt_tokens).floor(prompt_tokens)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -125,6 +159,42 @@ mod tests {
         // Without a cached count all 14 pay the input price: 177.
         let unsplit = usage(14, 9, None, None);
         assert_eq!(PRICE.cost(Protocol::OpenAiCompatible, &unsplit), Some(177));
+    }
+
+    /// The second price for prompts over 100 tokens, twice the first and
+    /// one and a half times for output, as a tiered page gives it.
+    const TIERED: Rates = Rates {
+        base: PRICE,
+        long: Some((
+            100,
+            Price {
+                input: 6_000_000,
+                output: 22_500_000,
+                cache_read: 600_000,
+                cache_write: 7_500_000,
+            },
+        )),
+    };
+
+    #[test]
+    fn a_prompt_over_the_threshold_pays_the_long_price_for_every_token() {
+        // 100 tokens in is not over: 100 × 3 + 10 × 15 = 450.
+        let at = usage(100, 10, Some(0), Some(0));
+        assert_eq!(TIERED.cost(Protocol::Anthropic, &at), Some(450));
+        // A cache read counts toward the prompt: 100 × 6 + 0.6 + 10 × 22.5.
+        let over = usage(100, 10, Some(1), Some(0));
+        assert_eq!(TIERED.cost(Protocol::Anthropic, &over), Some(826));
+        // 101 in, 50 of them cached: 51 × 6 + 50 × 0.6 + 10 × 22.5 = 561.
+        let openai = usage(101, 10, Some(50), None);
+        assert_eq!(TIERED.cost(Protocol::OpenAiCompatible, &openai), Some(561));
+        assert_eq!(TIERED.floor(100), PRICE.floor(100));
+        assert_eq!(TIERED.floor(10_000), 6_000);
+        let flat = Rates::flat(PRICE);
+        assert_eq!(
+            flat.cost(Protocol::Anthropic, &over),
+            PRICE.cost(Protocol::Anthropic, &over)
+        );
+        assert_eq!(flat.floor(10_000), PRICE.floor(10_000));
     }
 
     #[test]
