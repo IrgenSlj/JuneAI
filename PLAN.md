@@ -40,8 +40,8 @@ chat, routines and specialist requests. Keep the nine crates.
 Prices are an indicative table checked by hand, and a remote model
 outside it is refused. A model neither listed in this run nor in the
 table has no context limit. History
-matches the target alone. Profiles, permission-aware continuation and
-host commits through the daemon remain planned. See the [integration
+matches the target and scope; a withdrawn source is not rechecked yet.
+Host commits through the daemon remain planned. See the [integration
 contract](docs/harness-development.md#starting-a-task).
 
 Chat comes first, with optional tasks on a thread. Test with synthetic
