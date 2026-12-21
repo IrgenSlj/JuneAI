@@ -22,11 +22,11 @@ pub fn history(records: &[Record], target: &str) -> Vec<Entry> {
     entries
 }
 
-/// Reuse plain conversation text from a caller-selected Markdown prefix.
+/// Reuse plain conversation text from a caller-selected Markdown turns.
 /// A historical system or tool turn confers no instruction or tool result.
-pub fn text_history(turns: &[Turn]) -> Vec<Entry> {
+pub fn text_history<'a>(turns: impl IntoIterator<Item = &'a Turn>) -> Vec<Entry> {
     turns
-        .iter()
+        .into_iter()
         .filter_map(|turn| match turn.role {
             Role::User => Some(Entry::User {
                 text: turn.text.clone(),

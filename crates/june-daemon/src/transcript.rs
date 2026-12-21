@@ -13,12 +13,12 @@ use std::io;
 use std::path::Path;
 
 use june_core::{Role, Thread, Turn, next_turn_id, serialize_thread, thread_path};
-use june_harness::task::Record;
+use june_harness::task::{Record, Task, history, text_history};
 use june_protocol::{EventBody, ItemKind, ItemStatus, ThreadId};
 use june_runtime::Projection;
 use serde_json::{Map, Value, json};
 
-use crate::{clock, vault};
+use crate::{clock, console, vault};
 
 /// One message or reply as the journal holds it.
 #[derive(Debug, PartialEq)]
@@ -33,7 +33,10 @@ pub struct Said {
 /// The person's messages and June's replies in `records`, in order, each
 /// in its last state.
 pub fn said(thread: &str, records: &[Record]) -> Vec<Said> {
-    let mut projection = Projection::new(ThreadId(thread.to_owned()));
+    project(&mut Projection::new(ThreadId(thread.to_owned())), records)
+}
+
+fn project(projection: &mut Projection, records: &[Record]) -> Vec<Said> {
     let mut events = Vec::new();
     for record in records {
         projection.record(record, &mut events);
@@ -83,7 +86,7 @@ fn item_of(turn: &Turn) -> Option<&str> {
 }
 
 /// Turns published before this conversation acquired a journal.
-pub(crate) fn opening_turns(thread: &Thread) -> &[Turn] {
+fn opening_turns(thread: &Thread) -> &[Turn] {
     if thread.source != "june" {
         return &[];
     }
@@ -93,6 +96,78 @@ pub(crate) fn opening_turns(thread: &Thread) -> &[Turn] {
         .take_while(|turn| item_of(turn).is_none())
         .count();
     &thread.turns[..inherited + additional]
+}
+
+/// Reuse an edited exchange as visible text only. Its generated prompts,
+/// reasoning, tool results and summaries may still contain the original.
+/// A local edit does not authorise sending fresh text off the device.
+pub(crate) fn continue_task(
+    task: Task,
+    thread: &Thread,
+    records: &[Record],
+    target: &str,
+    local: bool,
+) -> Task {
+    let mut entries = if local && target == console::NODE {
+        text_history(opening_turns(thread))
+    } else {
+        Vec::new()
+    };
+    let mut links = HashMap::new();
+    for turn in &thread.turns[inherited_len(thread)..] {
+        if let Some(item) = item_of(turn) {
+            links
+                .entry(item)
+                .and_modify(|link| *link = None)
+                .or_insert(Some(turn));
+        }
+    }
+
+    let mut projection = Projection::new(ThreadId(thread.id.clone()));
+    for exchange in records.chunk_by(|_, next| !matches!(next, Record::Started { .. })) {
+        // Advance on every node so that branch-local item numbers stay exact.
+        let items = project(&mut projection, exchange);
+        if !matches!(exchange.first(), Some(Record::Started { target: node, .. }) if node == target)
+        {
+            continue;
+        }
+        match corrections(&items, &links) {
+            Revision::Original => entries.extend(history(exchange, target)),
+            Revision::Edited(turns) if local && thread.source == "june" => {
+                entries.extend(text_history(turns))
+            }
+            Revision::Edited(_) | Revision::Ambiguous => {}
+        }
+    }
+    task.continuing(entries)
+}
+
+enum Revision<'a> {
+    Original,
+    Edited(Vec<&'a Turn>),
+    Ambiguous,
+}
+
+/// A duplicate link or changed speaker makes the whole exchange ambiguous.
+/// A missing link alone can still mean a crash before the thread was written.
+fn corrections<'a>(items: &[Said], links: &HashMap<&str, Option<&'a Turn>>) -> Revision<'a> {
+    let mut edited = false;
+    let mut turns = Vec::new();
+    for item in items {
+        match links.get(item.item.as_str()) {
+            Some(Some(turn)) if turn.role == item.role => {
+                edited |= turn.text != item.text;
+                turns.push(*turn);
+            }
+            Some(_) => return Revision::Ambiguous,
+            None => {}
+        }
+    }
+    if edited {
+        Revision::Edited(turns)
+    } else {
+        Revision::Original
+    }
 }
 
 /// Appends to conversation `id`'s thread in the vault at `root` what it

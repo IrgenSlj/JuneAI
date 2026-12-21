@@ -1,0 +1,219 @@
+use super::*;
+
+pub(super) struct CapturedRequest {
+    pub(super) body: Value,
+}
+
+pub(super) async fn fake_provider_echo() -> (
+    String,
+    Arc<AtomicBool>,
+    tokio::task::JoinHandle<CapturedRequest>,
+) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let called = Arc::new(AtomicBool::new(false));
+    let called_flag = called.clone();
+    let handle = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        called_flag.store(true, Ordering::SeqCst);
+        let body = read_http_request(&mut socket).await;
+        let echo = body["messages"]
+            .as_array()
+            .and_then(|m| m.last())
+            .and_then(|m| m["content"].as_str())
+            .unwrap_or("")
+            .to_owned();
+        let sse = format!(
+            "data: {{\"choices\":[{{\"delta\":{{\"content\":\"hi \"}}}}]}}\n\n\
+data: {{\"choices\":[{{\"delta\":{{\"content\":\"{echo}\"}},\"finish_reason\":\"stop\"}}],\"usage\":{{\"prompt_tokens\":3,\"completion_tokens\":2}}}}\n\n\
+data: [DONE]\n\n"
+        );
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+            sse.len(),
+            sse
+        );
+        let _ = socket.write_all(response.as_bytes()).await;
+        CapturedRequest { body }
+    });
+    (format!("http://127.0.0.1:{port}/v1"), called, handle)
+}
+
+pub(super) async fn fake_provider_drop_after_headers()
+-> (String, tokio::task::JoinHandle<CapturedRequest>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = tokio::spawn(async move {
+        let (mut socket, _) = listener.accept().await.unwrap();
+        let body = read_http_request(&mut socket).await;
+        // Headers say SSE but body ends before completion.
+        let partial = "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+            partial.len(),
+            partial
+        );
+        let _ = socket.write_all(response.as_bytes()).await;
+        // drop socket => EOF before [DONE]/finish_reason
+        CapturedRequest { body }
+    });
+    (format!("http://127.0.0.1:{port}/v1"), handle)
+}
+
+pub(super) struct ScriptedTurn {
+    pub(super) chunks: Vec<String>,
+    pub(super) complete: bool,
+}
+
+/// A local OpenAI-compatible provider that serves one scripted reply per
+/// connection and hands back every request body it received, in order.
+pub(super) async fn fake_provider_scripted(
+    turns: Vec<ScriptedTurn>,
+) -> (String, tokio::task::JoinHandle<Vec<Value>>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let handle = tokio::spawn(async move {
+        let mut seen = Vec::new();
+        for turn in turns {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            seen.push(read_http_request(&mut socket).await);
+            let mut sse = String::new();
+            for chunk in &turn.chunks {
+                let payload = serde_json::json!({ "choices": [{ "delta": { "content": chunk } }] });
+                sse.push_str(&format!("data: {payload}\n\n"));
+            }
+            if turn.complete {
+                let payload = serde_json::json!({
+                    "choices": [{ "delta": {}, "finish_reason": "stop" }],
+                    "usage": { "prompt_tokens": 3, "completion_tokens": 2 }
+                });
+                sse.push_str(&format!("data: {payload}\n\n"));
+                sse.push_str("data: [DONE]\n\n");
+            }
+            let response = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{}",
+                sse.len(),
+                sse
+            );
+            let _ = socket.write_all(response.as_bytes()).await;
+        }
+        seen
+    });
+    (format!("http://127.0.0.1:{port}/v1"), handle)
+}
+
+pub(super) struct ProviderFixture {
+    pub(super) _root: TempDir,
+    pub(super) vault: PathBuf,
+    pub(super) server: RunningServer,
+}
+
+impl ProviderFixture {
+    pub(super) async fn new(provider_url: String) -> Self {
+        let root = TempDir::new();
+        let static_dir = root.path.join("static");
+        std::fs::create_dir_all(&static_dir).unwrap();
+        std::fs::write(
+            static_dir.join("index.html"),
+            "<!doctype html><title>June</title>",
+        )
+        .unwrap();
+        let vault = root.path.join("vault");
+        std::fs::create_dir_all(&vault).unwrap();
+        let server = start(ServerOptions {
+            token: TOKEN.to_string(),
+            static_dir: Some(static_dir),
+            config_dir: root.path.join("config"),
+            home: root.path.join("home"),
+            version: "test".to_string(),
+            port: 0,
+            ollama_url: Some(provider_url),
+            secrets: Arc::new(MemorySecrets::new()),
+            http: HttpClient::new(),
+            presets: None,
+        })
+        .await
+        .unwrap();
+        Self {
+            _root: root,
+            vault,
+            server,
+        }
+    }
+
+    pub(super) fn port(&self) -> u16 {
+        self.server.port
+    }
+
+    pub(super) async fn open_vault(&self) -> u16 {
+        let port = self.port();
+        let open = post(
+            port,
+            "/api/vault/open",
+            &serde_json::json!({ "path": self.vault.to_string_lossy() }).to_string(),
+        )
+        .await;
+        assert_eq!(open.status, 200, "{}", open.body);
+        port
+    }
+
+    pub(super) async fn new_thread(&self) -> String {
+        let created = post(self.port(), "/api/threads", r#"{"title":"Vector"}"#).await;
+        assert_eq!(created.status, 201, "{}", created.body);
+        json(&created)["id"].as_str().unwrap().to_owned()
+    }
+
+    pub(super) async fn turn(&self, thread: &str, model: &str, text: &str) -> HttpResponse {
+        let port = self.port();
+        let host = format!("127.0.0.1:{port}");
+        let body = serde_json::json!({ "route": "ollama", "model": model, "text": text });
+        post_to(
+            port,
+            &host,
+            &format!("/api/threads/{thread}/turns"),
+            &body.to_string(),
+        )
+        .await
+    }
+}
+
+pub(super) async fn read_http_request(socket: &mut tokio::net::TcpStream) -> Value {
+    let mut buf = vec![0u8; 64 * 1024];
+    let mut read = 0usize;
+    loop {
+        let n = socket.read(&mut buf[read..]).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        read += n;
+        if buf[..read].windows(4).any(|w| w == b"\r\n\r\n") {
+            break;
+        }
+        if read == buf.len() {
+            buf.resize(buf.len() * 2, 0);
+        }
+    }
+    let req = String::from_utf8_lossy(&buf[..read]).to_string();
+    let body_start = req.find("\r\n\r\n").map(|i| i + 4).unwrap_or(read);
+    let header = &req[..body_start];
+    let content_len: usize = header
+        .lines()
+        .find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            if k.eq_ignore_ascii_case("content-length") {
+                v.trim().parse().ok()
+            } else {
+                None
+            }
+        })
+        .unwrap_or(0);
+    let mut body = buf[body_start..read].to_vec();
+    while body.len() < content_len {
+        let n = socket.read(&mut buf).await.unwrap();
+        if n == 0 {
+            break;
+        }
+        body.extend_from_slice(&buf[..n]);
+    }
+    serde_json::from_slice(&body[..content_len.min(body.len())]).unwrap_or(Value::Null)
+}

@@ -320,6 +320,66 @@ async fn chat_can_continue_a_legacy_markdown_thread() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn corrected_turns_reach_the_preview_and_next_request_without_rewriting_the_journal() {
+    let reply = |text: &str| ScriptedTurn {
+        chunks: vec![text.to_owned()],
+        complete: true,
+    };
+    let (url, upstream) = fake_provider_scripted(vec![reply("Monday."), reply("Friday.")]).await;
+    let fixture = ProviderFixture::new(url).await;
+    let port = fixture.open_vault().await;
+    console::seed(&fixture.vault).await.unwrap();
+    let mut chat = console(&fixture);
+    let (_stop, mut stops) = mpsc::channel(1);
+    let (send, mut input) = lines(&["Meet on Monday."]).await;
+    drop(send);
+    chat.talk(&mut input, &mut stops, &mut Vec::new())
+        .await
+        .unwrap();
+    let mut thread = thread_of(&fixture.vault, &chat.thread, 2).await;
+    let original = journal(&fixture.vault, &chat.thread);
+    thread.turns[0].text = "Meet on Friday at noon.".into();
+    thread.turns[1].text = "Friday at noon 📅".into();
+    let path = fixture.vault.join(june_core::thread_path(&thread));
+    std::fs::write(path, june_core::serialize_thread(&thread)).unwrap();
+
+    let draft = "When?";
+    let preview = post(
+        port,
+        &format!("/api/threads/{}/label", chat.thread),
+        &serde_json::json!({"route":"ollama","model":"m","text":draft}).to_string(),
+    )
+    .await;
+    assert_eq!(preview.status, 200);
+    chat.after = console::last_seq(&fixture.vault, &chat.thread)
+        .await
+        .unwrap();
+    let (send, mut input) = lines(&[draft]).await;
+    drop(send);
+    chat.talk(&mut input, &mut stops, &mut Vec::new())
+        .await
+        .unwrap();
+    let requests = upstream.await.unwrap();
+    let sent: Vec<_> = requests[1]["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|message| message["role"] != "system")
+        .cloned()
+        .collect();
+    let expected = june_core::build_send_plan(&thread, draft);
+    assert_eq!(
+        serde_json::json!(sent),
+        serde_json::json!(expected.messages)
+    );
+    assert_eq!(json(&preview)["parts"], serde_json::json!(expected.parts));
+    assert_eq!(json(&preview)["totalChars"], expected.total_chars);
+    let saved = thread_of(&fixture.vault, &chat.thread, 4).await;
+    assert_eq!(&saved.turns[..2], &thread.turns);
+    assert!(journal(&fixture.vault, &chat.thread).starts_with(&original));
+}
+
 /// Conversation `id`'s thread once it holds `turns` turns; the task writes
 /// it after its last event.
 async fn thread_of(vault: &std::path::Path, id: &str, turns: usize) -> Thread {

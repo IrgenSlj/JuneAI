@@ -79,7 +79,7 @@ touches a seam. Architecture terms are defined in
 | --- | --- | --- | --- | --- |
 | M10 | Agent profile | A new target drops required steps or expands privileges | Apply the profile separately from the target. Preserve mandatory steps, checks and outbox release. Test a narrower profile on the same procedure. | planned (P2). Only the target supplies steps today. |
 | M11 | Context selection | An earlier exchange crosses a permission or destination change | Commit scope before dispatch. Filter complete exchanges before compaction. Check resource, source revision, caller and destination, including account. Test A/B/A, revocation, downgrade and summaries. | planned (C1–C2). Current continuation matches the node alone. |
-| M12 | Visible history | A corrected or removed turn silently reappears | Reconcile Markdown edits with projection progress before preview or reuse. Exclude stale text and dependent summaries. Test removal separately from crash recovery. | append preserves edited turns (P1d). Local chat reuses the visible Markdown opening prefix (P1e2). Corrections to journal-linked turns still need reconciliation. |
+| M12 | Visible history | A corrected or removed turn silently reappears | Reconcile Markdown edits with projection progress before preview or reuse. Exclude stale text and dependent summaries. Test removal separately from crash recovery. | append preserves edited turns (P1d). Local chat reuses the visible Markdown opening prefix (P1e2). Local continuation uses the corrected visible text of edited exchanges (P1e3). Removal and crash recovery still need distinct tests (C2). |
 
 ### Memory, skills and self-edits
 
@@ -296,3 +296,8 @@ expensive to retrofit.
 
 - 2026-12-19: E6a2b loads named Unix time zones from TZif, uses footer
   rules for future transitions and withholds unspecified time (P3).
+
+- 2026-12-21. M11 and M12 use journal item links within each matching
+  task. Local edits replace that exchange with visible text only.
+  Duplicate links and speaker changes withhold the exchange. Remote
+  continuation omits edited exchanges pending destination checks.

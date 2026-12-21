@@ -18,10 +18,10 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with P1e3** in [Next, in order](#next-in-order); the tree was clean
+**Start with P1e4** in [Next, in order](#next-in-order); the tree was clean
 on 2026-12-21. Scheduled tasks (at, every, numeric cron) share the task
 owner and read named system time zones. The local chat route continues
-Markdown-only threads and branches. Preview: `june chat --vault DIR`, with
+Markdown-only threads, branches and corrected exchanges. Preview: `june chat --vault DIR`, with
 `--resume` for the last conversation and `--thinking default` for the
 provider's own setting. Landed slices and their proof:
 [docs/landed.md](docs/landed.md).
@@ -51,14 +51,13 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **P1e3** Readable corrections | Reconcile the person's edits to journal-linked turns in the thread Markdown before a task continues it. First split `crates/june-daemon/tests/server/main.rs` (1,235 lines) by responsibility, test names unchanged. | A turn corrected in the Markdown reaches the next request as corrected; preview and actual context agree. The server tests pass under the same names, each file under 1,000 lines. |
-| **P1e4** One turn path | Route legacy `POST /turns` through task preparation and the conversation owner, keeping its preview and streaming frames. Remove the second executor. | Former turn tests use tasks. Test a Markdown-only thread, a branch, a correction, refusal, interruption and failed receipt. One receipt per attempt. `chat.rs` under 400 lines. |
+| **P1e4** One turn path | Use the same core and chat skills, journal, preparation and owner for `POST /turns` and CLI chat (founder, 2026-12-21). Keep preview and streaming frames. Remove the second executor. | Former turn tests use tasks. Test a Markdown-only thread, a branch, a correction, refusal, interruption and failed receipt. One send receipt per attempt. Build pre-journal fixtures directly from Markdown. `chat.rs` under 400 lines. |
 | **E3g** Erasure | Fence the conversation against new work, remove its salt, journal, Markdown and derived copies, then record a tombstone without recreating the salt. | Restart at every boundary. No stale text returns through resume, rebuild or client replay. The mixed chain verifies. Salt removal breaks v2 body matching. Existing v1 hashes remain unchanged. |
 | **E4f** Capability catalog | Wire a synthetic agenda and checks into normal task start using [one catalog](docs/harness-development.md#starting-a-task). Keep the default vault tool-free. | CLI and direct HTTP exercise the same preparation and owner. Two events yield one checked brief, an empty agenda makes zero model calls, and a revoked grant reaches no tool. |
 | **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
 | **E4** Cost comparison | Compare the same synthetic brief with and without capability wiring on the local default. Use the [evaluation rules](docs/harness-development.md#lab-to-engineering). | Record trials, failures, false claims, tokens, cache use, cold and warm time and cost per verified result by route. Decide what to keep. |
 | **C1** Context records | Record the source scope, task and destination before dispatch. Support compatible default history and safe downgrade. | Existing journal fixtures read unchanged. An older reader refuses a protected history. A crash before commit sends nothing. |
-| **C2** Continuation | Select complete permitted exchanges before compaction. Test alternating scopes A, B, A across restart. | The final A can reuse eligible A messages but sees no B data, including summaries. Cover source revocation, corrected and removed turns, legacy records and changed accounts. |
+| **C2** Continuation | Select complete permitted exchanges before compaction. Test alternating scopes A, B, A across restart. | The final A can reuse eligible A messages but sees no B data, including summaries. Cover revocation, corrected and removed turns, legacy records and changed accounts. Persist projection progress to distinguish deletion from a crash before Markdown save. |
 | **P2** Agent profiles | Compile two typed profile fixtures against one morning brief, using C2. Keep the profile separate from the model and procedure. | Same required steps, checks and silent case. A narrower profile loses access. A style edit preserves permissions. A missing required tool stops before inference. |
 | **E6a3** Routine start | Add the daemon's wake loop. Wake approved routines through shared task preparation using the system clock adapter and the scheduled slot's owner. Keep grants and budgets current, and fence slot claims against erasure. | A quiet week makes zero model calls through the daemon. A restart cannot start the same slot again. An unattended action stops at the outbox. |
 
