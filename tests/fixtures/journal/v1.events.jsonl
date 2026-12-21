@@ -46,3 +46,4 @@
 {"seq":251255586815,"body":{"type":"cue","cue":{"type":"error","code":"stale"}}}
 {"seq":255550554111,"body":{"type":"cue","cue":{"type":"error","code":"commit_refused"}}}
 {"seq":259845521407,"body":{"type":"cue","cue":{"type":"error","code":"awaiting"}}}
+{"seq":268435455999,"body":{"type":"cue","cue":{"type":"error","code":"oversized"}}}

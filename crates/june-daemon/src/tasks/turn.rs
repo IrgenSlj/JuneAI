@@ -33,7 +33,7 @@ pub(crate) async fn preview(
         .compile(
             root,
             &preset.route,
-            chat.cap_for(&start.route, &start.model),
+            chat.limits(&start.route, &start.model),
             &chat.catalog,
         )
         .await?;

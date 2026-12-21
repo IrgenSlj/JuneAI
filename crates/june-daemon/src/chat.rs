@@ -14,6 +14,24 @@ use crate::providers::{self, Preset, Provider};
 use crate::secrets::{Account, Secrets};
 use crate::{clock, vault, web};
 
+/// What a provider's listing gave for one model.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Listed {
+    window: Option<u32>,
+    output: Option<u32>,
+}
+
+/// The model limits a task compiles with.
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct Limits {
+    /// The output a request asks for, when the model allows less than the
+    /// default.
+    pub cap: Option<u32>,
+    /// Most tokens a request may take: the listed window less the output
+    /// a request asks for. `None` when no listing gave a window.
+    pub context: Option<u32>,
+}
+
 pub struct Chat {
     vault: Arc<vault::VaultState>,
     pub(crate) config_dir: PathBuf,
@@ -22,8 +40,9 @@ pub struct Chat {
     ollama_url: Option<String>,
     preset_override: Option<Vec<Preset>>,
     pub(crate) catalog: Arc<Catalog>,
-    // (route, model) to the model's listed output cap, filled by listings.
-    caps: Mutex<HashMap<(String, String), u32>>,
+    // (route, model) to what the provider listed for the model, filled by
+    // listings.
+    listed: Mutex<HashMap<(String, String), Listed>>,
     ids: Mutex<IdState>,
     busy: Mutex<HashSet<String>>,
 }
@@ -46,7 +65,7 @@ impl Chat {
             ollama_url,
             preset_override,
             catalog,
-            caps: Mutex::new(HashMap::new()),
+            listed: Mutex::new(HashMap::new()),
             ids: Mutex::new(IdState::new()),
             busy: Mutex::new(HashSet::new()),
         }
@@ -142,13 +161,17 @@ impl Chat {
             .await
             .map_err(|message| web::HttpError::new(504, message))?;
         {
-            let mut caps = self
-                .caps
+            let mut listed = self
+                .listed
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             for model in &models {
-                if let Some(cap) = model.max_output {
-                    caps.insert((route_id.to_owned(), model.id.clone()), cap);
+                let limits = Listed {
+                    window: model.context_window,
+                    output: model.max_output,
+                };
+                if limits != Listed::default() {
+                    listed.insert((route_id.to_owned(), model.id.clone()), limits);
                 }
             }
         }
@@ -173,24 +196,34 @@ impl Chat {
         Ok(json!({ "models": ids, "details": details }))
     }
 
-    /// The provider, the listed output cap and the client a task on
-    /// `route_id` and `model` uses.
+    /// The provider, the limits and the client a task on `route_id` and
+    /// `model` uses.
     pub(crate) async fn task_model(
         &self,
         route_id: &str,
         model: &str,
-    ) -> Result<(Provider, Option<u32>, HttpClient), web::HttpError> {
+    ) -> Result<(Provider, Limits, HttpClient), web::HttpError> {
         let provider = self.provider(route_id).await?;
-        Ok((provider, self.cap_for(route_id, model), self.http.clone()))
+        Ok((provider, self.limits(route_id, model), self.http.clone()))
     }
 
-    pub(crate) fn cap_for(&self, route_id: &str, model: &str) -> Option<u32> {
-        self.caps
+    /// The limits from the model's last listing; none before one.
+    pub(crate) fn limits(&self, route_id: &str, model: &str) -> Limits {
+        let listed = self
+            .listed
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&(route_id.to_owned(), model.to_owned()))
             .copied()
-            .filter(|cap| *cap < june_llm::DEFAULT_MAX_TOKENS)
+            .unwrap_or_default();
+        let cap = listed
+            .output
+            .filter(|cap| *cap < june_llm::DEFAULT_MAX_TOKENS);
+        let output = cap.unwrap_or(june_llm::DEFAULT_MAX_TOKENS);
+        Limits {
+            cap,
+            context: listed.window.map(|window| window.saturating_sub(output)),
+        }
     }
 
     pub async fn create_thread(&self, request: &Value) -> Result<Value, web::HttpError> {

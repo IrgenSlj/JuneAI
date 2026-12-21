@@ -96,6 +96,9 @@ pub enum Outcome {
     Refused,
     Terminated,
     Budget,
+    /// The next request was past the context limit after clearing and
+    /// summarising, so it was not sent.
+    Oversized,
     Aborted,
     Interrupted,
     Failed(Failure),

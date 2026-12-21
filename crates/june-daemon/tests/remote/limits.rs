@@ -57,3 +57,39 @@ async fn a_node_kept_on_this_device_sends_nothing_to_a_remote_route() {
     assert_eq!(faux.requests().len(), 1);
     assert_eq!(receipts(&rig).await, 1);
 }
+
+/// Claude B lists 200,000 tokens in and 8,000 out; June counts three bytes
+/// a token, so a prompt of more than 576,000 bytes cannot fit.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_turn_past_the_listed_window_sends_nothing() {
+    let faux = Faux::start(Mode::Reply).await;
+    let rig = Rig::new(&faux, None, true).await;
+    let (status, body) = rig
+        .call("GET", "/api/providers/anthropic/models", None)
+        .await;
+    assert_eq!(status, 200, "{body}");
+    let listed = faux.requests().len();
+    let thread = rig.new_thread().await;
+
+    let long = json!({"route": "anthropic", "model": "claude-b", "text": "x".repeat(576_003)});
+    let path = format!("/api/threads/{thread}/turns");
+    let (status, body) = rig.call("POST", &path, Some(&long.to_string())).await;
+    assert_eq!(status, 200, "{body}");
+    let error = frames(&body)
+        .into_iter()
+        .find(|frame| frame["type"] == "error")
+        .expect("an error frame");
+    assert_eq!(error["stage"], "context", "{body}");
+    assert_eq!(faux.requests().len(), listed, "no request was sent");
+    assert_eq!(receipts(&rig).await, 0);
+    assert_eq!(
+        rig.thread_turns(&thread).await.len(),
+        1,
+        "the person's turn is kept"
+    );
+
+    let short = rig.new_thread().await;
+    let (status, body) = rig.turn(&short, "claude-b").await;
+    assert_eq!(status, 200, "{body}");
+    assert_eq!(faux.requests().len(), listed + 1);
+}

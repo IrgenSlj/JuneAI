@@ -58,3 +58,5 @@
 {"outcome":{"type":"open","why":{"revision":14,"type":"stale"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"code":"forbidden","type":"refused"}},"type":"end","v":1}
 {"outcome":{"type":"open","why":{"approval":{"call_id":"c4","proposal":"preview-7","revision":12,"target":"sheet:Studio A"},"type":"awaiting"}},"type":"end","v":1}
+{"entry":{"outcome":{"type":"oversized"},"type":"end"},"type":"run","v":1}
+{"outcome":{"type":"open","why":{"outcome":{"type":"oversized"},"type":"run"}},"type":"end","v":1}

@@ -24,7 +24,9 @@ pub struct Config {
     /// is the host's.
     pub turn_limit: Option<u32>,
     /// Most tokens one request may take by [`estimate`](crate::estimate);
-    /// past it the run clears old tool results. `None` means no limit.
+    /// past it the run clears old tool results, then summarises old
+    /// replies, and ends `Oversized` rather than send a request still past
+    /// it. `None` means no limit.
     pub context: Option<u32>,
 }
 
@@ -196,10 +198,22 @@ impl Run {
             out.push(Effect::Summarise(request));
             return;
         }
-        out.push(Effect::CallModel(build_request(
-            &self.config,
-            &self.entries,
-        )));
+        self.send(out);
+    }
+
+    /// Sends the next request, or ends the run when it is past the context
+    /// limit.
+    fn send(&mut self, out: &mut Vec<Effect>) {
+        let request = build_request(&self.config, &self.entries);
+        if self
+            .config
+            .context
+            .is_none_or(|limit| estimate(&request) <= limit)
+        {
+            out.push(Effect::CallModel(request));
+        } else {
+            self.end(Outcome::Oversized, out);
+        }
     }
 
     /// Still over the context limit after clearing, asks for a summary of
@@ -266,7 +280,8 @@ impl Run {
     }
 
     /// Records a usable summary, then makes the request it was for unless
-    /// the budget is spent. A failed, refused or cut summary records nothing.
+    /// the budget is spent or it is still past the limit. A failed, refused
+    /// or cut summary records nothing.
     fn summary_done(&mut self, message: &Message, out: &mut Vec<Effect>) {
         let State::Summary { aborting, call_ids } =
             std::mem::replace(&mut self.state, State::Model { aborting: false })
@@ -296,10 +311,7 @@ impl Run {
             self.end(Outcome::Budget, out);
             return;
         }
-        out.push(Effect::CallModel(build_request(
-            &self.config,
-            &self.entries,
-        )));
+        self.send(out);
     }
 
     /// Over the context limit, clears the oldest result bodies before the

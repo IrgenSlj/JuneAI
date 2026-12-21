@@ -228,6 +228,8 @@ fn every_shape() -> Vec<Record> {
         Open::Awaiting(approval),
     ];
     records.extend(open.map(|why| Record::End(Outcome::Open(why))));
+    records.push(Record::Run(Entry::End(RunOutcome::Oversized)));
+    records.push(Record::End(Outcome::Open(Open::Run(RunOutcome::Oversized))));
     records
 }
 

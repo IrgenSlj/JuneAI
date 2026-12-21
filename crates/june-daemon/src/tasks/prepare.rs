@@ -1,6 +1,7 @@
 //! Resolve both chat and explicit tasks from the same vault library.
 use super::{HttpError, transcript};
 use crate::catalog::Catalog;
+use crate::chat::Limits;
 use crate::console;
 use crate::providers::Route;
 use june_core::Thread;
@@ -94,7 +95,7 @@ impl Start {
         &self,
         root: Option<&Path>,
         route: &Route,
-        cap: Option<u32>,
+        limits: Limits,
         catalog: &Catalog,
     ) -> Result<RunSpec, HttpError> {
         let skills = root.map(|root| root.join("skills"));
@@ -123,9 +124,9 @@ impl Start {
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
         let profile = Profile {
             name: &self.model,
-            max_tokens: cap,
+            max_tokens: limits.cap,
             disable_thinking: self.disable_thinking,
-            context: None,
+            context: limits.context,
         };
         let spec = catalog
             .compile(&names, |host| {

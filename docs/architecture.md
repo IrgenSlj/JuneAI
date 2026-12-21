@@ -113,8 +113,9 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
   catalog holds ids, names, context window and output limit, read from the
   provider's model list. A send asks for at most 16,000 output tokens,
   lowered to the model's limit once that model has been listed. A model
-  never listed in this run gets the full ceiling. E4g connects the measured
-  input window and price to the task.
+  never listed in this run gets the full ceiling and no context limit; a
+  listed window less that output is the task's context limit. E4g3
+  connects the price to the task.
 - Keep the route, account, model and options fixed through a task. On the
   measured Ollama route the CLI defaults to thinking off for qwen3:8b.
   A changed setting breaks logical prefix reuse.

@@ -212,6 +212,7 @@ fn ended(outcome: &Outcome) -> Cue {
         Open::Run(RunOutcome::Refused) => "model_refused",
         Open::Run(RunOutcome::Failed(_)) => "model_failed",
         Open::Run(RunOutcome::Budget) | Open::Budget(_) => "budget",
+        Open::Run(RunOutcome::Oversized) => "oversized",
         Open::Unmetered => "unmetered",
         Open::Run(RunOutcome::Interrupted) | Open::Interrupted => "interrupted",
         Open::Awaiting(_) => "awaiting",

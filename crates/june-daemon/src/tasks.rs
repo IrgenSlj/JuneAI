@@ -11,13 +11,15 @@ use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
+use june_agent::Outcome as RunOutcome;
+use june_harness::task::{Open, Outcome};
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 
 use crate::chat::Chat;
 use crate::live::Hub;
-use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog};
+use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog, Stopped};
 use crate::web::HttpError;
 use crate::{transcript, vault};
 
@@ -126,9 +128,9 @@ async fn launch(
     frames: Option<Frames>,
 ) -> Result<(), HttpError> {
     let reservation = chat.reserve_turn(&id)?;
-    let (provider, cap, http) = chat.task_model(&start.route, &start.model).await?;
+    let (provider, limits, http) = chat.task_model(&start.route, &start.model).await?;
     let spec = start
-        .compile(Some(&root), &provider.route, cap, &chat.catalog)
+        .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
     let mut tools = chat.catalog.router(&spec.config.tools);
     let catalog = Arc::clone(&chat.catalog);
@@ -207,6 +209,12 @@ async fn launch(
             ..
         } = start;
         let result = conversation.run(task, variables, request, ports);
+        let oversized = matches!(
+            result,
+            Ok(Stopped::Done(Outcome::Open(Open::Run(
+                RunOutcome::Oversized
+            ))))
+        );
         let frames = model.frames.as_ref();
         let delivery = gate.log.last().zip(frames).map(|(hash, frames)| {
             let mut fields = crate::providers::usage_fields(frames.usage);
@@ -232,6 +240,10 @@ async fn launch(
         drop(conversation);
         drop(reservation);
         match (gate.turn, frames, saved) {
+            (Some(_), Some(frames), Ok(_)) if oversized => handle.block_on(frames.failure(
+                "context",
+                "the conversation no longer fits the model's context window; the next request was not sent",
+            )),
             (Some(turn), Some(frames), Ok(thread)) => {
                 handle.block_on(turn.finish(frames, &thread, &route, &name, gate.log.seq))
             }

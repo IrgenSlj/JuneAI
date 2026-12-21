@@ -13,10 +13,10 @@ fn every_model_request_has_a_receipt_before_it_leaves() {
 #[test]
 fn a_summary_is_its_own_command_with_a_receipt_before_it_leaves() {
     let replies = vec![
-        search("c1"),
-        search("c2"),
+        talk("c1"),
+        talk("c2"),
         note("c1 found the long note."),
-        search("c3"),
+        talk("c3"),
         note("c2 found it again."),
         Script::text("Two priorities."),
     ];
@@ -36,8 +36,17 @@ fn a_summary_is_its_own_command_with_a_receipt_before_it_leaves() {
     assert_eq!(owner.driver.gate().admitted(), owner.faux.requests());
 }
 
-/// Small enough that three searches need older replies summarised.
-const CONTEXT: u32 = 500;
+/// Holds one talking search with its result, not two, so older replies
+/// need summarising.
+const CONTEXT: u32 = 2400;
+
+/// A search whose reply first says about 1000 tokens, which clearing cannot
+/// remove.
+fn talk(call_id: &str) -> Script {
+    let mut script = search(call_id);
+    script.parts.insert(0, Part::Text("y".repeat(3000)));
+    script
+}
 
 /// A summary reply, metered like any reply that leads to another request.
 fn note(text: &str) -> Script {

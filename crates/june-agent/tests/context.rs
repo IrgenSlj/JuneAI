@@ -1,5 +1,5 @@
 //! Clearing old tool results, then summarising old replies, so a request
-//! fits the context limit.
+//! fits the context limit; a request still past it is not sent.
 
 mod support;
 
@@ -14,6 +14,9 @@ use support::{Driver, config, def};
 /// Each result takes about 1000 tokens.
 const BODY: usize = 3000;
 
+/// Holds one talking reply with its result, not two.
+const TIGHT: u32 = 2400;
+
 fn read(id: &str) -> Script {
     Script {
         parts: vec![Part::ToolCall {
@@ -24,6 +27,14 @@ fn read(id: &str) -> Script {
         }],
         ..Script::text("")
     }
+}
+
+/// A read whose reply first says about 1000 tokens, which clearing cannot
+/// remove.
+fn talk(id: &str) -> Script {
+    let mut script = read(id);
+    script.parts.insert(0, Part::Text("y".repeat(BODY)));
+    script
 }
 
 fn limited(context: u32) -> Config {
@@ -38,17 +49,18 @@ fn body(call_id: &str) -> ToolResult {
     ToolResult::ok(&format!("{call_id}:{}", "x".repeat(BODY)))
 }
 
-/// Three reads, then an answer, under `context`; `summaries` answer the
-/// summary requests after the second and third reads.
+/// Three reads, then an answer, under `context`; under a limit too small
+/// for three results the reads talk, and `summaries` answer the summary
+/// requests after the second and third.
 fn reads(context: u32, summaries: [Script; 2]) -> (Driver, Config) {
     let config = limited(context);
     let [first, second] = summaries;
-    let replies = if context < 1000 {
+    let replies = if context < 3000 {
         vec![
-            read("r1"),
-            read("r2"),
+            talk("r1"),
+            talk("r2"),
             first,
-            read("r3"),
+            talk("r3"),
             second,
             Script::text("done"),
         ]
@@ -123,7 +135,7 @@ fn an_over_limit_request_clears_the_oldest_results_and_keeps_the_latest() {
 #[test]
 fn still_over_after_clearing_it_summarises_older_replies_never_the_latest() {
     let summaries = [Script::text(" read r1 "), Script::text("read r2")];
-    let (driver, config) = reads(500, summaries);
+    let (driver, config) = reads(TIGHT, summaries);
     assert_eq!(cleared(&driver), [["r1"], ["r2"]], "none is cleared twice");
     let notes: Vec<_> = driver
         .run
@@ -145,7 +157,7 @@ fn still_over_after_clearing_it_summarises_older_replies_never_the_latest() {
     // The first summary request: the prompt and the reply it covers, with
     // that reply's cleared result, then the ask, bounded to an eighth.
     let first = &driver.summaries[0];
-    assert_eq!(first.max_tokens, Some(500 / 8));
+    assert_eq!(first.max_tokens, Some(TIGHT / 8));
     assert_eq!(first.messages.len(), 4);
     assert_eq!(first.messages[2], cleared_result("r1"));
     assert_eq!(first.messages[3], Wire::User(text::SUMMARISE.into()));
@@ -179,7 +191,7 @@ fn cleared_result(call_id: &str) -> Wire {
 }
 
 #[test]
-fn a_failed_or_cut_summary_records_nothing_and_the_request_goes_whole() {
+fn a_failed_or_cut_summary_records_nothing_and_the_request_is_not_sent() {
     let failed = Script {
         stop: StopReason::Error,
         ..Script::text("partial")
@@ -188,23 +200,40 @@ fn a_failed_or_cut_summary_records_nothing_and_the_request_goes_whole() {
         stop: StopReason::Length,
         ..Script::text("half a summ")
     };
-    let (driver, _) = reads(500, [failed, cut]);
-    assert_eq!(driver.summaries.len(), 2);
-    assert!(
-        driver
-            .run
-            .entries()
-            .iter()
-            .all(|entry| !matches!(entry, Entry::Summary { .. }))
-    );
-    assert_eq!(bodies(&driver.requests[3]).len(), 3);
-    assert_eq!(driver.end.as_ref().unwrap().outcome, Outcome::Answered);
+    for summary in [failed, cut] {
+        let (driver, _) = reads(TIGHT, [summary, Script::text("")]);
+        assert_eq!(driver.summaries.len(), 1);
+        assert!(
+            driver
+                .run
+                .entries()
+                .iter()
+                .all(|entry| !matches!(entry, Entry::Summary { .. }))
+        );
+        assert_eq!(driver.requests.len(), 2);
+        assert_eq!(driver.end.as_ref().unwrap().outcome, Outcome::Oversized);
+    }
 }
 
-/// Drives reads under a 500-token limit until the run asks for a summary.
+#[test]
+fn a_request_past_the_limit_with_nothing_to_compact_is_not_sent() {
+    let (driver, _) = reads(500, no_summaries());
+    assert_eq!(driver.requests.len(), 1, "only the prompt fits");
+    assert!(
+        driver.summaries.is_empty(),
+        "the latest reply is never summarised"
+    );
+    assert_eq!(
+        driver.run.entries().last(),
+        Some(&Entry::End(Outcome::Oversized))
+    );
+}
+
+/// Drives talking reads under the tight limit until the run asks for a
+/// summary.
 fn until_summary(faux: &mut FauxProvider) -> (Run, Request) {
     let mut reply = |request: &Request| answer(faux, request);
-    let mut run = Run::new(limited(500), Vec::new());
+    let mut run = Run::new(limited(TIGHT), Vec::new());
     let mut input = Input::Prompt("go".into());
     loop {
         let mut out = Vec::new();
@@ -230,7 +259,7 @@ fn answer(faux: &mut FauxProvider, request: &Request) -> Message {
 
 #[test]
 fn abort_during_a_summary_ends_the_run_with_no_summary() {
-    let mut faux = FauxProvider::new(vec![read("r1"), read("r2"), Script::text("late")]);
+    let mut faux = FauxProvider::new(vec![talk("r1"), talk("r2"), Script::text("late")]);
     let (mut run, summary) = until_summary(&mut faux);
     let mut out = Vec::new();
     run.step(Input::Abort, &mut out);
@@ -253,7 +282,7 @@ fn abort_during_a_summary_ends_the_run_with_no_summary() {
 
 #[test]
 fn a_summary_that_spends_the_budget_is_kept_and_nothing_more_is_sent() {
-    let mut faux = FauxProvider::new(vec![read("r1"), read("r2"), Script::text("read r1")]);
+    let mut faux = FauxProvider::new(vec![talk("r1"), talk("r2"), Script::text("read r1")]);
     let (mut run, summary) = until_summary(&mut faux);
     let mut out = Vec::new();
     run.step(Input::Exhausted, &mut out);

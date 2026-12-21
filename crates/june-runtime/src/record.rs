@@ -226,6 +226,7 @@ fn run_outcome(outcome: &RunOutcome) -> Value {
         RunOutcome::Refused => "refused",
         RunOutcome::Terminated => "terminated",
         RunOutcome::Budget => "budget",
+        RunOutcome::Oversized => "oversized",
         RunOutcome::Aborted => "aborted",
         RunOutcome::Interrupted => "interrupted",
         RunOutcome::Failed(failure) => {
@@ -604,6 +605,7 @@ fn run_outcome_from(fields: &Fields) -> Result<RunOutcome, Error> {
         "refused" => RunOutcome::Refused,
         "terminated" => RunOutcome::Terminated,
         "budget" => RunOutcome::Budget,
+        "oversized" => RunOutcome::Oversized,
         "aborted" => RunOutcome::Aborted,
         "interrupted" => RunOutcome::Interrupted,
         "failed" => RunOutcome::Failed(failure_from(&fields.object("failure", "failure")?)?),

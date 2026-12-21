@@ -323,13 +323,17 @@ fn each_reply_streams_after_the_records_before_it_and_a_summary_streams_nothing(
         output_tokens: Some(10),
         ..Usage::default()
     };
+    // Each search says about 1000 tokens, which clearing cannot remove.
     let search = |id: &str| Script {
-        parts: vec![Part::ToolCall {
-            id: id.into(),
-            name: "notes.search".into(),
-            arguments: json!({}),
-            malformed: None,
-        }],
+        parts: vec![
+            Part::Text("y".repeat(3000)),
+            Part::ToolCall {
+                id: id.into(),
+                name: "notes.search".into(),
+                arguments: json!({}),
+                malformed: None,
+            },
+        ],
         stop: StopReason::ToolUse,
         usage: usage(40),
         cut: false,
@@ -361,8 +365,9 @@ fn each_reply_streams_after_the_records_before_it_and_a_summary_streams_nothing(
     let mut pass = |checks: &Checks| checks.names.iter().map(|n| (n.clone(), true)).collect();
     let granted = ["calendar.list", "notes.search", "weather.get"];
     let mut conversation = Conversation::open(&root, &conversation_id()).unwrap();
-    // A task that summarises, one after it, and one after a reopen.
-    for (context, reopen) in [(Some(500), false), (None, false), (None, true)] {
+    // A task that summarises, one after it, and one after a reopen. The first
+    // holds one search with its result, not two.
+    for (context, reopen) in [(Some(2400), false), (None, false), (None, true)] {
         if reopen {
             drop(conversation);
             conversation = Conversation::open(&root, &conversation_id()).unwrap();

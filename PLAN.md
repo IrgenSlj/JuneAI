@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with E4g** in [Next, in order](#next-in-order). The console and
+**Start with E4g3**, the price, in [Next, in order](#next-in-order). The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges.
 Scheduled tasks share the owner and read named system time zones.
@@ -33,8 +33,9 @@ are ways to work with June. Keep the requested procedure as the target.
 decides which earlier work a model may see. The same task path must serve
 chat, routines and specialist requests. Keep the nine crates.
 
-**Current gaps.** Task start has no context limit and an unpriced
-meter, and its tool catalog is empty outside tests. History
+**Current gaps.** Task start meters no price, and its tool catalog is
+empty outside tests. A model not listed in this run has no context
+limit. History
 matches the target alone. Profiles, permission-aware continuation and
 host commits through the daemon remain planned. See the [integration
 contract](docs/harness-development.md#starting-a-task).
@@ -51,7 +52,7 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
+| **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. E4g1 (destination) and E4g2 (context) landed; E4g3 connects the price. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
 | **E4** Cost comparison | Compare the same synthetic brief with and without capability wiring on the local default. Use the [evaluation rules](docs/harness-development.md#lab-to-engineering). | Record trials, failures, false claims, tokens, cache use, cold and warm time and cost per verified result by route. Decide what to keep. |
 | **C1** Context records | Record the source scope, task and destination before dispatch. Support compatible default history and safe downgrade. | Existing journal fixtures read unchanged. An older reader refuses a protected history. A crash before commit sends nothing. |
 | **C2** Continuation | Select complete permitted exchanges before compaction. Test alternating scopes A, B, A across restart. | The final A can reuse eligible A messages but sees no B data, including summaries. Cover revocation, corrected and removed turns, legacy records and changed accounts. Persist projection progress to distinguish deletion from a crash before Markdown save. |
@@ -128,6 +129,7 @@ until a real use case and its acceptance test justify a change.
 | Tool discovery, richer extensions and transports | A larger catalog or named integration demonstrates a gap. Compare with fixed scoped tools, first-party Rust adapters and pinned MCP. |
 | Model handoff during long jobs | A task boundary cannot serve the use case. Try a checkpoint and a fresh scoped task with compatible evidence. Keep one route per task. |
 | Adaptive approval prompts | Repeated safe previews show a usability problem. Compare prompting rules by person, resource and operation. Preserve mandatory releases and denials. |
+| Token estimate per route | Runs end `oversized` well before a provider's window. Measure bytes per token on each route and replace the three-byte estimate. |
 | More crates or services | A second consumer needs an independent dependency graph, or a measured isolation or deployment need warrants a process boundary. |
 | Encrypted replication or remote coordination | A second device requires it and ownership, conflicts and erasure have a tested design. Keep the local vault usable offline. |
 
