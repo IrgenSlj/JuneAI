@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! A small synchronous host for the loop: a faux provider, fake tools and
 //! a script of injected inputs.
 

@@ -1,4 +1,4 @@
-mod support;
+use crate::support;
 
 use june_agent::{
     Config, Effect, Entry, Input, Origin, Outcome, Pending, Reason, ToolEffect, ToolResult, resume,

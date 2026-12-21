@@ -1,7 +1,7 @@
 //! Clearing old tool results, then summarising old replies, so a request
 //! fits the context limit; a request still past it is not sent.
 
-mod support;
+use crate::support;
 
 use june_agent::{
     Config, Effect, Entry, Input, Origin, Outcome, Run, ToolEffect, ToolResult, build_request,
