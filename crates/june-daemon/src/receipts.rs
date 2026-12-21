@@ -124,6 +124,9 @@ async fn tail(root: &Path) -> io::Result<(u64, String)> {
 pub async fn append(root: &Path, draft: ReceiptDraft) -> io::Result<Receipt> {
     let _guard = RECEIPT_LOCK.lock().await;
     let conversation = draft.targets.first().map_or("", String::as_str);
+    crate::erasure::Fence::read(root)
+        .await?
+        .check(conversation)?;
     let salt = match salt(root, conversation).await? {
         Some(salt) => salt,
         None => {

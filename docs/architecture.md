@@ -492,6 +492,7 @@ approval and recovery records must survive deletion of derived state.
   outbox/        outward actions awaiting human release
   receipts/      YYYY-MM.jsonl hash chain (existing)
   salts/         one per conversation, binding its receipts' bodies
+  erasures.json  durable conversation ids fenced before erasure
   data/          connector copies: calendar, mail, contacts, health
   .june/         derived indexes and disposable caches
   .june/daemon.lock  held by the daemon serving the vault

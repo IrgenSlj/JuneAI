@@ -79,3 +79,76 @@ async fn erasure_preview_lists_the_root_and_all_descendants() {
     let preview = get(port, &format!("/api/threads/{child}/erasure")).await;
     assert_eq!(preview.status, 409);
 }
+
+#[tokio::test]
+async fn pending_erasure_fences_replay_writers_and_salt_creation_after_restart() {
+    use june_daemon::{console, owner::Conversation, receipts, vault};
+    use june_harness::schedule::Schedule;
+
+    let mut fixture = Fixture::new(false).await;
+    let port = fixture.port();
+    let opened = post(port, "/api/vault/open", r#"{"path":"~/June"}"#).await;
+    assert_eq!(opened.status, 200);
+    let root = fixture.home.join("June");
+    let created = post(port, "/api/threads", r#"{"title":"Synthetic draft"}"#).await;
+    assert_eq!(created.status, 201);
+    let id = json(&created)["id"].as_str().unwrap().to_owned();
+    drop(Conversation::open(&root, &id).unwrap());
+    assert_eq!(
+        console::last_conversation(&root).await.unwrap(),
+        Some(id.clone())
+    );
+
+    let slot = Schedule::at(1_765_000_000_000, 1000, 0, None)
+        .unwrap()
+        .due("synthetic", 1_765_000_000_000, 0)
+        .unwrap();
+    let job = serde_json::json!({
+        "version": 1,
+        "jobs": { (&id): { "conversations": [&id, slot.conversation()], "complete": false } }
+    });
+    std::fs::write(root.join("erasures.json"), job.to_string()).unwrap();
+    fixture.restart(false).await;
+    let port = fixture.port();
+
+    assert_eq!(console::last_conversation(&root).await.unwrap(), None);
+    assert!(console::last_seq(&root, &id).await.is_err());
+    assert!(Conversation::open(&root, &id).is_err());
+    assert!(Conversation::claim_slot(&root, &slot).unwrap().is_none());
+    assert!(
+        !root
+            .join("journals")
+            .join(format!("{}.jsonl", slot.conversation()))
+            .exists()
+    );
+    assert!(vault::find_thread(&root, &id).await.is_none());
+    let list = get(port, "/api/threads").await;
+    assert_eq!(json(&list), serde_json::json!([]));
+    let thread = format!("/api/threads/{id}");
+    assert_eq!(get(port, &thread).await.status, 410);
+    assert_eq!(get(port, &format!("{thread}/events")).await.status, 410);
+    for action in ["turns", "tasks", "branch", "label"] {
+        assert_eq!(
+            post(port, &format!("{thread}/{action}"), "{}").await.status,
+            410
+        );
+    }
+    let draft = june_core::ReceiptDraft {
+        kind: "model.send".into(),
+        actor: "june".into(),
+        targets: vec![id.clone()],
+        payload: serde_json::json!("Synthetic input"),
+        meta: None,
+    };
+    assert!(receipts::append(&root, draft).await.is_err());
+    assert!(!root.join("salts").join(&id).exists());
+    assert!(root.join("journals").join(format!("{id}.jsonl")).exists());
+    assert_eq!(vault::thread_files(&root).len(), 1);
+
+    // Refuse to serve or continue content if the durable decision is unreadable.
+    std::fs::write(root.join("erasures.json"), "{").unwrap();
+    assert_eq!(get(port, "/api/threads").await.status, 500);
+    assert_eq!(get(port, &thread).await.status, 500);
+    assert!(console::last_conversation(&root).await.is_err());
+    assert!(Conversation::open(&root, &id).is_err());
+}

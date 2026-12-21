@@ -10,6 +10,9 @@ impl Conversation {
     /// Claims a slot by creating its journal exclusively. An existing journal
     /// consumes the slot, even if a crash happened before the first append.
     pub fn claim_slot(root: &Path, slot: &Slot) -> io::Result<Option<Self>> {
+        if crate::erasure::Fence::load(root)?.contains(slot.conversation()) {
+            return Ok(None);
+        }
         let disk = match Disk::create(&journal_path(root, slot.conversation())) {
             Ok(disk) => disk,
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => return Ok(None),

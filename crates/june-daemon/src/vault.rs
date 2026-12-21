@@ -99,18 +99,21 @@ fn collect(dir: &Path, files: &mut Vec<PathBuf>, checked: bool) -> io::Result<()
     Ok(())
 }
 
-pub async fn read_threads(root: &Path) -> Vec<Thread> {
+pub async fn read_threads(root: &Path) -> io::Result<Vec<Thread>> {
+    let fence = crate::erasure::Fence::read(root).await?;
     let mut threads = Vec::new();
     for path in thread_files(root) {
         let text = match tokio::fs::read_to_string(&path).await {
             Ok(text) => text,
             Err(_) => continue,
         };
-        if let Ok(thread) = parse_thread(&text) {
+        if let Ok(thread) = parse_thread(&text)
+            && !fence.contains(&thread.id)
+        {
             threads.push(thread);
         }
     }
-    threads
+    Ok(threads)
 }
 
 fn tail_suffix(id: &str) -> String {
@@ -131,6 +134,11 @@ pub async fn find_thread(root: &Path, id: &str) -> Option<Thread> {
 
 /// The thread, its vault-relative path and the exact bytes it was read from.
 pub async fn find_thread_file(root: &Path, id: &str) -> Option<(String, String, Thread)> {
+    crate::erasure::Fence::read(root)
+        .await
+        .ok()?
+        .check(id)
+        .ok()?;
     let tail = tail_suffix(id);
     for path in thread_files(root) {
         let name = path

@@ -444,6 +444,17 @@ impl App {
         if !is_thread_id(id) {
             return Err(web::HttpError::new(404, "no such thread"));
         }
+        if let Some(root) = self.vault.get()
+            && crate::erasure::Fence::read(&root)
+                .await
+                .map_err(web::HttpError::internal)?
+                .contains(id)
+        {
+            return Err(web::HttpError::new(
+                410,
+                "conversation has been fenced for erasure",
+            ));
+        }
         if method.as_str() == "GET" && parts.len() == 1 {
             return self.thread_detail(id).await;
         }
@@ -623,7 +634,9 @@ impl App {
             .vault
             .get()
             .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
-        let threads = vault::read_threads(&root).await;
+        let threads = vault::read_threads(&root)
+            .await
+            .map_err(web::HttpError::internal)?;
         let summaries = vault::list(
             &threads,
             limit,

@@ -90,13 +90,14 @@ pub async fn last_conversation(root: &Path) -> io::Result<Option<String>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         entries => entries?,
     };
+    let fence = crate::erasure::Fence::read(root).await?;
     let mut last = None;
     while let Some(entry) = entries.next_entry().await? {
         let name = entry.file_name();
         let Some(id) = name.to_str().and_then(|n| n.strip_suffix(".jsonl")) else {
             continue;
         };
-        if !june_core::is_thread_id(id) {
+        if !june_core::is_thread_id(id) || fence.contains(id) {
             continue;
         }
         let changed = entry.metadata().await?.modified()?;
@@ -111,6 +112,7 @@ pub async fn last_conversation(root: &Path) -> io::Result<Option<String>> {
 /// The seq of the last event of conversation `id` in the vault at `root`,
 /// if it has any: a console resuming it shows only what comes later.
 pub async fn last_seq(root: &Path, id: &str) -> io::Result<Option<u64>> {
+    crate::erasure::Fence::read(root).await?.check(id)?;
     let path = journal_path(root, id);
     let records = tokio::task::spawn_blocking(move || Follow::open(&path)?.read())
         .await

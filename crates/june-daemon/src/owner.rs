@@ -264,10 +264,7 @@ impl Conversation {
     /// Takes conversation `id`, creating its journal on first use. Another
     /// owner holding it is a `WouldBlock` error.
     pub fn open(root: &Path, id: &str) -> io::Result<Self> {
-        if !june_core::is_thread_id(id) {
-            let message = format!("{id} is not a conversation id");
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, message));
-        }
+        crate::erasure::Fence::load(root)?.check(id)?;
         let Opened {
             mut disk,
             mut records,

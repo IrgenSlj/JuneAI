@@ -9,6 +9,9 @@ use june_core::{is_thread_id, parse_thread};
 
 use crate::{owner, vault, web::HttpError};
 
+mod fence;
+pub(crate) use fence::Fence;
+
 pub(crate) async fn preview(root: PathBuf, id: String) -> Result<BTreeSet<String>, HttpError> {
     tokio::task::spawn_blocking(move || affected(&root, &id))
         .await
