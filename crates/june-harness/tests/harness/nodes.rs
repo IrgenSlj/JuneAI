@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 macro_rules! node_files {
     ($($id:literal),*) => {
         [$(
-            (concat!($id, "/SKILL.md"), include_str!(concat!("fixtures/nodes/", $id, "/SKILL.md"))),
-            (concat!($id, "/node.json"), include_str!(concat!("fixtures/nodes/", $id, "/node.json"))),
+            (concat!($id, "/SKILL.md"), include_str!(concat!("../fixtures/nodes/", $id, "/SKILL.md"))),
+            (concat!($id, "/node.json"), include_str!(concat!("../fixtures/nodes/", $id, "/node.json"))),
         )*]
     };
 }

@@ -308,7 +308,7 @@ distinguishable to the client.
 
 ## Capability wiring
 
-The [synthetic capability replay](../crates/june-harness/tests/capability_replay.rs)
+The [synthetic capability replay](../crates/june-harness/tests/harness/capability_replay.rs)
 joins the pure pieces. The driver now exercises these capabilities in
 tests. Connect them to the daemon through [task preparation](#starting-a-task). The harness produces a plan or intent, the kernel
 persists and authorises dispatch, and providers and specialist hosts perform
