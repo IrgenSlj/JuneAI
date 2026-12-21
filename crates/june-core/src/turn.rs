@@ -1,7 +1,7 @@
 //! What a send is made of, computed from the thread and the draft itself so
 //! the preview and the real request cannot disagree.
 
-use crate::thread::{Role, Thread, Turn, is_imported};
+use crate::thread::{Role, Thread, is_imported};
 use serde::Serialize;
 
 /// A chat message in the provider's wire shape.
@@ -28,46 +28,49 @@ pub struct SendPlan {
     pub total_chars: usize,
 }
 
-/// Build the exact messages for sending `text` in `thread`, plus the label
-/// describing them. The preview endpoint and the turn call the same function.
-pub fn build_send_plan(thread: &Thread, text: &str) -> SendPlan {
-    let sent: Vec<&Turn> = thread
-        .turns
-        .iter()
-        .filter(|turn| turn.role != Role::Tool)
-        .collect();
-    let own: Vec<&Turn> = sent
-        .iter()
-        .copied()
-        .filter(|turn| !is_imported(turn))
-        .collect();
-    let imported: Vec<&Turn> = sent
-        .iter()
-        .copied()
-        .filter(|turn| is_imported(turn))
-        .collect();
-    let chars = |turns: &[&Turn]| -> usize { turns.iter().map(|turn| utf16_len(&turn.text)).sum() };
-
+/// Label the selected history by UTF-16 length and import origin.
+/// The draft is separate and always last.
+pub fn label_parts(
+    history: impl IntoIterator<Item = (usize, bool)>,
+    draft: usize,
+) -> (Vec<LabelPart>, usize) {
+    let (mut own, mut imported) = (0, 0);
+    let (mut own_chars, mut imported_chars) = (0, 0);
+    for (chars, from_import) in history {
+        if from_import {
+            imported += 1;
+            imported_chars += chars;
+        } else {
+            own += 1;
+            own_chars += chars;
+        }
+    }
     let mut parts = Vec::new();
-    if !own.is_empty() {
+    if own > 0 {
         parts.push(LabelPart::History {
-            chars: chars(&own),
-            turns: own.len(),
+            chars: own_chars,
+            turns: own,
         });
     }
-    if !imported.is_empty() {
+    if imported > 0 {
         parts.push(LabelPart::Imported {
-            chars: chars(&imported),
-            turns: imported.len(),
+            chars: imported_chars,
+            turns: imported,
         });
     }
-    parts.push(LabelPart::Draft {
-        chars: utf16_len(text),
-    });
+    parts.push(LabelPart::Draft { chars: draft });
+    (parts, own_chars + imported_chars + draft)
+}
 
-    let consumed = chars(&sent);
+/// The plain Markdown send plan, before any task-specific history selection.
+pub fn build_send_plan(thread: &Thread, text: &str) -> SendPlan {
+    let sent = thread.turns.iter().filter(|turn| turn.role != Role::Tool);
+    let (parts, total_chars) = label_parts(
+        sent.clone()
+            .map(|turn| (utf16_len(&turn.text), is_imported(turn))),
+        utf16_len(text),
+    );
     let mut messages: Vec<ChatMessage> = sent
-        .into_iter()
         .map(|turn| ChatMessage {
             role: turn.role,
             content: turn.text.clone(),
@@ -81,7 +84,7 @@ pub fn build_send_plan(thread: &Thread, text: &str) -> SendPlan {
     SendPlan {
         parts,
         messages,
-        total_chars: consumed + utf16_len(text),
+        total_chars,
     }
 }
 
@@ -93,6 +96,7 @@ pub fn utf16_len(text: &str) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::thread::Turn;
     use serde_json::Value;
 
     fn turn(id: &str, role: Role, text: &str, source_id: Option<&str>) -> Turn {

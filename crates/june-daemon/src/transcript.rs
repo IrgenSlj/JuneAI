@@ -13,7 +13,7 @@ use std::io;
 use std::path::Path;
 
 use june_core::{Role, Thread, Turn, next_turn_id, serialize_thread, thread_path};
-use june_harness::task::{Record, Task, history, text_history};
+use june_harness::task::{Open, Outcome, Record, Task, history, text_history};
 use june_protocol::{EventBody, ItemKind, ItemStatus, ThreadId};
 use june_runtime::Projection;
 use serde_json::{Map, Value, json};
@@ -86,7 +86,7 @@ fn item_of(turn: &Turn) -> Option<&str> {
 }
 
 /// Turns published before this conversation acquired a journal.
-fn opening_turns(thread: &Thread) -> &[Turn] {
+pub(crate) fn opening_turns(thread: &Thread) -> &[Turn] {
     if thread.source != "june" {
         return &[];
     }
@@ -98,23 +98,54 @@ fn opening_turns(thread: &Thread) -> &[Turn] {
     &thread.turns[..inherited + additional]
 }
 
+/// The driver commits a prompt before admission. An unfinished exchange
+/// with only an unpublished draft could have failed its receipt or save.
+/// Keep the execution record, but never publish or send that draft later.
+fn exchanges<'a>(
+    id: &str,
+    records: &'a [Record],
+    published: impl Fn(&str) -> bool,
+) -> impl Iterator<Item = (&'a [Record], Vec<Said>)> {
+    let mut projection = Projection::new(ThreadId(id.to_owned()));
+    records
+        .chunk_by(|_, next| !matches!(next, Record::Started { .. }))
+        .filter_map(move |exchange| {
+            let items = project(&mut projection, exchange);
+            let unfinished = match exchange.last() {
+                Some(Record::End(outcome)) => matches!(outcome, Outcome::Open(Open::Interrupted)),
+                _ => true,
+            };
+            if unfinished
+                && items
+                    .iter()
+                    .all(|i| i.role == Role::User && !published(&i.item))
+            {
+                return None;
+            }
+            Some((exchange, items))
+        })
+}
+
 /// Reuse an edited exchange as visible text only. Its generated prompts,
 /// reasoning, tool results and summaries may still contain the original.
 /// A local edit does not authorise sending fresh text off the device.
 pub(crate) fn continue_task(
     task: Task,
-    thread: &Thread,
+    thread: Option<&Thread>,
     records: &[Record],
     target: &str,
     local: bool,
 ) -> Task {
     let mut entries = if local && target == console::NODE {
-        text_history(opening_turns(thread))
+        text_history(thread.map_or(&[][..], opening_turns))
     } else {
         Vec::new()
     };
     let mut links = HashMap::new();
-    for turn in &thread.turns[inherited_len(thread)..] {
+    for turn in thread
+        .into_iter()
+        .flat_map(|t| &t.turns[inherited_len(t)..])
+    {
         if let Some(item) = item_of(turn) {
             links
                 .entry(item)
@@ -123,17 +154,15 @@ pub(crate) fn continue_task(
         }
     }
 
-    let mut projection = Projection::new(ThreadId(thread.id.clone()));
-    for exchange in records.chunk_by(|_, next| !matches!(next, Record::Started { .. })) {
-        // Advance on every node so that branch-local item numbers stay exact.
-        let items = project(&mut projection, exchange);
+    let id = thread.map_or("", |t| t.id.as_str());
+    for (exchange, items) in exchanges(id, records, |item| links.contains_key(item)) {
         if !matches!(exchange.first(), Some(Record::Started { target: node, .. }) if node == target)
         {
             continue;
         }
         match corrections(&items, &links) {
             Revision::Original => entries.extend(history(exchange, target)),
-            Revision::Edited(turns) if local && thread.source == "june" => {
+            Revision::Edited(turns) if local && thread.is_some_and(|t| t.source == "june") => {
                 entries.extend(text_history(turns))
             }
             Revision::Edited(_) | Revision::Ambiguous => {}
@@ -173,16 +202,23 @@ fn corrections<'a>(items: &[Said], links: &HashMap<&str, Option<&'a Turn>>) -> R
 /// Appends to conversation `id`'s thread in the vault at `root` what it
 /// lacks of `records`, creating the thread on first use. `sent` gives
 /// replies their receipt hash by record number; `model` names the model.
-pub async fn write(
+pub(crate) async fn write(
     root: &Path,
     id: &str,
     records: &[Record],
     sent: &BTreeMap<u64, String>,
     model: &str,
-) -> io::Result<()> {
+    existing: bool,
+    delivery: Option<(&str, Map<String, Value>)>,
+) -> io::Result<Thread> {
     let now = clock::now_iso();
     let (path, mut thread) = match vault::find_thread_file(root, id).await {
         Some((path, _, thread)) => (path, thread),
+        None if existing => {
+            return Err(io::Error::other(
+                "the original thread is missing or unreadable",
+            ));
+        }
         None => {
             let thread = Thread {
                 id: id.to_owned(),
@@ -204,13 +240,18 @@ pub async fn write(
         .map(str::to_owned)
         .collect();
     let before = thread.turns.len();
-    for said in said(id, records) {
+    for said in exchanges(id, records, |item| held.contains(item)).flat_map(|(_, items)| items) {
         if held.contains(&said.item) {
             continue;
         }
         let mut meta = Map::new();
         if let Some(hash) = record_of(&said.item).and_then(|n| sent.get(&n)) {
             meta.insert("receiptHash".to_owned(), json!(hash));
+            if let Some((last, fields)) = &delivery
+                && last == hash
+            {
+                meta.extend(fields.clone());
+            }
         }
         if said.status != ItemStatus::Done {
             meta.insert("status".to_owned(), serde_json::to_value(said.status)?);
@@ -227,10 +268,11 @@ pub async fn write(
         thread.turns.push(turn);
     }
     if thread.turns.len() == before {
-        return Ok(());
+        return Ok(thread);
     }
     thread.updated = Some(now);
-    vault::write_file(root, &path, &serialize_thread(&thread)).await
+    vault::write_file(root, &path, &serialize_thread(&thread)).await?;
+    Ok(thread)
 }
 
 /// The record number of item `n.k`.

@@ -375,8 +375,14 @@ track which checks run today.
 
 ## Protocol and clients
 
-The daemon takes HTTP commands. The legacy turn and task endpoints
-share one conversation reservation while the executor is being unified.
+The console uses `POST /tasks`. The streaming `POST /turns` adapter
+selects the same chat node, compiler, owner and receipt gate. Its label
+reports the selected conversation and draft in `totalChars` and the
+compiled instructions in `systemChars`. The preview runs the pure first
+step without a credential or a write. The streaming label comes from the
+request at the gate. The adapter saves the user turn after the receipt
+and before dispatch, and emits `saved` after the journal and thread commit.
+
 Server-sent events (SSE) update items
 by ID. Protocol v1 defines the client vocabulary, including methods still
 awaiting a handler. Each committed event's seq and item id are anchored

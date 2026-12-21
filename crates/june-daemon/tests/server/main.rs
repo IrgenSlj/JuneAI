@@ -10,6 +10,7 @@ mod http;
 mod lock;
 mod provider;
 mod tasks;
+mod turns;
 
 use http::*;
 use provider::*;
@@ -497,10 +498,23 @@ async fn turn_streams_and_persists_only_after_saved() {
     // assistant turn exists only because the reply reached `saved`.
     let request = provider.await.unwrap();
     assert_eq!(request.body["model"], "fake");
+    let messages = request.body["messages"].as_array().unwrap();
+    assert_eq!(messages[0]["role"], "system");
+    let system = messages[0]["content"].as_str().unwrap();
+    assert!(system.contains("You are June"));
+    assert!(system.contains("Talk with the person"));
+    assert_eq!(label["systemChars"], system.encode_utf16().count());
     assert_eq!(
-        request.body["messages"],
-        serde_json::json!([{ "role": "user", "content": "hello" }])
+        &messages[1..],
+        &[serde_json::json!({"role":"user","content":"hello"})]
     );
+    let path = june_daemon::owner::journal_path(&vault, &id);
+    let records = june_runtime::Follow::open(&path).unwrap().read().unwrap();
+    assert!(
+        matches!(records.first(), Some(june_harness::task::Record::Started { target, .. }) if target == "chat")
+    );
+    assert_eq!(june_daemon::transcript::said(&id, &records).len(), 2);
+    assert_eq!(arr.iter().filter(|r| r["kind"] == "send").count(), 1);
 
     server.close().await;
 }
@@ -751,7 +765,9 @@ async fn turn_lifecycle_matches_the_shared_vector() {
         assert_eq!(seen.len(), turns.len(), "one provider call per turn");
         for (request, turn) in seen.iter().zip(turns) {
             assert_eq!(request["model"], case["model"]);
-            assert_eq!(request["messages"], turn["messages"]);
+            let messages = request["messages"].as_array().unwrap();
+            assert_eq!(messages[0]["role"], "system");
+            assert_eq!(&messages[1..], turn["messages"].as_array().unwrap());
         }
 
         let detail = json(&get(port, &format!("/api/threads/{id}")).await);

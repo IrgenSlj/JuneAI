@@ -306,7 +306,8 @@ impl App {
         }
         if method.as_str() == "POST" && path == "/api/label" {
             let request = web::read_json(body, web::MAX_BODY).await?;
-            let label = self.chat.label(None, &request)?;
+            let label =
+                tasks::preview(&self.chat, self.vault.get().as_deref(), None, &request).await?;
             return Ok(web::json_response(StatusCode::OK, &label));
         }
         if method.as_str() == "GET" && path == "/api/providers" {
@@ -484,8 +485,20 @@ impl App {
             }
             if method.as_str() == "POST" && action == "turns" {
                 let request = web::read_json(body, web::MAX_BODY).await?;
-                let stream = self.chat.clone().send_turn(id.clone(), &request).await?;
-                return Ok(web::sse_response(stream.0));
+                let root = self
+                    .vault
+                    .get()
+                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let stream = tasks::send_turn(
+                    &self.chat,
+                    self.running.clone(),
+                    self.live.clone(),
+                    root,
+                    id.clone(),
+                    &request,
+                )
+                .await?;
+                return Ok(web::sse_response(stream));
             }
             if method.as_str() == "POST" && action == "label" {
                 let root = self
@@ -496,7 +509,8 @@ impl App {
                     return Err(web::HttpError::new(404, "no such thread"));
                 };
                 let request = web::read_json(body, web::MAX_BODY).await?;
-                let label = self.chat.label(Some(&thread), &request)?;
+                let label =
+                    tasks::preview(&self.chat, Some(&root), Some(&thread), &request).await?;
                 return Ok(web::json_response(StatusCode::OK, &label));
             }
             if method.as_str() == "POST" && action == "branch" {

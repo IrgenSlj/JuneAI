@@ -1,0 +1,184 @@
+//! Resolve both chat and explicit tasks from the same vault library.
+use super::{HttpError, transcript};
+use crate::console;
+use june_core::Thread;
+use june_harness::node::{Host, Library, Model as Profile, RunSpec, compile};
+use june_harness::task::{Meter, Task};
+use june_llm::Protocol;
+use serde_json::Value;
+use std::collections::{BTreeMap, BTreeSet};
+use std::io;
+use std::path::Path;
+
+/// What a start asks for.
+pub(super) struct Start {
+    pub(super) route: String,
+    pub(super) model: String,
+    target: String,
+    pub(super) request: Option<String>,
+    pub(super) variables: BTreeMap<String, Value>,
+    /// The task carries the earlier turns of the conversation on its node.
+    continues: bool,
+    disable_thinking: bool,
+}
+
+impl Start {
+    pub(super) fn parse(body: &Value) -> Result<Self, HttpError> {
+        let text = |key: &str| body.get(key).and_then(Value::as_str).map(str::to_owned);
+        let (Some(route), Some(model), Some(target)) =
+            (text("route"), text("model"), text("target"))
+        else {
+            return Err(HttpError::new(400, "route, model and target are required"));
+        };
+        let variables = match body.get("variables") {
+            None => BTreeMap::new(),
+            Some(Value::Object(map)) => map.clone().into_iter().collect(),
+            Some(_) => return Err(HttpError::new(400, "variables must be an object")),
+        };
+        let continues = match body.get("continue") {
+            None => false,
+            Some(Value::Bool(flag)) => *flag,
+            Some(_) => return Err(HttpError::new(400, "continue must be true or false")),
+        };
+        let disable_thinking = match body.get("disableThinking") {
+            None | Some(Value::Bool(false)) => false,
+            Some(Value::Bool(true)) if route == "ollama" => true,
+            Some(Value::Bool(true)) => {
+                return Err(HttpError::new(
+                    400,
+                    "disabling thinking requires the Ollama route",
+                ));
+            }
+            Some(_) => return Err(HttpError::new(400, "disableThinking must be true or false")),
+        };
+        Ok(Self {
+            route,
+            model,
+            target,
+            request: text("request"),
+            variables,
+            continues,
+            disable_thinking,
+        })
+    }
+
+    pub(super) fn turn(body: &Value) -> Result<Self, HttpError> {
+        let field = |key: &str| {
+            body.get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .ok_or_else(|| HttpError::new(400, "route, model and text are required"))
+        };
+        let model = field("model")?;
+        if model.is_empty() {
+            return Err(HttpError::new(400, "model is required"));
+        }
+        Ok(Self {
+            route: field("route")?,
+            model,
+            target: console::NODE.into(),
+            request: Some(field("text")?),
+            variables: BTreeMap::new(),
+            continues: true,
+            disable_thinking: false,
+        })
+    }
+
+    pub(super) async fn compile(
+        &self,
+        root: Option<&Path>,
+        cap: Option<u32>,
+    ) -> Result<RunSpec, HttpError> {
+        let skills = root.map(|root| root.join("skills"));
+        let files = tokio::task::spawn_blocking(move || match skills {
+            Some(dir) => skill_files(&dir),
+            None => Ok(Vec::new()),
+        })
+        .await
+        .map_err(HttpError::internal)?
+        .map_err(HttpError::internal)?;
+        let mut pairs: Vec<_> = files
+            .iter()
+            .map(|(p, t)| (p.as_str(), t.as_str()))
+            .collect();
+        // Preview must work before the console has seeded a new vault, without writing it.
+        if self.target == console::NODE {
+            if pairs.is_empty() {
+                pairs.extend(console::CORE);
+            }
+            if !pairs.iter().any(|(path, _)| path.starts_with("chat/")) {
+                pairs.extend(console::CHAT);
+            }
+        }
+        let library =
+            Library::load(&pairs).map_err(|errors| refused("the skill library", &errors))?;
+        let names: BTreeSet<String> = self.variables.keys().cloned().collect();
+        let none = BTreeSet::new();
+        let host = Host {
+            registry: &[],
+            granted: &none,
+            variables: &names,
+            checks: &none,
+        };
+        let profile = Profile {
+            name: &self.model,
+            max_tokens: cap,
+            disable_thinking: self.disable_thinking,
+            context: None,
+        };
+        compile(&library, &self.target, profile, host)
+            .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))
+    }
+
+    pub(super) fn task(
+        &self,
+        spec: RunSpec,
+        protocol: Protocol,
+        records: &[june_harness::task::Record],
+        thread: Option<&Thread>,
+        local: bool,
+    ) -> Task {
+        let task = Task::new(
+            spec,
+            Meter {
+                protocol,
+                price: None,
+            },
+        );
+        if !self.continues {
+            return task;
+        }
+        transcript::continue_task(task, thread, records, &self.target, local)
+    }
+}
+
+/// A 400 that lists what is wrong with `what`.
+fn refused(what: &str, errors: &[impl std::fmt::Display]) -> HttpError {
+    let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
+    HttpError::new(400, format!("{what} does not compile: {}", list.join("; ")))
+}
+
+/// Each skill folder's `SKILL.md` and `node.json`, keyed by folder; no
+/// folder is an empty library.
+fn skill_files(skills: &Path) -> io::Result<Vec<(String, String)>> {
+    let entries = match std::fs::read_dir(skills) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if !entry.file_type()?.is_dir() {
+            continue;
+        }
+        let folder = entry.file_name().to_string_lossy().into_owned();
+        for name in ["SKILL.md", "node.json"] {
+            match std::fs::read_to_string(entry.path().join(name)) {
+                Ok(text) => files.push((format!("{folder}/{name}"), text)),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(error) => return Err(error),
+            }
+        }
+    }
+    Ok(files)
+}

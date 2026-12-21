@@ -6,13 +6,11 @@
 //! the conversation's earlier turns on the same node. An interrupt turns
 //! the task's switch on.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, HashMap};
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use june_harness::node::{Host, Library, Model as Profile, compile};
-use june_harness::task::{Meter, Task, history};
 use june_runtime::Tools;
 use serde_json::Value;
 use tokio::runtime::Handle;
@@ -78,59 +76,10 @@ impl Running {
     }
 }
 
-/// What a start asks for.
-struct Start {
-    route: String,
-    model: String,
-    target: String,
-    request: Option<String>,
-    variables: BTreeMap<String, Value>,
-    /// The task carries the earlier turns of the conversation on its node.
-    continues: bool,
-    disable_thinking: bool,
-}
-
-impl Start {
-    fn parse(body: &Value) -> Result<Self, HttpError> {
-        let text = |key: &str| body.get(key).and_then(Value::as_str).map(str::to_owned);
-        let (Some(route), Some(model), Some(target)) =
-            (text("route"), text("model"), text("target"))
-        else {
-            return Err(HttpError::new(400, "route, model and target are required"));
-        };
-        let variables = match body.get("variables") {
-            None => BTreeMap::new(),
-            Some(Value::Object(map)) => map.clone().into_iter().collect(),
-            Some(_) => return Err(HttpError::new(400, "variables must be an object")),
-        };
-        let continues = match body.get("continue") {
-            None => false,
-            Some(Value::Bool(flag)) => *flag,
-            Some(_) => return Err(HttpError::new(400, "continue must be true or false")),
-        };
-        let disable_thinking = match body.get("disableThinking") {
-            None | Some(Value::Bool(false)) => false,
-            Some(Value::Bool(true)) if route == "ollama" => true,
-            Some(Value::Bool(true)) => {
-                return Err(HttpError::new(
-                    400,
-                    "disabling thinking requires the Ollama route",
-                ));
-            }
-            Some(_) => return Err(HttpError::new(400, "disableThinking must be true or false")),
-        };
-        Ok(Self {
-            route,
-            model,
-            target,
-            request: text("request"),
-            variables,
-            continues,
-            disable_thinking,
-        })
-    }
-}
-
+mod prepare;
+mod turn;
+use prepare::Start;
+pub(crate) use turn::{Frames, preview};
 /// Starts a task on conversation `id` in the vault at `root`. It returns
 /// once the conversation is held and its switch registered, so a second
 /// start gets 409 and an interrupt reaches the task.
@@ -143,38 +92,56 @@ pub async fn start(
     body: &Value,
 ) -> Result<(), HttpError> {
     let start = Start::parse(body)?;
-    let (provider, cap, http) = chat.task_model(&start.route, &start.model).await?;
-    let skills = root.join("skills");
-    let files = tokio::task::spawn_blocking(move || skill_files(&skills))
-        .await
-        .map_err(HttpError::internal)?
-        .map_err(HttpError::internal)?;
-    let pairs: Vec<(&str, &str)> = files
-        .iter()
-        .map(|(p, t)| (p.as_str(), t.as_str()))
-        .collect();
-    let library = Library::load(&pairs).map_err(|errors| refused("the skill library", &errors))?;
-    let names: BTreeSet<String> = start.variables.keys().cloned().collect();
-    let none = BTreeSet::new();
-    let host = Host {
-        registry: &[],
-        granted: &none,
-        variables: &names,
-        checks: &none,
-    };
-    let profile = Profile {
-        name: &start.model,
-        max_tokens: cap,
-        disable_thinking: start.disable_thinking,
-        context: None,
-    };
-    let spec = compile(&library, &start.target, profile, host)
-        .map_err(|errors| refused(&format!("node `{}`", start.target), &errors))?;
-    let meter = Meter {
-        protocol: provider.protocol,
-        price: None,
-    };
+    launch(chat, running, hub, root, id, start, None).await
+}
+
+pub async fn send_turn(
+    chat: &Arc<Chat>,
+    running: Arc<Running>,
+    hub: Arc<Hub>,
+    root: PathBuf,
+    id: String,
+    body: &Value,
+) -> Result<tokio::sync::mpsc::Receiver<bytes::Bytes>, HttpError> {
+    let start = Start::turn(body)?;
+    let (frames, receiver) = Frames::channel();
+    if start
+        .request
+        .as_deref()
+        .is_none_or(|text| text.trim().is_empty())
+    {
+        frames.failure("input", "the message is empty").await;
+    } else {
+        launch(chat, running, hub, root, id, start, Some(frames)).await?;
+    }
+    Ok(receiver)
+}
+
+async fn launch(
+    chat: &Arc<Chat>,
+    running: Arc<Running>,
+    hub: Arc<Hub>,
+    root: PathBuf,
+    id: String,
+    start: Start,
+    frames: Option<Frames>,
+) -> Result<(), HttpError> {
     let reservation = chat.reserve_turn(&id)?;
+    let (provider, cap, http) = chat.task_model(&start.route, &start.model).await?;
+    let spec = start.compile(Some(&root), cap).await?;
+    let file = vault::find_thread_file(&root, &id).await;
+    if frames.is_some() && file.is_none() {
+        return Err(HttpError::new(404, "no such thread"));
+    }
+    if file
+        .as_ref()
+        .is_some_and(|(_, _, thread)| thread.source != "june")
+    {
+        return Err(HttpError::new(
+            409,
+            "Continue this imported conversation as a new branch.",
+        ));
+    }
     let (held, path) = (root.clone(), id.clone());
     let conversation = tokio::task::spawn_blocking(move || Conversation::open(&held, &path))
         .await
@@ -186,30 +153,43 @@ pub async fn start(
             io::ErrorKind::InvalidInput => HttpError::new(400, error.to_string()),
             _ => HttpError::internal(error),
         })?;
-    let mut task = Task::new(spec, meter);
-    if start.continues {
-        let records = conversation.records();
-        task = match vault::find_thread(&root, &id).await {
-            Some(thread) => transcript::continue_task(
-                task,
-                &thread,
-                records,
-                &start.target,
-                !provider.route.leaves_device,
-            ),
-            None => task.continuing(history(records, &start.target)),
-        };
-    }
+
+    let existing = file.is_some();
+    let task = start.task(
+        spec,
+        provider.protocol,
+        conversation.records(),
+        file.as_ref().map(|(_, _, thread)| thread),
+        !provider.route.leaves_device,
+    );
+    let turn = frames.zip(file).map(|(frames, file)| {
+        turn::Turn::new(
+            frames,
+            file,
+            conversation.records().len(),
+            chat.config_dir.clone(),
+            start.request.clone().unwrap_or_default(),
+        )
+    });
     let (switch, interrupt) = watch::channel(false);
     running.switches().insert(id.clone(), switch);
     let handle = Handle::current();
     tokio::task::spawn_blocking(move || {
         let mut conversation = conversation;
-        let mut gate = ReceiptLog::new(&root, handle.clone(), &id, &provider);
+        let route = provider.route.clone();
+        let log = ReceiptLog::new(&root, handle.clone(), &id, &provider);
+        let mut gate = turn::Admission {
+            log,
+            turn,
+            root: &root,
+            route: &route,
+            handle: &handle,
+        };
         let on = interrupt.clone();
         let mut model = ProviderModel::new(handle.clone(), http, provider)
             .interruptible(interrupt)
             .streaming(hub, id.clone());
+        model.frames = gate.turn.as_ref().map(|t| t.frames.clone());
         let ports = Ports {
             model: &mut model,
             gate: &mut gate,
@@ -223,51 +203,41 @@ pub async fn start(
             model: name,
             ..
         } = start;
-        if let Err(error) = conversation.run(task, variables, request, ports) {
-            eprintln!("june: a task in conversation {id} stopped: {error}");
-        }
-        // Written while the conversation is held, so the next task waits.
-        let records = conversation.records();
-        let thread = transcript::write(&root, &id, records, conversation.sent(), &name);
-        if let Err(error) = handle.block_on(thread) {
-            eprintln!("june: the thread of conversation {id} was not written: {error}");
-        }
-        // The switch goes before the journal's lock, so a later start
-        // never finds this task's switch.
+        let result = conversation.run(task, variables, request, ports);
+        let frames = model.frames.as_ref();
+        let delivery = gate.log.last().zip(frames).map(|(hash, frames)| {
+            let mut fields = crate::providers::usage_fields(frames.usage);
+            fields.insert("receipt".into(), serde_json::json!(gate.log.seq));
+            fields.insert("route".into(), serde_json::json!(route.id));
+            fields.insert("notes".into(), serde_json::json!([]));
+            (hash, fields)
+        });
+        // Write the thread while the owner still holds the journal.
+        let saved = match result {
+            Err(error) => Err(error),
+            Ok(_) => handle.block_on(transcript::write(
+                &root,
+                &id,
+                conversation.records(),
+                conversation.sent(),
+                &name,
+                existing,
+                delivery,
+            )),
+        };
         running.end(&id);
         drop(conversation);
         drop(reservation);
+        match (gate.turn, frames, saved) {
+            (Some(turn), Some(frames), Ok(thread)) => {
+                handle.block_on(turn.finish(frames, &thread, &route, &name, gate.log.seq))
+            }
+            (Some(turn), _, Err(error)) => {
+                handle.block_on(turn.frames.failure(turn.stage, &error.to_string()))
+            }
+            (_, _, Err(error)) => eprintln!("june: a task in conversation {id} stopped: {error}"),
+            _ => {}
+        }
     });
     Ok(())
-}
-
-/// A 400 that lists what is wrong with `what`.
-fn refused(what: &str, errors: &[impl std::fmt::Display]) -> HttpError {
-    let list: Vec<String> = errors.iter().map(ToString::to_string).collect();
-    HttpError::new(400, format!("{what} does not compile: {}", list.join("; ")))
-}
-
-/// Each skill folder's `SKILL.md` and `node.json`, keyed by folder; no
-/// folder is an empty library.
-fn skill_files(skills: &Path) -> io::Result<Vec<(String, String)>> {
-    let entries = match std::fs::read_dir(skills) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        entries => entries?,
-    };
-    let mut files = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        if !entry.file_type()?.is_dir() {
-            continue;
-        }
-        let folder = entry.file_name().to_string_lossy().into_owned();
-        for name in ["SKILL.md", "node.json"] {
-            match std::fs::read_to_string(entry.path().join(name)) {
-                Ok(text) => files.push((format!("{folder}/{name}"), text)),
-                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-                Err(error) => return Err(error),
-            }
-        }
-    }
-    Ok(files)
 }

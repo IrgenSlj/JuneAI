@@ -429,3 +429,45 @@ async fn a_closing_daemon_stops_its_tasks_and_writes_their_threads_first() {
         ]
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn losing_the_thread_mid_turn_does_not_replace_the_owners_file() {
+    let (url, next, received, upstream) = staged_provider().await;
+    let fixture = ProviderFixture::new(url).await;
+    let port = fixture.open_vault().await;
+    let id = fixture.new_thread().await;
+    let path = format!("/api/threads/{id}/turns");
+    let response = tokio::spawn(async move {
+        post(
+            port,
+            &path,
+            r#"{"route":"ollama","model":"m","text":"Hello"}"#,
+        )
+        .await
+    });
+    tokio::time::timeout(Duration::from_secs(3), received)
+        .await
+        .unwrap()
+        .unwrap();
+    let (path, _, thread) = june_daemon::vault::find_thread_file(&fixture.vault, &id)
+        .await
+        .unwrap();
+    assert_eq!(thread.turns[0].text, "Hello");
+    let path = fixture.vault.join(path);
+    std::fs::write(&path, "unfinished edit").unwrap();
+    next.send(()).await.unwrap();
+    next.send(()).await.unwrap();
+    upstream.await.unwrap();
+    let frames = parse_sse_frames(&response.await.unwrap().body);
+    assert!(
+        frames.iter().any(|frame| frame["stage"] == "save"),
+        "{frames:?}"
+    );
+    assert!(frames.iter().all(|frame| frame["type"] != "saved"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "unfinished edit");
+    assert!(
+        june_daemon::vault::find_thread(&fixture.vault, &id)
+            .await
+            .is_none()
+    );
+}

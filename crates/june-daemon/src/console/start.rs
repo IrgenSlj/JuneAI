@@ -13,7 +13,7 @@ use crate::vault;
 
 /// A core that bounds every run, for a vault with no skills yet. Money is
 /// bounded for when models get prices; tasks are not metered in money yet.
-const CORE: [(&str, &str); 2] = [
+pub(crate) const CORE: [(&str, &str); 2] = [
     (
         "core/SKILL.md",
         "---\nname: core\ndescription: Who June is and the rules every run keeps.\n---\n\n\
@@ -34,7 +34,7 @@ const CORE: [(&str, &str); 2] = [
 ];
 
 /// The chat node, for a vault that lacks one.
-const CHAT: [(&str, &str); 2] = [
+pub(crate) const CHAT: [(&str, &str); 2] = [
     (
         "chat/SKILL.md",
         "---\nname: chat\ndescription: A conversation with the person.\n---\n\n\

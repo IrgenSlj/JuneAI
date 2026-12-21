@@ -40,9 +40,9 @@ same document revision. [Tokio bounded channels and shutdown](https://docs.rs/to
 
 ## Starting a task
 
-The following is the approved integration contract. Today
-[`tasks::start`](../crates/june-daemon/src/tasks.rs) compiles an HTTP
-request with empty registries. The [owner tests](../crates/june-daemon/tests/owner/main.rs)
+Both HTTP adapters use [shared preparation](../crates/june-daemon/src/tasks/prepare.rs)
+and [one owner](../crates/june-daemon/src/owner.rs). The compiler still
+receives empty registries. The [owner tests](../crates/june-daemon/tests/owner/main.rs)
 exercise a richer setup. Use those tests as a baseline for connecting
 the parts. The [plan](../PLAN.md#next-in-order) tracks each change.
 

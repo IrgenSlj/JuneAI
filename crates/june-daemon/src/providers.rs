@@ -467,7 +467,7 @@ impl Provider {
     }
 
     /// Sends `request` and reads its streamed reply to the end, handing each
-    /// text delta to `text` with its part's index. When `stop` resolves it
+    /// text delta and usage update to `observe`. When `stop` resolves it
     /// stops reading and returns what arrived, as aborted. A request that
     /// cannot be sent, an error status and a broken or idle stream end as a
     /// provider failure, with the key redacted.
@@ -476,7 +476,7 @@ impl Provider {
         http: &HttpClient,
         request: &june_llm::Request,
         stop: impl Future<Output = ()>,
-        mut text: impl FnMut(usize, &str),
+        mut observe: impl AsyncFnMut(&Event),
     ) -> Message {
         let mut decoder = june_llm::decoder(self.protocol);
         let mut events = Vec::new();
@@ -490,7 +490,10 @@ impl Provider {
                 let frame = match tokio::time::timeout(idle, body.frame()).await {
                     Err(_) => {
                         let idle = describe(idle);
-                        return Err(format!("{} sent nothing for {idle}", self.route.host));
+                        return Err(format!(
+                            "{} sent nothing for {idle}; no reply was saved",
+                            self.route.host
+                        ));
                     }
                     Ok(None) => break,
                     Ok(Some(Err(error))) => {
@@ -502,8 +505,8 @@ impl Provider {
                     decoder.push(data, &mut events);
                     // Deltas are for clients; only the final message is kept.
                     for event in &events {
-                        if let Event::Text { index, delta } = event {
-                            text(*index, delta);
+                        if matches!(event, Event::Text { .. } | Event::Usage(_)) {
+                            observe(event).await;
                         }
                     }
                     events.retain(|event| matches!(event, Event::Done(_)));

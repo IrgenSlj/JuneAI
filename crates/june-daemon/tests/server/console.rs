@@ -282,20 +282,34 @@ async fn chat_can_continue_a_markdown_branch_and_save_its_own_turns() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn chat_can_continue_a_legacy_markdown_thread() {
-    let reply = |text: &str| ScriptedTurn {
-        chunks: vec![text.to_owned()],
+    let (url, upstream) = fake_provider_scripted(vec![ScriptedTurn {
+        chunks: vec!["Ada.".into()],
         complete: true,
-    };
-    let (url, upstream) = fake_provider_scripted(vec![reply("Hello, Ada."), reply("Ada.")]).await;
+    }])
+    .await;
     let fixture = ProviderFixture::new(url).await;
     fixture.open_vault().await;
     console::seed(&fixture.vault).await.unwrap();
     let mut chat = console(&fixture);
     chat.thread = fixture.new_thread().await;
-    assert_eq!(
-        fixture.turn(&chat.thread, "m", "I am Ada.").await.status,
-        200
+    let (path, mut markdown, _) =
+        june_daemon::vault::find_thread_file(&fixture.vault, &chat.thread)
+            .await
+            .unwrap();
+    markdown.push_str(
+        r#"<!-- june:turn {"id":"m1","role":"user"} -->
+## User
+
+I am Ada.
+
+<!-- june:turn {"id":"m2","role":"assistant"} -->
+## Assistant
+
+Hello, Ada.
+
+"#,
     );
+    std::fs::write(fixture.vault.join(path), markdown).unwrap();
     assert!(!fixture.vault.join("journals").exists());
 
     let (send, mut input) = lines(&["Who am I?"]).await;
@@ -306,7 +320,7 @@ async fn chat_can_continue_a_legacy_markdown_thread() {
         .unwrap();
 
     let requests = upstream.await.unwrap();
-    let turns: Vec<_> = requests[1]["messages"]
+    let turns: Vec<_> = requests[0]["messages"]
         .as_array()
         .unwrap()
         .iter()

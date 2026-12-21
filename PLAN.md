@@ -18,13 +18,13 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with P1e4** in [Next, in order](#next-in-order); the tree was clean
-on 2026-12-21. Scheduled tasks (at, every, numeric cron) share the task
-owner and read named system time zones. The local chat route continues
-Markdown-only threads, branches and corrected exchanges. Preview: `june chat --vault DIR`, with
-`--resume` for the last conversation and `--thinking default` for the
-provider's own setting. Landed slices and their proof:
-[docs/landed.md](docs/landed.md).
+**Start with E3g** in [Next, in order](#next-in-order). The console and
+both HTTP adapters run through one conversation owner. Local chat can
+continue Markdown-only threads, branches and corrected exchanges.
+Scheduled tasks share the owner and read named system time zones.
+Try `june chat --vault DIR`, with `--resume` for the last conversation or
+`--thinking default` for the provider setting. [Landed slices and
+evidence](docs/landed.md).
 
 **Approved direction, 2026-12-18.** One June, one conversation owner and
 one reusable Rust engine. [Agent profiles](docs/harness-development.md#agent-profiles)
@@ -33,7 +33,7 @@ are ways to work with June. Keep the requested procedure as the target.
 decides which earlier work a model may see. The same task path must serve
 chat, routines and specialist requests. Keep the nine crates.
 
-**Current gaps.** HTTP still has two turn paths. Task start supplies empty
+**Current gaps.** Task start supplies empty
 tool and check registries, no context limit and an unpriced meter. History
 matches the target alone. Profiles, permission-aware continuation and
 host commits through the daemon remain planned. See the [integration
@@ -51,8 +51,7 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **P1e4** One turn path | Use the same core and chat skills, journal, preparation and owner for `POST /turns` and CLI chat (founder, 2026-12-21). Keep preview and streaming frames. Remove the second executor. | Former turn tests use tasks. Test a Markdown-only thread, a branch, a correction, refusal, interruption and failed receipt. One send receipt per attempt. Build pre-journal fixtures directly from Markdown. `chat.rs` under 400 lines. |
-| **E3g** Erasure | Fence the conversation against new work, remove its salt, journal, Markdown and derived copies, then record a tombstone without recreating the salt. | Restart at every boundary. No stale text returns through resume, rebuild or client replay. The mixed chain verifies. Salt removal breaks v2 body matching. Existing v1 hashes remain unchanged. |
+| **E3g** Erasure | Resolve branch scope (question 7). Fence new work and event readers before removing the salt, journal, Markdown and derived copies. Record one tombstone without recreating the salt. | Restart at every boundary. No stale text returns through resume, rebuild or client replay. The mixed chain verifies. Salt removal breaks v2 body matching. Existing v1 hashes remain unchanged. |
 | **E4f** Capability catalog | Wire a synthetic agenda and checks into normal task start using [one catalog](docs/harness-development.md#starting-a-task). Keep the default vault tool-free. | CLI and direct HTTP exercise the same preparation and owner. Two events yield one checked brief, an empty agenda makes zero model calls, and a revoked grant reaches no tool. |
 | **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
 | **E4** Cost comparison | Compare the same synthetic brief with and without capability wiring on the local default. Use the [evaluation rules](docs/harness-development.md#lab-to-engineering). | Record trials, failures, false claims, tokens, cache use, cold and warm time and cost per verified result by route. Decide what to keep. |
@@ -252,6 +251,10 @@ These hold in every slice and are tested where they live.
    EU AI Act limits on emotion recognition. "Western behaviour borders" and
    "loyalty to the owner" need wording and an order against safety. The
    user's clock is engineering and joins E6.
+7. Erasing a parent conversation also affects branches. They copy the
+   original turns and can contain new work. Should erasure require
+   confirmation of the entire affected set or block until each branch
+   has been handled? Removing the prefix alone can leave quotes behind.
 
 Waiting on the founder, later:
 

@@ -20,4 +20,4 @@ pub use thread::{
     Role, Thread, ThreadFormatError, Turn, is_imported, next_turn_id, parse_thread,
     serialize_thread, slugify, thread_path,
 };
-pub use turn::{ChatMessage, LabelPart, SendPlan, build_send_plan};
+pub use turn::{ChatMessage, LabelPart, SendPlan, build_send_plan, label_parts, utf16_len};

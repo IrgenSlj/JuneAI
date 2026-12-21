@@ -21,6 +21,7 @@ use tokio::sync::mpsc::Receiver;
 use crate::net::{HttpClient, HttpResponse};
 
 mod start;
+pub(crate) use start::{CHAT, CORE};
 pub use start::{last_conversation, last_seq, seed};
 
 /// The node each message runs.

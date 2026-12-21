@@ -59,6 +59,7 @@ pub struct ProviderModel {
     provider: Provider,
     interrupt: Option<watch::Receiver<bool>>,
     stream: Option<(Arc<Hub>, String)>,
+    pub(crate) frames: Option<crate::tasks::Frames>,
 }
 
 impl ProviderModel {
@@ -69,6 +70,7 @@ impl ProviderModel {
             provider,
             interrupt: None,
             stream: None,
+            frames: None,
         }
     }
 
@@ -121,13 +123,28 @@ impl Model for ProviderModel {
         if let (Some((hub, thread)), Some(base)) = (stream, live) {
             hub.begin(thread, base);
         }
-        let text = |part: usize, delta: &str| {
+        let observe = async |event: &june_llm::Event| {
             if let Some((hub, thread)) = stream {
-                hub.push(thread, part, delta);
+                if let june_llm::Event::Text { index, delta } = event {
+                    hub.push(thread, *index, delta);
+                }
+                if let Some(frames) = &self.frames {
+                    frames.observe(event).await;
+                }
             }
         };
-        let reply = self.provider.complete(&self.http, request, stop, text);
-        let reply = self.handle.block_on(reply);
+        let reply = self.provider.complete(&self.http, request, stop, observe);
+        let mut reply = self.handle.block_on(reply);
+        if let Some(june_llm::Failure::Provider(message) | june_llm::Failure::Malformed(message)) =
+            &mut reply.failure
+        {
+            *message = self.provider.redact(message);
+        }
+        if live.is_some()
+            && let Some(frames) = &mut self.frames
+        {
+            frames.completed(&self.provider.route, &reply);
+        }
         if let Some((hub, thread)) = stream {
             hub.end(thread);
         }
@@ -144,6 +161,7 @@ pub struct ReceiptLog {
     route: Route,
     protocol: Protocol,
     last: Option<String>,
+    pub(crate) seq: u64,
 }
 
 impl ReceiptLog {
@@ -155,6 +173,7 @@ impl ReceiptLog {
             route: provider.route.clone(),
             protocol: provider.protocol,
             last: None,
+            seq: 0,
         }
     }
 
@@ -186,15 +205,27 @@ impl Gate for ReceiptLog {
             ),
         };
         let receipt = self.handle.block_on(receipts::append(&self.root, draft))?;
+        self.seq = receipt.seq;
         self.last = Some(receipt.hash);
         Ok(())
+    }
+}
+
+/// A receipt gate that links the next reply to its durable send record.
+pub trait SendGate: Gate {
+    fn last(&self) -> Option<&str>;
+}
+
+impl SendGate for ReceiptLog {
+    fn last(&self) -> Option<&str> {
+        ReceiptLog::last(self)
     }
 }
 
 /// The work a task's commands need.
 pub struct Ports<'a> {
     pub model: &'a mut dyn Model,
-    pub gate: &'a mut ReceiptLog,
+    pub gate: &'a mut dyn SendGate,
     pub tools: &'a mut Tools,
     pub check: &'a mut dyn FnMut(&Checks) -> BTreeMap<String, bool>,
     /// Whether the person has asked the task to stop. The model port
