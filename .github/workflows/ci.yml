@@ -36,6 +36,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - run: rustup toolchain install
+      # Restores target/ and the registry from the last run on main (as in Confustudio).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
       # Lints and the supply-chain check are advice on a push and strict on the
       # weekly and manual runs (the shared CI rule). Privacy stays a hard gate.
