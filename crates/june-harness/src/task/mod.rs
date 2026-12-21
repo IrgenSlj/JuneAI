@@ -190,6 +190,21 @@ pub enum Record {
     },
     Committed(Commit),
     End(Outcome),
+    /// Where the task's requests go when they leave the device; written
+    /// with `Started`, before any effect. A task without one stayed on the
+    /// device under the default profile, as every task before scopes did.
+    Scope(Scope),
+}
+
+/// A destination off the device. An older reader refuses the record by its
+/// type, and this one refuses a field it does not know, so a scope never
+/// reads as wider than written.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Scope {
+    /// The host's route id.
+    pub route: String,
+    /// The host's id for the key the route used: a new key is a new account.
+    pub account: String,
 }
 
 /// How a task ended.
@@ -280,6 +295,7 @@ pub struct Task {
     /// The budget reason that stopped the run.
     overrun: Option<Open>,
     expired: bool,
+    scope: Option<Scope>,
 }
 
 enum State {
@@ -334,7 +350,15 @@ impl Task {
             in_flight: None,
             overrun: None,
             expired: false,
+            scope: None,
         }
+    }
+
+    /// Records `scope` when the task starts: for a task whose requests
+    /// leave the device.
+    pub fn scoped(mut self, scope: Scope) -> Self {
+        self.scope = Some(scope);
+        self
     }
 
     /// Starts each model run with `history`, the closed entries of the
@@ -400,6 +424,7 @@ impl Task {
             variables: variables.clone(),
             request: request.clone(),
         }));
+        out.extend(self.scope.take().map(|s| Effect::Append(Record::Scope(s))));
         self.variables = variables;
         self.request = request;
         self.advance(out);

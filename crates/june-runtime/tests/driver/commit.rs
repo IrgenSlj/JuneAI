@@ -100,6 +100,26 @@ fn a_failed_first_commit_makes_no_model_call() {
 }
 
 #[test]
+fn a_scope_commits_with_the_start_before_the_model_call() {
+    let scope = Scope {
+        route: "anthropic".into(),
+        account: "0123456789abcdef".into(),
+    };
+    let scoped = |group: &[Record]| group.iter().any(|r| matches!(r, Record::Scope(_)));
+    let reply = || vec![Script::text("Two priorities.")];
+    let task = || task("week-planning").scoped(scope.clone());
+    let journal = Memory::failing(Fault::Lost, scoped);
+    let mut owner = Owner::run(task(), journal, Receipts::new(), reply());
+    assert!(owner.start(Some("Plan my week.")).is_err());
+    assert_eq!(owner.model_calls(), 0);
+
+    let mut owner = Owner::run(task(), Memory::new(), Receipts::new(), reply());
+    owner.start(Some("Plan my week.")).unwrap();
+    assert!(matches!(owner.records()[0], Record::Started { .. }));
+    assert_eq!(owner.records()[1], Record::Scope(scope));
+}
+
+#[test]
 fn a_failed_commit_of_a_model_tool_call_runs_nothing() {
     let search = search("c1");
     let dispatch = |group: &[Record]| {

@@ -151,9 +151,45 @@ a boundary only after a new permission check.
   If the original destination cannot be established, require explicit
   selection before sending old material. Keep old records readable.
 - The [journal codec](../crates/june-runtime/src/record.rs) ignores unknown
-  optional fields. Use a mandatory record or format version that makes
-  older readers refuse protected histories. Exercise a downgrade, restart
-  and erasure with pinned fixtures. Client protocol versions are independent.
+  optional fields, but never in a scope record. Exercise a downgrade,
+  restart and erasure with pinned fixtures. Client protocol versions are
+  independent.
+
+### Scope records
+
+A task whose route leaves the device appends a `scope` record right after
+`started`, in the same group commit and before any effect. The record holds
+the route and the saved key's id. Each saved key gets a new random id,
+kept beside it in the secrets store, so a replaced key, even the same one
+entered again, is a new account. Nothing in the id comes from the key. A
+task without the record stayed on the device under the default profile,
+which every older journal matches. The founder adopted four rules from the
+research (2026-12-21):
+
+1. A summary's restriction joins those of everything in the model's context
+   when it wrote the summary, not only the sources it names: for readers,
+   the intersection of allowed scopes
+   ([Fides](https://arxiv.org/abs/2505.23643),
+   [CaMeL](https://arxiv.org/abs/2503.18813), the
+   [decentralized label model](https://www.cs.cornell.edu/andru/papers/iflow-tosem.pdf)).
+2. Revoking or erasing a source marks every summary built from it stale, to
+   recompute or drop. This is our inference from lineage tracking (CaMeL,
+   [PROV-DM](https://www.w3.org/TR/2013/REC-prov-dm-20130430/)), not prior art.
+3. Older readers refuse through a named mandatory feature, not one global
+   version bump: git stops on an unknown `extensions.*` key
+   ([repository layout](https://git-scm.com/docs/gitrepository-layout)), ext4
+   on an unknown incompatible feature
+   ([superblock](https://docs.kernel.org/6.17/filesystems/ext4/super.html)),
+   SQLite on an unknown read version
+   ([file format](https://www.sqlite.org/fileformat2.html), offsets 18-19).
+   Here the feature is the record type: a build before scopes decodes every
+   line on open, so it refuses the whole conversation before reading any.
+4. A missing scope reads as the most restrictive the reader can establish,
+   never as open: on the device, default profile. This build refuses a scope
+   field it does not know, so a scope never reads wider than written.
+
+A key saved by a build before scopes, over one saved after, keeps the old id:
+that build does not know the id is there.
 
 ## Compile a small prompt for the task
 

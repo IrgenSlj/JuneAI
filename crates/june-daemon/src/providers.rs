@@ -356,6 +356,8 @@ pub struct Provider {
     pub base_url: String,
     pub protocol: Protocol,
     pub key: Option<Secret>,
+    /// The saved key's id: the account a remote task's scope records.
+    pub key_id: Option<String>,
 }
 
 impl Provider {
@@ -701,6 +703,7 @@ mod tests {
             base_url: String::new(),
             protocol: Protocol::OpenAiCompatible,
             key: Some(Secret::parse("test-key-0123456789").unwrap()),
+            key_id: None,
         };
         assert_eq!(
             provider.redact("bad test-key-0123456789 and test-key-0123456789!"),

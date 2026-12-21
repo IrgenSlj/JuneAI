@@ -6,14 +6,16 @@
 //! does not know. Optional fields are left out when absent and unknown
 //! fields are ignored, so adding an optional field needs no new version.
 //! Nor does adding a type: an older reader refuses its line by name. Any
-//! other change does. `tests/fixtures/journal/` pins every shape.
+//! other change does. A scope record is the exception to ignoring: a field
+//! this build does not know refuses it, since dropping one could widen what
+//! may see the task. `tests/fixtures/journal/` pins every shape.
 
 use std::collections::BTreeMap;
 use std::fmt;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record};
+use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record, Scope};
 use june_llm::{Failure, Part, StopReason, Usage};
 use serde_json::{Map, Value};
 
@@ -117,6 +119,9 @@ fn record_object(record: &Record) -> Object {
             Object::tagged("committed").with("commit", commit_value(commit))
         }
         Record::End(outcome) => Object::tagged("end").with("outcome", outcome_value(outcome)),
+        Record::Scope(scope) => Object::tagged("scope")
+            .with("route", scope.route.as_str())
+            .with("account", scope.account.as_str()),
     }
 }
 
@@ -413,6 +418,14 @@ impl<'a> Fields<'a> {
     fn unknown(&self, key: &str, name: &str) -> Error {
         self.fail(format_args!("unknown {key} {name}"))
     }
+
+    /// Refuses a field outside `known`.
+    fn only(&self, known: &[&str]) -> Result<(), Error> {
+        match self.map.keys().find(|key| !known.contains(&key.as_str())) {
+            Some(key) => Err(self.unknown("field", key)),
+            None => Ok(()),
+        }
+    }
 }
 
 fn record(fields: &Fields) -> Result<Record, Error> {
@@ -452,6 +465,13 @@ fn record(fields: &Fields) -> Result<Record, Error> {
         },
         "committed" => Record::Committed(commit_from(&fields.object("commit", "commit")?)?),
         "end" => Record::End(outcome_from(&fields.object("outcome", "outcome")?)?),
+        "scope" => {
+            fields.only(&["account", "route", "type", "v"])?;
+            Record::Scope(Scope {
+                route: fields.string("route")?,
+                account: fields.string("account")?,
+            })
+        }
         other => return Err(fields.unknown("type", other)),
     })
 }

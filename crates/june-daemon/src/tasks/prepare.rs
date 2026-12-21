@@ -7,7 +7,7 @@ use crate::{console, prices};
 use june_core::Thread;
 use june_harness::node::spec::Egress;
 use june_harness::node::{Library, Model as Profile, RunSpec, compile};
-use june_harness::task::{Meter, Pricing, Task};
+use june_harness::task::{Meter, Pricing, Scope, Task};
 use june_llm::Protocol;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -161,6 +161,9 @@ impl Start {
         Ok(spec)
     }
 
+    /// The task, scoped to `key_id` when its requests leave the device.
+    /// Every remote route needs a key; only the preview, which records
+    /// nothing, passes none.
     pub(super) fn task(
         &self,
         spec: RunSpec,
@@ -168,9 +171,18 @@ impl Start {
         records: &[june_harness::task::Record],
         thread: Option<&Thread>,
         route: &Route,
+        key_id: Option<&str>,
     ) -> Task {
         let price = prices::pricing(route, &self.model);
-        let task = Task::new(spec, Meter { protocol, price });
+        let mut task = Task::new(spec, Meter { protocol, price });
+        if route.leaves_device
+            && let Some(account) = key_id
+        {
+            task = task.scoped(Scope {
+                route: route.id.to_owned(),
+                account: account.to_owned(),
+            });
+        }
         if !self.continues {
             return task;
         }

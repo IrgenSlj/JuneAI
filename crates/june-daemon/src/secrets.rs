@@ -19,7 +19,9 @@ use std::sync::{Arc, Mutex};
 /// The Keychain service June stores keys under.
 pub const SERVICE: &str = "ai.june.app";
 
-/// Where one key is kept: `route:<id>`.
+/// Where one value is kept: a route's key at `route:<id>`, the id of that
+/// key at `key-id:<id>`, and the id given to a key saved before ids at
+/// `key-id-adopted:<id>`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Account(String);
 
@@ -27,7 +29,19 @@ impl Account {
     /// The account for a route id. The whole account must be 1 to 128 bytes of
     /// `a-z0-9:._-`, starting with a letter or digit.
     pub fn for_route(id: &str) -> Result<Self, SecretsError> {
-        let account = format!("route:{id}");
+        Self::named("route", id)
+    }
+
+    pub fn key_id(id: &str) -> Result<Self, SecretsError> {
+        Self::named("key-id", id)
+    }
+
+    pub fn adopted_key_id(id: &str) -> Result<Self, SecretsError> {
+        Self::named("key-id-adopted", id)
+    }
+
+    fn named(kind: &str, id: &str) -> Result<Self, SecretsError> {
+        let account = format!("{kind}:{id}");
         let valid = account.len() <= 128
             && account.bytes().all(|byte| {
                 byte.is_ascii_lowercase()

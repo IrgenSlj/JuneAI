@@ -178,6 +178,7 @@ fn ollama() -> Provider {
         base_url: preset.base_url,
         protocol: preset.protocol,
         key: None,
+        key_id: None,
     }
 }
 

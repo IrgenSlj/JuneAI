@@ -78,7 +78,7 @@ touches a seam. Architecture terms are defined in
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
 | M10 | Agent profile | A new target drops required steps or expands privileges | Apply the profile separately from the target. Preserve mandatory steps, checks and outbox release. Test a narrower profile on the same procedure. | planned (P2). Only the target supplies steps today. |
-| M11 | Context selection | An earlier exchange crosses a permission or destination change | Commit scope before dispatch. Filter complete exchanges before compaction. Check resource, source revision, caller and destination, including account. Test A/B/A, revocation, downgrade and summaries. | planned (C1–C2). Current continuation matches the node alone. |
+| M11 | Context selection | An earlier exchange crosses a permission or destination change | Commit scope before dispatch. Filter complete exchanges before compaction. Check resource, source revision, caller and destination, including account. Test A/B/A, revocation, downgrade and summaries. | C1 landed: a remote task records its route and key id before any effect; a build before scopes refuses the journal. C2 planned: continuation still matches the node alone. |
 | M12 | Visible history | A corrected or removed turn silently reappears | Reconcile Markdown edits with projection progress before preview or reuse. Exclude stale text and dependent summaries. Test removal separately from crash recovery. | append preserves edited turns (P1d). Local chat reuses the visible Markdown opening prefix (P1e2). Local continuation uses the corrected visible text of edited exchanges (P1e3). Preview uses the compiled request and preserves imported origin (P1e4). Removal still needs a projection checkpoint (C2). |
 
 ### Memory, skills and self-edits
@@ -346,3 +346,9 @@ expensive to retrofit.
   remote model without a price is refused at start, since no money limit
   could hold it. Any request to a priced model costs at least one
   micro-dollar.
+
+- 2026-12-22. M11 (C1): a task whose route leaves the device appends a
+  `scope` record with its route and the saved key's id, in the start's
+  group commit. Each saved key gets a new random id. The codec refuses a
+  scope field it does not know, and a build before scopes refuses the
+  whole journal. Selection by scope comes with C2.

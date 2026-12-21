@@ -338,3 +338,22 @@ fn resume_closes_dispatched_calls_and_the_run_as_interrupted() {
         ]
     );
 }
+
+#[test]
+fn a_scoped_task_appends_its_scope_with_the_start_before_any_other_effect() {
+    let scope = Scope {
+        route: "anthropic".into(),
+        account: "0123456789abcdef".into(),
+    };
+    let mut task = new_task(json!({"kind": "task"})).scoped(scope.clone());
+    let out = start(&mut task, Some("Plan my week."));
+    assert!(matches!(out[0], Effect::Append(Record::Started { .. })));
+    assert!(matches!(&out[1], Effect::Append(Record::Scope(s)) if *s == scope));
+    assert!(matches!(out[2], Effect::Append(Record::Run(_))));
+    assert!(matches!(out[3], Effect::CallModel(_)));
+
+    let mut local = new_task(json!({"kind": "task"}));
+    let out = start(&mut local, Some("Plan my week."));
+    let scoped = |e: &Effect| matches!(e, Effect::Append(Record::Scope(_)));
+    assert!(!out.iter().any(scoped));
+}

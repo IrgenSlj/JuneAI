@@ -1,5 +1,7 @@
 //! `june key set|remove <route>`: put an API key in the secrets port, or take
-//! it out.
+//! it out. Every saved key gets a new random id, kept beside it, which a
+//! task's scope records: a replaced key, even the same one entered again, is
+//! a new account. Nothing in the id comes from the key.
 //!
 //! The key is read from standard input and never from an argument, because any
 //! local user can read another process's arguments. Nothing here prints a key,
@@ -7,9 +9,11 @@
 
 use std::io::{BufRead, Read, Write};
 use std::process::Command as Process;
+use std::time::Duration;
 
 use crate::providers::Preset;
-use crate::secrets::{Account, Secret, Secrets};
+use crate::random;
+use crate::secrets::{Account, Secret, Secrets, SecretsError};
 
 /// The most standard input the key reader looks at.
 const MAX_INPUT: u64 = 4096;
@@ -80,13 +84,10 @@ pub fn run(
     let preset = command.preset();
     let name = preset.route.name;
     let place = secrets.place();
-    let account = Account::for_route(preset.route.id).map_err(|error| error.to_string())?;
     match command {
         KeyCommand::Set(_) => {
             let secret = read_key(reader)?;
-            secrets
-                .set(&account, &secret)
-                .map_err(|error| error.to_string())?;
+            save(secrets, preset.route.id, &secret).map_err(|error| error.to_string())?;
             writeln!(
                 out,
                 "Saved the {name} key in {place}. June sends it only to {}.",
@@ -95,9 +96,7 @@ pub fn run(
             .map_err(|error| error.to_string())
         }
         KeyCommand::Remove(_) => {
-            let removed = secrets
-                .remove(&account)
-                .map_err(|error| error.to_string())?;
+            let removed = remove(secrets, preset.route.id).map_err(|error| error.to_string())?;
             if removed {
                 writeln!(out, "Removed the {name} key from {place}.")
             } else {
@@ -106,6 +105,78 @@ pub fn run(
             .map_err(|error| error.to_string())
         }
     }
+}
+
+/// What the id entry holds while a key is being written. A read that meets
+/// it waits; a save cut short leaves it, and the route sends nothing until
+/// the key is saved again.
+const CHANGING: &str = "changing";
+
+/// How often [`read`] looks again while a save is under way, and how long
+/// it waits between looks.
+const LOOKS: u32 = 10;
+const PAUSE: Duration = Duration::from_millis(20);
+
+/// Saves `secret` as the route's key under a new id. The id entry reads
+/// [`CHANGING`] while the key is written, so [`read`] never pairs one key
+/// with another key's id.
+pub fn save(secrets: &dyn Secrets, route: &str, secret: &Secret) -> Result<(), SecretsError> {
+    let id = Account::key_id(route)?;
+    secrets.set(&id, &Secret::parse(CHANGING)?)?;
+    secrets.set(&Account::for_route(route)?, secret)?;
+    secrets.set(&id, &Secret::parse(&random::hex::<16>())?)?;
+    secrets.remove(&Account::adopted_key_id(route)?)?;
+    Ok(())
+}
+
+/// Deletes the route's key, then its id. True when a key was deleted.
+pub fn remove(secrets: &dyn Secrets, route: &str) -> Result<bool, SecretsError> {
+    let removed = secrets.remove(&Account::for_route(route)?)?;
+    secrets.remove(&Account::key_id(route)?)?;
+    secrets.remove(&Account::adopted_key_id(route)?)?;
+    Ok(removed)
+}
+
+/// The route's key and its id, or `None` without a key. The id is read
+/// before and after the key and must not change in between: [`save`] marks
+/// the id before writing the key, so both belong to one save. A key saved
+/// before ids gets an id of its own on first read; two first reads at once
+/// may give the same key two ids, which only withholds more.
+pub fn read(secrets: &dyn Secrets, route: &str) -> Result<Option<(Secret, String)>, SecretsError> {
+    let (key, id) = (Account::for_route(route)?, Account::key_id(route)?);
+    for look in 0..LOOKS {
+        if look > 0 {
+            std::thread::sleep(PAUSE);
+        }
+        let before = secrets.get(&id)?;
+        let Some(secret) = secrets.get(&key)? else {
+            return Ok(None);
+        };
+        let after = secrets.get(&id)?;
+        match (before, after) {
+            (Some(before), Some(after))
+                if before.expose() == after.expose() && before.expose() != CHANGING =>
+            {
+                return Ok(Some((secret, before.expose().to_owned())));
+            }
+            (None, None) => return Ok(Some((secret, adopted(secrets, route)?))),
+            _ => {}
+        }
+    }
+    Err(SecretsError::Store(format!(
+        "the {route} key is being saved, or a save did not finish; run `june key set {route}` again"
+    )))
+}
+
+/// The id of a key saved before ids, made on first use.
+fn adopted(secrets: &dyn Secrets, route: &str) -> Result<String, SecretsError> {
+    let account = Account::adopted_key_id(route)?;
+    if let Some(id) = secrets.get(&account)? {
+        return Ok(id.expose().to_owned());
+    }
+    let id = random::hex::<16>();
+    secrets.set(&account, &Secret::parse(&id)?)?;
+    Ok(id)
 }
 
 /// Parse and run in one step.
@@ -229,6 +300,144 @@ mod tests {
         assert_eq!(result, Ok(()));
         assert_eq!(out, "Removed the Anthropic key from memory.\n");
         assert_eq!(stored(&store, "anthropic"), None);
+    }
+
+    fn id(store: &dyn Secrets) -> String {
+        read(store, "anthropic").unwrap().unwrap().1
+    }
+
+    fn entry(store: &dyn Secrets, account: Account) -> Option<String> {
+        let secret = store.get(&account).unwrap();
+        secret.map(|secret| secret.expose().to_owned())
+    }
+
+    #[test]
+    fn every_save_gets_a_new_id_and_remove_takes_it() {
+        let store = MemorySecrets::new();
+        let key = Secret::parse("test-key-one").unwrap();
+        save(&store, "anthropic", &key).unwrap();
+        let first = id(&store);
+        assert_eq!(first, id(&store));
+        assert_eq!(first.len(), 32);
+        save(&store, "anthropic", &key).unwrap();
+        assert_ne!(first, id(&store));
+
+        assert!(remove(&store, "anthropic").unwrap());
+        assert_eq!(read(&store, "anthropic").unwrap().map(|(_, id)| id), None);
+        assert_eq!(entry(&store, Account::key_id("anthropic").unwrap()), None);
+    }
+
+    #[test]
+    fn a_key_saved_before_ids_is_adopted_until_saved_again() {
+        let store = MemorySecrets::new();
+        let key = Secret::parse("test-key-one").unwrap();
+        store
+            .set(&Account::for_route("anthropic").unwrap(), &key)
+            .unwrap();
+        let adopted = id(&store);
+        assert_eq!(adopted, id(&store));
+
+        save(&store, "anthropic", &key).unwrap();
+        assert_ne!(adopted, id(&store));
+        let account = Account::adopted_key_id("anthropic").unwrap();
+        assert_eq!(entry(&store, account), None);
+    }
+
+    #[test]
+    fn a_save_cut_short_stops_the_route_until_saved_again() {
+        let store = MemorySecrets::new();
+        let key = Secret::parse("test-key-one").unwrap();
+        let account = Account::key_id("anthropic").unwrap();
+        store
+            .set(&account, &Secret::parse(CHANGING).unwrap())
+            .unwrap();
+        store
+            .set(&Account::for_route("anthropic").unwrap(), &key)
+            .unwrap();
+        let error = read(&store, "anthropic").unwrap_err().to_string();
+        assert!(
+            error.contains("run `june key set anthropic` again"),
+            "{error}"
+        );
+
+        save(&store, "anthropic", &key).unwrap();
+        assert_eq!(id(&store).len(), 32);
+    }
+
+    /// Applies the next `burst` writes of a save before each read past the
+    /// first `wait`, as another process saving a key would.
+    struct Racing {
+        store: MemorySecrets,
+        writes: std::sync::Mutex<Vec<(Account, Option<Secret>)>>,
+        wait: std::sync::atomic::AtomicUsize,
+        burst: usize,
+    }
+
+    impl Secrets for Racing {
+        fn get(&self, account: &Account) -> Result<Option<Secret>, SecretsError> {
+            use std::sync::atomic::Ordering;
+            let waited = self
+                .wait
+                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1));
+            let mut writes = self.writes.lock().unwrap();
+            let due = if waited.is_err() { self.burst } else { 0 };
+            let due = due.min(writes.len());
+            for write in writes.drain(..due) {
+                match write {
+                    (to, Some(value)) => self.store.set(&to, &value)?,
+                    (to, None) => drop(self.store.remove(&to)?),
+                }
+            }
+            drop(writes);
+            self.store.get(account)
+        }
+        fn set(&self, account: &Account, secret: &Secret) -> Result<(), SecretsError> {
+            self.store.set(account, secret)
+        }
+        fn remove(&self, account: &Account) -> Result<bool, SecretsError> {
+            self.store.remove(account)
+        }
+        fn place(&self) -> &'static str {
+            "memory"
+        }
+    }
+
+    #[test]
+    fn a_read_during_a_save_pairs_each_key_with_its_own_id() {
+        let secret = |text: &str| Secret::parse(text).unwrap();
+        let (key, id_account) = (
+            Account::for_route("anthropic").unwrap(),
+            Account::key_id("anthropic").unwrap(),
+        );
+        let cases = [Some("old-id"), None].into_iter().flat_map(|old_id| {
+            (0..8).flat_map(move |wait| (1..=4).map(move |burst| (old_id, wait, burst)))
+        });
+        for (old_id, wait, burst) in cases {
+            let store = MemorySecrets::new();
+            store.set(&key, &secret("old-key")).unwrap();
+            if let Some(old_id) = old_id {
+                store.set(&id_account, &secret(old_id)).unwrap();
+            }
+            let racing = Racing {
+                store,
+                writes: std::sync::Mutex::new(vec![
+                    (id_account.clone(), Some(secret(CHANGING))),
+                    (key.clone(), Some(secret("new-key"))),
+                    (id_account.clone(), Some(secret("new-id"))),
+                    (Account::adopted_key_id("anthropic").unwrap(), None),
+                ]),
+                wait: wait.into(),
+                burst,
+            };
+            let (got, id) = read(&racing, "anthropic").unwrap().unwrap();
+            let pair = (got.expose(), id.as_str());
+            let old = match old_id {
+                Some(old_id) => pair == ("old-key", old_id),
+                None => pair.0 == "old-key" && id.len() == 32,
+            };
+            let case = format!("{old_id:?} wait {wait} burst {burst}");
+            assert!(old || pair == ("new-key", "new-id"), "{case}: {pair:?}");
+        }
     }
 
     #[test]

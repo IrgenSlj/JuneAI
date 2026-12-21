@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record};
+use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record, Scope};
 use june_llm::{Failure, Part, StopReason, Usage};
 use june_runtime::record::{decode, encode};
 use serde_json::{Value, json};
@@ -230,6 +230,11 @@ fn every_shape() -> Vec<Record> {
     records.extend(open.map(|why| Record::End(Outcome::Open(why))));
     records.push(Record::Run(Entry::End(RunOutcome::Oversized)));
     records.push(Record::End(Outcome::Open(Open::Run(RunOutcome::Oversized))));
+    // Added after the first release: earlier lines keep their bytes.
+    records.push(Record::Scope(Scope {
+        route: s("anthropic"),
+        account: s("0123456789abcdef0123456789abcdef"),
+    }));
     records
 }
 
@@ -278,6 +283,14 @@ fn a_line_this_build_cannot_read_is_refused_with_the_reason() {
         (
             r#"{"entry":{"call_ids":["a",1],"type":"dispatched"},"type":"run","v":1}"#,
             "entry: call_ids holds a value that is not a string",
+        ),
+        (
+            r#"{"account":"a","profile":"study","route":"r","type":"scope","v":1}"#,
+            "record: unknown field profile",
+        ),
+        (
+            r#"{"route":"r","type":"scope","v":1}"#,
+            "record: missing account",
         ),
         ("[1]", "record is not an object"),
         (r#"{"type":"checked""#, "not JSON: "),

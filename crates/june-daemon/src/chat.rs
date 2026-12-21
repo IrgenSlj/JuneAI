@@ -11,8 +11,8 @@ use serde_json::{Map, Value, json};
 use crate::catalog::Catalog;
 use crate::net::HttpClient;
 use crate::providers::{self, Preset, Provider};
-use crate::secrets::{Account, Secrets};
-use crate::{clock, prices, vault, web};
+use crate::secrets::Secrets;
+use crate::{clock, key, prices, vault, web};
 
 /// What a provider's listing gave for one model.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -115,19 +115,18 @@ impl Chat {
     /// only for a preset whose base URL is bound to its own host.
     async fn provider(&self, route_id: &str) -> Result<Provider, web::HttpError> {
         let preset = self.preset(route_id)?;
-        let mut key = None;
+        let (mut key, mut key_id) = (None, None);
         if preset.needs_key {
             providers::check_key_binding(&preset)
                 .map_err(|message| web::HttpError::new(400, message))?;
-            let account = Account::for_route(preset.route.id)
-                .map_err(|error| web::HttpError::new(400, error.to_string()))?;
             let secrets = self.secrets.clone();
             let place = secrets.place();
-            let read = tokio::task::spawn_blocking(move || secrets.get(&account))
+            let route = preset.route.id;
+            let read = tokio::task::spawn_blocking(move || key::read(&*secrets, route))
                 .await
                 .map_err(|error| web::HttpError::new(503, error.to_string()))?;
             match read {
-                Ok(Some(secret)) => key = Some(secret),
+                Ok(Some((secret, id))) => (key, key_id) = (Some(secret), Some(id)),
                 Ok(None) => {
                     return Err(web::HttpError::new(
                         400,
@@ -153,6 +152,7 @@ impl Chat {
             base_url: preset.base_url,
             protocol: preset.protocol,
             key,
+            key_id,
         })
     }
 
