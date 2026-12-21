@@ -50,7 +50,15 @@ pub(crate) async fn preview(
     } else {
         Vec::new()
     };
-    let mut task = start.task(spec, preset.protocol, &records, thread, &preset.route, None);
+    let key_id = chat.key_id(&preset).await?;
+    let (mut task, withheld) = start.task(
+        spec,
+        preset.protocol,
+        &records,
+        thread,
+        &preset.route,
+        key_id.as_deref(),
+    );
     let mut effects = Vec::new();
     task.step(
         Input::Start {
@@ -60,7 +68,7 @@ pub(crate) async fn preview(
         &mut effects,
     );
     match effects.last() {
-        Some(Effect::CallModel(request)) => Ok(label(&preset.route, request, thread)),
+        Some(Effect::CallModel(request)) => Ok(label(&preset.route, request, thread, withheld)),
         _ => Err(HttpError::new(
             409,
             "the chat task did not prepare a model request",
@@ -70,7 +78,8 @@ pub(crate) async fn preview(
 
 /// Both previews describe the actual request. Keep the conversation counts
 /// separate from the compiled instructions so existing clients can read them.
-fn label(route: &Route, request: &Request, thread: Option<&Thread>) -> Value {
+/// `withheld` counts the earlier exchanges left out for another route or key.
+fn label(route: &Route, request: &Request, thread: Option<&Thread>, withheld: usize) -> Value {
     let mut opening = thread
         .filter(|_| !route.leaves_device)
         .into_iter()
@@ -96,6 +105,7 @@ fn label(route: &Route, request: &Request, thread: Option<&Thread>) -> Value {
         "noteIds": [],
         "totalChars": total,
         "systemChars": request.system.as_deref().map_or(0,utf16_len),
+        "withheld": withheld,
     })
 }
 
@@ -166,6 +176,7 @@ pub(super) struct Turn {
     pub stage: &'static str,
     user: Option<String>,
     text: String,
+    withheld: usize,
 }
 
 impl Turn {
@@ -175,6 +186,7 @@ impl Turn {
         before: usize,
         config_dir: PathBuf,
         text: String,
+        withheld: usize,
     ) -> Self {
         Self {
             frames,
@@ -184,13 +196,14 @@ impl Turn {
             stage: "thread",
             user: None,
             text,
+            withheld,
         }
     }
 
     async fn check(&mut self, root: &Path, route: &Route, request: &Request) -> io::Result<()> {
         let (path, snapshot, thread) = &self.file;
         self.frames
-            .emit(json!({"type":"label","label":label(route,request,Some(thread))}))
+            .emit(json!({"type":"label","label":label(route,request,Some(thread),self.withheld)}))
             .await;
         if vault::read_file(root, path).await.as_ref() != Some(snapshot) {
             return Err(io::Error::other(

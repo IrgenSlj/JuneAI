@@ -6,14 +6,17 @@
 //! journal item in `meta.item`, so an append is idempotent: a thread left
 //! behind by a crash catches up on the next task, and turns the person
 //! edited keep their edits. A reply also names the hash of the receipt of
-//! the request that made it, when this owner sent that request.
+//! the request that made it, when this owner sent that request. The front
+//! matter's `projected` counts the records the turns were written from, so a
+//! turn the person removed stays removed and is never sent again.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::path::Path;
 
+use june_agent::Entry;
 use june_core::{Role, Thread, Turn, next_turn_id, serialize_thread, thread_path};
-use june_harness::task::{Open, Outcome, Record, Task, history, text_history};
+use june_harness::task::{Open, Outcome, Record, Scope, history, text_history};
 use june_protocol::{EventBody, ItemKind, ItemStatus, ThreadId};
 use june_runtime::Projection;
 use serde_json::{Map, Value, json};
@@ -126,16 +129,34 @@ fn exchanges<'a>(
         })
 }
 
-/// Reuse an edited exchange as visible text only. Its generated prompts,
-/// reasoning, tool results and summaries may still contain the original.
-/// A local edit does not authorise sending fresh text off the device.
-pub(crate) fn continue_task(
-    task: Task,
+/// The records before the thread's `projected` count. A count past the
+/// journal, which only grows, came from elsewhere and proves nothing.
+fn projected(thread: &Thread, records: &[Record]) -> u64 {
+    let total = u64::try_from(records.len()).expect("a journal fits u64");
+    thread.projected.filter(|&n| n <= total).unwrap_or(0)
+}
+
+/// The scope an exchange ran under; none means on this device.
+fn scope_of(exchange: &[Record]) -> Option<&Scope> {
+    exchange.iter().find_map(|record| match record {
+        Record::Scope(scope) => Some(scope),
+        _ => None,
+    })
+}
+
+/// The history a task on `target` under `scope` continues from, and how
+/// many earlier exchanges it leaves out because they ran under another
+/// scope. A remote task with no settled account shares none. Reuse an
+/// edited exchange as visible text only. Its generated prompts, reasoning,
+/// tool results and summaries may still contain the original. A local edit
+/// does not authorise sending fresh text off the device.
+pub(crate) fn select(
     thread: Option<&Thread>,
     records: &[Record],
     target: &str,
+    scope: Option<&Scope>,
     local: bool,
-) -> Task {
+) -> (Vec<Entry>, usize) {
     let mut entries = if local && target == console::NODE {
         text_history(thread.map_or(&[][..], opening_turns))
     } else {
@@ -155,31 +176,42 @@ pub(crate) fn continue_task(
     }
 
     let id = thread.map_or("", |t| t.id.as_str());
+    let written = thread.map_or(0, |t| projected(t, records));
+    let mut withheld = 0;
     for (exchange, items) in exchanges(id, records, |item| links.contains_key(item)) {
         if !matches!(exchange.first(), Some(Record::Started { target: node, .. }) if node == target)
         {
             continue;
         }
-        match corrections(&items, &links) {
+        if scope_of(exchange) != scope || (!local && scope.is_none()) {
+            withheld += 1;
+            continue;
+        }
+        match corrections(&items, &links, written) {
             Revision::Original => entries.extend(history(exchange, target)),
             Revision::Edited(turns) if local && thread.is_some_and(|t| t.source == "june") => {
                 entries.extend(text_history(turns))
             }
-            Revision::Edited(_) | Revision::Ambiguous => {}
+            Revision::Edited(_) | Revision::Withheld => {}
         }
     }
-    task.continuing(entries)
+    (entries, withheld)
 }
 
 enum Revision<'a> {
     Original,
     Edited(Vec<&'a Turn>),
-    Ambiguous,
+    Withheld,
 }
 
-/// A duplicate link or changed speaker makes the whole exchange ambiguous.
-/// A missing link alone can still mean a crash before the thread was written.
-fn corrections<'a>(items: &[Said], links: &HashMap<&str, Option<&'a Turn>>) -> Revision<'a> {
+/// A duplicate link, a changed speaker or a removed turn withholds the
+/// whole exchange. A turn missing from a record after the first `written`
+/// can still mean a crash before the thread was written.
+fn corrections<'a>(
+    items: &[Said],
+    links: &HashMap<&str, Option<&'a Turn>>,
+    written: u64,
+) -> Revision<'a> {
     let mut edited = false;
     let mut turns = Vec::new();
     for item in items {
@@ -188,7 +220,10 @@ fn corrections<'a>(items: &[Said], links: &HashMap<&str, Option<&'a Turn>>) -> R
                 edited |= turn.text != item.text;
                 turns.push(*turn);
             }
-            Some(_) => return Revision::Ambiguous,
+            Some(_) => return Revision::Withheld,
+            None if record_of(&item.item).is_some_and(|n| n <= written) => {
+                return Revision::Withheld;
+            }
             None => {}
         }
     }
@@ -229,6 +264,7 @@ pub(crate) async fn write(
                 started: Some(now.clone()),
                 updated: None,
                 parent: None,
+                projected: None,
                 turns: Vec::new(),
             };
             (thread_path(&thread), thread)
@@ -239,9 +275,10 @@ pub(crate) async fn write(
         .filter_map(item_of)
         .map(str::to_owned)
         .collect();
+    let written = projected(&thread, records);
     let before = thread.turns.len();
     for said in exchanges(id, records, |item| held.contains(item)).flat_map(|(_, items)| items) {
-        if held.contains(&said.item) {
+        if held.contains(&said.item) || record_of(&said.item).is_some_and(|n| n <= written) {
             continue;
         }
         let mut meta = Map::new();
@@ -267,10 +304,15 @@ pub(crate) async fn write(
         };
         thread.turns.push(turn);
     }
-    if thread.turns.len() == before {
+    // The count moves even when no turn was added, so a message whose task
+    // failed can be removed for good.
+    let total = u64::try_from(records.len()).expect("a journal fits u64");
+    if thread.turns.len() > before {
+        thread.updated = Some(now);
+    } else if thread.projected == Some(total) {
         return Ok(thread);
     }
-    thread.updated = Some(now);
+    thread.projected = Some(total);
     vault::write_file(root, &path, &serialize_thread(&thread)).await?;
     Ok(thread)
 }
@@ -278,4 +320,137 @@ pub(crate) async fn write(
 /// The record number of item `n.k`.
 fn record_of(item: &str) -> Option<u64> {
     item.split_once('.')?.0.parse().ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use june_agent::Origin;
+    use june_harness::prompt::PromptId;
+    use june_llm::{Part, StopReason, Usage};
+
+    use super::*;
+
+    const NODE: &str = "chat";
+
+    fn scope(account: &str) -> Scope {
+        Scope {
+            route: "anthropic".into(),
+            account: account.into(),
+        }
+    }
+
+    /// One finished exchange: the person's `text`, then `reply`.
+    fn exchange(text: &str, reply: &str, scope: Option<Scope>) -> Vec<Record> {
+        let mut records = vec![Record::Started {
+            target: NODE.into(),
+            prompt_id: PromptId::parse(&"0123456789abcdef".repeat(4)).unwrap(),
+            variables: BTreeMap::new(),
+            request: Some(text.into()),
+        }];
+        records.extend(scope.map(Record::Scope));
+        records.extend([
+            Record::Run(Entry::User {
+                text: text.into(),
+                origin: Origin::Prompt,
+            }),
+            Record::Run(Entry::Assistant {
+                parts: vec![Part::Text(reply.into())],
+                stop: StopReason::Stop,
+                usage: Usage::default(),
+            }),
+            Record::End(Outcome::Complete),
+        ]);
+        records
+    }
+
+    /// The thread as `write` leaves it after `records`.
+    fn thread_of(records: &[Record]) -> Thread {
+        let mut thread = Thread {
+            id: "th".into(),
+            title: "t".into(),
+            source: "june".into(),
+            source_id: None,
+            lane: None,
+            started: None,
+            updated: None,
+            parent: None,
+            projected: Some(records.len() as u64),
+            turns: Vec::new(),
+        };
+        for said in exchanges("th", records, |_| true).flat_map(|(_, items)| items) {
+            let meta = [("item".to_owned(), Value::String(said.item))];
+            thread.turns.push(Turn {
+                id: next_turn_id(&thread),
+                role: said.role,
+                at: None,
+                model: None,
+                meta: Some(meta.into_iter().collect()),
+                text: said.text,
+            });
+        }
+        thread
+    }
+
+    fn texts(entries: &[Entry]) -> Vec<&str> {
+        fn text(entry: &Entry) -> &str {
+            match entry {
+                Entry::User { text, .. } => text,
+                Entry::Assistant { parts, .. } => match &parts[..] {
+                    [Part::Text(text)] => text,
+                    _ => panic!("one text part"),
+                },
+                _ => panic!("user or assistant"),
+            }
+        }
+        entries.iter().map(text).collect()
+    }
+
+    #[test]
+    fn a_task_continues_only_the_exchanges_of_its_own_scope() {
+        let records = [
+            exchange("alpha one", "a1", Some(scope("key-a"))),
+            exchange("local", "l1", None),
+            exchange("bravo", "b1", Some(scope("key-b"))),
+            exchange("alpha two", "a2", Some(scope("key-a"))),
+        ]
+        .concat();
+        let thread = thread_of(&records);
+        let seen = |scope: Option<Scope>, local| {
+            let (entries, withheld) = select(Some(&thread), &records, NODE, scope.as_ref(), local);
+            (texts(&entries).join(" "), withheld)
+        };
+        assert_eq!(
+            seen(Some(scope("key-a")), false),
+            ("alpha one a1 alpha two a2".into(), 2)
+        );
+        assert_eq!(seen(Some(scope("key-b")), false), ("bravo b1".into(), 3));
+        assert_eq!(seen(None, true), ("local l1".into(), 3));
+        // A replaced key, or a preview with no settled key, shares nothing.
+        assert_eq!(seen(Some(scope("key-a2")), false), (String::new(), 4));
+        assert_eq!(seen(None, false), (String::new(), 4));
+    }
+
+    #[test]
+    fn a_turn_removed_after_projection_stays_removed_and_a_crash_recovers() {
+        let first = exchange("one", "r1", None);
+        let records = [first.clone(), exchange("two", "r2", None)].concat();
+        let seen = |thread: &Thread| {
+            let (entries, withheld) = select(Some(thread), &records, NODE, None, true);
+            assert_eq!(withheld, 0);
+            texts(&entries).join(" ")
+        };
+        let mut thread = thread_of(&records);
+        assert_eq!(seen(&thread), "one r1 two r2");
+        thread.turns.remove(1);
+        assert_eq!(seen(&thread), "two r2");
+
+        // The second exchange was journaled, but the daemon stopped before
+        // writing it to the thread.
+        let mut crashed = thread_of(&first);
+        assert_eq!(seen(&crashed), "one r1 two r2");
+        crashed.projected = Some(records.len() as u64 + 1);
+        assert_eq!(seen(&crashed), "one r1 two r2", "a count past the journal");
+        crashed.projected = None;
+        assert_eq!(seen(&crashed), "one r1 two r2", "a thread before counts");
+    }
 }

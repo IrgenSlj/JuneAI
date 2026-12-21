@@ -396,6 +396,63 @@ async fn corrected_turns_reach_the_preview_and_next_request_without_rewriting_th
 
 /// Conversation `id`'s thread once it holds `turns` turns; the task writes
 /// it after its last event.
+#[tokio::test]
+async fn a_removed_turn_stays_removed_and_a_lost_save_is_recovered() {
+    let reply = |text: &str| ScriptedTurn {
+        chunks: vec![text.to_owned()],
+        complete: true,
+    };
+    let replies = Vec::from(["One.", "Two.", "Three.", "Four."].map(reply));
+    let (url, upstream) = fake_provider_scripted(replies).await;
+    let fixture = ProviderFixture::new(url).await;
+    fixture.open_vault().await;
+    console::seed(&fixture.vault).await.unwrap();
+    let mut chat = console(&fixture);
+    let (_stop, mut stops) = mpsc::channel(1);
+    let mut talk = async |chat: &mut Console, said: &[&str]| {
+        let (send, mut input) = lines(said).await;
+        drop(send);
+        chat.talk(&mut input, &mut stops, &mut Vec::new())
+            .await
+            .unwrap();
+        chat.after = console::last_seq(&fixture.vault, &chat.thread)
+            .await
+            .unwrap();
+    };
+    let texts = |thread: &Thread| -> Vec<String> {
+        thread.turns.iter().map(|turn| turn.text.clone()).collect()
+    };
+
+    talk(&mut chat, &["First.", "Second."]).await;
+    let mut thread = thread_of(&fixture.vault, &chat.thread, 4).await;
+    thread.turns.drain(..2);
+    let path = fixture.vault.join(june_core::thread_path(&thread));
+    let removed = june_core::serialize_thread(&thread);
+    std::fs::write(&path, &removed).unwrap();
+    talk(&mut chat, &["Third."]).await;
+    let saved = thread_of(&fixture.vault, &chat.thread, 4).await;
+    assert_eq!(texts(&saved), ["Second.", "Two.", "Third.", "Three."]);
+
+    // The daemon stopped after journaling the third exchange but before
+    // saving it to the thread.
+    std::fs::write(&path, &removed).unwrap();
+    talk(&mut chat, &["Fourth."]).await;
+    let saved = thread_of(&fixture.vault, &chat.thread, 6).await;
+    let expected = ["Second.", "Two.", "Third.", "Three.", "Fourth.", "Four."];
+    assert_eq!(texts(&saved), expected);
+
+    let requests = upstream.await.unwrap();
+    let sent = |n: usize| -> Vec<String> {
+        let messages = requests[n]["messages"].as_array().unwrap().iter();
+        let conversation = messages.filter(|message| message["role"] != "system");
+        conversation
+            .map(|message| message["content"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(sent(2), ["Second.", "Two.", "Third."]);
+    assert_eq!(sent(3), expected[..5]);
+}
+
 async fn thread_of(vault: &std::path::Path, id: &str, turns: usize) -> Thread {
     let what = format!("the thread of {id} never held {turns} turns");
     wait_until(&what, Duration::from_secs(5), || async move {

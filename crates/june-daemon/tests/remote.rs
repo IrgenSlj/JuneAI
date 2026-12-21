@@ -1,5 +1,6 @@
-//! Remote routes end to end: a faux Anthropic over TLS on localhost, a key in
-//! the memory secrets store, and the real daemon in between.
+//! Remote routes end to end: a faux Anthropic, which also answers as an
+//! OpenAI-compatible route, over TLS on localhost, a key in the memory
+//! secrets store, and the real daemon in between.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -18,6 +19,8 @@ use tokio::net::{TcpListener, TcpStream};
 
 #[path = "remote/limits.rs"]
 mod limits;
+#[path = "remote/scope.rs"]
+mod scope;
 
 const TOKEN: &str = "test-token-0123456789";
 const KEY: &str = "test-key-0123456789";
@@ -96,6 +99,16 @@ fn reply_stream(stop: &str) -> String {
         json!({"type": "message_delta", "delta": {"stop_reason": stop}, "usage": {"output_tokens": 4}}),
         json!({"type": "message_stop"}),
     ])
+}
+
+/// The OpenAI-compatible reply, in other words, so tests can tell it apart.
+fn openai_stream() -> String {
+    let stream = sse(&[
+        json!({"choices": [{"index": 0, "delta": {"role": "assistant", "content": "Bravo from the faux"}, "finish_reason": null}]}),
+        json!({"choices": [{"index": 0, "delta": {}, "finish_reason": "stop"}]}),
+        json!({"choices": [], "usage": {"prompt_tokens": 5, "completion_tokens": 4, "total_tokens": 9}}),
+    ]);
+    stream + "data: [DONE]\n\n"
 }
 
 async fn read_request<S: AsyncRead + Unpin>(stream: &mut S) -> Option<Seen> {
@@ -197,9 +210,14 @@ impl Faux {
                         return;
                     };
                     log.lock().unwrap().push(request.clone());
-                    let key_ok = request.headers.get("x-api-key").map(String::as_str) == Some(KEY)
-                        && request.headers.get("anthropic-version").map(String::as_str)
-                            == Some("2026-10-21");
+                    let openai = request.target.ends_with("/chat/completions");
+                    let header = |name: &str| request.headers.get(name).map(String::as_str);
+                    let key_ok = if openai {
+                        header("authorization") == Some(&format!("Bearer {KEY}"))
+                    } else {
+                        header("x-api-key") == Some(KEY)
+                            && header("anthropic-version") == Some("2026-10-21")
+                    };
                     let reply = if !key_ok {
                         Reply::Full(
                             401,
@@ -218,6 +236,9 @@ impl Faux {
                         Reply::Full(200, "application/json", page.to_string())
                     } else {
                         match mode {
+                            Mode::Reply if openai => {
+                                Reply::Full(200, "text/event-stream", openai_stream())
+                            }
                             Mode::Reply | Mode::ListForever | Mode::ListRepeat => {
                                 Reply::Full(200, "text/event-stream", reply_stream("end_turn"))
                             }
@@ -279,6 +300,29 @@ impl Faux {
     }
 }
 
+async fn serve(
+    root: &TempDir,
+    secrets: &Arc<MemorySecrets>,
+    table: &[Preset],
+    http: &HttpClient,
+) -> RunningServer {
+    start(ServerOptions {
+        token: TOKEN.to_owned(),
+        static_dir: Some(root.0.join("static")),
+        config_dir: root.0.join("config"),
+        home: root.0.join("home"),
+        version: "test".to_owned(),
+        port: 0,
+        ollama_url: None,
+        secrets: secrets.clone(),
+        http: http.clone(),
+        presets: Some(table.to_vec()),
+        catalog: Default::default(),
+    })
+    .await
+    .unwrap()
+}
+
 fn trusting_client() -> HttpClient {
     HttpClient::with_extra_roots(vec![CertificateDer::from(CA.to_vec())]).unwrap()
 }
@@ -294,6 +338,9 @@ fn quick_client() -> HttpClient {
 struct Rig {
     root: TempDir,
     server: RunningServer,
+    secrets: Arc<MemorySecrets>,
+    table: Vec<Preset>,
+    http: HttpClient,
 }
 
 impl Rig {
@@ -331,32 +378,49 @@ impl Rig {
                     .map(str::to_owned)
                     .unwrap_or_else(|| format!("localhost:{}", faux.port));
             }
+            if preset.route.id == "openai" {
+                preset.base_url = format!("https://localhost:{}/v1", faux.port);
+                preset.route.host = format!("localhost:{}", faux.port);
+            }
         }
-        let server = start(ServerOptions {
-            token: TOKEN.to_owned(),
-            static_dir: Some(static_dir),
-            config_dir: root.0.join("config"),
-            home: root.0.join("home"),
-            version: "test".to_owned(),
-            port: 0,
-            ollama_url: None,
+        let server = serve(&root, &secrets, &table, &http).await;
+        let rig = Self {
+            root,
+            server,
             secrets,
+            table,
             http,
-            presets: Some(table),
-            catalog: Default::default(),
-        })
-        .await
-        .unwrap();
-        let rig = Self { root, server };
-        let open = rig
-            .call(
-                "POST",
-                "/api/vault/open",
-                Some(&json!({"path": rig.root.0.join("vault")}).to_string()),
-            )
-            .await;
-        assert_eq!(open.0, 200, "{}", open.1);
+        };
+        rig.open_vault().await;
         rig
+    }
+
+    /// Stops the daemon and starts another on the same vault and secrets.
+    async fn restart(self) -> Self {
+        let Self {
+            root,
+            server,
+            secrets,
+            table,
+            http,
+        } = self;
+        server.close().await;
+        let server = serve(&root, &secrets, &table, &http).await;
+        let rig = Self {
+            root,
+            server,
+            secrets,
+            table,
+            http,
+        };
+        rig.open_vault().await;
+        rig
+    }
+
+    async fn open_vault(&self) {
+        let path = json!({"path": self.root.0.join("vault")}).to_string();
+        let open = self.call("POST", "/api/vault/open", Some(&path)).await;
+        assert_eq!(open.0, 200, "{}", open.1);
     }
 
     async fn call(&self, method: &str, path: &str, body: Option<&str>) -> (u16, String) {

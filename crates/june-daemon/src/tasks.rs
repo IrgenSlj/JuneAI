@@ -91,7 +91,7 @@ pub async fn start(
     root: PathBuf,
     id: String,
     body: &Value,
-) -> Result<(), HttpError> {
+) -> Result<usize, HttpError> {
     let start = Start::parse(body)?;
     launch(chat, running, hub, root, id, start, None).await
 }
@@ -126,7 +126,7 @@ async fn launch(
     id: String,
     start: Start,
     frames: Option<Frames>,
-) -> Result<(), HttpError> {
+) -> Result<usize, HttpError> {
     let reservation = chat.reserve_turn(&id)?;
     let (provider, limits, http) = chat.task_model(&start.route, &start.model).await?;
     let spec = start
@@ -160,7 +160,7 @@ async fn launch(
         })?;
 
     let existing = file.is_some();
-    let task = start.task(
+    let (task, withheld) = start.task(
         spec,
         provider.protocol,
         conversation.records(),
@@ -175,6 +175,7 @@ async fn launch(
             conversation.records().len(),
             chat.config_dir.clone(),
             start.request.clone().unwrap_or_default(),
+            withheld,
         )
     });
     let (switch, interrupt) = watch::channel(false);
@@ -255,5 +256,5 @@ async fn launch(
             _ => {}
         }
     });
-    Ok(())
+    Ok(withheld)
 }

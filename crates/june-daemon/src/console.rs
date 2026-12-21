@@ -34,6 +34,10 @@ const LET_GO: Duration = Duration::from_secs(5);
 /// The largest answer read from the daemon.
 const MAX_ANSWER: usize = 64 * 1024;
 
+/// What a reply that leaves earlier exchanges out says first.
+const LEFT_OUT_ONE: &str = "1 earlier exchange used another route or key, so June leaves it out";
+const LEFT_OUT_MANY: &str = "earlier exchanges used another route or key, so June leaves them out";
+
 /// One conversation with the daemon on `port`.
 pub struct Console {
     pub http: HttpClient,
@@ -92,9 +96,14 @@ impl Console {
             if message.is_empty() {
                 continue;
             }
-            if let Err(error) = self.start(message).await {
-                writeln!(out, "· {error}").map_err(shown)?;
-                continue;
+            match self.start(message).await {
+                Ok(0) => {}
+                Ok(1) => writeln!(out, "· {LEFT_OUT_ONE}").map_err(shown)?,
+                Ok(n) => writeln!(out, "· {n} {LEFT_OUT_MANY}").map_err(shown)?,
+                Err(error) => {
+                    writeln!(out, "· {error}").map_err(shown)?;
+                    continue;
+                }
             }
             // The stream opens after the first start: the conversation has
             // no journal before it.
@@ -107,8 +116,9 @@ impl Console {
     }
 
     /// Starts a task for `message`, retrying while the task before it still
-    /// holds the conversation.
-    async fn start(&self, message: &str) -> Result<(), String> {
+    /// holds the conversation. Returns how many earlier exchanges the task
+    /// leaves out because they used another route or key.
+    async fn start(&self, message: &str) -> Result<u64, String> {
         let path = format!("/api/threads/{}/tasks", self.thread);
         let body = json!({
             "route": self.route,
@@ -122,7 +132,11 @@ impl Console {
         loop {
             let response = self.post(&path, body.clone()).await?;
             match response.status {
-                StatusCode::ACCEPTED => return Ok(()),
+                // The task runs either way: an unreadable count shows none.
+                StatusCode::ACCEPTED => {
+                    let started = answer(response).await.unwrap_or_default();
+                    return Ok(started["withheld"].as_u64().unwrap_or(0));
+                }
                 StatusCode::CONFLICT if began.elapsed() < LET_GO => {
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }

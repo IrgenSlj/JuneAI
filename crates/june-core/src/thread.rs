@@ -57,6 +57,11 @@ pub struct Thread {
     pub updated: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
+    /// How many journal records the turns were last written from. A turn
+    /// of one of them that the thread lacks was removed by the person.
+    /// Bookkeeping for the owner: not shown to clients.
+    #[serde(skip)]
+    pub projected: Option<u64>,
     pub turns: Vec<Turn>,
 }
 
@@ -118,6 +123,14 @@ pub fn parse_thread(markdown: &str) -> Result<Thread, ThreadFormatError> {
         started: field("started")?,
         updated: field("updated")?,
         parent: field("parent")?,
+        projected: match frontmatter.remove("projected") {
+            None => None,
+            Some(value) => Some(
+                value
+                    .as_u64()
+                    .ok_or(ThreadFormatError::InvalidField("projected"))?,
+            ),
+        },
         turns: Vec::new(),
     };
     let mut current = None;
@@ -222,6 +235,9 @@ pub fn serialize_thread(thread: &Thread) -> String {
         if let Some(value) = value {
             push_frontmatter(&mut out, key, value);
         }
+    }
+    if let Some(records) = thread.projected {
+        out.push_str(&format!("projected: {records}\n"));
     }
     out.push_str("---\n\n");
 
@@ -374,6 +390,7 @@ mod tests {
             started: Some("2026-09-02T18:04:11.123Z".into()),
             updated: Some("2026-09-02T18:05:00.000Z".into()),
             parent: Some("th_01JD3K9V2Q8XN4M6P0R7S5T1WA#m2".into()),
+            projected: None,
             turns: vec![
                 Turn {
                     id: "m1".into(),
@@ -408,6 +425,23 @@ mod tests {
         assert!(markdown.contains("\\<!-- june:turn not a marker\nsecond line\n\n"));
         let parsed = parse_thread(&markdown).expect("round trip");
         assert_eq!(parsed, sample());
+    }
+
+    #[test]
+    fn projection_progress_round_trips_and_stays_out_of_the_client_view() {
+        let mut thread = sample();
+        thread.projected = Some(12);
+        let markdown = serialize_thread(&thread);
+        assert!(markdown.contains("\nprojected: 12\n---\n"));
+        assert_eq!(parse_thread(&markdown).expect("round trip"), thread);
+        let shown = serde_json::to_value(&thread).expect("threads serialize");
+        assert!(shown.get("projected").is_none());
+
+        let text = markdown.replace("projected: 12", "projected: \"12\"");
+        assert_eq!(
+            parse_thread(&text),
+            Err(ThreadFormatError::InvalidField("projected"))
+        );
     }
 
     #[test]

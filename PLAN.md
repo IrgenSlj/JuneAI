@@ -18,9 +18,11 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with C2**, continuation by scope, in [Next, in order](#next-in-order). The console and
+**Start with P2**, agent profiles, in [Next, in order](#next-in-order). The console and
 both HTTP adapters run through one conversation owner. Local chat can
-continue Markdown-only threads, branches and corrected exchanges.
+continue Markdown-only threads, branches and corrected exchanges. A task
+reuses only exchanges made under its own route and key, and says how many
+it left out.
 Scheduled tasks share the owner and read named system time zones.
 Try `june chat --vault DIR`, with `--resume` for the last conversation or
 `--thinking default` for the provider setting. [Landed slices and
@@ -53,7 +55,6 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **C2** Continuation | Select complete permitted exchanges before compaction. Test alternating scopes A, B, A across restart. | The final A can reuse eligible A messages but sees no B data, including summaries. Cover revocation, corrected and removed turns, legacy records and changed accounts. Persist projection progress to distinguish deletion from a crash before Markdown save. |
 | **P2** Agent profiles | Compile two typed profile fixtures against one morning brief, using C2. Keep the profile separate from the model and procedure. | Same required steps, checks and silent case. A narrower profile loses access. A style edit preserves permissions. A missing required tool stops before inference. |
 | **E6a3** Routine start | Add the daemon's wake loop. Wake approved routines through shared task preparation using the system clock adapter and the scheduled slot's owner. Keep grants and budgets current, and fence slot claims against erasure. | A quiet week makes zero model calls through the daemon. A restart cannot start the same slot again. An unattended action stops at the outbox. |
 

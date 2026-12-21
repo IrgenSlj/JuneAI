@@ -124,6 +124,7 @@ mod tests {
             started: None,
             updated: None,
             parent: None,
+            projected: None,
             turns,
         }
     }

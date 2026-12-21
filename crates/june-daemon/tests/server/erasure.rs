@@ -23,6 +23,7 @@ async fn erasure_preview_lists_the_root_and_all_descendants() {
             started: None,
             updated: None,
             parent: parent.map(|id| format!("{id}#m1")),
+            projected: None,
             turns: Vec::new(),
         })
     };

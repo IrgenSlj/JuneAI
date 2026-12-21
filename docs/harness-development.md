@@ -191,6 +191,16 @@ research (2026-12-21):
 A key saved by a build before scopes, over one saved after, keeps the old id:
 that build does not know the id is there.
 
+C2 selects by scope in
+[transcript](../crates/june-daemon/src/transcript.rs): an exchange is reused
+only when its scope equals the task's, and a remote task with no settled
+key reuses none. The count left out reaches the start's answer, both labels
+and the console. The thread's front matter keeps `projected`, the number of
+journal records its turns were written from. A linked turn missing at or
+below it was removed, so its exchange is withheld and never re-saved; one
+above it was lost in a crash and is recovered. Compaction is not wired yet:
+when it is, it runs on the selected history only.
+
 ## Compile a small prompt for the task
 
 Compile the stable body and ordered schemas once. Add time, active host

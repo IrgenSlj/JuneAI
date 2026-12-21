@@ -489,8 +489,9 @@ impl App {
                 let request = web::read_json(body, web::MAX_BODY).await?;
                 let running = Arc::clone(&self.running);
                 let hub = Arc::clone(&self.live);
-                tasks::start(&self.chat, running, hub, root, id.clone(), &request).await?;
-                let started = serde_json::json!({ "thread": id });
+                let withheld =
+                    tasks::start(&self.chat, running, hub, root, id.clone(), &request).await?;
+                let started = serde_json::json!({ "thread": id, "withheld": withheld });
                 return Ok(web::json_response(StatusCode::ACCEPTED, &started));
             }
             if method.as_str() == "POST" && action == "interrupt" {

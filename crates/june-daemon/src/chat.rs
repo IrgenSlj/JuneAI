@@ -156,6 +156,19 @@ impl Chat {
         })
     }
 
+    /// The key id a task on `preset` would record, for a preview: read
+    /// without the key, and none for a route that takes no key.
+    pub(crate) async fn key_id(&self, preset: &Preset) -> Result<Option<String>, web::HttpError> {
+        if !preset.needs_key {
+            return Ok(None);
+        }
+        let (secrets, route) = (self.secrets.clone(), preset.route.id);
+        tokio::task::spawn_blocking(move || key::current_id(&*secrets, route))
+            .await
+            .map_err(|error| web::HttpError::new(503, error.to_string()))?
+            .map_err(|error| web::HttpError::new(503, error.to_string()))
+    }
+
     pub fn route_exists(&self, route_id: &str) -> bool {
         self.presets()
             .iter()
@@ -257,6 +270,7 @@ impl Chat {
             started: Some(now.clone()),
             updated: Some(now),
             parent: None,
+            projected: None,
             turns: Vec::new(),
         };
         let path = thread_path(&thread);
@@ -303,6 +317,7 @@ impl Chat {
             started: Some(now.clone()),
             updated: Some(now),
             parent: Some(format!("{}#{turn_id}", source.id)),
+            projected: None,
             turns: source.turns[..=index].to_vec(),
         };
         let path = thread_path(&thread);

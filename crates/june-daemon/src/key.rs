@@ -169,6 +169,20 @@ pub fn read(secrets: &dyn Secrets, route: &str) -> Result<Option<(Secret, String
 }
 
 /// The id of a key saved before ids, made on first use.
+/// The id a task on `route` would record, read without the key, for a
+/// preview. `None` while no id is settled: no key, a key saved before ids
+/// that no task has read yet, or a save under way. A task then shares no
+/// account with any earlier one, as with a fresh id.
+pub fn current_id(secrets: &dyn Secrets, route: &str) -> Result<Option<String>, SecretsError> {
+    let id = match secrets.get(&Account::key_id(route)?)? {
+        Some(id) => Some(id),
+        None => secrets.get(&Account::adopted_key_id(route)?)?,
+    };
+    Ok(id
+        .map(|id| id.expose().to_owned())
+        .filter(|id| id != CHANGING))
+}
+
 fn adopted(secrets: &dyn Secrets, route: &str) -> Result<String, SecretsError> {
     let account = Account::adopted_key_id(route)?;
     if let Some(id) = secrets.get(&account)? {
@@ -325,6 +339,28 @@ mod tests {
         assert!(remove(&store, "anthropic").unwrap());
         assert_eq!(read(&store, "anthropic").unwrap().map(|(_, id)| id), None);
         assert_eq!(entry(&store, Account::key_id("anthropic").unwrap()), None);
+    }
+
+    #[test]
+    fn the_preview_reads_the_id_a_task_would_record_without_the_key() {
+        let store = MemorySecrets::new();
+        let key = Secret::parse("test-key-one").unwrap();
+        assert_eq!(current_id(&store, "anthropic").unwrap(), None);
+        store
+            .set(&Account::for_route("anthropic").unwrap(), &key)
+            .unwrap();
+        assert_eq!(current_id(&store, "anthropic").unwrap(), None);
+        let adopted = id(&store);
+        assert_eq!(current_id(&store, "anthropic").unwrap(), Some(adopted));
+
+        save(&store, "anthropic", &key).unwrap();
+        let saved = id(&store);
+        assert_eq!(current_id(&store, "anthropic").unwrap(), Some(saved));
+        let changing = Secret::parse(CHANGING).unwrap();
+        store
+            .set(&Account::key_id("anthropic").unwrap(), &changing)
+            .unwrap();
+        assert_eq!(current_id(&store, "anthropic").unwrap(), None);
     }
 
     #[test]

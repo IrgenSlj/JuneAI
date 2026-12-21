@@ -161,9 +161,10 @@ impl Start {
         Ok(spec)
     }
 
-    /// The task, scoped to `key_id` when its requests leave the device.
-    /// Every remote route needs a key; only the preview, which records
-    /// nothing, passes none.
+    /// The task, scoped to `key_id` when its requests leave the device, and
+    /// how many earlier exchanges it leaves out because they ran under
+    /// another scope. Every remote route needs a key; only the preview, which
+    /// records nothing, may pass none, and then shares no remote exchange.
     pub(super) fn task(
         &self,
         spec: RunSpec,
@@ -172,22 +173,25 @@ impl Start {
         thread: Option<&Thread>,
         route: &Route,
         key_id: Option<&str>,
-    ) -> Task {
+    ) -> (Task, usize) {
         let price = prices::pricing(route, &self.model);
         let mut task = Task::new(spec, Meter { protocol, price });
-        if route.leaves_device
-            && let Some(account) = key_id
-        {
-            task = task.scoped(Scope {
-                route: route.id.to_owned(),
-                account: account.to_owned(),
-            });
-        }
-        if !self.continues {
-            return task;
-        }
         let local = !route.leaves_device;
-        transcript::continue_task(task, thread, records, &self.target, local)
+        let scope = key_id.filter(|_| !local).map(|account| Scope {
+            route: route.id.to_owned(),
+            account: account.to_owned(),
+        });
+        let mut withheld = 0;
+        if self.continues {
+            let history;
+            (history, withheld) =
+                transcript::select(thread, records, &self.target, scope.as_ref(), local);
+            task = task.continuing(history);
+        }
+        if let Some(scope) = scope {
+            task = task.scoped(scope);
+        }
+        (task, withheld)
     }
 }
 

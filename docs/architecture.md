@@ -380,8 +380,10 @@ track which checks run today.
 
 The console uses `POST /tasks`. The streaming `POST /turns` adapter
 selects the same chat node, compiler, owner and receipt gate. Its label
-reports the selected conversation and draft in `totalChars` and the
-compiled instructions in `systemChars`. The preview runs the pure first
+reports the selected conversation and draft in `totalChars`, the
+compiled instructions in `systemChars`, and in `withheld` the earlier
+exchanges left out for another route or key, which `POST /tasks` also
+returns. The preview runs the pure first
 step without a credential or a write. The streaming label comes from the
 request at the gate. The adapter saves the user turn after the receipt
 and before dispatch, and emits `saved` after the journal and thread commit.

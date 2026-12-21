@@ -475,6 +475,7 @@ mod tests {
             started: None,
             updated: updated.map(str::to_owned),
             parent: None,
+            projected: None,
             turns: Vec::new(),
         }
     }
