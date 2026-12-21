@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use http::{HeaderMap, Method, Request, StatusCode};
@@ -299,10 +299,7 @@ impl App {
             return self.list_receipts(query).await;
         }
         if method.as_str() == "POST" && path == "/api/receipts/verify" {
-            let root = self
-                .vault
-                .get()
-                .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+            let root = self.root()?;
             let result = receipts::verify(&root)
                 .await
                 .map_err(web::HttpError::internal)?;
@@ -378,10 +375,7 @@ impl App {
     }
 
     async fn list_receipts(&self, query: Option<&str>) -> Result<web::Resp, web::HttpError> {
-        let root = self
-            .vault
-            .get()
-            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        let root = self.root()?;
         let params = parse_query(query.unwrap_or(""));
         let after = match params.get("after").map(String::as_str).unwrap_or("0") {
             "" => 0,
@@ -456,16 +450,8 @@ impl App {
             return self.erase(id, &request).await;
         }
         let _admitted = self.erasing.read().await;
-        if let Some(root) = self.vault.get()
-            && crate::erasure::Fence::read(&root)
-                .await
-                .map_err(web::HttpError::internal)?
-                .contains(id)
-        {
-            return Err(web::HttpError::new(
-                410,
-                "conversation has been fenced for erasure",
-            ));
+        if let Some(root) = self.vault.get() {
+            refuse_fenced(&root, id).await?;
         }
         if method.as_str() == "GET" && parts.len() == 1 {
             return self.thread_detail(id).await;
@@ -479,10 +465,7 @@ impl App {
         if parts.len() == 2 {
             let action = parts[1].as_str();
             if method.as_str() == "GET" && action == "erasure" {
-                let root = self
-                    .vault
-                    .get()
-                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let root = self.root()?;
                 let conversations = crate::erasure::preview(root, id.clone()).await?;
                 return Ok(web::json_response(
                     StatusCode::OK,
@@ -490,10 +473,7 @@ impl App {
                 ));
             }
             if method.as_str() == "GET" && action == "events" {
-                let root = self
-                    .vault
-                    .get()
-                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let root = self.root()?;
                 let path = owner::journal_path(&root, id);
                 let last = headers.get("last-event-id");
                 let hub = Arc::clone(&self.live);
@@ -501,10 +481,7 @@ impl App {
                 return Ok(web::sse_response(events));
             }
             if method.as_str() == "POST" && action == "tasks" {
-                let root = self
-                    .vault
-                    .get()
-                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let root = self.root()?;
                 let request = web::read_json(body, web::MAX_BODY).await?;
                 let running = Arc::clone(&self.running);
                 let hub = Arc::clone(&self.live);
@@ -519,10 +496,7 @@ impl App {
             }
             if method.as_str() == "POST" && action == "turns" {
                 let request = web::read_json(body, web::MAX_BODY).await?;
-                let root = self
-                    .vault
-                    .get()
-                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let root = self.root()?;
                 let stream = tasks::send_turn(
                     &self.chat,
                     self.running.clone(),
@@ -535,10 +509,7 @@ impl App {
                 return Ok(web::sse_response(stream));
             }
             if method.as_str() == "POST" && action == "label" {
-                let root = self
-                    .vault
-                    .get()
-                    .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+                let root = self.root()?;
                 let Some((_, _, thread)) = vault::find_thread_file(&root, id).await else {
                     return Err(web::HttpError::new(404, "no such thread"));
                 };
@@ -577,19 +548,8 @@ impl App {
                 web::HttpError::new(400, "conversations must list the ids the preview gave")
             })?;
         let _alone = self.erasing.write().await;
-        let root = self
-            .vault
-            .get()
-            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
-        let fence = crate::erasure::Fence::read(&root)
-            .await
-            .map_err(web::HttpError::internal)?;
-        if fence.contains(id) {
-            return Err(web::HttpError::new(
-                410,
-                "conversation has been fenced for erasure",
-            ));
-        }
+        let root = self.root()?;
+        refuse_fenced(&root, id).await?;
         if self.chat.any_reserved(confirmed.iter()) {
             return Err(web::HttpError::new(
                 409,
@@ -610,6 +570,13 @@ impl App {
         let complete = crate::erasure::erase(&root, id, &scope).await;
         let erased = serde_json::json!({ "conversations": scope, "complete": complete });
         Ok(web::json_response(StatusCode::OK, &erased))
+    }
+
+    /// The open vault, which every vault route needs.
+    fn root(&self) -> Result<PathBuf, web::HttpError> {
+        self.vault
+            .get()
+            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))
     }
 
     fn vault_info(&self) -> Value {
@@ -694,10 +661,7 @@ impl App {
                 "search is not available in the Rust daemon yet",
             ));
         }
-        let root = self
-            .vault
-            .get()
-            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        let root = self.root()?;
         let threads = vault::read_threads(&root)
             .await
             .map_err(web::HttpError::internal)?;
@@ -713,10 +677,7 @@ impl App {
     }
 
     async fn thread_detail(&self, id: &str) -> Result<web::Resp, web::HttpError> {
-        let root = self
-            .vault
-            .get()
-            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        let root = self.root()?;
         match vault::find_thread(&root, id).await {
             Some(thread) => Ok(web::json_response(
                 StatusCode::OK,
@@ -753,6 +714,20 @@ fn parse_query(query: &str) -> HashMap<String, String> {
 fn decode_component(raw: &str) -> String {
     let spaced = raw.replace('+', " ");
     percent_decode_str(&spaced).decode_utf8_lossy().into_owned()
+}
+
+/// A conversation fenced for erasure is gone to every thread request.
+async fn refuse_fenced(root: &Path, id: &str) -> Result<(), web::HttpError> {
+    let fence = crate::erasure::Fence::read(root)
+        .await
+        .map_err(web::HttpError::internal)?;
+    if fence.contains(id) {
+        return Err(web::HttpError::new(
+            410,
+            "conversation has been fenced for erasure",
+        ));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

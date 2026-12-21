@@ -23,10 +23,9 @@ const CONTENT: [&str; 3] = ["threads", "journals", "salts"];
 /// closed until a later open finishes the job.
 pub(crate) async fn recover(root: &Path) {
     let swept = root.to_path_buf();
-    match tokio::task::spawn_blocking(move || sweep(&swept)).await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => eprintln!("june: could not remove abandoned temporary files: {error}"),
-        Err(error) => eprintln!("june: could not remove abandoned temporary files: {error}"),
+    let swept = tokio::task::spawn_blocking(move || sweep(&swept)).await;
+    if let Err(error) = swept.map_err(io::Error::other).and_then(|swept| swept) {
+        eprintln!("june: could not remove abandoned temporary files: {error}");
     }
     let fence = match Fence::read(root).await {
         Ok(fence) => fence,
