@@ -1,12 +1,10 @@
 //! The journal file: groups read back after reopening, a torn tail is cut,
 //! damage fails closed, one writer holds the file, and a reader follows it.
 
-mod common;
-
 use std::fs;
 use std::io::ErrorKind;
 
-use common::TempDir;
+use crate::support::TempDir;
 use june_agent::{Entry, Origin};
 use june_harness::task::Record;
 use june_runtime::record::encode;

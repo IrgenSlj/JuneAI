@@ -12,8 +12,8 @@ use june_runtime::Projection;
 use june_runtime::record::decode;
 use serde_json::json;
 
-const V1: &str = include_str!("../../../tests/fixtures/journal/v1.jsonl");
-const V1_EVENTS: &str = include_str!("../../../tests/fixtures/journal/v1.events.jsonl");
+const V1: &str = include_str!("../../../../tests/fixtures/journal/v1.jsonl");
+const V1_EVENTS: &str = include_str!("../../../../tests/fixtures/journal/v1.events.jsonl");
 /// The low half of a record's cue seq.
 const CUE: u64 = (1 << 31) - 1;
 

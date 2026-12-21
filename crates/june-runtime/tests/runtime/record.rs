@@ -10,7 +10,7 @@ use june_llm::{Failure, Part, StopReason, Usage};
 use june_runtime::record::{decode, encode};
 use serde_json::{Value, json};
 
-const V1: &str = include_str!("../../../tests/fixtures/journal/v1.jsonl");
+const V1: &str = include_str!("../../../../tests/fixtures/journal/v1.jsonl");
 
 fn s(text: &str) -> String {
     text.to_owned()
