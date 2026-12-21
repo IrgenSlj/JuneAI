@@ -4,8 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use june_agent::{Entry, ToolDef, ToolEffect, ToolResult};
-use june_harness::node::spec::Autonomy;
+use june_harness::node::spec::{Autonomy, Budget, Caveats, Egress};
 use june_harness::node::{CompileError, Host, Library, Lint, Model, RunSpec, compile};
+use june_harness::profile::Profile;
 use june_harness::scope::ScopeError;
 use june_harness::task::{Effect, Input, Meter, Open, Outcome, Pricing, Record, Task};
 use june_llm::{Message, Part, Protocol, StopReason, ToolSpec, Usage};
@@ -82,6 +83,7 @@ struct World {
     granted: BTreeSet<String>,
     variables: BTreeSet<String>,
     checks: BTreeSet<String>,
+    sources: BTreeSet<String>,
 }
 
 impl World {
@@ -123,15 +125,26 @@ impl World {
                 "keeps-free-evenings",
                 "never-pays",
             ]),
+            sources: names(&["course-calendar", "personal-calendar"]),
         }
     }
 
     fn compile(&self, files: &[(&str, &str)], target: &str) -> Result<RunSpec, Vec<CompileError>> {
+        self.compile_as(files, target, None)
+    }
+
+    fn compile_as(
+        &self,
+        files: &[(&str, &str)],
+        target: &str,
+        profile: Option<&Profile>,
+    ) -> Result<RunSpec, Vec<CompileError>> {
         let host = Host {
             registry: &self.registry,
             granted: &self.granted,
             variables: &self.variables,
             checks: &self.checks,
+            sources: &self.sources,
         };
         let model = Model {
             name: "local",
@@ -139,7 +152,7 @@ impl World {
             disable_thinking: false,
             context: None,
         };
-        compile(&Library::load(files).unwrap(), target, model, host)
+        compile(&Library::load(files).unwrap(), target, profile, model, host)
     }
 }
 
@@ -405,4 +418,176 @@ fn bills_are_held_one_at_a_time_with_typed_arguments() {
         panic!("{out:?}")
     };
     assert_eq!(checks.answer, "", "a procedure without a model step");
+}
+
+/// Daily planning: both calendars, the brief's own limits.
+fn daily() -> Profile {
+    Profile {
+        id: "daily".into(),
+        targets: names(&["morning-brief", "week-planning"]),
+        style: Some("Keep it short and plain.".into()),
+        sources: None,
+        tools: None,
+        caveats: Caveats::default(),
+        budget: Budget::default(),
+    }
+}
+
+/// Study: the course calendar only, and fewer turns.
+fn study() -> Profile {
+    Profile {
+        id: "study".into(),
+        targets: names(&["morning-brief"]),
+        style: Some("Lead with classes and deadlines.".into()),
+        sources: Some(names(&["course-calendar"])),
+        tools: None,
+        caveats: Caveats::default(),
+        budget: Budget {
+            turns: Some(2),
+            ..Budget::default()
+        },
+    }
+}
+
+fn brief_as(profile: &Profile) -> Result<RunSpec, Vec<CompileError>> {
+    World::new().compile_as(&FILES, "morning-brief", Some(profile))
+}
+
+#[test]
+fn both_profiles_keep_the_briefs_steps_checks_and_silence() {
+    let plain = World::new().compile(&FILES, "morning-brief").unwrap();
+    for profile in [daily(), study()] {
+        let run = brief_as(&profile).unwrap();
+        assert_eq!(run.steps, plain.steps, "{}", profile.id);
+        assert_eq!(run.checks, plain.checks, "{}", profile.id);
+        let mut task = Task::new(run, LOCAL);
+        let mut effects = start(&mut task);
+        effects.extend(feed(&mut task, done("events", json!([]))));
+        effects.extend(feed(&mut task, done("weather", json!({"high": 17}))));
+        assert_eq!(ended(&effects), Some(&Outcome::Silent), "{}", profile.id);
+        assert!(!effects.iter().any(|e| matches!(e, Effect::CallModel(_))));
+    }
+}
+
+#[test]
+fn the_study_profile_loses_the_personal_calendar_and_turns() {
+    let plain = World::new().compile(&FILES, "morning-brief").unwrap();
+    let daily = brief_as(&daily()).unwrap();
+    let study = brief_as(&study()).unwrap();
+    assert_eq!(
+        plain.sources,
+        names(&["course-calendar", "personal-calendar"])
+    );
+    assert_eq!(daily.sources, plain.sources);
+    assert_eq!(daily.bounds, plain.bounds);
+    assert_eq!(study.sources, names(&["course-calendar"]));
+    assert_eq!((study.bounds.turns, study.config.turn_limit), (2, Some(2)));
+    assert_eq!(tool_names(&study), tool_names(&daily));
+    assert!(study.lints.iter().all(|lint| lint.node != "study"));
+}
+
+#[test]
+fn a_profile_cannot_widen_what_the_brief_and_host_allow() {
+    let wide = Profile {
+        sources: Some(names(&["course-calendar", "work-calendar"])),
+        tools: Some(names(&["calendar.list", "notes.search", "weather.get"])),
+        caveats: Caveats {
+            egress: Some([Egress::Local, Egress::Remote].into()),
+            autonomy: Some(Autonomy::Unattended),
+            ..Caveats::default()
+        },
+        budget: Budget {
+            turns: Some(40),
+            ..Budget::default()
+        },
+        ..study()
+    };
+    let run = brief_as(&wide).unwrap();
+    let plain = World::new().compile(&FILES, "morning-brief").unwrap();
+    assert_eq!(run.bounds, plain.bounds);
+    assert_eq!(tool_names(&run), ["calendar.list", "weather.get"]);
+    assert_eq!(run.sources, names(&["course-calendar"]));
+    let mut dropped: Vec<&str> = run
+        .lints
+        .iter()
+        .filter(|lint| lint.node == "study")
+        .map(|lint| lint.field)
+        .collect();
+    dropped.sort_unstable();
+    assert_eq!(
+        dropped,
+        [
+            "budget.turns",
+            "caveats.autonomy",
+            "caveats.egress",
+            "sources",
+            "tools.allow"
+        ]
+    );
+
+    let elsewhere = Profile {
+        sources: Some(names(&["work-calendar"])),
+        ..study()
+    };
+    assert_eq!(
+        brief_as(&elsewhere).unwrap_err(),
+        [CompileError::EmptyMeet {
+            node: "study".into(),
+            field: "sources"
+        }]
+    );
+}
+
+#[test]
+fn a_style_edit_changes_the_prompt_and_nothing_the_run_may_do() {
+    let before = brief_as(&study()).unwrap();
+    let edited = Profile {
+        style: Some("Use bullet points.".into()),
+        ..study()
+    };
+    let after = brief_as(&edited).unwrap();
+    assert_ne!(after.prompt_id, before.prompt_id);
+    let system = after.config.system.as_deref().unwrap();
+    assert!(
+        system.ends_with("At most 120 words.\n\nUse bullet points."),
+        "{system}"
+    );
+    assert_eq!(after.bounds, before.bounds);
+    assert_eq!(after.sources, before.sources);
+    assert_eq!(after.steps, before.steps);
+    assert_eq!(after.checks, before.checks);
+    assert_eq!(tool_names(&after), tool_names(&before));
+}
+
+#[test]
+fn a_profile_without_a_required_tool_stops_before_inference() {
+    let no_calendar = Profile {
+        tools: Some(names(&["weather.get"])),
+        ..study()
+    };
+    assert_eq!(
+        brief_as(&no_calendar).unwrap_err(),
+        [CompileError::Scope(ScopeError::RequiredToolUnavailable {
+            node: "morning-brief".into(),
+            name: "calendar.list".into()
+        })]
+    );
+}
+
+#[test]
+fn a_profile_runs_only_its_own_targets() {
+    let errors = World::new()
+        .compile_as(&FILES, "bills", Some(&study()))
+        .unwrap_err();
+    assert_eq!(
+        errors,
+        [CompileError::Ineligible {
+            profile: "study".into(),
+            target: "bills".into()
+        }]
+    );
+    assert_eq!(
+        errors[0].to_string(),
+        "profile `study` does not run `bills`"
+    );
 }

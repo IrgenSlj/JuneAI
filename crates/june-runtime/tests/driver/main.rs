@@ -82,6 +82,7 @@ fn task_within(target: &str, context: Option<u32>) -> Task {
         granted: &granted,
         variables: &variables,
         checks: &checks,
+        sources: &BTreeSet::new(),
     };
     let model = Model {
         name: "m",
@@ -94,7 +95,7 @@ fn task_within(target: &str, context: Option<u32>) -> Task {
         protocol: Protocol::OpenAiCompatible,
         price: Pricing::Free,
     };
-    Task::new(compile(&library, target, model, host).unwrap(), meter)
+    Task::new(compile(&library, target, None, model, host).unwrap(), meter)
 }
 
 /// Every event ID appears in the answer, earliest event first.

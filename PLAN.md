@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with P2**, agent profiles, in [Next, in order](#next-in-order). The console and
+**Start with P2b**, profiles on the task path, in [Next, in order](#next-in-order); P2a compiles them. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
 reuses only exchanges made under its own route and key, and says how many

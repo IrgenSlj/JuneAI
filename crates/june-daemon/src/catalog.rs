@@ -87,6 +87,7 @@ impl Catalog {
             granted: &granted,
             variables,
             checks: &checks,
+            sources: &BTreeSet::new(),
         })
     }
 

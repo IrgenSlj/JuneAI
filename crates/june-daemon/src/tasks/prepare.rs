@@ -6,7 +6,7 @@ use crate::providers::Route;
 use crate::{console, prices};
 use june_core::Thread;
 use june_harness::node::spec::Egress;
-use june_harness::node::{Library, Model as Profile, RunSpec, compile};
+use june_harness::node::{Library, Model, RunSpec, compile};
 use june_harness::task::{Meter, Pricing, Scope, Task};
 use june_llm::Protocol;
 use serde_json::Value;
@@ -124,7 +124,7 @@ impl Start {
         let library =
             Library::load(&pairs).map_err(|errors| refused("the skill library", &errors))?;
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
-        let profile = Profile {
+        let model = Model {
             name: &self.model,
             max_tokens: limits.cap,
             disable_thinking: self.disable_thinking,
@@ -132,7 +132,7 @@ impl Start {
         };
         let spec = catalog
             .compile(&names, |host| {
-                compile(&library, &self.target, profile, host)
+                compile(&library, &self.target, None, model, host)
             })
             .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))?;
         let (destination, place) = if route.leaves_device {

@@ -97,6 +97,7 @@ fn node(
             "cites-results",
             "keeps-free-evenings",
         ]),
+        sources: &BTreeSet::new(),
     };
     let profile = Profile {
         name: model,
@@ -109,7 +110,7 @@ fn node(
         protocol: Protocol::OpenAiCompatible,
         price: Pricing::Free,
     };
-    let mut spec = compile(&library, target, profile, host).unwrap();
+    let mut spec = compile(&library, target, None, profile, host).unwrap();
     if target == "morning-brief" {
         spec.checks.insert("brief-no-action-claim".into());
     }

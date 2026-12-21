@@ -50,6 +50,7 @@ fn compiled(offer: &Offer) -> Task {
         granted: &granted,
         variables: &none,
         checks: &none,
+        sources: &none,
     };
     let model = Model {
         name: "m",
@@ -62,7 +63,10 @@ fn compiled(offer: &Offer) -> Task {
         protocol: Protocol::OpenAiCompatible,
         price: Pricing::Free,
     };
-    Task::new(compile(&library, "agenda", model, host).unwrap(), meter)
+    Task::new(
+        compile(&library, "agenda", None, model, host).unwrap(),
+        meter,
+    )
 }
 
 fn ask_then_answer() -> FauxProvider {

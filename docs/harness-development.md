@@ -113,6 +113,9 @@ clients that omit a profile. Resolve explicit references strictly.
 Fixture pair for P2: daily planning can read both authorised calendars,
 study can read only the course calendar and has a lower turn ceiling.
 Both run the same brief. Changing just the style keeps the same access.
+The [profile](../crates/june-harness/src/profile.rs) is typed data that
+`compile` meets after the target, and the run carries the narrowed sources
+for its tool handlers.
 If editable files become useful, start with closed versioned JSON using
 stable node and resource references. Keep credentials and grants outside it.
 

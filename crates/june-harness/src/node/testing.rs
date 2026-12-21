@@ -114,6 +114,7 @@ impl Fixture {
             granted: &self.granted,
             variables: &self.variables,
             checks: &self.checks,
+            sources: &BTreeSet::new(),
         };
         let model = Model {
             name: "m",
@@ -121,6 +122,6 @@ impl Fixture {
             disable_thinking: false,
             context: Some(30_000),
         };
-        compile(&library, target, model, host)
+        compile(&library, target, None, model, host)
     }
 }
