@@ -272,11 +272,11 @@ async fn confirmed_erasure_refuses_busy_or_stale_scope_then_closes_streams_and_r
     assert!(!state.exists());
 
     let interrupt = format!("{thread}/interrupt");
-    let began = std::time::Instant::now();
-    while post(port, &interrupt, "{}").await.status == 202 {
-        assert!(began.elapsed() < Duration::from_secs(5), "the task ended");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let interrupt = interrupt.as_str();
+    wait_until("the task ended", Duration::from_secs(5), || async move {
+        (post(port, interrupt, "{}").await.status != 202).then_some(())
+    })
+    .await;
     let turn = json(&get(port, &thread).await)["turns"][0]["id"].clone();
     let branch = || async {
         let body = serde_json::json!({ "turn": turn }).to_string();
@@ -286,14 +286,12 @@ async fn confirmed_erasure_refuses_busy_or_stale_scope_then_closes_streams_and_r
     assert_eq!(child.status, 201, "{}", child.body);
     let child = json(&child)["id"].as_str().unwrap().to_owned();
     // Refused as busy until the task lets go, then as stale.
-    let stale = loop {
-        let stale = post(port, &erasure, &confirm(&[&id])).await;
-        if !stale.body.contains("still running") {
-            break stale;
-        }
-        assert!(began.elapsed() < Duration::from_secs(5), "the task let go");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    };
+    let (target, ours) = (erasure.as_str(), &id);
+    let stale = wait_until("the task let go", Duration::from_secs(5), || async move {
+        let stale = post(port, target, &confirm(&[ours])).await;
+        (!stale.body.contains("still running")).then_some(stale)
+    })
+    .await;
     assert_eq!(stale.status, 409, "{}", stale.body);
     assert!(!state.exists());
     assert!(root.join("salts").join(&id).exists());

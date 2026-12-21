@@ -170,6 +170,23 @@ fn json(response: &HttpResponse) -> Value {
     serde_json::from_str(&response.body).expect("JSON body")
 }
 
+/// What `check` gives once it gives something, asked every few
+/// milliseconds; after `limit` the test fails with `what`.
+async fn wait_until<T, F: Future<Output = Option<T>>>(
+    what: &str,
+    limit: Duration,
+    mut check: impl FnMut() -> F,
+) -> T {
+    let began = std::time::Instant::now();
+    loop {
+        if let Some(value) = check().await {
+            return value;
+        }
+        assert!(began.elapsed() < limit, "{what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn health_is_public_and_says_nothing_private() {
     let fixture = Fixture::new(true).await;

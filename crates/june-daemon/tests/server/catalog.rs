@@ -62,16 +62,13 @@ fn catalog(agenda: Arc<Mutex<Value>>, calls: Arc<AtomicUsize>) -> Catalog {
 /// The conversation's journal once its task has ended.
 async fn ended(vault: &std::path::Path, id: &str) -> Vec<Record> {
     let path = vault.join("journals").join(format!("{id}.jsonl"));
-    for _ in 0..250 {
-        if let Ok(mut journal) = Follow::open(&path)
-            && let Ok(records) = journal.read()
-            && matches!(records.last(), Some(Record::End(_)))
-        {
-            return records;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("the task in {id} never ended");
+    let path = &path;
+    let what = format!("the task in {id} never ended");
+    wait_until(&what, Duration::from_secs(5), || async move {
+        let records = Follow::open(path).ok()?.read().ok()?;
+        matches!(records.last(), Some(Record::End(_))).then_some(records)
+    })
+    .await
 }
 
 async fn receipts(port: u16) -> u64 {

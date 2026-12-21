@@ -182,6 +182,19 @@ fn ollama() -> Provider {
 }
 
 /// The receipt lines in the vault, read without the daemon.
+/// What `check` gives once it gives something, asked every few
+/// milliseconds; after `limit` the test fails with `what`.
+fn wait_until<T>(what: &str, limit: Duration, mut check: impl FnMut() -> Option<T>) -> T {
+    let began = Instant::now();
+    loop {
+        if let Some(value) = check() {
+            return value;
+        }
+        assert!(began.elapsed() < limit, "{what}");
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}
+
 fn receipts(root: &Path) -> Vec<Value> {
     let mut lines = Vec::new();
     for file in june_daemon::vault::receipt_files(root) {
@@ -442,31 +455,24 @@ fn a_killed_owner_resumes_interrupted_and_repeats_no_call() {
         .stdout(Stdio::null())
         .spawn()
         .unwrap();
-    let waited = Instant::now();
-    while !root.join("in-model").exists() {
+    let in_model = root.join("in-model");
+    let limit = Duration::from_secs(60);
+    wait_until("the child never reached the model", limit, || {
         assert!(
             child.try_wait().unwrap().is_none(),
             "the child exited early"
         );
-        assert!(
-            waited.elapsed() < Duration::from_secs(60),
-            "the child never reached the model"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+        in_model.exists().then_some(())
+    });
     child.kill().unwrap();
     child.wait().unwrap();
 
     assert_eq!(receipts(&root).len(), 1);
     // Windows may release a dead process's lock a moment after it exits.
-    let reopened = (0..50).find_map(|_| {
-        let opened = Conversation::open(&root, &conversation_id());
-        if opened.is_err() {
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        opened.ok()
+    let what = "the dead owner's lock is released";
+    let conversation = wait_until(what, Duration::from_secs(5), || {
+        Conversation::open(&root, &conversation_id()).ok()
     });
-    let conversation = reopened.expect("the dead owner's lock is released");
     assert_eq!(
         conversation.recovered(),
         Some(&Outcome::Open(Open::Interrupted))

@@ -397,15 +397,12 @@ async fn corrected_turns_reach_the_preview_and_next_request_without_rewriting_th
 /// Conversation `id`'s thread once it holds `turns` turns; the task writes
 /// it after its last event.
 async fn thread_of(vault: &std::path::Path, id: &str, turns: usize) -> Thread {
-    for _ in 0..250 {
-        if let Some((_, _, thread)) = june_daemon::vault::find_thread_file(vault, id).await
-            && thread.turns.len() >= turns
-        {
-            return thread;
-        }
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
-    panic!("the thread of {id} never held {turns} turns");
+    let what = format!("the thread of {id} never held {turns} turns");
+    wait_until(&what, Duration::from_secs(5), || async move {
+        let (_, _, thread) = june_daemon::vault::find_thread_file(vault, id).await?;
+        (thread.turns.len() >= turns).then_some(thread)
+    })
+    .await
 }
 
 fn journal(vault: &std::path::Path, id: &str) -> Vec<Record> {

@@ -271,24 +271,23 @@ async fn an_interrupt_mid_reply_aborts_the_task_and_frees_the_conversation() {
     );
 
     // The next start waits only for the aborted task to let go.
-    let began = std::time::Instant::now();
-    loop {
-        let again = post(port, &route, &start("reply")).await;
+    let (path, stop) = (route.as_str(), interrupt.as_str());
+    wait_until("the task let go", Duration::from_secs(5), || async move {
+        let again = post(port, path, &start("reply")).await;
         if again.status == 202 {
-            break;
+            return Some(());
         }
         assert_eq!(again.status, 409, "{}", again.body);
-        assert!(began.elapsed() < Duration::from_secs(5), "the task let go");
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+        None
+    })
+    .await;
     // End the second task too, so the vault outlives it.
-    while post(port, &interrupt, "{}").await.status == 202 {
-        assert!(
-            began.elapsed() < Duration::from_secs(10),
-            "the second task ended"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    wait_until(
+        "the second task ended",
+        Duration::from_secs(10),
+        || async move { (post(port, stop, "{}").await.status != 202).then_some(()) },
+    )
+    .await;
 
     let journal = fixture.vault.join("journals").join(format!("{id}.jsonl"));
     let records = Follow::open(&journal).unwrap().read().unwrap();
@@ -348,19 +347,20 @@ async fn a_task_that_continues_sends_the_conversations_earlier_turns() {
         "Who am I?",
         serde_json::json!({ "continue": true, "disableThinking": true }),
     );
-    let began = std::time::Instant::now();
-    loop {
-        let started = post(port, &route, &next).await;
-        if started.status == 202 {
-            break;
-        }
-        assert_eq!(started.status, 409, "{}", started.body);
-        assert!(
-            began.elapsed() < Duration::from_secs(5),
-            "the first task let go"
-        );
-        tokio::time::sleep(Duration::from_millis(20)).await;
-    }
+    let (path, next) = (route.as_str(), next.as_str());
+    wait_until(
+        "the first task let go",
+        Duration::from_secs(5),
+        || async move {
+            let started = post(port, path, next).await;
+            if started.status == 202 {
+                return Some(());
+            }
+            assert_eq!(started.status, 409, "{}", started.body);
+            None
+        },
+    )
+    .await;
     until_idle(&mut events).await;
 
     let requests = upstream.await.unwrap();
