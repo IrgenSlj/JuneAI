@@ -12,17 +12,18 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Track | State |
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); since R3 the daemon runs it in a task's model step. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
-| Harness | The pure crate holds node manifests and their library, the compiler, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b) and with `--resume` continues the last; tasks write the thread Markdown of their visible turns (P1d). One daemon per vault: an OS lock refuses a second (P1c). |
+| Harness | The pure crate holds node manifests and their library, the compiler with agent profiles, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b) and with `--resume` continues the last; tasks write the thread Markdown of their visible turns (P1d). One daemon per vault: an OS lock refuses a second (P1c). |
 | Desk | `june-desk` opens one window (U0c1): the stage, the rail's tiles and the eye in a first shader, fed by a recorded protocol v1 stream; attaching to the daemon is U1. Renderer: egui with egui-wgpu (founder, 2026-12-16). Design round 5's complete design file (lab 030) settles the look; [the desk](docs/architecture.md#the-desk) maps it to the loop. `june-screen` holds the eye, colour, palette, iris and rail placement. The desk scene and Telegram come last. |
 | Repo | Rust only: nine crates, 330 locked packages, Rust 1.95.0 pinned, edition 2024, unsafe code forbidden; `cargo deny` checks duplicate versions against named exceptions in `deny.toml`; a privacy check on Node built-ins. Measured 2026-12-21: the gate's tests 57 s with `cargo test`, 16 s with nextest, a crate's test relink 7 s, a push's CI 67-77 s with the build cache (151-204 s before). The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
 
-**Start with P2b**, profiles on the task path, in [Next, in order](#next-in-order); P2a compiles them. The console and
+**Start with E6a3**, the routine start, in [Next, in order](#next-in-order). The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
-reuses only exchanges made under its own route and key, and says how many
-it left out.
+reuses only exchanges made under its own route, key and agent profile, and
+says how many it left out. A profile narrows a task's tools, sources and
+budget and adds one style line.
 Scheduled tasks share the owner and read named system time zones.
 Try `june chat --vault DIR`, with `--resume` for the last conversation or
 `--thinking default` for the provider setting. [Landed slices and
@@ -55,7 +56,6 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **P2** Agent profiles | Compile two typed profile fixtures against one morning brief, using C2. Keep the profile separate from the model and procedure. | Same required steps, checks and silent case. A narrower profile loses access. A style edit preserves permissions. A missing required tool stops before inference. |
 | **E6a3** Routine start | Add the daemon's wake loop. Wake approved routines through shared task preparation using the system clock adapter and the scheduled slot's owner. Keep grants and budgets current, and fence slot claims against erasure. | A quiet week makes zero model calls through the daemon. A restart cannot start the same slot again. An unattended action stops at the outbox. |
 
 After E6a, resume U0c2, measured against the design hues with `--spectrum`. The remaining engine work includes E6 and E7.
@@ -85,7 +85,7 @@ for every seam it touches.
 | **E2** `june-agent` loop | Landed 2026-12-12 (E2a-b): the loop and argument validation; its property tests hold the contract. | Done. |
 | **E3** `june-runtime` | Landed: R0-R3 and E3a-E3h, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4g landed; the cost comparison keeps the brief as one procedure (2026-12-21). | Done. |
-| **C1–C2, P2** Context and profiles | Apply the [profile and history contracts](docs/harness-development.md#agent-profiles) to one task path. | The person can see a single thread while each request contains only authorised evidence. |
+| **C1–C2, P2** Context and profiles | Landed (C1, C2, P2a-b) on the task path: continuation by route, key and profile; profiles compile after the target and bind sources at the adapter. Summaries must carry scope once compaction joins the path. | The person can see a single thread while each request contains only authorised evidence. |
 | **E3i** Egress coverage | Extend the receipt gate to discovery and readiness. Support attempts outside conversations without creating a conversation or its salt. | Fake endpoints see one durable receipt per attempt and no request on a failed append. |
 | **X2** Host decisions | Deliver a decision to a parked task through the owner. Revalidate grants, target, proposal, session and revision. | Restart while parked and after host commit. No stale or duplicate write. Surface unknown outcomes for reconciliation. |
 | **E6** Routines | Scheduler on a simulated clock (at, every, cron in the user's time zone, read from the system zone database by June's own TZif reader; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. An approved procedure runs unattended up to the outbox. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold; an unattended run's send waits in the outbox. |
@@ -125,6 +125,7 @@ until a real use case and its acceptance test justify a change.
 | Scoped helpers or parallel reads | Isolation is needed for untrusted input or a private route, or independent reads improve verified results. Compare with one procedure. Reserve budget, pass cancellation and return evidence references. |
 | Independent agent identities | A real job needs separate ownership of memory, approvals, deletion and concurrent work. Bring those product choices to the founder first. |
 | Profile files and editor | Two fixtures pass P2 and a user needs to edit or exchange settings. Start with versioned data referencing reviewed nodes. |
+| Withdrawing a source | A person can withdraw an authorised source. Recheck the task's sources at each call, as tool grants are, and mark summaries that used it stale. |
 | Tool discovery, richer extensions and transports | A larger catalog or named integration demonstrates a gap. Compare with fixed scoped tools, first-party Rust adapters and pinned MCP. |
 | Model handoff during long jobs | A task boundary cannot serve the use case. Try a checkpoint and a fresh scoped task with compatible evidence. Keep one route per task. |
 | Adaptive approval prompts | Repeated safe previews show a usability problem. Compare prompting rules by person, resource and operation. Preserve mandatory releases and denials. |

@@ -190,17 +190,27 @@ pub enum Record {
     },
     Committed(Commit),
     End(Outcome),
-    /// Where the task's requests go when they leave the device; written
-    /// with `Started`, before any effect. A task without one stayed on the
-    /// device under the default profile, as every task before scopes did.
+    /// Where the task's requests go when they leave the device, and the
+    /// agent profile when it is not the default; written with `Started`,
+    /// before any effect. A task without one stayed on the device under the
+    /// default profile, as every task before scopes did.
     Scope(Scope),
 }
 
-/// A destination off the device. An older reader refuses the record by its
-/// type, and this one refuses a field it does not know, so a scope never
-/// reads as wider than written.
+/// Who may see a task's exchanges again. An older reader refuses the
+/// record by its type, and this one refuses a field it does not know, so a
+/// scope never reads as wider than written.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Scope {
+    /// Where the requests went; none means this device.
+    pub remote: Option<Remote>,
+    /// The agent profile's id; none means the default profile.
+    pub profile: Option<String>,
+}
+
+/// A destination off the device.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Remote {
     /// The host's route id.
     pub route: String,
     /// The host's id for the key the route used: a new key is a new account.
@@ -355,7 +365,7 @@ impl Task {
     }
 
     /// Records `scope` when the task starts: for a task whose requests
-    /// leave the device.
+    /// leave the device or that runs under a profile.
     pub fn scoped(mut self, scope: Scope) -> Self {
         self.scope = Some(scope);
         self

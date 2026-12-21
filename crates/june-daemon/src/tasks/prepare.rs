@@ -7,7 +7,7 @@ use crate::{console, prices};
 use june_core::Thread;
 use june_harness::node::spec::Egress;
 use june_harness::node::{Library, Model, RunSpec, compile};
-use june_harness::task::{Meter, Pricing, Scope, Task};
+use june_harness::task::{Meter, Pricing, Remote, Scope, Task};
 use june_llm::Protocol;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -21,6 +21,8 @@ pub(super) struct Start {
     target: String,
     pub(super) request: Option<String>,
     pub(super) variables: BTreeMap<String, Value>,
+    /// The agent profile's id; none runs the default profile.
+    profile: Option<String>,
     /// The task carries the earlier turns of the conversation on its node.
     continues: bool,
     disable_thinking: bool,
@@ -61,6 +63,7 @@ impl Start {
             target,
             request: text("request"),
             variables,
+            profile: profile(body)?,
             continues,
             disable_thinking,
         })
@@ -83,16 +86,17 @@ impl Start {
             target: console::NODE.into(),
             request: Some(field("text")?),
             variables: BTreeMap::new(),
+            profile: profile(body)?,
             continues: true,
             disable_thinking: false,
         })
     }
 
-    /// The target compiled for `route`, refused when its egress does not
-    /// allow where the route sends, or when the route leaves this device
-    /// for a model without a known price, whose spend no money limit can
-    /// hold; one route serves every request of the task, summaries
-    /// included.
+    /// The target compiled for `route` under the named profile, refused
+    /// when the catalog has no such profile, when its egress does not allow
+    /// where the route sends, or when the route leaves this device for a
+    /// model without a known price, whose spend no money limit can hold;
+    /// one route serves every request of the task, summaries included.
     pub(super) async fn compile(
         &self,
         root: Option<&Path>,
@@ -100,6 +104,12 @@ impl Start {
         limits: Limits,
         catalog: &Catalog,
     ) -> Result<RunSpec, HttpError> {
+        let profile = self.profile.as_deref().map(|id| {
+            catalog
+                .find_profile(id)
+                .ok_or_else(|| HttpError::new(400, format!("unknown profile `{id}`")))
+        });
+        let profile = profile.transpose()?;
         let skills = root.map(|root| root.join("skills"));
         let files = tokio::task::spawn_blocking(move || match skills {
             Some(dir) => skill_files(&dir),
@@ -132,7 +142,7 @@ impl Start {
         };
         let spec = catalog
             .compile(&names, |host| {
-                compile(&library, &self.target, None, model, host)
+                compile(&library, &self.target, profile, model, host)
             })
             .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))?;
         let (destination, place) = if route.leaves_device {
@@ -161,10 +171,11 @@ impl Start {
         Ok(spec)
     }
 
-    /// The task, scoped to `key_id` when its requests leave the device, and
-    /// how many earlier exchanges it leaves out because they ran under
-    /// another scope. Every remote route needs a key; only the preview, which
-    /// records nothing, may pass none, and then shares no remote exchange.
+    /// The task, scoped to `key_id` when its requests leave the device and
+    /// to its profile when it names one, and how many earlier exchanges it
+    /// leaves out because they ran under another scope. Every remote route
+    /// needs a key; only the preview, which records nothing, may pass none,
+    /// and then shares no exchange.
     pub(super) fn task(
         &self,
         spec: RunSpec,
@@ -177,9 +188,13 @@ impl Start {
         let price = prices::pricing(route, &self.model);
         let mut task = Task::new(spec, Meter { protocol, price });
         let local = !route.leaves_device;
-        let scope = key_id.filter(|_| !local).map(|account| Scope {
+        let remote = key_id.filter(|_| !local).map(|account| Remote {
             route: route.id.to_owned(),
             account: account.to_owned(),
+        });
+        let scope = (remote.is_some() || self.profile.is_some()).then(|| Scope {
+            remote,
+            profile: self.profile.clone(),
         });
         let mut withheld = 0;
         if self.continues {
@@ -192,6 +207,15 @@ impl Start {
             task = task.scoped(scope);
         }
         (task, withheld)
+    }
+}
+
+/// The agent profile a start names, if any.
+fn profile(body: &Value) -> Result<Option<String>, HttpError> {
+    match body.get("profile") {
+        None => Ok(None),
+        Some(Value::String(id)) => Ok(Some(id.clone())),
+        Some(_) => Err(HttpError::new(400, "profile must be a string")),
     }
 }
 

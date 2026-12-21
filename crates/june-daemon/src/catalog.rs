@@ -1,9 +1,11 @@
 //! The host's capabilities: each tool's definition with the factory that
-//! makes its handler, and each named check. Task start derives the
-//! compiler's view and each task's router from this one catalog, and runs
-//! the task's checks through it. Every tool starts granted; a revoke leaves
-//! later compilations and refuses the next call of a task already running.
-//! The daemon's own catalog is empty, so a vault gets no tool from it.
+//! makes its handler, each named check, the sources the person authorised
+//! and the agent profiles. Task start derives the compiler's view and each
+//! task's router from this one catalog, and runs the task's checks through
+//! it. Every tool starts granted; a revoke leaves later compilations and
+//! refuses the next call of a task already running. Each handler is made
+//! with its task's sources and serves no other. The daemon's own catalog is
+//! empty, so a vault gets no tool from it.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -11,20 +13,23 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use june_agent::{Call, ToolDef};
 use june_harness::node::Host;
+use june_harness::profile::Profile;
 use june_harness::task::Checks;
 use june_runtime::{Tool, Tools};
 
-type Factory = Box<dyn Fn() -> Box<dyn Tool> + Send + Sync>;
+type Factory = Box<dyn Fn(&BTreeSet<String>) -> Box<dyn Tool> + Send + Sync>;
 type Check = Box<dyn Fn(&Checks) -> bool + Send + Sync>;
 
 #[derive(Default)]
 pub struct Catalog {
     tools: BTreeMap<String, (ToolDef, Factory)>,
     checks: BTreeMap<String, Check>,
+    sources: BTreeSet<String>,
+    profiles: BTreeMap<String, Profile>,
     granted: Arc<Mutex<BTreeSet<String>>>,
 }
 
-/// A tool or check name the catalog already holds.
+/// A name the catalog already holds.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Duplicate(pub String);
 
@@ -38,17 +43,17 @@ impl std::error::Error for Duplicate {}
 
 impl Catalog {
     /// Adds `def`, granted, with the factory that makes its handler for
-    /// each task offered it.
+    /// each task offered it, given the sources that task may read.
     pub fn tool<T: Tool + 'static>(
         &mut self,
         def: ToolDef,
-        factory: impl Fn() -> T + Send + Sync + 'static,
+        factory: impl Fn(&BTreeSet<String>) -> T + Send + Sync + 'static,
     ) -> Result<(), Duplicate> {
         let name = def.spec().name.clone();
         if self.tools.contains_key(&name) {
             return Err(Duplicate(name));
         }
-        let factory: Factory = Box::new(move || Box::new(factory()));
+        let factory: Factory = Box::new(move |sources| Box::new(factory(sources)));
         grants(&self.granted).insert(name.clone());
         self.tools.insert(name, (def, factory));
         Ok(())
@@ -67,13 +72,36 @@ impl Catalog {
         Ok(())
     }
 
+    /// Adds the source `name`, such as a calendar, as authorised by the
+    /// person.
+    pub fn source(&mut self, name: &str) -> Result<(), Duplicate> {
+        if !self.sources.insert(name.to_owned()) {
+            return Err(Duplicate(name.to_owned()));
+        }
+        Ok(())
+    }
+
+    /// Adds `profile`, which a start may then name.
+    pub fn profile(&mut self, profile: Profile) -> Result<(), Duplicate> {
+        if self.profiles.contains_key(&profile.id) {
+            return Err(Duplicate(profile.id));
+        }
+        self.profiles.insert(profile.id.clone(), profile);
+        Ok(())
+    }
+
+    pub(crate) fn find_profile(&self, id: &str) -> Option<&Profile> {
+        self.profiles.get(id)
+    }
+
     /// Withdraws the grant of tool `name`.
     pub fn revoke(&self, name: &str) {
         grants(&self.granted).remove(name);
     }
 
     /// Calls `compile` with the host's view: every definition, the tools
-    /// granted now, the check names and the run's `variables`.
+    /// granted now, the check names, the authorised sources and the run's
+    /// `variables`.
     pub(crate) fn compile<R>(
         &self,
         variables: &BTreeSet<String>,
@@ -87,18 +115,19 @@ impl Catalog {
             granted: &granted,
             variables,
             checks: &checks,
-            sources: &BTreeSet::new(),
+            sources: &self.sources,
         })
     }
 
     /// A router for one task with a new handler for each tool it was
-    /// offered. Each call asks the live grants first.
-    pub(crate) fn router(&self, offered: &[ToolDef]) -> Tools {
+    /// offered, made with the task's `sources`. Each call asks the live
+    /// grants first.
+    pub(crate) fn router(&self, offered: &[ToolDef], sources: &BTreeSet<String>) -> Tools {
         let mut tools = Tools::new();
         for def in offered {
             let name = &def.spec().name;
             if let Some((_, factory)) = self.tools.get(name) {
-                let mut handler = factory();
+                let mut handler = factory(sources);
                 tools.add(name, move |call: &Call| handler.call(call));
             }
         }

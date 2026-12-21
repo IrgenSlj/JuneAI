@@ -102,8 +102,11 @@ fn a_failed_first_commit_makes_no_model_call() {
 #[test]
 fn a_scope_commits_with_the_start_before_the_model_call() {
     let scope = Scope {
-        route: "anthropic".into(),
-        account: "0123456789abcdef".into(),
+        remote: Some(Remote {
+            route: "anthropic".into(),
+            account: "0123456789abcdef".into(),
+        }),
+        profile: None,
     };
     let scoped = |group: &[Record]| group.iter().any(|r| matches!(r, Record::Scope(_)));
     let reply = || vec![Script::text("Two priorities.")];

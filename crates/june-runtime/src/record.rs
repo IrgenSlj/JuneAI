@@ -15,7 +15,7 @@ use std::fmt;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record, Scope};
+use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record, Remote, Scope};
 use june_llm::{Failure, Part, StopReason, Usage};
 use serde_json::{Map, Value};
 
@@ -119,9 +119,13 @@ fn record_object(record: &Record) -> Object {
             Object::tagged("committed").with("commit", commit_value(commit))
         }
         Record::End(outcome) => Object::tagged("end").with("outcome", outcome_value(outcome)),
-        Record::Scope(scope) => Object::tagged("scope")
-            .with("route", scope.route.as_str())
-            .with("account", scope.account.as_str()),
+        Record::Scope(scope) => {
+            let remote = scope.remote.as_ref();
+            Object::tagged("scope")
+                .maybe("route", remote.map(|r| r.route.as_str()))
+                .maybe("account", remote.map(|r| r.account.as_str()))
+                .maybe("profile", scope.profile.as_deref())
+        }
     }
 }
 
@@ -465,14 +469,25 @@ fn record(fields: &Fields) -> Result<Record, Error> {
         },
         "committed" => Record::Committed(commit_from(&fields.object("commit", "commit")?)?),
         "end" => Record::End(outcome_from(&fields.object("outcome", "outcome")?)?),
-        "scope" => {
-            fields.only(&["account", "route", "type", "v"])?;
-            Record::Scope(Scope {
-                route: fields.string("route")?,
-                account: fields.string("account")?,
-            })
-        }
+        "scope" => Record::Scope(scope_from(fields)?),
         other => return Err(fields.unknown("type", other)),
+    })
+}
+
+/// Route and account come together; neither means this device.
+fn scope_from(fields: &Fields) -> Result<Scope, Error> {
+    fields.only(&["account", "profile", "route", "type", "v"])?;
+    let remote = if fields.map.contains_key("route") || fields.map.contains_key("account") {
+        Some(Remote {
+            route: fields.string("route")?,
+            account: fields.string("account")?,
+        })
+    } else {
+        None
+    };
+    Ok(Scope {
+        remote,
+        profile: fields.maybe("profile", Fields::string)?,
     })
 }
 

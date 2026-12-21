@@ -77,8 +77,8 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| M10 | Agent profile | A new target drops required steps or expands privileges | Apply the profile separately from the target. Preserve mandatory steps, checks and outbox release. Test a narrower profile on the same procedure. | P2a: `compile` meets a typed profile after the target: eligible targets, tools, caveats and budget, with lints; sources narrow the host's; style is one line after the rules. The daily and study pair keep the brief's steps, checks and silence. P2b planned: the task path. |
-| M11 | Context selection | An earlier exchange crosses a permission or destination change | Commit scope before dispatch. Filter complete exchanges before compaction. Check resource, source revision, caller and destination, including account. Test A/B/A, revocation, downgrade and summaries. | C1: a remote task records its route and key id before any effect; a build before scopes refuses the journal. C2: continuation reuses only exchanges whose scope equals the task's, and the start, label and console say how many it left out. Compaction is not wired yet; summaries must inherit restrictions when it is. |
+| M10 | Agent profile | A new target drops required steps or expands privileges | Apply the profile separately from the target. Preserve mandatory steps, checks and outbox release. Test a narrower profile on the same procedure. | P2a: `compile` meets a typed profile after the target: eligible targets, tools, caveats and budget, with lints; sources narrow the host's; style is one line after the rules. The daily and study pair keep the brief's steps, checks and silence. P2b: `POST /tasks` and `/turns` take a profile by id from the catalog and refuse an unknown one; each tool handler is made with the task's sources; a daemon test shows study's requests hold no personal event. Withdrawing a source mid-task waits for a source API. |
+| M11 | Context selection | An earlier exchange crosses a permission or destination change | Commit scope before dispatch. Filter complete exchanges before compaction. Check resource, source revision, caller and destination, including account. Test A/B/A, revocation, downgrade and summaries. | C1: a remote task records its route and key id before any effect; a build before scopes refuses the journal. C2: continuation reuses only exchanges whose scope equals the task's, and the start, label and console say how many it left out. P2b: the scope also names the profile, and a local task under a profile records one, so continuation never crosses profiles. Compaction is not wired yet; summaries must inherit restrictions when it is. |
 | M12 | Visible history | A corrected or removed turn silently reappears | Reconcile Markdown edits with projection progress before preview or reuse. Exclude stale text and dependent summaries. Test removal separately from crash recovery. | append preserves edited turns (P1d). Local chat reuses the visible Markdown opening prefix (P1e2). Local continuation uses the corrected visible text of edited exchanges (P1e3). Preview uses the compiled request and preserves imported origin (P1e4). The thread's `projected` count tells a removed turn from a save lost in a crash (C2). |
 
 ### Memory, skills and self-edits
@@ -365,3 +365,8 @@ expensive to retrofit.
   not name, and narrows the host's authorised sources. A style edit
   changes the prompt id and nothing the run may do; a profile that removes
   a required tool stops compilation.
+
+- 2026-12-22. M10, M11 (P2b): the daemon's catalog holds the authorised
+  sources and the profiles. A start names a profile; an unknown one is
+  refused. Tool handlers are made with the task's narrowed sources, and the
+  scope record names the profile, so history never crosses profiles.

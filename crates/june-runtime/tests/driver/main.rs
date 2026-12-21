@@ -15,8 +15,8 @@ use common::TempDir;
 use june_agent::{Entry, Reason, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::{Host, Library, Model, compile};
 use june_harness::task::{
-    Approval, Checks, Commit, Input, Limit, Meter, Open, Outcome, Pricing, Record, Scope, Task,
-    resume,
+    Approval, Checks, Commit, Input, Limit, Meter, Open, Outcome, Pricing, Record, Remote, Scope,
+    Task, resume,
 };
 use june_llm::{Event, FauxProvider, Part, Protocol, Script, StopReason, ToolSpec, Usage};
 use june_runtime::{

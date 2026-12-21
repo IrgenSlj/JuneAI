@@ -12,6 +12,7 @@ mod erasure;
 mod events;
 mod http;
 mod lock;
+mod profiles;
 mod provider;
 mod tasks;
 mod turns;

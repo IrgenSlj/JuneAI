@@ -2,6 +2,7 @@
 //! over HTTP and a turn from `june chat`'s console compile against it, run
 //! its tools and checks, and lose a revoked tool before its next call.
 
+use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 
@@ -31,7 +32,7 @@ fn catalog(agenda: Arc<Mutex<Value>>, calls: Arc<AtomicUsize>) -> Catalog {
         "calendar.list",
         json!({"from": {"type": "string"}, "to": {"type": "string"}}),
     );
-    let read = move || {
+    let read = move |_: &BTreeSet<String>| {
         let (agenda, calls) = (Arc::clone(&agenda), Arc::clone(&calls));
         move |_: &Call| {
             calls.fetch_add(1, Ordering::SeqCst);
@@ -41,7 +42,9 @@ fn catalog(agenda: Arc<Mutex<Value>>, calls: Arc<AtomicUsize>) -> Catalog {
     catalog.tool(calendar.clone(), read).unwrap();
     let weather = brief::tool("weather.get", json!({"city": {"type": "string"}}));
     catalog
-        .tool(weather, move || move |_: &Call| answer(brief::forecast()))
+        .tool(weather, move |_: &BTreeSet<String>| {
+            move |_: &Call| answer(brief::forecast())
+        })
         .unwrap();
     for name in [
         "brief-cites-events",
@@ -52,7 +55,9 @@ fn catalog(agenda: Arc<Mutex<Value>>, calls: Arc<AtomicUsize>) -> Catalog {
             .check(name, move |checks| brief::passes(name, checks))
             .unwrap();
     }
-    let duplicate = catalog.tool(calendar, move || move |_: &Call| answer(Value::Null));
+    let duplicate = catalog.tool(calendar, move |_: &BTreeSet<String>| {
+        move |_: &Call| answer(Value::Null)
+    });
     assert_eq!(duplicate.unwrap_err().0, "calendar.list");
     let duplicate = catalog.check("cites-results", |_| true);
     assert_eq!(duplicate.unwrap_err().0, "cites-results");

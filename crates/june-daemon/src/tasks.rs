@@ -132,7 +132,7 @@ async fn launch(
     let spec = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
-    let mut tools = chat.catalog.router(&spec.config.tools);
+    let mut tools = chat.catalog.router(&spec.config.tools, &spec.sources);
     let catalog = Arc::clone(&chat.catalog);
     let file = vault::find_thread_file(&root, &id).await;
     if frames.is_some() && file.is_none() {

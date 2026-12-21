@@ -342,8 +342,11 @@ fn resume_closes_dispatched_calls_and_the_run_as_interrupted() {
 #[test]
 fn a_scoped_task_appends_its_scope_with_the_start_before_any_other_effect() {
     let scope = Scope {
-        route: "anthropic".into(),
-        account: "0123456789abcdef".into(),
+        remote: Some(Remote {
+            route: "anthropic".into(),
+            account: "0123456789abcdef".into(),
+        }),
+        profile: None,
     };
     let mut task = new_task(json!({"kind": "task"})).scoped(scope.clone());
     let out = start(&mut task, Some("Plan my week."));

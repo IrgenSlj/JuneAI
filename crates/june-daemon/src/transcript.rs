@@ -146,7 +146,8 @@ fn scope_of(exchange: &[Record]) -> Option<&Scope> {
 
 /// The history a task on `target` under `scope` continues from, and how
 /// many earlier exchanges it leaves out because they ran under another
-/// scope. A remote task with no settled account shares none. Reuse an
+/// scope: another route, key or profile. A remote task with no settled
+/// account shares none. Reuse an
 /// edited exchange as visible text only. Its generated prompts, reasoning,
 /// tool results and summaries may still contain the original. A local edit
 /// does not authorise sending fresh text off the device.
@@ -183,7 +184,8 @@ pub(crate) fn select(
         {
             continue;
         }
-        if scope_of(exchange) != scope || (!local && scope.is_none()) {
+        let settled = scope.is_some_and(|scope| scope.remote.is_some());
+        if scope_of(exchange) != scope || (!local && !settled) {
             withheld += 1;
             continue;
         }
@@ -326,6 +328,7 @@ fn record_of(item: &str) -> Option<u64> {
 mod tests {
     use june_agent::Origin;
     use june_harness::prompt::PromptId;
+    use june_harness::task::Remote;
     use june_llm::{Part, StopReason, Usage};
 
     use super::*;
@@ -334,8 +337,19 @@ mod tests {
 
     fn scope(account: &str) -> Scope {
         Scope {
-            route: "anthropic".into(),
-            account: account.into(),
+            remote: Some(Remote {
+                route: "anthropic".into(),
+                account: account.into(),
+            }),
+            profile: None,
+        }
+    }
+
+    /// The study profile's scope, off the device on `account` when given.
+    fn study(account: Option<&str>) -> Scope {
+        Scope {
+            remote: account.and_then(|account| scope(account).remote),
+            profile: Some("study".into()),
         }
     }
 
@@ -428,6 +442,39 @@ mod tests {
         // A replaced key, or a preview with no settled key, shares nothing.
         assert_eq!(seen(Some(scope("key-a2")), false), (String::new(), 4));
         assert_eq!(seen(None, false), (String::new(), 4));
+    }
+
+    #[test]
+    fn a_task_continues_only_the_exchanges_of_its_own_profile() {
+        let records = [
+            exchange("plain", "p1", None),
+            exchange("study one", "s1", Some(study(None))),
+            exchange("remote study", "r1", Some(study(Some("key-a")))),
+            exchange("remote plain", "r2", Some(scope("key-a"))),
+            exchange("study two", "s2", Some(study(None))),
+        ]
+        .concat();
+        let thread = thread_of(&records);
+        let seen = |scope: Option<Scope>, local| {
+            let (entries, withheld) = select(Some(&thread), &records, NODE, scope.as_ref(), local);
+            (texts(&entries).join(" "), withheld)
+        };
+        assert_eq!(
+            seen(Some(study(None)), true),
+            ("study one s1 study two s2".into(), 3)
+        );
+        assert_eq!(seen(None, true), ("plain p1".into(), 4));
+        assert_eq!(
+            seen(Some(study(Some("key-a"))), false),
+            ("remote study r1".into(), 4)
+        );
+        assert_eq!(
+            seen(Some(scope("key-a")), false),
+            ("remote plain r2".into(), 4)
+        );
+        // A preview with no settled key shares nothing, even its profile's
+        // exchanges on this device.
+        assert_eq!(seen(Some(study(None)), false), (String::new(), 5));
     }
 
     #[test]

@@ -89,7 +89,7 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 | `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
-| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, and the task reducer |
+| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, agent profiles, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing remains an option for new clients |
 | `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement with its guard and undo history, the eye's boxes, and the placer's dwell and key hold; gains the pane solver in U0 |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
@@ -382,8 +382,10 @@ The console uses `POST /tasks`. The streaming `POST /turns` adapter
 selects the same chat node, compiler, owner and receipt gate. Its label
 reports the selected conversation and draft in `totalChars`, the
 compiled instructions in `systemChars`, and in `withheld` the earlier
-exchanges left out for another route or key, which `POST /tasks` also
-returns. The preview runs the pure first
+exchanges left out for another route, key or profile, which `POST /tasks`
+also returns. Both take an optional `profile`, the id of an agent profile
+in the host's catalog: an unknown one is refused, and none keeps the
+default. The preview runs the pure first
 step without a credential or a write. The streaming label comes from the
 request at the gate. The adapter saves the user turn after the receipt
 and before dispatch, and emits `saved` after the journal and thread commit.
