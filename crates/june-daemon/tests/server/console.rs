@@ -15,7 +15,7 @@ use tokio::sync::mpsc;
 use super::tasks::stalled_provider;
 use super::*;
 
-fn console(fixture: &ProviderFixture) -> Console {
+pub(super) fn console(fixture: &ProviderFixture) -> Console {
     Console {
         http: HttpClient::new(),
         port: fixture.port(),
@@ -29,7 +29,7 @@ fn console(fixture: &ProviderFixture) -> Console {
 }
 
 /// Lines for the console, with their sender kept open or dropped.
-async fn lines(texts: &[&str]) -> (mpsc::Sender<String>, mpsc::Receiver<String>) {
+pub(super) async fn lines(texts: &[&str]) -> (mpsc::Sender<String>, mpsc::Receiver<String>) {
     let (send, lines) = mpsc::channel(texts.len().max(1));
     for text in texts {
         send.send((*text).to_owned()).await.unwrap();

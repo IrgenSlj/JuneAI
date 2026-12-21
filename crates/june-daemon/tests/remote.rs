@@ -339,6 +339,7 @@ impl Rig {
             secrets,
             http,
             presets: Some(table),
+            catalog: Default::default(),
         })
         .await
         .unwrap();

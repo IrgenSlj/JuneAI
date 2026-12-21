@@ -21,7 +21,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Intersect caller, procedure, profile, resources, grants and installed definitions. Derive offered tools and executable handlers from one catalog. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; the driver releases a command only after its records commit (tested in memory); a preview is shown only after its `Parked` record commits and the host commits only after the `Decided` record does (tested); the tool router refuses a call whose grant was withdrawn after compile, before its tool runs (tested). Shared daemon catalog and profile restrictions planned. |
+| K1 | Kernel effect executor | The loop performs an effect nobody authorised | Intersect caller, procedure, profile, resources, grants and installed definitions. Derive offered tools and executable handlers from one catalog. Recheck live authority at dispatch, append first, and let the host own approval and mutation. | tool selection and node compile (meet, effect filter, required step tools) tested; the driver releases a command only after its records commit (tested in memory); a preview is shown only after its `Parked` record commits and the host commits only after the `Decided` record does (tested); the tool router refuses a call whose grant was withdrawn after compile, before its tool runs (tested); one daemon catalog feeds compile, dispatch and checks for HTTP tasks, turns and `june chat`, and a grant revoked during a task refuses its next call (tested). Profile restrictions planned. |
 | K2 | Egress gate: receipt before send | A request leaves without a record | Receipt written before the bytes; fail closed when it cannot be written. extend conformance from inference to discovery and readiness probes | The owner records one send per model attempt with its exact body commitment for both HTTP adapters (P1e4). Discovery and readiness remain open. |
 | K3 | Egress gate: destinations | Data sent to an attacker's server via a tool or injected link | Bind an approved destination per purpose. Allow configured local models explicitly. Block unapproved local, link-local and metadata destinations. | planned |
 | K4 | Egress gate: payload labels | Health, money or private notes reach a remote model unasked | Labels on data; label-aware routing to a local model; placeholders for names and numbers | planned |
@@ -325,3 +325,8 @@ expensive to retrofit.
   The confirmation holds it alone while it refuses busy conversations,
   rechecks the scope, writes the fence and cleans up. Open event streams
   end once the fence is written.
+
+- 2026-12-21. K1 takes offered tools, handlers and checks from one
+  daemon catalog. Every tool starts granted. A revoke leaves later
+  compilations, and each running task's router asks the live grants at
+  every dispatch. Grants stay in memory until a store has a named need.

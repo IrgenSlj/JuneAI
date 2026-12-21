@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use june_core::{IdKind, IdState, Thread, serialize_thread, thread_path};
 use serde_json::{Map, Value, json};
 
+use crate::catalog::Catalog;
 use crate::net::HttpClient;
 use crate::providers::{self, Preset, Provider};
 use crate::secrets::{Account, Secrets};
@@ -20,6 +21,7 @@ pub struct Chat {
     secrets: Arc<dyn Secrets>,
     ollama_url: Option<String>,
     preset_override: Option<Vec<Preset>>,
+    pub(crate) catalog: Arc<Catalog>,
     // (route, model) to the model's listed output cap, filled by listings.
     caps: Mutex<HashMap<(String, String), u32>>,
     ids: Mutex<IdState>,
@@ -34,6 +36,7 @@ impl Chat {
         secrets: Arc<dyn Secrets>,
         http: HttpClient,
         preset_override: Option<Vec<Preset>>,
+        catalog: Arc<Catalog>,
     ) -> Self {
         Self {
             vault,
@@ -42,6 +45,7 @@ impl Chat {
             secrets,
             ollama_url,
             preset_override,
+            catalog,
             caps: Mutex::new(HashMap::new()),
             ids: Mutex::new(IdState::new()),
             busy: Mutex::new(HashSet::new()),

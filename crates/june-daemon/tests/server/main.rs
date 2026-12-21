@@ -4,6 +4,9 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+#[path = "../brief/mod.rs"]
+mod brief;
+mod catalog;
 mod console;
 mod erasure;
 mod events;
@@ -16,6 +19,7 @@ mod turns;
 use http::*;
 use provider::*;
 
+use june_daemon::catalog::Catalog;
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::MemorySecrets;
 use june_daemon::{RunningServer, ServerOptions, start};
@@ -98,6 +102,7 @@ impl Fixture {
             secrets: Arc::new(MemorySecrets::new()),
             http: HttpClient::new(),
             presets: None,
+            catalog: Default::default(),
         })
         .await
         .unwrap();
@@ -130,6 +135,7 @@ impl Fixture {
                 secrets: Arc::new(MemorySecrets::new()),
                 http: HttpClient::new(),
                 presets: None,
+                catalog: Default::default(),
             })
             .await
             .unwrap(),
@@ -429,6 +435,7 @@ async fn turn_streams_and_persists_only_after_saved() {
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
         presets: None,
+        catalog: Default::default(),
     })
     .await
     .unwrap();
@@ -545,6 +552,7 @@ async fn receipt_write_failure_makes_zero_provider_calls() {
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
         presets: None,
+        catalog: Default::default(),
     })
     .await
     .unwrap();
@@ -626,6 +634,7 @@ async fn user_turn_write_failure_makes_zero_provider_calls() {
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
         presets: None,
+        catalog: Default::default(),
     })
     .await
     .unwrap();
@@ -823,6 +832,7 @@ async fn interrupted_stream_keeps_user_turn_and_no_saved_reply() {
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
         presets: None,
+        catalog: Default::default(),
     })
     .await
     .unwrap();

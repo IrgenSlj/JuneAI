@@ -6,12 +6,11 @@
 //! the conversation's earlier turns on the same node. An interrupt turns
 //! the task's switch on.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use june_runtime::Tools;
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
@@ -128,7 +127,9 @@ async fn launch(
 ) -> Result<(), HttpError> {
     let reservation = chat.reserve_turn(&id)?;
     let (provider, cap, http) = chat.task_model(&start.route, &start.model).await?;
-    let spec = start.compile(Some(&root), cap).await?;
+    let spec = start.compile(Some(&root), cap, &chat.catalog).await?;
+    let mut tools = chat.catalog.router(&spec.config.tools);
+    let catalog = Arc::clone(&chat.catalog);
     let file = vault::find_thread_file(&root, &id).await;
     if frames.is_some() && file.is_none() {
         return Err(HttpError::new(404, "no such thread"));
@@ -193,8 +194,8 @@ async fn launch(
         let ports = Ports {
             model: &mut model,
             gate: &mut gate,
-            tools: &mut Tools::new(),
-            check: &mut |_| BTreeMap::new(),
+            tools: &mut tools,
+            check: &mut |checks| catalog.run(checks),
             interrupted: &|| *on.borrow(),
         };
         let Start {

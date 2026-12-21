@@ -173,6 +173,7 @@ async fn run() -> Result<(), String> {
         },
         http: HttpClient::new(),
         presets: None,
+        catalog: Default::default(),
     })
     .await
     .map_err(|error| format!("could not start June: {error}"))?;
@@ -245,6 +246,7 @@ async fn run_chat(
         secrets: secrets::platform_default(),
         http: HttpClient::new(),
         presets: None,
+        catalog: Default::default(),
     })
     .await
     .map_err(|error| format!("could not start June: {error}"))?;

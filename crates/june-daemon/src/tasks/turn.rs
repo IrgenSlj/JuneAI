@@ -30,7 +30,11 @@ pub(crate) async fn preview(
     let start = Start::turn(body)?;
     let preset = chat.preset(&start.route)?;
     let spec = start
-        .compile(root, chat.cap_for(&start.route, &start.model))
+        .compile(
+            root,
+            chat.cap_for(&start.route, &start.model),
+            &chat.catalog,
+        )
         .await?;
     let records = if let (Some(root), Some(thread)) = (root, thread) {
         let path = journal_path(root, &thread.id);

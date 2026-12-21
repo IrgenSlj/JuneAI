@@ -18,6 +18,7 @@ use tokio::net::TcpListener;
 use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::catalog::Catalog;
 use crate::lock::{LockError, VaultLock};
 use crate::net::{HttpClient, Io};
 use crate::providers::Preset;
@@ -43,6 +44,8 @@ pub struct ServerOptions {
     pub http: HttpClient,
     /// Tests and the sandbox replace the preset table; the CLI never sets it.
     pub presets: Option<Vec<Preset>>,
+    /// Tests and the sandbox supply tools and checks; the CLI's is empty.
+    pub catalog: Arc<Catalog>,
 }
 
 pub struct RunningServer {
@@ -134,6 +137,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         options.secrets,
         options.http,
         options.presets,
+        options.catalog,
     ));
     let running = Arc::<tasks::Running>::default();
     let app = Arc::new(App {

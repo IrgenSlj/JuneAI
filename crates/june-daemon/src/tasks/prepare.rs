@@ -1,8 +1,9 @@
 //! Resolve both chat and explicit tasks from the same vault library.
 use super::{HttpError, transcript};
+use crate::catalog::Catalog;
 use crate::console;
 use june_core::Thread;
-use june_harness::node::{Host, Library, Model as Profile, RunSpec, compile};
+use june_harness::node::{Library, Model as Profile, RunSpec, compile};
 use june_harness::task::{Meter, Task};
 use june_llm::Protocol;
 use serde_json::Value;
@@ -88,6 +89,7 @@ impl Start {
         &self,
         root: Option<&Path>,
         cap: Option<u32>,
+        catalog: &Catalog,
     ) -> Result<RunSpec, HttpError> {
         let skills = root.map(|root| root.join("skills"));
         let files = tokio::task::spawn_blocking(move || match skills {
@@ -113,20 +115,16 @@ impl Start {
         let library =
             Library::load(&pairs).map_err(|errors| refused("the skill library", &errors))?;
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
-        let none = BTreeSet::new();
-        let host = Host {
-            registry: &[],
-            granted: &none,
-            variables: &names,
-            checks: &none,
-        };
         let profile = Profile {
             name: &self.model,
             max_tokens: cap,
             disable_thinking: self.disable_thinking,
             context: None,
         };
-        compile(&library, &self.target, profile, host)
+        catalog
+            .compile(&names, |host| {
+                compile(&library, &self.target, profile, host)
+            })
             .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))
     }
 

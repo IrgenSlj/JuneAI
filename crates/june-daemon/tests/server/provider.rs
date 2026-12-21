@@ -110,6 +110,10 @@ pub(super) struct ProviderFixture {
 
 impl ProviderFixture {
     pub(super) async fn new(provider_url: String) -> Self {
+        Self::with_catalog(provider_url, Default::default()).await
+    }
+
+    pub(super) async fn with_catalog(provider_url: String, catalog: Arc<Catalog>) -> Self {
         let root = TempDir::new();
         let static_dir = root.path.join("static");
         std::fs::create_dir_all(&static_dir).unwrap();
@@ -131,6 +135,7 @@ impl ProviderFixture {
             secrets: Arc::new(MemorySecrets::new()),
             http: HttpClient::new(),
             presets: None,
+            catalog,
         })
         .await
         .unwrap();

@@ -41,10 +41,11 @@ same document revision. [Tokio bounded channels and shutdown](https://docs.rs/to
 ## Starting a task
 
 Both HTTP adapters use [shared preparation](../crates/june-daemon/src/tasks/prepare.rs)
-and [one owner](../crates/june-daemon/src/owner.rs). The compiler still
-receives empty registries. The [owner tests](../crates/june-daemon/tests/owner/main.rs)
-exercise a richer setup. Use those tests as a baseline for connecting
-the parts. The [plan](../PLAN.md#next-in-order) tracks each change.
+and [one owner](../crates/june-daemon/src/owner.rs). One
+[catalog](../crates/june-daemon/src/catalog.rs) gives the compiler its
+tools and checks and each task its router. The CLI's catalog is empty;
+[server tests](../crates/june-daemon/tests/server/catalog.rs) supply a
+synthetic agenda. The [plan](../PLAN.md#next-in-order) tracks each change.
 
 1. Translate chat, an approved routine or a specialist request into a
    typed intent. The daemon identifies the caller and binds the vault,

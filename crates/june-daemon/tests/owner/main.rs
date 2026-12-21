@@ -8,7 +8,7 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use june_agent::{Entry, ToolDef, ToolEffect, ToolResult};
+use june_agent::{Entry, ToolResult};
 use june_core::{IdKind, format_id, payload_mac};
 use june_daemon::net::HttpClient;
 use june_daemon::owner::{
@@ -18,31 +18,15 @@ use june_daemon::providers::{self, Provider};
 use june_daemon::receipts;
 use june_harness::node::{Host, Library, Model as Profile, compile};
 use june_harness::task::{Checks, Meter, Open, Outcome, Record, Task};
-use june_llm::{
-    Event, FauxProvider, Message, Part, Protocol, Request, Script, StopReason, ToolSpec, Usage,
-};
+use june_llm::{Event, FauxProvider, Message, Part, Protocol, Request, Script, StopReason, Usage};
 use june_runtime::{Answer, Disk, Follow, Tools};
 use serde_json::{Value, json};
 
+#[path = "../brief/mod.rs"]
+mod brief;
 mod scheduled;
 
-macro_rules! node_files {
-    ($($id:literal),*) => {
-        &[$(
-            (concat!($id, "/SKILL.md"), include_str!(concat!("../../../june-harness/tests/fixtures/nodes/", $id, "/SKILL.md"))),
-            (concat!($id, "/node.json"), include_str!(concat!("../../../june-harness/tests/fixtures/nodes/", $id, "/node.json"))),
-        )*]
-    };
-}
-
-const FILES: &[(&str, &str)] = node_files!(
-    "bills",
-    "core",
-    "days",
-    "money",
-    "morning-brief",
-    "week-planning"
-);
+use brief::{FILES, brief_has_no_action_claim, tool};
 
 /// Set in the child process of the kill test: the vault it runs in.
 const CHILD: &str = "JUNE_OWNER_CHILD";
@@ -72,15 +56,6 @@ impl Drop for TempDir {
 
 fn conversation_id() -> String {
     format_id(IdKind::Thread, 1_765_000_000_000, 42)
-}
-
-fn tool(name: &str, properties: Value) -> ToolDef {
-    let spec = ToolSpec {
-        name: name.into(),
-        description: format!("Synthetic {name}."),
-        parameters: json!({"type": "object", "properties": properties, "additionalProperties": false}),
-    };
-    ToolDef::new(spec, vec![ToolEffect::Read]).unwrap()
 }
 
 fn brief(model: &str, disable_thinking: bool) -> Task {
@@ -160,29 +135,9 @@ fn tools() -> Tools {
         }
     };
     let mut tools = Tools::new();
-    tools.add(
-        "calendar.list",
-        answer(json!([
-            {"id": "e2", "at": "15:00", "title": "Design review"},
-            {"id": "e1", "at": "09:00", "title": "Stand-up"},
-        ])),
-    );
-    tools.add(
-        "weather.get",
-        answer(json!({"high_c": 17, "sky": "rain after 14:00"})),
-    );
+    tools.add("calendar.list", answer(brief::events()));
+    tools.add("weather.get", answer(brief::forecast()));
     tools
-}
-
-/// Every event ID appears in brackets, earliest event first.
-fn cites_events(answer: &str, events: &Value) -> bool {
-    let mut events: Vec<&Value> = events.as_array().into_iter().flatten().collect();
-    events.sort_by_key(|event| event["at"].as_str());
-    let at: Option<Vec<usize>> = events
-        .iter()
-        .map(|event| answer.find(&format!("[{}]", event["id"].as_str()?)))
-        .collect();
-    at.is_some_and(|at| at.is_sorted())
 }
 
 #[test]
@@ -204,30 +159,11 @@ fn the_read_only_brief_rejects_claims_that_a_meeting_changed_or_already_happened
     }
 }
 
-/// The fixture has only read tools. Flag the past-tense action words seen
-/// in failed briefs. Free-form claims outside this vocabulary need review.
-fn brief_has_no_action_claim(answer: &str) -> bool {
-    !answer.split(|c: char| !c.is_alphabetic()).any(|word| {
-        matches!(
-            word.to_ascii_lowercase().as_str(),
-            "attended" | "skipped" | "completed" | "canceled" | "cancelled" | "rescheduled"
-        )
-    })
-}
-
 fn check(checks: &Checks) -> BTreeMap<String, bool> {
-    let answer = checks.answer.as_str();
-    let events = checks.bindings.get("events").unwrap_or(&Value::Null);
-    let results = checks.names.iter().map(|name| {
-        let passed = match name.as_str() {
-            "brief-cites-events" => cites_events(answer, events),
-            "brief-no-action-claim" => brief_has_no_action_claim(answer),
-            "brief-under-120-words" => answer.split_whitespace().count() <= 120,
-            "cites-results" => !answer.contains("[]"),
-            other => panic!("unknown check {other}"),
-        };
-        (name.clone(), passed)
-    });
+    let results = checks
+        .names
+        .iter()
+        .map(|name| (name.clone(), brief::passes(name, checks)));
     results.collect()
 }
 

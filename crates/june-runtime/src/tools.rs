@@ -41,12 +41,17 @@ impl<F: FnMut(&Call) -> Answer + Send> Tool for F {
 }
 
 /// Each granted tool by name. A tool is granted from [`add`](Self::add)
-/// until [`revoke`](Self::revoke).
+/// until [`revoke`](Self::revoke), and while the host's live grants, if
+/// [`follow`](Self::follow) set them, still hold it.
 #[derive(Default)]
 pub struct Tools {
     granted: BTreeMap<String, Box<dyn Tool>>,
     script: Option<Script>,
+    live: Option<Live>,
 }
+
+/// Whether the host grants a tool now.
+type Live = Box<dyn Fn(&str) -> bool + Send>;
 
 impl Tools {
     pub fn new() -> Self {
@@ -70,6 +75,12 @@ impl Tools {
         if name == script::NAME {
             self.script = None;
         }
+    }
+
+    /// Asks `live` at each call whether the host still grants the tool, so
+    /// a grant withdrawn outside this router refuses the next call.
+    pub fn follow(&mut self, live: impl Fn(&str) -> bool + Send + 'static) {
+        self.live = Some(Box::new(live));
     }
 
     /// Performs `call` and returns the task input that carries its result.
@@ -109,7 +120,8 @@ impl Tools {
 
     /// Performs `call` on a granted tool, or refuses it.
     pub(crate) fn answer(&mut self, call: &Call) -> Answer {
-        match self.granted.get_mut(&call.name) {
+        let live = self.live.as_ref().is_none_or(|live| live(&call.name));
+        match self.granted.get_mut(&call.name).filter(|_| live) {
             Some(tool) => tool.call(call),
             None => Answer::Done(ToolResult::error(&format!(
                 "June refused: `{}` is not granted now.",

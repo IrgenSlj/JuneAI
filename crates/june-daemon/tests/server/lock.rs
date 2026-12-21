@@ -31,6 +31,7 @@ async fn daemon(root: &Path, config_dir: PathBuf) -> RunningServer {
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
         presets: None,
+        catalog: Default::default(),
     })
     .await
     .unwrap()
