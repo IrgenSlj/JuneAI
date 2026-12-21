@@ -1,0 +1,39 @@
+name: repeat
+
+# Runs the tests many times to find flaky tests: tests that fail in some runs
+# and pass in others. Started by hand only.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many times to run the tests
+        default: "20"
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Run the tests many times
+        env:
+          RUNS: ${{ inputs.runs }}
+        run: |
+          [[ "$RUNS" =~ ^[0-9]+$ ]] || { echo "runs must be a number"; exit 1; }
+          cargo test --workspace --locked --no-run -q
+          : > failed.txt
+          for i in $(seq "$RUNS"); do
+            cargo test --workspace --locked --no-fail-fast 2>&1 | grep -E '^test .* \.\.\. FAILED$' >> failed.txt || true
+          done
+          {
+            echo "Runs: $RUNS. Each line: how many runs failed, then the test."
+            echo "Fewer than $RUNS failures means the test is flaky."
+            echo '```'
+            sort failed.txt | uniq -c | sort -rn
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
