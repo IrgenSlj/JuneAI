@@ -32,7 +32,7 @@ fn run(protocol: Protocol, data: &[Value]) -> (String, Message) {
 #[test]
 fn provider_completion_contract() {
     let cases: Vec<Value> = serde_json::from_str(include_str!(
-        "../../../tests/fixtures/provider-completion.json"
+        "../../../../tests/fixtures/provider-completion.json"
     ))
     .expect("valid contract fixture");
 
