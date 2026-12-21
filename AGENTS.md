@@ -45,7 +45,7 @@ architecture, Rust patterns, features and the alignment register. Check
 
 - Measure, then change: prove each claim with a command or call it unproven.
 - Lean: no dead code or duplicate docs.
-- The gate is in [PLAN.md](PLAN.md#gate). Run it before committing.
+- Run the [gate](#gate) before committing.
 - Once per clone, run `git config core.hooksPath tools/hooks` so the
   pre-commit hook runs `node tools/privacy-check.mjs` on staged files.
 - Use synthetic or redacted fixtures and temporary test vaults. Keep real
@@ -54,6 +54,23 @@ architecture, Rust patterns, features and the alignment register. Check
 - Update the plan with what landed, its evidence, the next unfinished slice,
   and any decision that still needs a founder answer. Use short commit
   messages about the engineering change.
+
+## Gate
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked -q
+cargo deny check
+node --test tools/
+node tools/privacy-check.mjs
+```
+
+CI runs on the toolchain pinned in `rust-toolchain.toml`, so local and CI
+lints match. A toolchain bump is its own commit. A push runs Linux; pull
+requests, the weekly run and `gh workflow run check` add macOS and Windows.
+Trigger the three-platform workflow after changes to file I/O, locks or
+processes: Windows locks are mandatory and stop readers too.
 
 ## Commands beyond the gate
 

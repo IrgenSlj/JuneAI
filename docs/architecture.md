@@ -497,7 +497,7 @@ approval and recovery records must survive deletion of derived state.
   Telegram work with the window closed; the desk attaches to it. One
   writable daemon per vault, held by an OS lock. Keys in the Keychain.
 - **Development.** One Cargo workspace and lockfile. Follow the
-  [gate and CI matrix](../PLAN.md#gate).
+  [gate and CI matrix](../AGENTS.md#gate).
 - **Testing.** Unit tests beside the code, shared fixtures in
   `tests/fixtures/`, recorded provider streams, fault injection on every
   persistence path, replay tests, a simulated clock for the scheduler.

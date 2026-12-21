@@ -14,24 +14,17 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); since R3 the daemon runs it in a task's model step. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
 | Harness | The pure crate holds node manifests and their library, the compiler, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b) and with `--resume` continues the last; tasks write the thread Markdown of their visible turns (P1d). One daemon per vault: an OS lock refuses a second (P1c). |
 | Desk | `june-desk` opens one window (U0c1): the stage, the rail's tiles and the eye in a first shader, fed by a recorded protocol v1 stream; attaching to the daemon is U1. Renderer: egui with egui-wgpu (founder, 2026-12-16). Design round 5's complete design file (lab 030) settles the look; [the desk](docs/architecture.md#the-desk) maps it to the loop. `june-screen` holds the eye, colour, palette, iris and rail placement. The desk scene and Telegram come last. |
-| Repo | Rust-only since E0 (2026-12-12): nine crates, 330 locked packages since the desk's window stack (84 before U0c1, 473 before E0), privacy check on Node built-ins. Since 2026-12-13: Rust 1.95.0 pinned in `rust-toolchain.toml`, edition 2024, workspace lints with unsafe code forbidden, and `cargo deny check` in CI, which checks duplicate versions against named exceptions in `deny.toml`. The last TypeScript and Tauri build is tag `workspace-final`. |
+| Repo | Rust only: nine crates, 330 locked packages, Rust 1.95.0 pinned, edition 2024, unsafe code forbidden; `cargo deny` checks duplicate versions against named exceptions in `deny.toml`; a privacy check on Node built-ins. Measured 2026-12-21: full tests 34 s warm, a crate's test relink 7 s, a push's CI 2.5-3 min. The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
 
-**Scheduled tasks.** At, every and numeric cron share the same task owner.
-The clock adapter reads named system time zones on Unix. Continue with
-E6a3 once shared task preparation can supply each routine's permissions,
-pre-check and budget. The daemon still needs a wake loop and a durable
-erasure fence before routines can run unattended.
-
-**Continue with P1e** in [Next, in order](#next-in-order). The endpoints
-share a conversation reservation. The task path can already continue a
-Markdown-only thread or branch on the local chat route. Reconcile
-corrections to journal-linked turns next. Then route legacy
-`POST /turns` through task preparation with its preview and streaming
-frames intact.
-The terminal preview is `june chat --vault DIR`. Use `--resume` for the
-last conversation and `--thinking default` for the provider's own setting.
+**Start with P1e3** in [Next, in order](#next-in-order); the tree was clean
+on 2026-12-21. Scheduled tasks (at, every, numeric cron) share the task
+owner and read named system time zones. The local chat route continues
+Markdown-only threads and branches. Preview: `june chat --vault DIR`, with
+`--resume` for the last conversation and `--thinking default` for the
+provider's own setting. Landed slices and their proof:
+[docs/landed.md](docs/landed.md).
 
 **Approved direction, 2026-12-18.** One June, one conversation owner and
 one reusable Rust engine. [Agent profiles](docs/harness-development.md#agent-profiles)
@@ -48,73 +41,18 @@ contract](docs/harness-development.md#starting-a-task).
 
 Chat comes first, with optional tasks on a thread. Test with synthetic
 routines. Ludwig and Confustudio retain their own writers and work with AI
-off. Ask before pushing to either repository. U0c2 follows E6a, measured
-against the design hues with `--spectrum`. Question 6 stays open.
-
-### Landed
-
-One commit each; the tests are the evidence and the
-[harness contracts](docs/harness-development.md) hold the detail.
-
-| Slice | Proof (2026-12-15) |
-| --- | --- |
-| **H1** Node spec and library | Six synthetic nodes load in every file order; each graph, step and template error has a vector; a 20,000-node chain loads without recursion. |
-| **H2** Compile | Load order does not change the prompt ID and a rule edit does; tools whose effects exceed the caveats are never offered; the bills procedure never reaches the payment tool. |
-| **H3** Task reducer | An empty calendar ends `silent` with no model step; a failed check leaves the task open; `resume` closes dispatched calls as interrupted. |
-| **R0** Driver | Group commit: the brief completes in five syncs, the quiet case in three; a failed commit runs nothing and resumes `interrupted`; abort closes a hung call at the grace deadline. |
-| **G1, G2** Dependencies | A second crate version fails `cargo deny`; own code replaced `uuid`, `futures-util`, `hyper-util` and `time`, from 106 packages to 83. |
-| **G3** Gate time bound | Each CI job has a `timeout-minutes` of about twice its slowest of the last ten green runs (2026-12-16): privacy and deny 1 minute (15 and 18 s), rust 5 minutes (2 m 26 s on Windows), 12 since the desk's window stack (U0c1) until ten runs reset it. |
-| **G4** Crate labels | Every crate has a one-line `description` and an agora `layer` in `cargo metadata`; no crate depends on a higher layer: core and protocol 1, llm 2, agent and harness 3, runtime 4, daemon 6 (`kind = "machine"`). Three crates span layers and could split when a user needs one part alone: core holds layer 0 canonical JSON and ids beside its formats; llm holds the stream vocabulary (1) beside its codecs; harness holds node formats (1) and the MCP codec (2) beside the reducer and script VM. |
-| **S1** Split the task reducer | `task.rs` became `task/` (types and `step`, data steps, model step with park and checks, resume, tests by topic) and the driver tests one file per slice; every file is under 400 lines. The same 104 test names pass; the moved lines differ only by formatting and `pub(super)`. |
-| **E4e** MCP over stdio (2026-12-16) | Against its test binary as an agenda server, a task calls a pinned tool through the driver and records the reply as the server's external data; the write tool beyond the caveats is never offered. A changed schema or unlisted tool is never called; paging, size, id and timeout faults fail typed and end the child; a revoked grant or failed `Dispatched` append leaves the server with zero calls; only variables June holds reach the child. |
-| **E3a** Item projection (2026-12-16) | Every prefix of a two-task journal projects to a prefix of the whole, and a client resuming after its last seq holds the same items; a call cut mid-run shows interrupted after `resume`; the format-1 fixture projects to its pinned `v1.events.jsonl`. |
-| **E3b** Events over SSE (2026-12-16) | A client dropped mid-task reconnects with its last id and receives each committed event once, in order; a wrong token gets 401 and a foreign Host 403; a torn tail is never read. |
-| **E3c** Tasks over HTTP (2026-12-16) | A task started against a held fake upstream shows the request, then the reply; a second start while it runs gets 409; an unknown target gets 400 and writes no journal; the one receipt verifies. |
-| **E3d1** Interrupt (2026-12-16) | An interrupt while a fake upstream holds a reply open ends the task with one aborted reply and `Run(Aborted)`, and the next start is accepted within a few milliseconds. |
-| **U0a** Eye model (2026-12-16) | `june-screen`, 16 tests: each spring channel within 2% at its settle time without overshoot; gaze peaks at 1.07 to 1.09 at 1 and 16 ms ticks; blinks at least 1.2 s apart over 40 seeds, which fails with the floor removed; every cue maps as tabled. An hour-long servo tick went from 98 ms to 12 µs. |
-| **U0b** Colour (2026-12-16) | `june-screen::colour`, 7 tests: the sRGB primaries land on the published OKLab values within 5e-4; 4,096 grid colours round-trip exactly; black and white mix to `#636363`, which an sRGB mix fails; `#767676` passes 4.5:1 on white and `#777777` does not; each lens channel follows the closed-form spring within 1e-9 at 1 and 16 ms ticks with no overshoot; a new surface mid-move moves under 0.02 a frame; reduce motion cuts. |
-| **U0e1** Eleven states (2026-12-16) | `june-screen`, 23 eye tests: the eleven states carry round 5's values; every cue and desk input maps as tabled, sleep over privacy over typing over confident over the latest cue; confident gives way to the latest cue's state after 0.9 s, at once to waiting or error, and neither a replay nor a desk input shows it; working counts up to four tools; privacy, sleep and quiet close in their own times; a closed eye never blinks and keeps its own gaze; working beats 90 a minute. Removing any of eight such rules fails a test. |
-| **U0d** Palette (2026-12-16) | `june-screen::palette`, 5 tests: all 86 colours within 0.002 of their OKLCH; in each family, ink, secondary ink and the five meaning colours as text, large text and graphics meet 4.5:1 or 3:1 on all 20 surfaces and chips (1,020 pairs); a fixed 0.38 secondary mix fails smoked amber. Neither ink nor paper reads on terracotta 5, which the design puts under the evening family's images, ASCII art and the person's messages, so terracotta 6 stands in until a UI study. Removing any of five rules fails a test. |
-| **U0e2** Iris and relief (2026-12-16) | `june-screen::{relief, iris}`, 5 iris tests and 1 eye test: on all 13 grounds the eye may sit on (rail, ground, text and conversation in each family, graphite at night), every ring, and the collar in the four narrow states, keeps 3:1 against the six colours it touches (1,170 pairs, the touching colours equal to the design file's on lino and night ink); no iris colour leaves 47–328° or drops below chroma 0.07 where sRGB has more; the merge keeps the ground's hue exactly and stays in gamut; relief and sun match the ladder at 512, 54, 40, 32, 24 and 20 px; the ring is never under 5.5 px; the eye eases its iris over 0.8 s on a state or setting change. Removing any of eleven rules fails a test. The screensaver's sky grounds come with U0f. |
-| **U0g** Rail placement (2026-12-16) | `june-screen::{rail, layout}`, 17 tests. June picks the bottom, the top under bottom controls, and the leading side for content that needs the height; only a side on screens wider than 2:1, only a row on portrait ones. On 5,780 screens from 720 × 432 px up, no edge leaves less than 80 × 24 cells and stage and rail tile the screen. A full row lands on the design file's columns. A short edge drops cells in order and keeps the eye and the layout cell. A screen too small for the edge folds the rail to the eye in that edge's corner. The guard refuses a move without a content change, during input, within 2 minutes, off a pinned edge, or repeating an undone move. A change and its undo restore the layout exactly, and a move's cue shows for 10 s. A catalog-1 `Layout` proposal (`{"rail": edge}`) passes the same rules or is refused with its reason. Width needs no flag, because a row keeps the full width. Removing any of 23 rules fails a test. |
-| **U0c1** First window (2026-12-16) | `june-desk`, 8 tests, and 5 more in `june-screen` for black-body light, the eye's boxes and the placer. One window draws the stage in a family, the rail's tiles with the housing's lit and occluded edges, and the eye in a WGSL port of round 5's merge renderer without its blurs and ghosts; the eye glides between its rail cell, the corner and the centre in 450 ms, at most once in 3 s and never within 1.5 s of a key. A v1 recording moves the eye cue by cue; a passed check shows nothing when late or hidden. The shader validates under naga with the relief module's steps. On the founder's Mac, settled, the desk drew no frame for 63 s at 0% CPU; the breathing idle eye took 19% of a core at 120 Hz; the first frame took 151 to 155 ms in release, 394 ms on the first launch after a build. 330 locked packages, 191 to 197 built per target. Hidden is not yet measured. |
-| **U0e3** Warm iris (2026-12-17) | `june-screen`, 1 new iris test and the eye test extended: by default every iris colour's hue lies in 47-100° at the design file's lightness, the design file's orange and yellow colours are kept exactly, and only listening, working and error move; the 3:1 ring check passes in both looks on all 13 grounds; without the warm rule the new test fails. `june-desk --spectrum` shows the design file's hues, and the desk now hands its `--family` to the eye, which before stayed in ceramic. |
-| **M1** Local model choice (2026-12-17) | Five models through the brief, the loop's live test, lab 018's tool probe at 10 tools and two `june chat` turns (lab 033). qwen3:8b stays the default: the only one whose briefs are faithful, 5 of 6 complete with thinking on. qwen3.5:9b chooses tools best (20 of 20) but narrates actions that never ran and, thinking, runs past the brief's 60 s; qwen3.5:4b invents actions in every brief; llama3.2:3b fails the brief; qwen4 (36 GB) and qwen3-coder:30b exceed the memory; the gemma4 files on disk do not load. |
-| **E6a2b** Time zones (2026-12-19) | Cron consumes readings from named Unix TZif zones. Fixtures cover 64-bit transitions, half-hour changes, partial minutes, corrupted tables and future rules. An installed-database probe checked 5,168 readings across 418 zones. Two explicitly unspecified readings were withheld and all 5,166 defined readings agreed with the independent reference. |
-| **E6a2a** Cron selection (2026-12-19) | Numeric cron is compiled once and matches only the current local minute. Simulated leap dates, skipped and repeated minutes, and a half-hour offset pass. A cron wake runs the busy brief and the same slot from an elapsed schedule cannot repeat it. |
-| **E6a1** Timed slots (2026-12-19) | Simulated at and every select one fresh slot, enforce active hours and skip expired slots. Seven empty agendas produce seven silent outcomes and zero model requests or receipts. The next busy slot produces one request and receipt. An existing journal, including an empty pre-start claim, consumes the slot across reopen. |
-| **P1e2** Markdown opening context (2026-12-19) | Local chat tasks carry visible text from Markdown-only conversations and the copied prefix of a branch. The fake provider sees the prefix exactly once on each of two branch turns. The branch saves new turns even when its item numbers match the parent. The parent stays unchanged. |
-| **P1e1** Shared turn admission (2026-12-19) | With either endpoint held at a staged provider, the competing endpoint returns 409 and the receipt chain has one attempt. Before the change the task endpoint accepted a second turn while the legacy endpoint was active. |
-| **M1b** Thinking switch (2026-12-19) | Existing request bodies retain their fields when unset. HTTP task tests capture `reasoning_effort: "none"` when set on Ollama. Changing it breaks prefix eligibility. The synthetic read-only brief rejects the observed past-tense action claims. On qwen3:8b each setting passed 2 of 2 briefs and recalled the city in 2 of 2 chats. Thinking off took 2.1 s per brief and 1.72–2.00 s per two-turn chat. The provider default took 12.0–16.3 s and 11.80–12.48 s respectively. The CLI defaults to off for that route and model. This small trial does not measure other tasks. |
-| **P1a** Conversation history (2026-12-16) | With `"continue": true` a second turn over HTTP sends the first turn and its reply upstream and both receipts verify; ignoring the flag fails it; a task on another node is left out; a malformed flag is a 400. |
-| **P1b** Chat preview (2026-12-16) | Against a scripted upstream `june chat` prints the prompt, `· thinking` and the streamed reply, and the second request carries user, assistant, user, which fails with `continue` off. A stop mid-reply ends the task open `Aborted`, which fails with the interrupt removed. Live on qwen3 8B the second turn answered from the first and both receipts verify. |
-| **P1c** Vault lock (2026-12-16) | A daemon holds an OS lock on the vault's `.june/daemon.lock`. With two daemons on one vault, in one process or as two, the second is refused in plain words: `june serve` and `june chat` exit with it, and an open gets 409. The first keeps serving. A close, a vault switch or a kill frees the vault, and a missing remembered vault is not recreated. Without the lock three of the four tests fail. |
-| **P1d** Readable record (2026-12-16) | After a two-turn `june chat` against a scripted upstream the thread Markdown parses with both turns in order; each turn names its journal item, each reply the hash of the receipt for its request, and with `.june/` deleted the thread and the receipt chain still hold. The owner appends only the turns the thread lacks, so a thread behind after a crash catches up and edited turns keep their edits. `june chat --resume` picks the vault's last conversation: the next request carries user, assistant, user, and the console shows only the new reply. Dropping the receipt link fails the first test; dropping the stream's offset fails the second. A closing daemon stops its tasks and returns once each has written its thread: piped input to `june chat` on qwen3 8B lost the last exchange before. |
-| **E3f** Receipts v2 (2026-12-16) | The RFC 4231 cases pass; a salted line continues the format 1 fixture chain to five verified receipts. In the daemon the unsalted hash appears nowhere, the chain verifies with the salt deleted, and a fresh salt does not reproduce the old MAC; dropping the salt write fails the binding test. |
-| **E3e** Task cues (2026-12-16) | Over HTTP a client sees thinking after the person's message, the live reply, then idle; an interrupted task ends idle. The projection test orders cues across a two-call batch, a declined preview and failed checks; the pinned events fixture gains 23 cue lines and keeps every other; dropping the end cue fails six tests. |
-| **E3h** Passed cue (2026-12-16) | A passing check projects to a `passed` cue and a failing one to none; the pinned events fixture gains that one line and keeps every other; without the projection arm both tests fail. The eye shows confident for 0.9 s on it, and `june chat` prints nothing for it. |
-| **E3d2** Live text (2026-12-16) | Against a staged fake upstream a client sees the live item and an append before the reply commits, then its removal and the committed reply; a client back mid-reply gets the whole text, one that comes later only committed items. Applying the live events then the next record holds the same items as the committed records alone, for three endings. |
-| **E4d** Foreground compaction (2026-12-16) | A request that fits after clearing old results makes no summary call; two summaries never rewrite each other; the record rebuilds the request sent; abort mid-summary records none; a summary that spends the budget is kept and nothing more is sent; removing the user-message stop fails a test. The journal fixture pins both entries. |
-| **E4c** Script tool (2026-12-16) | A three-day branch-and-loop program over the agenda returns the total that three direct calls give, with the same arguments, subcall ids under the script's call and each subcall in the details; the program fits the schema offered to the model. Exhausted fuel, the call cap (5 calls seen), a write tool, a withdrawn grant, a 20 KB value and a non-program each end `Script stopped` with no further subcall. Budget deduction from the task is left for when a node grants `script`. |
-| **R3** Daemon owner (2026-12-16) | A second owner of a conversation is refused; each request's receipt is durable before it leaves, hashes the exact body, and the log verifies. A child process killed during its model call resumes `interrupted` on reopen, with one receipt before and after and no tool run again. Live on qwen3 8B: one request of 386 input tokens, 9 to 25 s; the brief completed in 2 of 3 runs once the node asked for IDs in square brackets, and the third cited one event. |
-| **E4b** Usage and budget (2026-12-16) | 600 in and 50 out under a 1000-token budget runs the tool and sends no second request, ending `budget: tokens`; a missing count ends `unmetered`; a priced route with no money sends nothing; a hung data call ends `budget: wall` at the wall time plus the grace window; a preview parked past it still waits. |
-| **R1** Journal file | 43 fixture lines pin format 1; a cut at any byte keeps every earlier group; a damaged line fails closed; a second writer is refused. |
-| **R2** Receipt gate | Every request has its receipt first; journal, receipt, refusal and provider failures are four distinct results. |
-| **X1a** Approval park | `Parked` commits before the preview shows and `Decided` before the host commits; a changed target gets one re-inspection and a second change ends `stale`. |
-| **X1b** Specialist replays | Ludwig and Confustudio previews run through the driver with no June type change; a reopened Confustudio project needs a host-session check as well as the revision. |
-| **E4a** Tool dispatch | Every driver test runs its tools through `Tools`; a failed `Dispatched` commit hands it no call; a grant withdrawn after compile is refused before the tool runs. |
+off. Ask before pushing to either repository. Question 6 stays open.
 
 ### Next, in order
 
-Commit and push each green step to main. Follow the [gate](#gate). A slice is one step:
-its types and test first, then `cargo check -p` and `cargo test -p <crate>
-<name> -q` while building, the gate once at the end, push on green. Read by
-address (`grep -n`, then a line range); keep files under about 400 lines and
-split one that keeps being re-read.
+Each slice is one step under the shared rules in [AGENTS.md](AGENTS.md):
+types and test first, `cargo test -p <crate> <name> -q` while building,
+the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **P1e** One turn path | Route legacy requests through task preparation and the conversation owner. Preserve the client contract and remove the second executor. Reconcile readable edits before continuation. | Former turn tests use tasks. Test a Markdown-only thread, a branch, a correction, refusal, interruption and failed receipt. Preview and actual context agree. One receipt per attempt. `chat.rs` under 400 lines. |
+| **P1e3** Readable corrections | Reconcile the person's edits to journal-linked turns in the thread Markdown before a task continues it. First split `crates/june-daemon/tests/server/main.rs` (1,235 lines) by responsibility, test names unchanged. | A turn corrected in the Markdown reaches the next request as corrected; preview and actual context agree. The server tests pass under the same names, each file under 1,000 lines. |
+| **P1e4** One turn path | Route legacy `POST /turns` through task preparation and the conversation owner, keeping its preview and streaming frames. Remove the second executor. | Former turn tests use tasks. Test a Markdown-only thread, a branch, a correction, refusal, interruption and failed receipt. One receipt per attempt. `chat.rs` under 400 lines. |
 | **E3g** Erasure | Fence the conversation against new work, remove its salt, journal, Markdown and derived copies, then record a tombstone without recreating the salt. | Restart at every boundary. No stale text returns through resume, rebuild or client replay. The mixed chain verifies. Salt removal breaks v2 body matching. Existing v1 hashes remain unchanged. |
 | **E4f** Capability catalog | Wire a synthetic agenda and checks into normal task start using [one catalog](docs/harness-development.md#starting-a-task). Keep the default vault tool-free. | CLI and direct HTTP exercise the same preparation and owner. Two events yield one checked brief, an empty agenda makes zero model calls, and a revoked grant reaches no tool. |
 | **E4g** Model limits | Connect the selected model's measured context, output reservation and price to the compiler and meter. Check destination before sending. | Oversized requests compact or stop. Unknown price cannot pass a hard money limit. A disallowed destination, even for a summary, sees no request. |
@@ -122,9 +60,9 @@ split one that keeps being re-read.
 | **C1** Context records | Record the source scope, task and destination before dispatch. Support compatible default history and safe downgrade. | Existing journal fixtures read unchanged. An older reader refuses a protected history. A crash before commit sends nothing. |
 | **C2** Continuation | Select complete permitted exchanges before compaction. Test alternating scopes A, B, A across restart. | The final A can reuse eligible A messages but sees no B data, including summaries. Cover source revocation, corrected and removed turns, legacy records and changed accounts. |
 | **P2** Agent profiles | Compile two typed profile fixtures against one morning brief, using C2. Keep the profile separate from the model and procedure. | Same required steps, checks and silent case. A narrower profile loses access. A style edit preserves permissions. A missing required tool stops before inference. |
-| **E6a3** Routine start | Wake approved routines through shared task preparation using the system clock adapter and the scheduled slot's owner. Keep grants and budgets current, and fence slot claims against erasure. | A quiet week makes zero model calls through the daemon. A restart cannot start the same slot again. An unattended action stops at the outbox. |
+| **E6a3** Routine start | Add the daemon's wake loop. Wake approved routines through shared task preparation using the system clock adapter and the scheduled slot's owner. Keep grants and budgets current, and fence slot claims against erasure. | A quiet week makes zero model calls through the daemon. A restart cannot start the same slot again. An unattended action stops at the outbox. |
 
-After E6a, resume U0c2. The remaining engine work includes E6 and E7.
+After E6a, resume U0c2, measured against the design hues with `--spectrum`. The remaining engine work includes E6 and E7.
 Before enabling real writes, prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
 through the daemon with a fake host (X2). Close discovery and readiness
 coverage (E3i) before adding network adapters. Before untrusted process access, prove
@@ -147,8 +85,8 @@ for every seam it touches.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **E1** `june-llm` | Stream vocabulary; partial-JSON parser for streamed tool arguments; codecs for OpenAI-compatible chat (Ollama first; Mistral and OpenAI share it) and Anthropic Messages, with tool calls; catalog; faux provider. Move `reply` and `sse` out of core. In the daemon: HTTPS with rustls and ring, the Anthropic key in the Keychain, and chat through the codecs. | Recorded stream fixtures per codec parse to the same events; a cut stream ends in `error`, never a reply; a real Anthropic turn and a real Ollama turn each leave a verified receipt; daemon tests green. |
-| **E2** `june-agent` loop | E2a: entries; `Run::step` with the inputs and effects in [architecture](docs/architecture.md#the-loop-june-agent); call ids June owns; request building; resume; concurrency from declared effects; steering, follow-ups, abort and an optional turn limit; outcomes. E2b: argument validation with our JSON Schema subset. | Faux-provider runs: a call then an answer; adjacent reads can share a batch and results keep model order; a call with effects runs alone; a cut reply runs no tools; the turn limit ends `budget` with no extra call; steering lands after the batch; abort keeps results that report in the grace window. Property tests over random runs: every call has exactly one result, ids are unique, and every prefix of the entries resumes to a provider-valid transcript ending `interrupted`. A live multi-round run against qwen3 8B in Ollama. |
+| **E1** `june-llm` | Landed (E1a-b): codecs for OpenAI-compatible chat and Anthropic Messages, HTTPS with rustls and ring, Keychain keys. | A real Anthropic turn leaves a verified receipt, once the founder adds the key. |
+| **E2** `june-agent` loop | Landed 2026-12-12 (E2a-b): the loop and argument validation; its property tests hold the contract. | Done. |
 | **E3** `june-runtime` | Landed: R0-R3, E3a-E3f and E3h. Remaining: tombstones (E3g); journal text lives in deletable segments. | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4e landed. E4f and E4g connect the daemon before the comparison. | Each slice's test, and a comparison of total cost, cache use and time per verified result. |
 | **C1–C2, P2** Context and profiles | Apply the [profile and history contracts](docs/harness-development.md#agent-profiles) to one task path. | The person can see a single thread while each request contains only authorised evidence. |
@@ -292,24 +230,6 @@ These hold in every slice and are tested where they live.
 - **Default tools, skill packs and loading modes** are chosen with the
   founder. The engine can exercise its mechanisms with synthetic tools,
   explicit skills and a bounded host before picking what ships.
-
-## Gate
-
-```sh
-cargo fmt --all --check
-cargo clippy --workspace --all-targets --locked -- -D warnings
-cargo test --workspace --locked -q
-cargo deny check
-node --test tools/
-node tools/privacy-check.mjs
-```
-
-CI runs on the toolchain pinned in `rust-toolchain.toml`, so local and CI
-lints match. A toolchain bump is its own commit. A push runs Linux; pull
-requests, the weekly run and `gh workflow run check` add macOS and Windows.
-Read CI once at the start of the next step. Do not wait on it. Trigger
-the three-platform workflow after changes to file I/O, locks or processes.
-Windows locks are mandatory and stop readers too.
 
 ## Open questions for the founder
 

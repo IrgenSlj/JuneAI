@@ -25,7 +25,7 @@ planned checks.
 ## Develop
 
 Use the pinned Rust toolchain, rustfmt, Clippy and cargo-deny. Node 26
-runs the privacy checks. See the [full gate](PLAN.md#gate).
+runs the privacy checks. See the [full gate](AGENTS.md#gate).
 
 ```sh
 git config core.hooksPath tools/hooks   # once: privacy check before each commit
