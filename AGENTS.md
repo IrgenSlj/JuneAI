@@ -66,6 +66,10 @@ node --test tools/
 node tools/privacy-check.mjs
 ```
 
+Locally, `cargo nextest run --workspace --locked --no-fail-fast` may stand in
+for the test line: the same tests in parallel across binaries, 16 s against
+57 s (2026-12-21); there are no doc tests. CI runs `cargo test`.
+
 CI runs on the toolchain pinned in `rust-toolchain.toml`, so local and CI
 lints match. A toolchain bump is its own commit. A push runs Linux; pull
 requests, the weekly run and `gh workflow run check` add macOS and Windows.
