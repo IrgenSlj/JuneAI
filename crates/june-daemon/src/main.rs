@@ -207,7 +207,7 @@ async fn run() -> Result<(), String> {
     // A parent that has stopped reading does not stop June.
     let _ = writeln!(std::io::stdout(), "{}{ready}\n{running}", Endpoint::READY);
 
-    let stop = server.shutdown_signal();
+    let stop = Arc::new(tokio::sync::Notify::new());
     let stdin_stop = stop.clone();
     let mut stdin_task = None;
     if exit_with_stdin {

@@ -5,6 +5,7 @@
 use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::time::Instant;
 
 use super::*;
 
@@ -153,6 +154,26 @@ fn ready(child: &mut Child) -> Result<(), String> {
         .unwrap();
     assert!(!status.success(), "{said}");
     Err(said)
+}
+
+/// No request has come yet, so the listener has waited since the start.
+#[test]
+fn a_daemon_nobody_called_ends_with_its_parent() {
+    let root = TempDir::new();
+    let config = root.path.join("config");
+    let mut june = serve(&root.path, &config);
+    ready(&mut june).unwrap();
+    drop(june.stdin.take());
+    let began = Instant::now();
+    while june.try_wait().unwrap().is_none() {
+        if began.elapsed() > Duration::from_secs(5) {
+            june.kill().unwrap();
+            june.wait().unwrap();
+            panic!("June still runs");
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(june.wait().unwrap().success());
 }
 
 #[test]

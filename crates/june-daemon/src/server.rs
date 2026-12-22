@@ -58,6 +58,7 @@ pub struct RunningServer {
     /// The remembered vault when another daemon serves it: this one then
     /// starts with no vault open, and the caller decides whether to go on.
     pub busy_vault: Option<LockError>,
+    /// Heard by the listener alone: one notice wakes one waiter.
     shutdown: Arc<Notify>,
     task: Option<JoinHandle<()>>,
     wake: Option<wake::WakeLoop>,
@@ -66,10 +67,6 @@ pub struct RunningServer {
 }
 
 impl RunningServer {
-    pub fn shutdown_signal(&self) -> Arc<Notify> {
-        self.shutdown.clone()
-    }
-
     pub async fn close(mut self) {
         self.shutdown.notify_one();
         if let Some(task) = self.task.take() {
