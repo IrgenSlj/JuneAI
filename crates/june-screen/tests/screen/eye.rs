@@ -69,7 +69,7 @@ type Own = fn(&Controls) -> f64;
 #[test]
 fn each_spring_channel_settles_in_its_time_without_overshoot() {
     let working = State::Working;
-    let cases: [(&str, f64, State, Pick, Own); 9] = [
+    let cases: [(&str, f64, State, Pick, Own); 10] = [
         ("aperture", 0.25, working, |f| f.aperture, |c| c.aperture),
         ("focus", 0.30, State::Quiet, |f| f.focus, |c| c.focus),
         (
@@ -83,6 +83,13 @@ fn each_spring_channel_settles_in_its_time_without_overshoot() {
         ("size", 0.45, State::Quiet, |f| f.size, |c| c.size),
         ("churn", 0.40, working, |f| f.churn_hz, |c| c.churn_hz),
         ("corona", 0.40, working, |f| f.corona, |c| c.corona),
+        (
+            "reflection",
+            0.40,
+            working,
+            |f| f.reflection,
+            |c| c.reflection,
+        ),
         (
             "kelvin",
             0.80,

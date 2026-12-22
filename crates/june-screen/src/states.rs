@@ -5,7 +5,9 @@ use june_protocol::{Cue, WaitingOn};
 /// `close` shuts the blades (0 open, 1 shut); `core_size` is the light's
 /// share of the cell and `size` the eye's share of its placement box;
 /// `kelvin` is colour temperature; `churn_hz` is the speed of the inner
-/// swirl; `blink_every_s` is the mean time between blinks, 0 for never.
+/// swirl; `reflection` is how strongly the aperture's ghosts show between
+/// the lens elements; `blink_every_s` is the mean time between blinks, 0 for
+/// never.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Controls {
     pub gaze: [f64; 2],
@@ -18,6 +20,7 @@ pub struct Controls {
     pub kelvin: f64,
     pub churn_hz: f64,
     pub corona: f64,
+    pub reflection: f64,
     pub pulse_bpm: f64,
     pub pulse_depth: f64,
     pub tremor: f64,
@@ -80,6 +83,7 @@ impl State {
                 kelvin: 2400.0,
                 churn_hz: 0.05,
                 corona: 0.1,
+                reflection: 0.5,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.05,
                 tremor: 0.0,
@@ -97,6 +101,7 @@ impl State {
                 kelvin: 4000.0,
                 churn_hz: 0.08,
                 corona: 0.14,
+                reflection: 0.5,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.06,
                 tremor: 0.0,
@@ -114,6 +119,7 @@ impl State {
                 kelvin: 2700.0,
                 churn_hz: 0.16,
                 corona: 0.14,
+                reflection: 0.5,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.05,
                 tremor: 0.0,
@@ -131,6 +137,7 @@ impl State {
                 kelvin: 5000.0,
                 churn_hz: 0.25,
                 corona: 0.2,
+                reflection: 0.6,
                 pulse_bpm: 90.0,
                 pulse_depth: 0.04,
                 tremor: 0.0,
@@ -148,6 +155,7 @@ impl State {
                 kelvin: 2300.0,
                 churn_hz: 0.05,
                 corona: 0.14,
+                reflection: 0.5,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.0,
                 tremor: 0.0,
@@ -165,6 +173,7 @@ impl State {
                 kelvin: 2300.0,
                 churn_hz: 0.05,
                 corona: 0.12,
+                reflection: 0.5,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.04,
                 tremor: 0.0,
@@ -182,6 +191,7 @@ impl State {
                 kelvin: 6500.0,
                 churn_hz: 0.04,
                 corona: 0.06,
+                reflection: 0.3,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.0,
                 tremor: 0.08,
@@ -199,6 +209,7 @@ impl State {
                 kelvin: 1900.0,
                 churn_hz: 0.02,
                 corona: 0.05,
+                reflection: 0.2,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.0,
                 tremor: 0.0,
@@ -216,6 +227,7 @@ impl State {
                 kelvin: 3600.0,
                 churn_hz: 0.08,
                 corona: 0.3,
+                reflection: 0.8,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.05,
                 tremor: 0.0,
@@ -233,6 +245,7 @@ impl State {
                 kelvin: 2400.0,
                 churn_hz: 0.03,
                 corona: 0.05,
+                reflection: 0.0,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.0,
                 tremor: 0.0,
@@ -250,6 +263,7 @@ impl State {
                 kelvin: 1900.0,
                 churn_hz: 0.0,
                 corona: 0.0,
+                reflection: 0.0,
                 pulse_bpm: 66.0,
                 pulse_depth: 0.0,
                 tremor: 0.0,

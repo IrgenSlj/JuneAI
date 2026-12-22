@@ -8,7 +8,7 @@
 //!     ground=C9B593 ring=432B02 collar=9D6B08 centre=DDBF91 bri=0.4
 //! ```
 //!
-//! Keys: `gx gy ap close foc bri size kel churn cor pulse` as numbers,
+//! Keys: `gx gy ap close foc bri size kel churn cor pulse refl` as numbers,
 //! `ground ring collar centre` as hex colours. Others are ignored, as there.
 
 use june_desk::gpu::EyePipeline;
@@ -62,6 +62,7 @@ fn parse(keys: &[String]) -> Result<(Frame, f64, Rgb), String> {
         kelvin: 2400.0,
         churn_hz: 0.0,
         corona: 0.1,
+        reflection: 0.0,
         churn_phase: 0.0,
         blink: 0.0,
         pulse: 1.0,
@@ -102,6 +103,7 @@ fn parse(keys: &[String]) -> Result<(Frame, f64, Rgb), String> {
             "kel" => frame.kelvin = number()?,
             "churn" => churn = number()?,
             "cor" => frame.corona = number()?,
+            "refl" => frame.reflection = number()?,
             "pulse" => frame.pulse = number()?,
             _ => {}
         }
@@ -118,7 +120,7 @@ fn render(n: u32, block: &[[f32; 4]; look::BLOCK]) -> Result<Vec<u8>, String> {
     let (device, queue) = wait(adapter.request_device(&wgpu::DeviceDescriptor::default()))
         .map_err(|e| format!("no GPU device: {e}"))?;
     let format = wgpu::TextureFormat::Rgba8Unorm;
-    let eye = EyePipeline::new(&device, format);
+    let mut eye = EyePipeline::new(&device, format);
     let size = wgpu::Extent3d {
         width: n,
         height: n,
@@ -143,7 +145,7 @@ fn render(n: u32, block: &[[f32; 4]; look::BLOCK]) -> Result<Vec<u8>, String> {
         mapped_at_creation: false,
     });
     let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
-    eye.prepare(&queue, block);
+    eye.prepare(&device, &queue, &mut encoder, block);
     {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("still"),

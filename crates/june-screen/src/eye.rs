@@ -56,6 +56,7 @@ pub struct Frame {
     pub kelvin: f64,
     pub churn_hz: f64,
     pub corona: f64,
+    pub reflection: f64,
     pub churn_phase: f64,
     pub blink: f64,
     pub pulse: f64,
@@ -88,6 +89,7 @@ pub struct Eye {
     mired: Spring,
     churn: Spring,
     corona: Spring,
+    reflection: Spring,
     bpm: Spring,
     gaze: Servo,
     targets: GazeTargets,
@@ -135,6 +137,7 @@ impl Eye {
             mired: Spring::new(1e6 / c.kelvin, 0.80),
             churn: Spring::new(c.churn_hz, 0.40),
             corona: Spring::new(c.corona, 0.40),
+            reflection: Spring::new(c.reflection, 0.40),
             bpm: Spring::new(c.pulse_bpm, 0.80),
             gaze: Servo::new(c.gaze),
             targets: GazeTargets::default(),
@@ -231,6 +234,7 @@ impl Eye {
             &self.mired,
             &self.churn,
             &self.corona,
+            &self.reflection,
             &self.bpm,
         ]
         .iter()
@@ -261,6 +265,7 @@ impl Eye {
             &mut self.mired,
             &mut self.churn,
             &mut self.corona,
+            &mut self.reflection,
             &mut self.bpm,
         ] {
             s.step(dt);
@@ -318,6 +323,7 @@ impl Eye {
         self.mired.set_target(1e6 / c.kelvin);
         self.churn.set_target(c.churn_hz);
         self.corona.set_target(c.corona);
+        self.reflection.set_target(c.reflection);
         self.bpm.set_target(c.pulse_bpm);
         self.iris
             .set_target(Iris::of(self.setting, self.hues, next));
@@ -398,6 +404,7 @@ impl Eye {
             kelvin: 1e6 / self.mired.value(),
             churn_hz: self.churn.value(),
             corona: self.corona.value(),
+            reflection: self.reflection.value(),
             churn_phase: self.churn_phase,
             blink,
             pulse,

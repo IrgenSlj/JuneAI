@@ -6,7 +6,8 @@
 use june_screen::Frame;
 use june_screen::colour::{Oklab, Rgb, blackbody};
 use june_screen::iris::clamp_hue;
-use june_screen::relief::{Headroom, relief_at, sun_at};
+use june_screen::palette::{MINT_BODY, SUNSET_BODY, Swatch, TEAL_3};
+use june_screen::relief::{Headroom, relief_at, smoothstep, sun_at};
 use std::f64::consts::PI;
 
 /// The glass radius.
@@ -14,7 +15,9 @@ pub const GLASS: f64 = 0.88;
 /// The iris blades.
 pub const BLADES: u32 = 7;
 /// Vec4s in the uniform block, in `eye.wgsl`'s order.
-pub const BLOCK: usize = 13;
+pub const BLOCK: usize = 20;
+/// The block's row of blur radii, in samples, and glow levels.
+pub const GLOW: usize = 13;
 /// The largest eye drawn with 4 × 4 samples a pixel; larger ones take one.
 pub const FINE_UP_TO: u32 = 128;
 
@@ -34,6 +37,26 @@ const GLINT_SURFACE: f64 = 0.45;
 /// The glint's least OKLab chroma, and its hue when it has none.
 const GLINT_CHROMA: f64 = 0.05;
 const GLINT_HUE: f64 = 74.0;
+/// The focus blur's sigma at focus 0.
+const FOCUS_SIGMA: f64 = 0.16;
+/// The halo's sigma: the first, plus the corona times the second.
+const HALO_SIGMA: [f64; 2] = [0.06, 0.22];
+/// The halo's source: the iris's colour times brightness times this.
+const HALO_SOURCE: f64 = 0.30;
+/// The ghosts, images of the aperture between the lens elements, from the
+/// design file's `eye.reflection`: each centred at minus `g` times the
+/// core's offset, `scale` times the aperture's apothem, with its
+/// intensity and coating.
+const GHOSTS: [(f64, f64, f64, Swatch); 3] = [
+    (0.60, 1.35, 0.040, MINT_BODY),
+    (-0.35, 0.50, 0.060, SUNSET_BODY),
+    (1.30, 0.80, 0.030, TEAL_3),
+];
+const GHOST_COAT: f64 = 0.6;
+/// The ghosts fade in as the core leaves the axis by this much.
+const GHOST_SEPARATION: f64 = 0.12;
+/// Each ghost turns this much further than the one before.
+const GHOST_TURN: f64 = 0.18;
 
 /// Where and how large the eye is drawn: `n` pixels square from `origin`,
 /// at `scale` pixels a point, on a ground of `ground`. Relief and the sun
@@ -97,6 +120,34 @@ pub fn block(frame: &Frame, churn: f64, target: Target) -> [[f32; 4]; BLOCK] {
     let iris = frame.iris;
     let ring_dark = if iris.ring.l < lg { 1.0 } else { 0.0 };
     let lab = |c: Oklab| [c.l, c.a, c.b];
+    let sun = sun_at(points);
+    let u = 1.0 / px;
+    let focus_sigma = (1.0 - frame.focus.clamp(0.0, 1.0)) * FOCUS_SIGMA * u;
+    let halo_sigma = focus_sigma.hypot((HALO_SIGMA[0] + HALO_SIGMA[1] * frame.corona) * u);
+    let offset = [gx * GLASS, gy * GLASS];
+    let ghost_level = if frame.reflection > 0.0 && ra > 0.5 * px {
+        let wide = (ap * (1.0 - close) / 0.35).min(1.0);
+        let apart = smoothstep(0.0, GHOST_SEPARATION, offset[0].hypot(offset[1]));
+        frame.reflection * light * wide * apart * (1.0 - sun)
+    } else {
+        0.0
+    };
+    let ghosts: [[[f64; 4]; 2]; 3] = std::array::from_fn(|i| {
+        let (g, scale, intensity, coat) = GHOSTS[i];
+        let coat = normalise(coat.rgb.linear());
+        let lit = |k: usize| {
+            (core[k] * (1.0 - GHOST_COAT) + coat[k] * GHOST_COAT) * intensity * ghost_level
+        };
+        [
+            [
+                -g * offset[0],
+                -g * offset[1],
+                apo * scale,
+                th + GHOST_TURN * i as f64,
+            ],
+            [lit(0), lit(1), lit(2), 0.006 + 0.02 * scale],
+        ]
+    });
     let rows: [[f64; 4]; BLOCK] = [
         [n, f64::from(ss), rc, blades],
         [ra, apo, th, close],
@@ -108,7 +159,7 @@ pub fn block(frame: &Frame, churn: f64, target: Target) -> [[f32; 4]; BLOCK] {
             light,
         ],
         [ground[0], ground[1], ground[2], lg],
-        [room.down, room.up, relief_at(points), sun_at(points)],
+        [room.down, room.up, relief_at(points), sun],
         [core[0], core[1], core[2], frame.corona],
         [glint[0], glint[1], glint[2], glv],
         [gcx, gcy, grad, gcy.atan2(gcx)],
@@ -121,8 +172,30 @@ pub fn block(frame: &Frame, churn: f64, target: Target) -> [[f32; 4]; BLOCK] {
             f64::from(target.origin[0]),
             f64::from(target.origin[1]),
         ],
+        [
+            box_radius(focus_sigma),
+            box_radius(halo_sigma),
+            frame.brightness * HALO_SOURCE,
+            ghost_level,
+        ],
+        ghosts[0][0],
+        ghosts[0][1],
+        ghosts[1][0],
+        ghosts[1][1],
+        ghosts[2][0],
+        ghosts[2][1],
     ];
     rows.map(|row| row.map(|v| v as f32))
+}
+
+/// The radius of the box that, run three times, blurs like a Gaussian of
+/// `sigma` samples; 0 below the reference renderer's least blur.
+fn box_radius(sigma: f64) -> f64 {
+    if sigma < 0.35 {
+        return 0.0;
+    }
+    let width = (4.0 * sigma * sigma + 1.0).sqrt();
+    ((width - 1.0) / 2.0 + 0.5).floor().max(1.0)
 }
 
 /// The block as the bytes the GPU reads: little-endian `f32`s.

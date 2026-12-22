@@ -1,9 +1,11 @@
 // The eye, merged with its ground: design round 5's reference renderer in
-// merge mode, per pixel. `look.rs` computes the per-frame values. Lengths
-// are in half the eye's box, origin at its centre, +y down. Each pixel
-// averages ss x ss samples, then scales down, never toward white, if a
-// channel passes 1. Not yet here: the focus blur, the glow around the
-// iris and the ghosts between the lens elements (U0c2).
+// merge mode. `look.rs` computes the per-frame values. Lengths are in half
+// the eye's box, origin at its centre, +y down. Three steps, as there:
+// `layers` draws the glass and the halo's source at ss x ss samples a
+// pixel into two textures; `blur` spreads them, three box passes along
+// each axis, for the focus and the halo; `composite` adds the glass's
+// highlights, the ghosts and the housing, averages each pixel's samples,
+// then scales down, never toward white, if a channel passes 1.
 
 struct Eye {
     geo: vec4<f32>,       // n px, samples a side, core radius, blades
@@ -19,9 +21,25 @@ struct Eye {
     collar: vec4<f32>,    // OKLab, churn phase in turns
     centre: vec4<f32>,    // OKLab, pulse
     out: vec4<f32>,       // brightness, sRGB-encode flag, origin px x y
+    glow: vec4<f32>,      // focus and halo box radii in samples, halo level, ghost level
+    ghost_0: vec4<f32>,   // centre x y, apothem, blade turn
+    light_0: vec4<f32>,   // linear rgb, edge width
+    ghost_1: vec4<f32>,
+    light_1: vec4<f32>,
+    ghost_2: vec4<f32>,
+    light_2: vec4<f32>,
 }
 
 @group(0) @binding(0) var<uniform> eye: Eye;
+// What one blur pass reads.
+@group(1) @binding(0) var source: texture_2d<f32>;
+// What the composite reads: the glass with the iris's coverage, and the halo.
+@group(1) @binding(1) var glass_layer: texture_2d<f32>;
+@group(1) @binding(2) var halo_layer: texture_2d<f32>;
+
+// Which way a blur pass runs, 0 along x, and what it blurs, 0 the glass.
+override AXIS: u32 = 0u;
+override LAYER: u32 = 0u;
 
 const PI: f32 = 3.14159265358979;
 const GLASS: f32 = 0.88;
@@ -50,6 +68,7 @@ const HUE_LOW: f32 = 47.0;
 const HUE_HIGH: f32 = 328.0;
 const SPILL: f32 = 0.30;
 const GLINT_ASPECT: f32 = 1.6;
+const HALO_GAIN: f32 = 0.38;
 
 @vertex
 fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
@@ -58,33 +77,18 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     return vec4<f32>(x * 2.0 - 1.0, 1.0 - y * 2.0, 0.0, 1.0);
 }
 
-@fragment
-fn fs(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let n = eye.geo.x;
-    let ss = i32(eye.geo.y);
-    let pix = vec2<i32>(floor(pos.xy - eye.out.zw));
-    let u = n * f32(ss) * 0.5;
-    let px = 1.0 / u;
-    var acc = vec3<f32>(0.0);
-    for (var y = 0; y < ss; y++) {
-        for (var x = 0; x < ss; x++) {
-            let s = vec2<f32>(pix * ss + vec2<i32>(x, y));
-            acc += shade((s + 0.5 - u) / u, px, pix);
-        }
-    }
-    var c = acc / f32(ss * ss);
-    let m = max(c.r, max(c.g, c.b));
-    if m > 1.0 {
-        c = c / m;
-    }
-    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
-    if eye.out.y > 0.5 {
-        c = encode(c);
-    }
-    return vec4<f32>(c, 1.0);
+struct Layers {
+    @location(0) glass: vec4<f32>,
+    @location(1) halo: vec4<f32>,
 }
 
-fn shade(p: vec2<f32>, px: f32, pix: vec2<i32>) -> vec3<f32> {
+// One sample of the glass: the iris, interior and blades with their light,
+// and the iris's coverage; and of the halo's source, the iris's glow.
+@fragment
+fn layers(@builtin(position) pos: vec4<f32>) -> Layers {
+    let u = eye.geo.x * eye.geo.y * 0.5;
+    let p = (pos.xy - u) / u;
+    let px = 1.0 / u;
     let rc = eye.geo.z;
     let ra = eye.opening.x;
     let apo = eye.opening.y;
@@ -176,7 +180,68 @@ fn shade(p: vec2<f32>, px: f32, pix: vec2<i32>) -> vec3<f32> {
     }
     let a = ic * ia + gr * sc * (1.0 - ia) + warm_light + corona * cc;
 
-    // The glass's highlights and glint, then the housing around it.
+    return Layers(vec4<f32>(a, ia), vec4<f32>(ic * ia * eye.glow.z, 0.0));
+}
+
+// One box pass along AXIS over LAYER, its edges clamped; the glass keeps
+// its coverage unblurred.
+@fragment
+fn blur(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let last = vec2<i32>(i32(eye.geo.x * eye.geo.y) - 1);
+    let r = i32(eye.glow[LAYER]);
+    let at = vec2<i32>(pos.xy);
+    let step = select(vec2<i32>(1, 0), vec2<i32>(0, 1), AXIS == 1u);
+    var sum = vec3<f32>(0.0);
+    for (var i = -r; i <= r; i++) {
+        sum += textureLoad(source, clamp(at + step * i, vec2<i32>(0), last), 0).rgb;
+    }
+    return vec4<f32>(sum / f32(2 * r + 1), textureLoad(source, at, 0).a);
+}
+
+// One pixel of the eye from its samples of the blurred layers.
+@fragment
+fn composite(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
+    let n = eye.geo.x;
+    let ss = i32(eye.geo.y);
+    let pix = vec2<i32>(floor(pos.xy - eye.out.zw));
+    let u = n * f32(ss) * 0.5;
+    let px = 1.0 / u;
+    let hh = hash(pix.x * 7 + 13, pix.y * 11 + 5);
+    let grain = GRAIN * eye.relief.z * (2.0 * (f32(hh & 65535u) / 65535.0) - 1.0);
+    var acc = vec3<f32>(0.0);
+    for (var y = 0; y < ss; y++) {
+        for (var x = 0; x < ss; x++) {
+            let at = pix * ss + vec2<i32>(x, y);
+            let glass = textureLoad(glass_layer, at, 0);
+            let halo = textureLoad(halo_layer, at, 0).rgb;
+            acc += finish((vec2<f32>(at) + 0.5 - u) / u, px, glass, halo, grain);
+        }
+    }
+    var c = acc / f32(ss * ss);
+    let m = max(c.r, max(c.g, c.b));
+    if m > 1.0 {
+        c = c / m;
+    }
+    c = clamp(c, vec3<f32>(0.0), vec3<f32>(1.0));
+    if eye.out.y > 0.5 {
+        c = encode(c);
+    }
+    return vec4<f32>(c, 1.0);
+}
+
+// The glass over one sample with its highlights, glint, halo and ghosts,
+// and the housing around it.
+fn finish(p: vec2<f32>, px: f32, layer: vec4<f32>, halo: vec3<f32>, gn: f32) -> vec3<f32> {
+    let dn = eye.relief.x;
+    let up = eye.relief.y;
+    let k = eye.relief.z;
+    let sn = eye.relief.w;
+    let gr = eye.ground.rgb;
+    let lg = eye.ground.w;
+    let rp = length(p);
+    let rn = rp / GLASS;
+    let a = layer.rgb;
+    let ia = layer.a;
     let ang = atan2(p.y, p.x) * 180.0 / PI;
     let fres = 0.007 * cube(smoothstep(0.70, 1.0, rn)) * (0.3 + 0.7 * max(0.0, cos((ang - 48.0) * PI / 180.0)));
     let h1 = exp(-sq((rn - 0.72) / 0.05)) * exp(-sq((ang + 128.0) / 12.0));
@@ -199,14 +264,26 @@ fn shade(p: vec2<f32>, px: f32, pix: vec2<i32>) -> vec3<f32> {
     if rp < GLASS {
         d_h = 0.0;
     }
-    let hh = hash(pix.x * 7 + 13, pix.y * 11 + 5);
-    let gn = GRAIN * k * (2.0 * (f32(hh & 65535u) / 65535.0) - 1.0);
     let fg = cube(max(lg + gn, 0.01) / lg);
     let fh = cube(max(lg + d_h + gn, 0.01) / lg);
-    let glass = a * (ia + (1.0 - ia) * fg) + hl * eye.glint.rgb;
+    var ghosts = vec3<f32>(0.0);
+    if eye.glow.w > 0.0 {
+        ghosts = ghost(p, eye.ghost_0, eye.light_0) + ghost(p, eye.ghost_1, eye.light_1)
+            + ghost(p, eye.ghost_2, eye.light_2);
+    }
+    let glass = a * (ia + (1.0 - ia) * fg) + hl * eye.glint.rgb + halo * HALO_GAIN + ghosts;
     let pan = gr * fh;
     let mg = clamp(0.5 - (rp - GLASS) / px, 0.0, 1.0);
     return glass * mg + pan * (1.0 - mg);
+}
+
+// One ghost: the aperture's image between the lens elements, a soft
+// polygon with a brighter rim.
+fn ghost(p: vec2<f32>, at: vec4<f32>, light: vec4<f32>) -> vec3<f32> {
+    let d = polygon(p - at.xy, at.w, at.z);
+    let inside = clamp(0.5 - d / light.w, 0.0, 1.0);
+    let rim = exp(-sq(d / (light.w * 1.2)));
+    return (inside * 0.35 + rim * 0.65) * light.rgb;
 }
 
 // The iris: ring, collar and warm centre laid out from the visible edge

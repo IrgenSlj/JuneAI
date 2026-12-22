@@ -3,7 +3,7 @@
 //! the design's rules.
 
 use june_desk::gpu::SHADER;
-use june_desk::look::{BLOCK, Target, block, bytes, core_colour, glint_colour};
+use june_desk::look::{BLOCK, GLOW, Target, block, bytes, core_colour, glint_colour};
 use june_screen::colour::{Oklab, Rgb};
 use june_screen::palette::{Family, Surface};
 use june_screen::relief;
@@ -107,6 +107,46 @@ fn the_block_carries_the_frame_the_size_and_the_ground() {
     shut.close = 1.0;
     let shut = block(&shut, 0.0, target(108, rail));
     assert_eq!(shut[1][0], 0.0, "shut blades leave no opening");
+}
+
+#[test]
+fn the_glow_rows_carry_the_blurs_and_the_ghosts() {
+    let rail = Family::Ceramic.surface(Surface::Rail).rgb;
+    let mut eye = frame();
+    eye.focus = 1.0;
+    eye.corona = 0.0;
+    eye.reflection = 0.0;
+    eye.gaze = [0.0, 0.0];
+    let still = block(&eye, 0.0, target(108, rail));
+    assert_eq!(
+        still[GLOW][0], 0.0,
+        "in focus, the glass takes no blur pass"
+    );
+    assert_eq!(still[GLOW][3], 0.0, "no reflection, no ghosts");
+
+    // 108 pixels at 4 samples a pixel give 216 samples a unit. Focus 0.85
+    // blurs by 0.15 x 0.16 x 216 = 5.18 samples, three boxes of radius 5;
+    // the halo adds 0.06 x 216, hypot 13.96, radius 13.
+    eye.focus = 0.85;
+    let soft = block(&eye, 0.0, target(108, rail));
+    assert_eq!(soft[GLOW][..2], [5.0, 13.0]);
+
+    eye.reflection = 0.5;
+    let centred = block(&eye, 0.0, target(108, rail));
+    assert_eq!(centred[GLOW][3], 0.0, "a centred core casts no ghost apart");
+    eye.gaze = [0.3, -0.2];
+    let aside = block(&eye, 0.0, target(108, rail));
+    assert!(aside[GLOW][3] > 0.0);
+    for (ghost, g) in [0.60f32, -0.35, 1.30].into_iter().enumerate() {
+        let at = aside[GLOW + 1 + 2 * ghost];
+        for axis in 0..2 {
+            assert!(
+                (at[axis] + g * aside[2][axis]).abs() < 1e-6,
+                "ghost {ghost} mirrors the core through the centre"
+            );
+        }
+        assert!(aside[GLOW + 2 + 2 * ghost][..3].iter().all(|&c| c > 0.0));
+    }
 }
 
 #[test]
