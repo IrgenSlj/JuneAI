@@ -53,30 +53,38 @@ off. Ask before pushing to either repository. Question 6 stays open.
 
 Each slice is one step under the shared rules in [AGENTS.md](AGENTS.md):
 types and test first, `cargo test -p <crate> <name> -q` while building,
-the [gate](AGENTS.md#gate) once at the end.
+the [gate](AGENTS.md#gate) once at the end. When a slice closes, its
+evidence moves to [landed.md](docs/landed.md) and its row leaves this
+file. Speed is measured then, once, with the machine's load under 4.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0c2** Eye fidelity | Landed: the shader draws round 5's focus and halo blurs and ghosts, within one 8-bit step of the reference renderer in all 44 renders (11 states, 54 and 512 px, two grounds). The blurs run as one pass per axis over both layers, eye.c's three boxes summed into one kernel, and the breathing eye asks for 30 frames a second: 1.9-3.0 ms of CPU a frame against 4.1 with twelve passes, 5.4-8.5% of a core over a whole run. The first frame takes 143 ms (median of 15 launches), almost all of it eframe's window and device. Left: breathing frames start late by their own cost, as eframe counts the delay from the request; log the gaps and aim at a 1/30 s grid if they drift. Prove no frame while hidden. The tiles get text once OFL fonts are approved. | Breathing costs half of U0c1's 19% of a core or less; the first frame is under 150 ms in release; hidden, the desk draws no frame over 60 s; the founder sees it on a real screen. |
+| **U0c2** Eye fidelity | Landed: the shader draws round 5's focus and halo blurs and ghosts, within one 8-bit step of the reference renderer in all 44 renders (11 states, 54 and 512 px, two grounds). The blurs run as one pass per axis over both layers, eye.c's three boxes summed into one kernel, and the breathing eye asks for 30 frames a second: 1.9-3.0 ms of CPU a frame against 4.1 with twelve passes, 5.4-8.5% of a core over a whole run. The first frame takes 143 ms (median of 15 launches), almost all of it eframe's window and device. Left: breathing frames start late by their own cost, as eframe counts the delay from the request. One probe build logs the gaps and counts frames while hidden; if the gaps drift, aim at a 1/30 s grid, test first. Compare against the design hues with `--spectrum`. The tiles get text once OFL fonts are approved. | Breathing costs half of U0c1's 19% of a core or less; the first frame is under 150 ms in release; hidden, the desk draws no frame over 60 s; the founder sees it on a real screen. |
 
-Measure U0c2 against the design hues with `--spectrum`. The remaining engine work includes E6 and E7.
-Before enabling real writes, prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
-through the daemon with a fake host (X2). Close discovery and readiness
-coverage (E3i) before adding network adapters. Before untrusted process access, prove
-the sandbox boundaries. Keep the [later options](#when-to-revisit) available.
+Then, in order ([tracks](#engine) hold each slice's work):
+
+1. One message to the founder with every open question: the eye on a
+   real screen and `BREATHING_HZ`, fonts, design round 6's items, the
+   Anthropic key and what changed in tests.
+2. E3i, whose first commit is the fault-injection fake X2 reuses. Close
+   it before adding network adapters.
+3. X2: prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
+   through the daemon with a fake host before enabling real writes.
+4. E6b, then E6c.
+5. The desk's U0h, then U1.
+6. E7, starting with a research note. Prove the sandbox boundaries
+   before untrusted process access.
+
+Keep the [later options](#when-to-revisit) available.
 
 Before tracking a specialist node, add a host document class to the
 closed `data` caveat (X1b). Keep calls serial until measured latency
 justifies parallel reads. Measure warm and cold first-token latency in
 the lab.
 
-E1 closes with a real Anthropic turn once the founder adds the key.
-
 ## Tracks
 
 Engine first; the desk is built in parallel against the same protocol.
-Each slice lands with its tests and updates [alignment.md](docs/alignment.md)
-for every seam it touches.
 
 ### Engine
 
@@ -87,9 +95,9 @@ for every seam it touches.
 | **E3** `june-runtime` | Landed: R0-R3 and E3a-E3h, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4g landed; the cost comparison keeps the brief as one procedure (2026-12-21). | Done. |
 | **C1–C2, P2** Context and profiles | Landed (C1, C2, P2a-b) on the task path: continuation by route, key and profile; profiles compile after the target and bind sources at the adapter. Summaries must carry scope once compaction joins the path. | The person can see a single thread while each request contains only authorised evidence. |
-| **E3i** Egress coverage | Extend the receipt gate to discovery and readiness. Support attempts outside conversations without creating a conversation or its salt. | Fake endpoints see one durable receipt per attempt and no request on a failed append. |
-| **X2** Host decisions | Deliver a decision to a parked task through the owner. Revalidate grants, target, proposal, session and revision. | Restart while parked and after host commit. No stale or duplicate write. Surface unknown outcomes for reconciliation. |
-| **E6** Routines | Scheduler on a simulated clock (at, every, cron in the user's time zone, read from the system zone database by June's own TZif reader; jitter, expiry, no catch-up); events; deterministic pre-check; typed outcomes; attention budget; launchd agent. An approved procedure runs unattended up to the outbox. | A simulated quiet week makes zero model calls; one fire per slot after a crash; quiet hours hold; an unattended run's send waits in the outbox. |
+| **E3i** Egress coverage | First a fault-injection fake that X2 reuses: a failed append, a crash at a named point, an endpoint that records what it receives. Then extend the receipt gate to discovery and readiness. Support attempts outside conversations without creating a conversation or its salt. | Fake endpoints see one durable receipt per attempt and no request on a failed append. |
+| **X2** Host decisions | Deliver a decision to a parked task through the owner. Revalidate grants, target, proposal, session and revision. The same path releases a routine's parked send from the outbox (E6). | For a parked chat edit and a parked routine: restart while parked and after host commit. No stale or duplicate write. Surface unknown outcomes for reconciliation. |
+| **E6** Routines | Landed (E6a1-a3): the scheduler on a simulated clock (at, every, cron in the user's time zone through June's own TZif reader; jitter, expiry, no catch-up), the deterministic pre-check, typed outcomes and the daemon's wake loop; a previewed change parks. An approved procedure runs unattended up to the outbox; releasing it is X2. Left: **E6b**, events and the attention budget; **E6c**, the launchd agent. | E6b: an event wakes a routine as a slot does; the daily attention budget and quiet hours hold. E6c: routines run with the window closed; the three-platform run passes. |
 | **E7** Sandbox v0 | Use a VM, recording proxy and fake services for the [first sandbox targets](docs/alignment.md#first-sandbox-targets). Exercise file access through `Env`, child network isolation, time and byte limits. | Record scenario counts and update the register. A restricted child cannot send directly or write outside its roots. |
 
 After E7, the daily-life phase: day page, habits, food, calendar and health
