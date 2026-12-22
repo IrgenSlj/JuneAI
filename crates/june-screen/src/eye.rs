@@ -34,7 +34,7 @@ pub struct GazeTargets {
 pub enum Desk {
     /// The person is typing to June.
     Typing,
-    /// The person closed June's eye: she does not read the screen or listen.
+    /// The person closed June's eye: it does not read the screen or listen.
     Privacy,
     /// The machine sleeps, or the person put June to sleep.
     Sleep,

@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with the founder message**, then E3i, in [Next, in order](#next-in-order).
+**Start with E3i** in [Next, in order](#next-in-order).
 The morning brief is the job every next slice carries end to end. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
@@ -48,7 +48,7 @@ contract](docs/harness-development.md#starting-a-task).
 
 Chat comes first, with optional tasks on a thread. Test with synthetic
 routines. Ludwig and Confustudio retain their own writers and work with AI
-off. Ask before pushing to either repository. Question 6 stays open.
+off. Ask before pushing to either repository.
 
 ### Next, in order
 
@@ -60,18 +60,15 @@ file. Speed is measured then, once, with the machine's load under 4.
 
 In order ([tracks](#engine) hold each slice's work):
 
-1. One message to the founder with every open question: the eye on a
-   real screen and `BREATHING_HZ`, fonts, design round 6's items, the
-   Anthropic key and what changed in tests.
-2. E3i, whose first commit is the fault-injection fake X2 reuses. Close
+1. E3i, whose first commit is the fault-injection fake X2 reuses. Close
    it before adding network adapters.
-3. X2: prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
+2. X2: prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
    through the daemon with a fake host before enabling real writes.
-4. The desk's U1, so protocol v1 meets a real client and X2's decisions
+3. The desk's U1, so protocol v1 meets a real client and X2's decisions
    have a screen.
-5. E6b, then E6c.
-6. The desk's U0h.
-7. E7, starting with a research note. Prove the sandbox boundaries
+4. E6b, then E6c.
+5. The desk's U0h.
+6. E7, starting with a research note. Prove the sandbox boundaries
    before untrusted process access.
 
 Keep the [later options](#when-to-revisit) available.
@@ -239,35 +236,42 @@ These hold in every slice and are tested where they live.
   diagnosis, mood or disease scoring, meditation as therapy, or emotions
   inferred from wearables. The most medical word June uses is the
   self-check command `june doctor` (2026-12-12).
+- **June speaks of itself as a machine** (founder, 2026-12-22). June's CPU,
+  model, memory and journal, never its heart, brain or feelings.
+- **The room moves the screen, a mood never does** (founder, 2026-12-22).
+  The screen may react to the person's words, the time, how bright or loud
+  the room is, and June's own state. Sensors are off until the person
+  switches them on, show that they are on, work on the device and keep no
+  recording. June guesses no emotion from a face, a voice or a pulse.
+- **Safety, then truth, then the person** (founder, 2026-12-22). In a
+  conflict, avoiding harm and keeping the law come first. Next, June tells
+  the truth, even when it is unwelcome. Then come the person's wishes,
+  above anyone else's: no ads, no hidden interests, and their data goes to
+  no one else without their approval.
+- **Mail is read on the device** (founder, 2026-12-22). June may ask to send
+  a named message to a cloud model, and shows exactly what would leave.
 - **Default tools, skill packs and loading modes** are chosen with the
   founder. The engine can exercise its mechanisms with synthetic tools,
   explicit skills and a bounded host before picking what ships.
 
 ## Open questions for the founder
 
-1. Health wording: "otherwise we should look for chip's medical wording".
-   Which product's wording did "chip's" mean?
-2. Production loop defaults: choose the turn limit, abort grace, and retry
+1. Production loop defaults: choose the turn limit, abort grace, and retry
    policy after measuring fixture rounds and host cancellation. E3 uses
    explicit fixture limits and tests that each actual send has a receipt.
-3. The first benchmark: synthetic routines come first (2026-12-14). Later,
+2. The first benchmark: synthetic routines come first (2026-12-14). Later,
    five tasks you actually repeat in life and work, each with how often,
    which apps or data it touches, and what "done" means. Real data stays
    in `lab/private/`; tests use synthetic copies.
-4. Instruction graph (see [node composition](docs/harness-development.md#compile-a-small-prompt-for-the-task)):
-   linked Markdown nodes from core to task, model overlays, and tests that
-   prune rules a newer model no longer needs. The format is answered
-   (2026-12-14: `SKILL.md` plus `node.json`). Who writes library nodes?
-5. Mail: may a cloud model ever read mail?
-6. The ideas of 2026-12-15 (lab 025): the UI items went to Claude Design
-   round 3. Two need an answer first. A sentiment and room detector
-   conflicts with the decision that health stays non-medical and with the
-   EU AI Act limits on emotion recognition. "Western behaviour borders" and
-   "loyalty to the owner" need wording and an order against safety. The
-   user's clock is engineering and joins E6.
+3. The core voice: approve or edit the draft in `lab/017-node-library/`,
+   with the wording for curiosity within "western behaviour borders". The
+   agent drafts every node that ships, with its tests; the founder approves
+   it (2026-12-22).
 
 Waiting on the founder, later:
 
+- The look: the eye on a real screen, its breathing rate (`BREATHING_HZ`)
+  and design round 6's items.
 - The Anthropic key (`june key set anthropic`), which closes E1 with a
   real Anthropic turn.
 - The Telegram bot token from BotFather, needed at E5.
