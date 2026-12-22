@@ -160,3 +160,28 @@ fn breathing_keeps_thirty_frames_a_second_though_each_frame_starts_late() {
         "a breath under half a period away is skipped: {skip:?}"
     );
 }
+
+/// Behind a locked screen the window is neither hidden nor held back by a
+/// display, and the desk drew 1,200 frames a second.
+#[test]
+fn a_moving_eye_draws_every_display_frame_and_no_more_when_no_display_waits() {
+    let drawn_in_a_second = |frame: f64| {
+        let mut pace = Pace::new(0.0);
+        let (mut now, mut frames) = (0.0, 0);
+        while now < 1.0 {
+            frames += 1;
+            now += frame;
+            if let Repaint::After(wait) = pace.after_frame(now, Motion::Moving, None) {
+                assert!(wait > 0.0);
+                now += wait;
+            }
+        }
+        frames
+    };
+    for display in [60, 120, 240] {
+        let frames = drawn_in_a_second(1.0 / f64::from(display));
+        assert!((display..=display + 1).contains(&frames), "{frames}");
+    }
+    let frames = drawn_in_a_second(0.000_8);
+    assert!((200..=255).contains(&frames), "{frames}");
+}

@@ -1,5 +1,5 @@
-//! When the desk draws. It draws every display frame while anything moves
-//! but the eye's breathing, at [`BREATHING_HZ`] while only that moves, and
+//! When the desk draws. It draws every display frame (250 a second at most)
+//! while anything moves but the eye's breathing, at [`BREATHING_HZ`] while only that moves, and
 //! nothing while it is hidden or settled: settled is two minutes with no
 //! event or input and the eye between heartbeats, when the eye stills until
 //! the next event or input. Two minutes is a platform default until UI
@@ -16,6 +16,11 @@ pub const MAX_STEP: f64 = 0.1;
 /// Frames a second while only the eye breathes, a factor of 60 and 120 Hz
 /// displays.
 pub const BREATHING_HZ: f64 = 30.0;
+
+/// The least time between two frames while something moves, in seconds. The
+/// display holds a frame back for longer than this, except behind a locked
+/// screen, where nothing does.
+const FLOOR: f64 = 1.0 / 250.0;
 
 /// What moves on the desk.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -56,6 +61,8 @@ pub enum Repaint {
 pub struct Pace {
     woken: f64,
     still: bool,
+    /// The earliest time the last moving frame was due.
+    moved: f64,
 }
 
 impl Pace {
@@ -63,6 +70,7 @@ impl Pace {
         Pace {
             woken: now,
             still: false,
+            moved: f64::NEG_INFINITY,
         }
     }
 
@@ -87,7 +95,15 @@ impl Pace {
             return due.map_or(Repaint::Never, Repaint::After);
         }
         match motion {
-            Motion::Moving => Repaint::Now,
+            Motion::Moving => {
+                self.moved = (self.moved + FLOOR).max(now);
+                let wait = self.moved - now;
+                if wait > 0.0 {
+                    Repaint::After(due.map_or(wait, |s| s.min(wait)))
+                } else {
+                    Repaint::Now
+                }
+            }
             Motion::Breathing | Motion::Resting => {
                 let breath = next_breath(now);
                 Repaint::After(due.map_or(breath, |s| s.min(breath)))
