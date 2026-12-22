@@ -310,6 +310,8 @@ pub struct Task {
     meter: Meter,
     /// The conversation's earlier entries that each model run starts from.
     history: Vec<Entry>,
+    /// The host's own calls, made before the first request.
+    opening: Vec<Call>,
     variables: BTreeMap<String, Value>,
     request: Option<String>,
     /// What the person said before the model step began.
@@ -376,6 +378,7 @@ impl Task {
             spec,
             meter,
             history: Vec::new(),
+            opening: Vec::new(),
             variables: BTreeMap::new(),
             request: None,
             steers: Vec::new(),
@@ -406,6 +409,13 @@ impl Task {
     /// conversation's earlier tasks (see [`history`]).
     pub fn continuing(mut self, history: Vec<Entry>) -> Self {
         self.history = history;
+        self
+    }
+
+    /// Opens the first model run with the host's own `calls` (see
+    /// [`Run::opening`]).
+    pub fn opening(mut self, calls: Vec<Call>) -> Self {
+        self.opening = calls;
         self
     }
 

@@ -125,7 +125,9 @@ pub(crate) async fn needs(
 /// The vault at `root` is looked at for what June's own tools need.
 pub(crate) fn limits(root: Option<&Path>) -> Vec<Need> {
     let mut needs = vec![date(clock::local_ms().is_some())];
-    needs.extend(root.map(own::habits::need));
+    if let Some(root) = root {
+        needs.extend([own::habits::need(root), own::notes::need(root)]);
+    }
     needs
 }
 

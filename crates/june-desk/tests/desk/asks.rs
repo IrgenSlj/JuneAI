@@ -133,6 +133,7 @@ fn a_missing_key_is_asked_for_at_its_provider() {
     assert_eq!(change.unwrap().0, "openai");
 }
 
+#[cfg(unix)] // Elsewhere June does not know which year's file to look at.
 #[test]
 fn june_says_once_what_it_cannot_do_and_answers_all_the_same() {
     let root = TempDir::new();

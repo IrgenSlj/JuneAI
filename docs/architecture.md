@@ -338,7 +338,20 @@ what June ships, and `own/` holds one file for each family.
 - **Habits** are lines such as `- 2026-12-22 walk: 30 minutes` in
   `habits/2026.md`. June appends, never rewrites, and reads the files anew for
   each question. Code does what a small model gets wrong: it adds up, finds the
-  date of "Sunday", and refuses a day still to come.
+  date of "Sunday" and of "last week", and refuses a day still to come.
+- **Notes** are one file each, `notes/2026-12-22-boiler-code.md`, with the
+  title as the heading. June never writes over one, so a repeat makes a second
+  note. June searches every Markdown file in `notes/` and the folders in it,
+  also those the person put there; a word that few notes hold decides which
+  comes first. There is no index to keep in step.
+- **June looks first.** Asked "What was the boiler code?", a small model says
+  that it does not know and offers to look; other words in the prompt did not
+  change that. So when a question shares a telling word with a note, June's
+  code makes the `find_notes` call before the model reads the question
+  (`Run::opening`). It is journaled and shown like any call, with no tokens
+  counted, since no model wrote it. Two limits: only for a model on this
+  computer, since another company's gets a note only when it asks for one, and
+  not for a question about a saved habit.
 
 Local Agent Skills provide
 selected `SKILL.md` procedures with `node.json` metadata. A later skill

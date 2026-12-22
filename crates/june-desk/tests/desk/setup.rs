@@ -193,6 +193,8 @@ fn the_choice_can_wait_while_the_person_reads_and_opens_again() {
     desk.until(|seen| shows(seen, "Get Ollama"));
 }
 
+// Elsewhere June does not know the date, and says so where the list would be.
+#[cfg(unix)]
 #[test]
 fn a_provider_answers_only_with_a_key_and_the_mark_says_where_words_go() {
     let root = TempDir::new();

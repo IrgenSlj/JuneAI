@@ -61,6 +61,10 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F3** Habits: `save_habit` and `read_habits`, over one Markdown file a year
   that the person may correct. The window shows what June's code saved; a new
   vault's core allows June's own tools, and an older core nobody edited follows.
+- **F10** Notes: `save_note` makes one Markdown file for each note and never
+  writes over one; `find_notes` searches them by word, with the person's own
+  files and folders among them. For a question that a note may answer, June's
+  code searches before a model on this computer speaks.
 
 ## Journal, daemon and receipts
 

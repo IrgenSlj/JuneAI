@@ -34,7 +34,8 @@ impl Task {
         if let Some(open) = self.over(0) {
             return self.finish(Outcome::Open(open), out);
         }
-        let run = Run::new(self.spec.config.clone(), self.history.clone());
+        let run = Run::new(self.spec.config.clone(), self.history.clone())
+            .opening(std::mem::take(&mut self.opening));
         self.state = State::Model(Box::new(run));
         self.drive(RunInput::Prompt(prompt), out);
         for text in std::mem::take(&mut self.steers) {

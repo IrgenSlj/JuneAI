@@ -1,10 +1,10 @@
 use crate::support;
 
 use june_agent::{
-    Config, Effect, Entry, Input, Origin, Outcome, Pending, Reason, ToolEffect, ToolResult, resume,
-    text,
+    Call, Config, Effect, Entry, Input, Origin, Outcome, Pending, Reason, Run, ToolEffect,
+    ToolResult, resume, text,
 };
-use june_llm::{Failure, Input as Wire, Part, Script, StopReason};
+use june_llm::{Failure, Input as Wire, Part, Script, StopReason, Usage};
 use serde_json::{Value, json};
 use support::{Driver, Order, Trigger, config, def, ok_tool};
 
@@ -881,4 +881,36 @@ fn invalid_arguments_are_rejected_with_the_exact_text_and_corrected() {
             if call_id == "a" && content == expected
     )));
     assert_eq!(outcome(&d), Outcome::Answered);
+}
+
+#[test]
+fn the_hosts_opening_call_is_answered_before_the_first_request() {
+    let mut config = config(tools());
+    config.turn_limit = Some(1);
+    let call = Call {
+        id: String::new(),
+        name: "read".to_owned(),
+        arguments: json!({}),
+    };
+    let mut run = Run::new(config, Vec::new()).opening(vec![call]);
+    let mut out = Vec::new();
+    run.step(Input::Prompt("Where is it?".into()), &mut out);
+    let Some(Effect::RunTools(calls)) = out.last() else {
+        panic!("{out:?}");
+    };
+    assert_eq!((&calls[0].id[..], &calls[0].name[..]), ("june_1", "read"));
+    let written = |entry: &Entry| match entry {
+        Entry::Assistant { usage, .. } => *usage == Usage::default(),
+        _ => false,
+    };
+    assert!(run.entries().iter().any(written));
+
+    out.clear();
+    let call_id = "june_1".to_owned();
+    let result = ToolResult::ok("Under the pot.");
+    run.step(Input::ToolDone { call_id, result }, &mut out);
+    let Some(Effect::CallModel(request)) = out.last() else {
+        panic!("{out:?}");
+    };
+    assert!(format!("{:?}", request.messages).contains("Under the pot."));
 }

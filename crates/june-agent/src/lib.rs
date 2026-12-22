@@ -27,6 +27,8 @@
 //! - The host sends `Exhausted` when its budget allows no further request,
 //!   before the `ModelDone` that used it up. The batch still runs, and the
 //!   run ends `Budget` where it would send the next request.
+//! - A host may give a run calls of its own ([`Run::opening`]); the first
+//!   request then follows their results.
 //! - Inputs that do not fit the state (late `ToolDone`, unknown ids,
 //!   anything after the end) are ignored and produce no effects.
 

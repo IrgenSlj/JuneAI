@@ -18,10 +18,10 @@ use june_agent::{ToolDef, ToolEffect, ToolResult};
 use june_core::{civil_date, parse_date};
 use serde_json::{Value, json};
 
-use super::{Run, done, past_day, tool};
+use super::{Run, done, iso, line, past_day, past_days, today, tool};
 use crate::clock::weekday;
 use crate::readiness::{Level, Need};
-use crate::{clock, vault};
+use crate::vault;
 
 const FOLDER: &str = "habits";
 /// The most entries one answer lists; the sums cover them all.
@@ -55,7 +55,7 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
         ToolEffect::Read,
         json!({
             "habit": {"type": "string", "description": "The habit's name. Leave out for all habits"},
-            "from": {"type": "string", "description": "First day: an ISO date, or their own word, such as yesterday or Sunday. Leave out to find when they last did it"},
+            "from": {"type": "string", "description": "First day: an ISO date, or their own words, such as yesterday, Sunday, last week or this month. Leave out to find when they last did it"},
             "to": {"type": "string", "description": "Last day, written the same way. Leave out for today"},
         }),
         &[],
@@ -92,11 +92,6 @@ pub(crate) fn need(root: &Path) -> Need {
     }
 }
 
-/// The local day, in days from 1970-01-01.
-fn today() -> Option<i64> {
-    Some(clock::local_ms()?.div_euclid(86_400_000))
-}
-
 fn save_habit(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
     let entry = match entry(asked, today) {
         Ok(entry) => entry,
@@ -119,9 +114,9 @@ fn save_habit(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
 
 /// The entry that `asked` describes, or what is wrong with it.
 fn entry(asked: &Value, today: Option<i64>) -> Result<Entry, String> {
-    let text = |key: &str, most| words(asked[key].as_str().unwrap_or_default(), most);
+    let text = |key: &str, most| line(asked[key].as_str().unwrap_or_default(), most);
     // The line's own signs would make the file read back otherwise.
-    let habit = words(
+    let habit = line(
         &text("habit", SHORT)?.to_lowercase().replace(':', " "),
         SHORT,
     )?;
@@ -156,15 +151,6 @@ fn entry(asked: &Value, today: Option<i64>) -> Result<Entry, String> {
         unit,
         detail,
     })
-}
-
-/// `text` on one line, or an error once it has more than `most` letters.
-fn words(text: &str, most: usize) -> Result<String, String> {
-    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    if line.chars().count() > most {
-        return Err(format!("`{line}` is too long; use at most {most} letters."));
-    }
-    Ok(line)
 }
 
 /// Adds `entry` at the end of its year's file, which stays as the person
@@ -203,10 +189,15 @@ fn append(root: &Path, entry: &Entry) -> io::Result<()> {
 fn read_habits(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
     let day = |key: &str| match asked[key].as_str() {
         None => Ok(None),
-        Some(text) => past_day(text, today).map(Some),
+        Some(text) => past_days(text, today).map(Some),
     };
     let (from, to) = match (day("from"), day("to")) {
-        (Ok(from), Ok(to)) => (from.unwrap_or(i64::MIN), to.or(today).unwrap_or(i64::MAX)),
+        // "last week" alone ends with that week; a day alone runs to today.
+        (Ok(Some((from, to))), Ok(None)) if from < to => (from, to),
+        (Ok(from), Ok(to)) => (
+            from.map_or(i64::MIN, |days| days.0),
+            to.map(|days| days.1).or(today).unwrap_or(i64::MAX),
+        ),
         (Err(why), _) | (_, Err(why)) => return ToolResult::error(&why),
     };
     let (mut entries, unread) = match saved(root) {
@@ -306,6 +297,12 @@ fn measure(amount: f64, unit: &str) -> String {
     format!("{amount} {unit}").trim_end().to_owned()
 }
 
+/// The names of the habits saved so far; none when they cannot be read.
+pub(super) fn names(root: &Path) -> BTreeSet<String> {
+    let (entries, _) = saved(root).unwrap_or_default();
+    entries.into_iter().map(|entry| entry.habit).collect()
+}
+
 /// Every entry in the vault, and how many list lines are none.
 fn saved(root: &Path) -> io::Result<(Vec<Entry>, usize)> {
     let files = match std::fs::read_dir(root.join(FOLDER)) {
@@ -334,11 +331,6 @@ fn saved(root: &Path) -> io::Result<(Vec<Entry>, usize)> {
 /// The file of `day`'s year, from the vault's folder.
 fn file(day: i64) -> String {
     format!("{FOLDER}/{:04}.md", civil_date(day).0)
-}
-
-fn iso(day: i64) -> String {
-    let (year, month, day) = civil_date(day);
-    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// One thing the person did.
@@ -417,18 +409,10 @@ impl fmt::Display for Entry {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::Vault;
     use super::*;
 
-    struct Vault(std::path::PathBuf);
-
     impl Vault {
-        fn new() -> Self {
-            let name = format!("june-habits-{}", crate::random::hex::<8>());
-            let root = std::env::temp_dir().join(name);
-            std::fs::create_dir(&root).unwrap();
-            Self(root)
-        }
-
         fn save(&self, asked: Value) -> ToolResult {
             save_habit(&self.0, &asked, parse_date("2026-12-22"))
         }
@@ -441,12 +425,6 @@ mod tests {
 
         fn year(&self) -> std::path::PathBuf {
             self.0.join("habits/2026.md")
-        }
-    }
-
-    impl Drop for Vault {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
@@ -527,6 +505,10 @@ mod tests {
         );
         let read = vault.read(json!({"from": "2026-12-20", "to": "2026-12-21"}));
         assert!(!read.contains("2026-12-22"), "{read}");
+        let sunday = vault.read(json!({"habit": "sleep", "from": "last week"}));
+        assert!(sunday.contains("2026-12-20 sleep"), "{sunday}");
+        let last = vault.read(json!({"habit": "sleep", "from": "this week"}));
+        assert!(last.contains("on Sunday: 2026-12-20 sleep"), "{last}");
         let last = vault.read(json!({"habit": "sleep", "from": "today"}));
         assert!(last.ends_with("The last before them, on Sunday: 2026-12-20 sleep"));
         let none = vault.read(json!({"habit": "swim", "from": "2026-12-01"}));
@@ -563,8 +545,12 @@ mod tests {
         }
         assert!(save_habit(&vault.0, &json!({"habit": "swim"}), None).is_error);
         assert!(!vault.0.join("habits").exists());
+    }
 
-        // A folder where the file belongs: June cannot write, and says so.
+    #[cfg(unix)] // Elsewhere June does not know today, so no year's file.
+    #[test]
+    fn june_says_that_it_cannot_write_the_file() {
+        let vault = Vault::new();
         assert_eq!(need(&vault.0).level, Level::Ready);
         let year = format!("habits/{:04}.md", civil_date(today().unwrap()).0);
         std::fs::create_dir_all(vault.0.join(year)).unwrap();

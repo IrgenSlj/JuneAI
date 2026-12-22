@@ -2,7 +2,7 @@
 
 use std::collections::VecDeque;
 
-use june_llm::{Failure, Message, Part, Request, StopReason};
+use june_llm::{Failure, Message, Part, Request, StopReason, Usage};
 use serde_json::Value;
 
 use crate::entry::{Entry, Origin, Outcome, Reason, ToolResult};
@@ -116,6 +116,7 @@ pub struct Run {
     queue: Vec<Pending>,
     batch_results: usize,
     batch_terminate: bool,
+    opening: Vec<Call>,
 }
 
 impl Run {
@@ -131,7 +132,17 @@ impl Run {
             queue: Vec::new(),
             batch_results: 0,
             batch_terminate: true,
+            opening: Vec::new(),
         }
+    }
+
+    /// Makes the host's own `calls` right after the first message, so the
+    /// first request already carries their results. They are recorded as a
+    /// reply that used no tokens, since no model wrote it; the run mints an
+    /// id for a call that has none.
+    pub fn opening(mut self, calls: Vec<Call>) -> Self {
+        self.opening = calls;
+        self
     }
 
     /// History plus every entry this run appended, in append order.
@@ -185,7 +196,23 @@ impl Run {
 
     fn start(&mut self, text: String, origin: Origin, out: &mut Vec<Effect>) {
         self.append(Entry::User { text, origin }, out);
-        self.next_request(out);
+        let calls = std::mem::take(&mut self.opening);
+        if calls.is_empty() {
+            return self.next_request(out);
+        }
+        let part = |call: Call| Part::ToolCall {
+            id: call.id,
+            name: call.name,
+            arguments: call.arguments,
+            malformed: None,
+        };
+        let reply = Message {
+            parts: calls.into_iter().map(part).collect(),
+            stop: StopReason::ToolUse,
+            usage: Usage::default(),
+            failure: None,
+        };
+        self.model_done(reply, false, out);
     }
 
     fn call_model(&mut self, out: &mut Vec<Effect>) {

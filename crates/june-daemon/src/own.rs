@@ -10,13 +10,15 @@
 use std::path::Path;
 
 use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
-use june_core::parse_date;
+use june_core::{civil_date, parse_date};
 use june_llm::ToolSpec;
 use serde_json::{Value, json};
 
-use crate::clock::weekday;
+use crate::clock::{self, weekday};
+use crate::providers::Route;
 
 pub(crate) mod habits;
+pub(crate) mod notes;
 
 /// What performs a call on the vault at a folder.
 pub(crate) type Run = fn(&Path, &Call) -> ToolResult;
@@ -24,7 +26,26 @@ pub(crate) type Run = fn(&Path, &Call) -> ToolResult;
 /// Every tool June ships. The core June writes into a new vault allows
 /// these names, and a test holds the two together.
 pub(crate) fn tools() -> Vec<(ToolDef, Run)> {
-    habits::tools().into()
+    habits::tools().into_iter().chain(notes::tools()).collect()
+}
+
+/// The call June's own code makes before the model reads `message`, if that
+/// is a question the notes may answer. A small model says that it does not
+/// know, and offers to look, where it should look. A model elsewhere gets a
+/// note only when it asks for one.
+pub(crate) async fn first_look(
+    root: &Path,
+    offered: &[ToolDef],
+    route: &Route,
+    message: &str,
+) -> Option<Call> {
+    let offers = |def: &ToolDef| def.spec().name == notes::FIND;
+    if route.leaves_device || !offered.iter().any(offers) {
+        return None;
+    }
+    let (root, message) = (root.to_owned(), message.to_owned());
+    let look = move || notes::first_look(&root, &message, &habits::names(&root));
+    tokio::task::spawn_blocking(look).await.ok().flatten()
 }
 
 /// The tool `name`, with its arguments as JSON Schema properties.
@@ -46,6 +67,25 @@ fn tool(
         }),
     };
     ToolDef::new(spec, vec![effect]).expect("June's own schemas compile")
+}
+
+/// `text` on one line, or an error once it has more than `most` letters.
+fn line(text: &str, most: usize) -> Result<String, String> {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > most {
+        return Err(format!("`{line}` is too long; use at most {most} letters."));
+    }
+    Ok(line)
+}
+
+/// The local day, in days from 1970-01-01.
+fn today() -> Option<i64> {
+    Some(clock::local_ms()?.div_euclid(86_400_000))
+}
+
+fn iso(day: i64) -> String {
+    let (year, month, day) = civil_date(day);
+    format!("{year:04}-{month:02}-{day:02}")
 }
 
 /// The day that `text` names, looking back from `today`: an ISO date,
@@ -70,6 +110,35 @@ fn past_day(text: &str, today: Option<i64>) -> Result<i64, String> {
     Ok(today - ago)
 }
 
+/// The first and the last day that `text` names: a day, or this or last week,
+/// month or year up to `today`. A week starts on Monday.
+fn past_days(text: &str, today: Option<i64>) -> Result<(i64, i64), String> {
+    let words = text.trim().to_lowercase();
+    let start = |day: i64| {
+        let (year, _, date) = civil_date(day);
+        match words.split_once(' ')?.1 {
+            // 1970-01-01 was a Thursday.
+            "week" => Some(day - (day + 3).rem_euclid(7)),
+            "month" => Some(day - (date - 1)),
+            "year" => parse_date(&format!("{year:04}-01-01")),
+            _ => None,
+        }
+    };
+    if let Some(today) = today
+        && let Some(first) = start(today)
+    {
+        if words.starts_with("this ") {
+            return Ok((first, today));
+        }
+        if words.starts_with("last ")
+            && let Some(earlier) = start(first - 1)
+        {
+            return Ok((earlier, first - 1));
+        }
+    }
+    past_day(text, today).map(|day| (day, day))
+}
+
 /// A result that also tells the person, in `said`, what June's code did.
 fn done(content: &str, said: String) -> ToolResult {
     ToolResult {
@@ -81,6 +150,24 @@ fn done(content: &str, said: String) -> ToolResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An empty vault, gone at the end of its test.
+    pub(super) struct Vault(pub(super) std::path::PathBuf);
+
+    impl Vault {
+        pub(super) fn new() -> Self {
+            let name = format!("june-own-{}", crate::random::hex::<8>());
+            let root = std::env::temp_dir().join(name);
+            std::fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+    }
+
+    impl Drop for Vault {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     #[test]
     fn the_persons_word_for_a_day_is_the_last_such_day() {
@@ -102,6 +189,43 @@ mod tests {
         );
         for word in ["today", "yesterday", "Sunday"] {
             assert!(past_day(word, None).is_err(), "{word}");
+        }
+    }
+
+    #[test]
+    fn a_period_runs_from_its_first_day_to_its_last_or_today() {
+        let tuesday = parse_date("2026-12-22");
+        for (words, first, last) in [
+            ("this week", "2026-12-21", "2026-12-22"),
+            ("Last week", "2026-12-14", "2026-12-20"),
+            ("this month", "2026-12-01", "2026-12-22"),
+            ("last month", "2026-11-01", "2026-11-30"),
+            ("this year", "2026-01-01", "2026-12-22"),
+            ("last year", "2025-01-01", "2025-12-31"),
+            ("last Sunday", "2026-12-20", "2026-12-20"),
+        ] {
+            let days = (parse_date(first).unwrap(), parse_date(last).unwrap());
+            assert_eq!(past_days(words, tuesday), Ok(days), "{words}");
+        }
+        for words in ["some week", "last decade", "this"] {
+            assert!(past_days(words, tuesday).is_err(), "{words}");
+        }
+        assert!(past_days("this month", None).is_err());
+    }
+
+    #[tokio::test]
+    async fn only_a_model_on_this_computer_gets_a_note_it_did_not_ask_for() {
+        let vault = Vault::new();
+        std::fs::create_dir(vault.0.join("notes")).unwrap();
+        std::fs::write(vault.0.join("notes/Boiler.md"), "E4").unwrap();
+        let offered: Vec<ToolDef> = tools().into_iter().map(|(def, _)| def).collect();
+        let ask = "What is the boiler code?";
+        for preset in crate::providers::presets(None) {
+            let look = first_look(&vault.0, &offered, &preset.route, ask).await;
+            assert_eq!(look.is_none(), preset.route.leaves_device);
+            // Without the notes tool among those offered, nobody looks.
+            let look = first_look(&vault.0, &offered[..2], &preset.route, ask).await;
+            assert!(look.is_none());
         }
     }
 

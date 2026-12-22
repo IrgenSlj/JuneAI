@@ -29,9 +29,14 @@ macro_rules! core_node {
 }
 
 /// Every `core/node.json` June wrote before this one.
-const EARLIER: [&str; 2] = [
+const EARLIER: [&str; 3] = [
     core_node!("", "\"read\"", 250000),
     core_node!("", "\"read\"", 1000000),
+    core_node!(
+        "\"read_habits\", \"save_habit\"",
+        "\"read\", \"write\"",
+        1000000
+    ),
 ];
 
 /// A core that bounds every run, for a vault with no skills yet. It allows
@@ -47,7 +52,7 @@ pub(crate) const CORE: [(&str, &str); 2] = [
     (
         "core/node.json",
         core_node!(
-            "\"read_habits\", \"save_habit\"",
+            "\"find_notes\", \"read_habits\", \"save_habit\", \"save_note\"",
             "\"read\", \"write\"",
             1000000
         ),

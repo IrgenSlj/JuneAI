@@ -27,7 +27,7 @@ use crate::chat::Chat;
 use crate::live::Hub;
 use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
 use crate::web::HttpError;
-use crate::{config, news, transcript, vault};
+use crate::{config, news, own, transcript, vault};
 
 /// How the person reaches a running task.
 struct Reach {
@@ -245,6 +245,11 @@ async fn launch(
     };
 
     let new = file.is_none().then(|| start.title.clone());
+    let offered = &spec.config.tools;
+    let opening = match &start.request {
+        Some(request) => own::first_look(&root, offered, &provider.route, request).await,
+        None => None,
+    };
     let (task, withheld) = start.task(
         spec,
         provider.protocol,
@@ -253,6 +258,7 @@ async fn launch(
         &provider.route,
         provider.key_id.as_deref(),
     );
+    let task = task.opening(opening.into_iter().collect());
     let turn = frames.zip(file).map(|(frames, file)| {
         turn::Turn::new(
             frames,
