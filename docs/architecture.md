@@ -1,8 +1,7 @@
 # June architecture
 
-This page describes the target design, including the profile and context
-decisions approved on 2026-12-18. See [current status](../PLAN.md#status)
-for what runs today, [features](features.md) for product scope,
+This page describes the target design. See [current
+status](../PLAN.md#status) for what runs today, [features](features.md) for product scope,
 [Rust patterns](rust.md) for implementation and the [alignment
 register](alignment.md) for enforcement and gaps.
 
@@ -84,17 +83,17 @@ The desk depends only on protocol and screen among workspace crates.
 run no async runtime. `june-runtime` holds the reusable synchronous driver.
 `june-daemon` owns the async runtime and June's product configuration.
 
-| Crate | State |
+| Crate | Holds |
 | --- | --- |
-| `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
-| `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
-| `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
-| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, agent profiles, the slots and changes that start routines, when June may speak first, and the task reducer |
-| `june-protocol` | Exists: thread items, events, cues, method names, the words for what came of a decision, and the file by which a client finds the daemon; JSON-RPC framing remains an option for new clients |
-| `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement, the panes that split the stage while several outputs run, one guard and one undo history for both, the eye's boxes, the placer's dwell and key hold, a conversation's items built from its events, and the blocks that show them (messages, thoughts, tool calls with their results, held changes, what June is doing), a conversation's receipts in words, and what can answer the person, with its prices |
-| `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, or, on macOS, confined to the folders it is given with no network, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
-| `june-daemon` | Exists: server, vault, receipts, chat, tasks started over HTTP from the vault's skill library and steered and interrupted mid-reply, each writing its visible turns to the thread Markdown, and a conversation's events over SSE with the reply's text as it streams; composes the engine and product adapters |
-| `june-desk` | Exists: one window with the conversation on the stage, the rail's tiles and the eye in our WGSL port of round 5's renderer, and pacing that stops drawing when hidden or settled; a link that finds or starts the daemon and follows a conversation; a session that opens the vault, picks the model, sends, steers, stops and gives the person's word on a held change, each call on a thread of its own; the field, the notice and the mark that June is an AI; the drawers with the receipts and with the models to choose from; or a recorded protocol v1 stream instead; `--shot FILE` saves a picture of the window |
+| `june-core` | Ids, canonical JSON, receipts, the thread format, the send plan |
+| `june-llm` | The stream vocabulary, SSE, partial JSON, the OpenAI-compatible and Anthropic codecs, the faux provider |
+| `june-agent` | Journal entries, the loop, request building and fitting, resume, argument schemas |
+| `june-harness` | Node manifests and compiler, agent and model profiles, tool scope, prompt identity, the compaction planner, the MCP message codec, the script VM, what starts a routine and when June may speak first, the task reducer |
+| `june-protocol` | Items, events, cues, method names, the words for a decision, and the file by which a client finds the daemon |
+| `june-screen` | All the desk decides: the eye, colour and palette, the rail and panes with one guard and one undo, a conversation's items and blocks, its receipts in words, and what can answer the person, with prices |
+| `june-runtime` | The driver with group commit, the journal file, the receipt gate, the tool router that rechecks grants, the `script` tool, the `Env` process port and its confined form, MCP over stdio, and the projection of records into items and cues |
+| `june-daemon` | The server, vault, receipts, chat, secrets, catalog, wake loop and the owner that drives one conversation's tasks |
+| `june-desk` | The window: the renderer and its pacing, the link that finds or starts the daemon, the session that talks to it, the field and the drawers; `--shot FILE` saves a picture |
 
 ## Model layer (`june-llm`)
 
@@ -236,9 +235,9 @@ the host. Keep schedule events outside the loop.
   persist, call a model through the egress gate, run tools through `Env`,
   park, emit to clients, compact.
 - **Env.** The process port uses an argument vector without a shell,
-  a bounded line reader and a timeout. File access through the port,
-  whole-call limits and child network containment still need work.
-  Use the same conformance cases on the local host and in the sandbox.
+  a bounded line reader and a timeout. On macOS its confined form gives a
+  child only the folders it names and no network. File access through the
+  port, whole-call limits and confinement on other systems still need work.
 - **Egress gate.** Every model request, listing page and readiness probe
   requires a durable receipt per attempt. Without an open vault there is
   no log, so none is sent. Cover each future channel, connector and web
@@ -437,8 +436,7 @@ A record that changes what its task is doing also gives a cue: thinking,
 working with the count of open tool calls, waiting on the person, then
 idle or an error code naming the open outcome. The daemon serves them at `GET /api/threads/{id}/events`,
 following the journal file as tasks commit. The console uses authenticated
-loopback HTTP. The desk plays recorded v1 streams until U1. Future
-headless clients can add JSON-RPC over stdio, print and JSON output, or
+loopback HTTP. Future headless clients can add JSON-RPC over stdio, print and JSON output, or
 an editor adapter when a consumer needs one. Keep the same task path.
 
 ## The desk
@@ -518,18 +516,13 @@ nothing does while the desk is hidden or settled.
 ## Integrating specialist hosts
 
 June owns the user conversation and delegates specialist work. Hosts own
-their open documents, native commands and manual workflows. The
-[harness development spec](harness-development.md) defines how the
-independent apps exercise the same loop in the lab.
+their open documents, native commands and manual workflows; see
+[code ownership](harness-development.md#code-ownership-and-reuse).
 
 - **As crates.** A native composition drives the pure loop and compiler
   with app-specific tools and the runtime ports needed for that run.
 - **As a service.** June's client protocol exposes threads and run control.
   A specialist adapter uses its host's command surface.
-
-The embedding host composes the engine. Persona, channels and wellness
-skills belong in the daemon and skill folders. Only the desk and screen
-crates own native presentation.
 
 ## Data layout
 
@@ -570,14 +563,11 @@ approval and recovery records must survive deletion of derived state.
   [gate and CI matrix](../AGENTS.md#gate).
 - **Testing.** Unit tests beside the code, shared fixtures in
   `tests/fixtures/`, recorded provider streams, fault injection on every
-  persistence path, replay tests, a simulated clock for the scheduler.
+  persistence path, replay tests, a simulated clock for the scheduler. A
+  reproducible failure becomes a contract test in the owning crate
+  ([how](harness-development.md#lab-to-engineering)).
 - **Sandbox.** macOS confines each program June did not write (Seatbelt,
   through `sandbox-exec`). Later, a disposable Linux VM with fake services
   and a recording proxy (lab 010) for full-capability scenarios.
 - **Release.** One Mac app bundle holding the desk and the daemon, signed
   and notarized when the Apple Developer account exists.
-
-## Evals
-
-Use [lab experiments and outcome checks](harness-development.md#lab-to-engineering)
-to turn reproducible failures into contract tests in the owning crate.

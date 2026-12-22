@@ -22,10 +22,9 @@ local lockfile. Record each checkout revision and whether it is dirty;
 CI for each repo stays independently runnable. The adapter may call the
 host's existing Rust port or a local test endpoint for the same commands.
 Extract a shared adapter contract only after both consumers agree on its
-semantics. The first shared code is June's existing loop, codecs and driver.
-Ludwig's current model-stream scaffold is a candidate for consolidation once
-the native fixture passes through June's types. Cargo features are additive.
-Verify native and Wasm dependency trees separately before adding an optional
+semantics. Ludwig's own model-stream code can fold into June's codecs once its
+native fixture passes through June's types. Cargo features are additive:
+verify native and Wasm dependency trees separately before adding an optional
 edge to a product workspace. [Cargo dependency sources](https://doc.rust-lang.org/cargo/reference/specifying-dependencies.html) · [Cargo feature unification](https://doc.rust-lang.org/cargo/reference/features.html)
 
 Use typed IDs for a run, call, and task inside June. A host keeps its own
@@ -40,44 +39,43 @@ same document revision. [Tokio bounded channels and shutdown](https://docs.rs/to
 
 ## Starting a task
 
-Both HTTP adapters use [shared preparation](../crates/june-daemon/src/tasks/prepare.rs)
+Both HTTP adapters and `june chat` use
+[shared preparation](../crates/june-daemon/src/tasks/prepare.rs)
 and [one owner](../crates/june-daemon/src/owner.rs). One
 [catalog](../crates/june-daemon/src/catalog.rs) gives the compiler its
-tools and checks and each task its router. The CLI's catalog is empty;
+tools and checks and each task its router. The shipped catalog is empty;
 [server tests](../crates/june-daemon/tests/daemon/server/catalog.rs) supply a
-synthetic agenda and routines. The [plan](../PLAN.md#next-in-order) tracks each change.
+synthetic agenda and routines.
 
-1. Translate chat, an approved routine or a specialist request into a
-   typed intent. The daemon identifies the caller and binds the vault,
-   conversation, target and requested profile. A transport may request
-   continuation. It cannot provide its own grants or checks.
-2. Resolve reviewed nodes, model facts and current permissions. Maintain
-   one catalog of tool definitions, handler factories and named checks.
-   Derive the compiler view and the scoped runtime router from it.
-   Reject duplicate names and missing handlers. Instantiate adapters on
-   demand. A test catalog may supply a synthetic agenda. Keep a new
-   vault's empty tool allowlist and preserve existing user edits.
-3. Compile the selected procedure. Hold the conversation owner while
-   resolving history and starting work. Bind the preview and execution
-   to the same plan, eligible evidence, destination and limits. If a
-   material input changes, refresh the preview and any affected consent.
-4. Give the owner the task and its ports. It drives the existing reducer
-   and records outcomes. Report typed failures through the requesting
-   adapter. A disconnected observer can reconnect. Only an explicit
-   interrupt or owner shutdown requests cancellation on its behalf.
+1. Chat, an approved routine or a specialist request becomes a typed
+   intent. The daemon identifies the caller and binds the vault,
+   conversation, target and requested profile. A transport may ask to
+   continue; it cannot provide its own grants or checks.
+2. Reviewed nodes, model facts and current permissions are resolved. The
+   compiler's view and the scoped router both come from the catalog, which
+   rejects a duplicate name. A new vault's tool allowlist is empty, and
+   existing user edits stay.
+3. The procedure is compiled. The owner is held while history is resolved
+   and work starts, so the preview and the run share one plan, evidence,
+   destination and limits. If one changes, the preview and any affected
+   consent are asked again.
+4. The owner drives the reducer and records outcomes. A disconnected
+   observer can reconnect; only an explicit interrupt or the owner's
+   shutdown cancels.
 
-The same morning brief is the first acceptance case. A manual request
-and a routine use the same agenda read, evidence and checks. With no
-events the task ends silent and the client may show an empty calendar
-without inference. With events, cite their IDs in order. A read cannot
-prove attendance, cancellation or rescheduling. Test both a false claim
-and an accurate description of a proposed change.
+The morning brief is the first acceptance case. A manual request and a
+routine use the same agenda read, evidence and checks. With no events the
+task ends silent, without inference. With events it cites their IDs in
+order. A read cannot prove attendance, cancellation or rescheduling: test
+both a false claim and an accurate description of a proposed change.
 
 ## Agent profiles
 
-The founder approved one assistant with multiple ways of working on
-2026-12-18. Begin with typed data in tests. No new node kind or file
-format is required for the first two profiles.
+One assistant, several ways of working (founder, 2026-12-18). A
+[profile](../crates/june-harness/src/profile.rs) is typed data that `compile`
+meets after the target. The catalog holds the profiles and the sources the
+person authorised; a start names a profile by id, each tool handler is made
+with the task's sources, and the scope record names the profile.
 
 | Input | Decides | Supplied by |
 | --- | --- | --- |
@@ -110,17 +108,11 @@ clients that omit a profile. Resolve explicit references strictly.
   the next effect. Additional access needs a new compilation. Presentation
   settings may change verbosity and layout without altering permissions.
 
-Fixture pair for P2: daily planning can read both authorised calendars,
-study can read only the course calendar and has a lower turn ceiling.
-Both run the same brief. Changing just the style keeps the same access.
-The [profile](../crates/june-harness/src/profile.rs) is typed data that
-`compile` meets after the target, and the run carries the narrowed sources
-for its tool handlers. The daemon's catalog holds the sources the person
-authorised and the profiles; a start names a profile by id, and each tool
-handler is made with the task's sources. The task's scope record names the
-profile, so a task continues only exchanges of its own profile.
-If editable files become useful, start with closed versioned JSON using
-stable node and resource references. Keep credentials and grants outside it.
+The fixture pair: daily planning reads both authorised calendars; study reads
+only the course calendar and has a lower turn ceiling. Both run the same
+brief, and changing just the style keeps the same access. If editable files
+become useful, start with closed versioned JSON using stable node and
+resource references. Keep credentials and grants outside it.
 
 ## Continuation and recovery
 
@@ -132,26 +124,26 @@ Separate three questions before selecting context for a model request.
 | What governed this execution? | Persist the target and node revisions, profile and policy revisions, model, route, settings and limits with the task. Use opaque identifiers and canonical JSON for digests. |
 | May this request reuse earlier evidence? | Check the current caller, profile, target, resource permissions, source revisions, tool compatibility and destination including account. A digest or a shared thread alone grants nothing. |
 
-Journal [history](../crates/june-harness/src/task/history.rs) currently
-selects by target. P1e2 adds the Markdown opening text for local chat,
-including a copied branch prefix. The prefix carries user and assistant
-text only. Branch item references before the branch point belong to the
-parent. For C1 and C2, commit the scope decision before dispatch.
-Filter **before** compaction, retrieval and request construction. Start with
-matching scopes. A style-only revision can preserve access. When the scope
-changes, start fresh and explain it. Explicitly selected evidence can cross
-a boundary only after a new permission check.
+[History](../crates/june-harness/src/task/history.rs) selects by target, and
+[transcript](../crates/june-daemon/src/transcript.rs) then keeps only the
+exchanges whose scope equals the task's, **before** compaction and request
+construction. A Markdown-only thread, or a branch's copied prefix, brings its
+user and assistant text; item references before the branch point belong to
+the parent. A style-only revision keeps access. When the scope changes, the
+task starts fresh and says so. Explicitly selected evidence may cross a
+boundary only after a new permission check.
 
 - Reopen a thread containing A, B and then A again. The last A may use
   compatible A exchanges. No B text, tool output, memory, opaque reasoning
   or derived summary may appear. Preserve complete call and result groups.
   A summary inherits every source restriction. Recheck on revocation.
 - Reconcile visible turns by their Markdown item links. Preserve corrections
-  and suppress stale journal text and derived summaries. Distinguish an
-  intentional removal from a crash before projection, for example with a
-  durable record of the last successful projection. If ambiguous, preserve
-  the user's file and withhold the disputed text. Recover execution from
-  the journal without repeating effects.
+  and suppress stale journal text and derived summaries. The front matter
+  keeps `projected`, the number of journal records its turns were written
+  from: a linked turn missing at or below it was removed, so its exchange is
+  withheld and never re-saved; one above it was lost in a crash and is
+  recovered. If ambiguous, keep the user's file and withhold the disputed
+  text.
 - Preserve compatible default continuation for older threads. Missing scope
   cannot establish access for a custom profile or a different destination.
   If the original destination cannot be established, require explicit
@@ -197,23 +189,16 @@ research (2026-12-21):
 A key saved by a build before scopes, over one saved after, keeps the old id:
 that build does not know the id is there.
 
-C2 selects by scope in
-[transcript](../crates/june-daemon/src/transcript.rs): an exchange is reused
-only when its scope equals the task's, and a remote task with no settled
-key reuses none. The count left out reaches the start's answer, both labels
-and the console. The thread's front matter keeps `projected`, the number of
-journal records its turns were written from. A linked turn missing at or
-below it was removed, so its exchange is withheld and never re-saved; one
-above it was lost in a crash and is recovered. Compaction is not wired yet:
-when it is, it runs on the selected history only.
+A remote task with no settled key reuses no exchange. The count left out
+reaches the start's answer, both labels and the console. When compaction
+between runs joins the path, it runs on the selected history only.
 
 ## Compile a small prompt for the task
 
 Compile the stable body and ordered schemas once. Add time, active host
 selection, revision and retrieved observations as dynamic data with
 provenance. Bound resources before loading. Use a fixed scoped tool set
-until a measured comparison justifies discovery. The separate tool loading
-planner's threshold is an experiment variable.
+until a measured comparison justifies discovery.
 [Agent Skills specification](https://agentskills.io/specification#progressive-disclosure) · [SkillsBench paper](https://arxiv.org/abs/2602.12670)
 
 A node is a directory with `SKILL.md` and `node.json`. The manifest is
@@ -320,68 +305,53 @@ as the model's outcome.
 | `Commit` | The approval is committed. The host applies the preview only at its revision and answers `Committed`: done, stale with the current revision, or refused with its code. A local host action needs no egress receipt. Reopened before the answer is recorded, the task ends `unsettled`: ask the host what became of the request before anything else. |
 | `Done` | The terminal entry is already committed. Publish the outcome and carry forward pending input. The task check can leave the task open while the run ends. |
 
-The driver tests inject a failure at the commit that holds a
-`Dispatched` record, both for a data step and for a model's tool call.
-The host runs nothing, and the committed prefix resumes `interrupted`.
-A result or reply that shared the failed group is lost with it, so
-resume closes that call as interrupted too. An initial commit failure
-makes zero model calls. With a good store the morning brief completes
-in five syncs, and an empty calendar in three with no model call. Over
-the journal file ([`Disk`](../crates/june-runtime/src/disk.rs)) the brief
-reads back record for record, and a journal reopened after the
-calendar's `Dispatched` resumes `interrupted` without running the call.
+A failed commit runs nothing: the committed prefix resumes `interrupted`, a
+result that shared the failed group is lost with it, and a failed first
+commit makes no model call. The tests inject that failure for a data step and
+for a model's tool call, in memory and over the
+[journal file](../crates/june-runtime/src/disk.rs).
 
 ## First durable cut
 
-Use one writable daemon and an in-process owner per conversation. Start
-with one active run, a bounded inbox and an append-only linear journal.
-Keep existing IDs stable for future branch navigation. Use committed
-sequences for SSE upserts. A client can replay committed events after its
-last sequence. Revisit lease heartbeats when a
+One writable daemon per vault and one in-process owner per conversation, with
+one active run, a bounded inbox and an append-only linear journal. A client
+replays committed events after its last sequence. Revisit leases when a
 durable scheduler creates another claimant for queued work.
 
-Keep storage records for the run and its model attempts, task
-checkpoint, dispatch request ID, result, and committed item sequence. A
-draft can be shown as provisional before sync. Before publishing
-`saved`, commit the result and item state. Preserve existing readable
-Markdown, which the owner extends after each task (P1d), and receipt
-verification, and keep payloads deletable under the E3 v2 design.
-Rebuild the client timeline from committed journal data. Keep SQLite
-derived.
+`saved` is published only after the result and the item state are committed;
+a draft before that is provisional. The client timeline is rebuilt from the
+journal, payloads stay deletable, and SQLite stays derived.
 
-Prove restart at two boundaries with a real file-backed store and fakes.
-After the dispatch record but before execution, reopening leaves the turn
-interrupted without executing the call. After a host write but before the
-outcome record, reconcile with the host using the same stable request ID
-or mark the outcome unknown. A duplicate request ID with different content
-is a conflict. A failed receipt suppresses the request, for model discovery
-and local readiness as for inference. Keep append failures, host refusals and
-provider errors distinguishable to the client. The daemon's
-[fault helpers](../crates/june-daemon/tests/daemon/faults.rs) break the receipt
-log, kill a process at a named point and record what reaches an endpoint.
+Restart is proven at two boundaries with a real file and fakes. After the
+dispatch record but before execution, reopening leaves the turn interrupted
+and runs nothing. After a host write but before the outcome record, June asks
+the host under the same request ID or marks the outcome unknown. A duplicate
+request ID with different content is a conflict. A failed receipt suppresses
+the request, for model discovery and local readiness as for inference. The
+client can tell append failures, host refusals and provider errors apart. The
+daemon's [fault helpers](../crates/june-daemon/tests/daemon/faults.rs) break
+the receipt log, kill a process at a named point and record what reaches an
+endpoint.
 
 ## Capability wiring
 
-The [synthetic capability replay](../crates/june-harness/tests/harness/capability_replay.rs)
-joins the pure pieces. The driver now exercises these capabilities in
-tests. Connect them to the daemon through [task preparation](#starting-a-task). The harness produces a plan or intent, the kernel
-persists and authorises dispatch, and providers and specialist hosts perform
-effects. Start with read-only agenda data and a fake receiver.
+The driver runs pinned MCP tools over stdio, the script tool, compaction
+within a run, and usage metering per request. The harness produces a plan or
+an intent, the kernel persists and authorises its dispatch, and providers and
+hosts perform the effect. What is still to wire, and what proves it:
 
-| Capability | Wire through the driver | Acceptance |
+| Capability | Still to do | Acceptance |
 | --- | --- | --- |
-| Foreground compaction | Reserve instructions, pinned rules, task state and output before computing history headroom. Pass estimated entry costs and live evidence IDs to `compaction::plan`. Use the selected prefix and earlier summary for one bounded model request through egress. Keep the recent suffix unchanged. Record the generated summary with its host-owned source references and prompt identity. Within a run the loop already clears old result bodies, then summarises its oldest completed replies with their call ids as sources (E4d); this row covers cuts between runs. | A running tool batch never becomes a cut. Both the summary request and resulting context fit their budgets. A second compaction carries the first summary’s sources. Deleted or inadmissible evidence invalidates reuse. Pinned rules and pending approvals come from the checkpoint. |
-| MCP | Bind a configured server ID to its runtime transport. Begin with modern JSON-RPC `tools/list` and `tools/call` and the synthetic agenda server. Bound response bytes, pagination, time and the number of registered tools. Review and pin aliases, schema and effects before offering a tool. Attach external provenance and route any network request through egress. | Repeated cursors, mismatched response IDs, changed schemas and revoked grants cause typed failures. Unsupported input requests reach the caller as requests for input, with no automatic follow-up. The fake sees zero calls on append or receipt failure. |
-| Tool scripting VM | Start a `script::Vm` with the compiled tool definitions and instruction and call limits deducted from its parent budget. Each yielded call goes through the normal dispatcher. Return only the bounded projection and store the tool results and provenance with the run. | A branch/loop fixture produces the same verified result as direct calls. Exhausted fuel, a denied alias, a stale resume ID and an oversized result stop safely. Each subcall still has its own effect, approval and receipt where applicable. |
-| Cache basics | Record `PromptId`. The task charges each answered request with its usage and `Request::extends_prefix` against the one before (E4b); the host gives one task one route, account and options. Check actual provider-visible request stability with recorded fixtures. Capture SSE and saved usage counters and compare warm and cold first-token latency. | Changed system text, schemas or compacted history cannot be counted as an unchanged logical prefix. A provider-reported zero stays distinct from a missing metric. Account for cache reads, writes and summary calls per verified result. |
+| Compaction between runs | Reserve instructions, pinned rules, task state and output before computing history headroom. Pass estimated entry costs and live evidence IDs to `compaction::plan`. Make one bounded summary request through egress, and record it with its host-owned sources and prompt identity. | A running tool batch never becomes a cut. The summary request and the resulting context both fit their budgets. A second compaction carries the first summary's sources. Deleted or inadmissible evidence invalidates reuse. Pinned rules and pending approvals come from the checkpoint. |
+| MCP over HTTP | Add Streamable HTTP when a named integration needs it, with its auth and egress paths tested. Legacy handshake and interactive requests can follow interoperability evidence. | Repeated cursors, mismatched response IDs, changed schemas and revoked grants fail typed. Requests for input reach the caller, with no automatic follow-up. The fake sees no call on append or receipt failure. |
+| Script budget | Deduct a script's instructions and calls from the task's budget once a node grants `script`. | Exhausted fuel, a denied alias, a stale resume ID and an oversized result stop safely; each subcall keeps its own effect, approval and receipt. |
+| Cache measurement | Compare warm and cold first-token latency, and the logical prefix (`Request::extends_prefix`) with the provider's counters. | Changed system text, schemas or compacted history never counts as an unchanged prefix. A reported zero stays distinct from a missing metric. Cache reads, writes and summary calls are counted per verified result. |
 
 The MCP code covers the message layer of the
 [2026-07-28 tool protocol](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
-The stdio fixture uses `Env` and a pinned tool definition. Start a server
-June did not write only through `env::Confined`, which gives it no network
-and only the folders it names; it exists on macOS alone. Add Streamable HTTP when a named integration needs it and its auth
-and egress paths are tested. Legacy handshake and interactive request
-handling can follow interoperability evidence.
+Review and pin a tool's alias, schema and effects before offering it. Start a
+server June did not write only through `env::Confined`, which gives it no
+network and only the folders it names; it exists on macOS alone.
 
 ## Persistence and adaptation
 
