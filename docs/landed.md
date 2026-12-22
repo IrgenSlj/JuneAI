@@ -51,6 +51,10 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   cannot do and where the words go, in every request. First-day trial,
   qwen3:8b, 20 answers: false claims 16 before, 1 after (June
   offered to ask again when the time comes).
+- **F2** Readiness: one list of what June needs (folder, skills, model, date),
+  each with what is wrong and the repair. The window shows it before the first
+  message and after a failed answer, and goes on by itself once repaired;
+  `june doctor` prints it.
 
 ## Journal, daemon and receipts
 

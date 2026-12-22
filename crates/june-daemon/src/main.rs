@@ -13,6 +13,9 @@
 //! `june key set|remove <route>` stores or removes a provider's API key; the
 //! key is read from standard input, never from an argument.
 //!
+//! `june doctor` says what June needs and whether it has it; see
+//! [`june_daemon::doctor`].
+//!
 //! `june chat` runs the daemon in this process, on loopback with a token
 //! that never leaves it, and holds one conversation in the terminal; see
 //! [`june_daemon::console`]. While it runs it is the vault's daemon.
@@ -30,12 +33,15 @@ use june_daemon::endpoint::Place;
 use june_daemon::lock::LockError;
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::{self, MemorySecrets, Secrets};
-use june_daemon::{ServerOptions, clock, key, note, paths, providers, random, start};
+use june_daemon::{
+    RunningServer, ServerOptions, clock, doctor, endpoint, key, note, paths, providers, random,
+    start,
+};
 use june_protocol::Endpoint;
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 
-const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june key set <route> | june key remove <route>\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
+const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june doctor [--config-dir DIR]\n       june key set <route> | june key remove <route>\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune doctor says what June needs, whether it has it and how to repair what is missing.\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -137,11 +143,17 @@ async fn run() -> Result<(), String> {
         let config_dir = config_dir.map(|directory| paths::absolute(&directory));
         return run_background(turn.as_deref(), config_dir);
     }
-    if command != "serve" && command != "chat" {
+    if !matches!(&command[..], "serve" | "chat" | "doctor") {
         return Err(format!("unknown command\n{USAGE}"));
     }
 
     let home = paths::home_dir();
+    if command == "doctor" {
+        let config_dir = config_dir
+            .map(|directory| paths::absolute(&directory))
+            .unwrap_or_else(|| paths::default_config_dir(&home));
+        return run_doctor(home, config_dir, memory_secrets).await;
+    }
     if command == "chat" {
         let config_dir = config_dir
             .map(|directory| paths::absolute(&directory))
@@ -196,11 +208,7 @@ async fn run() -> Result<(), String> {
         version: june_daemon::crate_version().to_string(),
         port,
         ollama_url,
-        secrets: if memory_secrets {
-            Arc::new(MemorySecrets::new())
-        } else {
-            secrets::platform_default()
-        },
+        secrets: key_store(memory_secrets),
         http: HttpClient::new(),
         presets: None,
         catalog: Default::default(),
@@ -337,24 +345,7 @@ async fn run_chat(
     resume: bool,
     disable_thinking: bool,
 ) -> Result<(), String> {
-    let token = random::hex::<32>();
-    let ollama_host = std::env::var("OLLAMA_HOST").ok();
-    let mut server = start(ServerOptions {
-        token: token.clone(),
-        static_dir: None,
-        config_dir,
-        home,
-        version: june_daemon::crate_version().to_string(),
-        port: 0,
-        ollama_url: providers::ollama_from_env(ollama_host.as_deref()),
-        secrets: secrets::platform_default(),
-        http: HttpClient::new(),
-        presets: None,
-        catalog: Default::default(),
-        clock: Arc::new(clock::System),
-    })
-    .await
-    .map_err(|error| format!("could not start June: {error}"))?;
+    let (mut server, token) = start_here(home, config_dir, false).await?;
     // Another vault named with --vault can still be opened.
     if let Some(busy) = server.busy_vault.take()
         && vault.is_none()
@@ -376,6 +367,76 @@ async fn run_chat(
     let result = chat(&mut console, vault.as_deref(), resume).await;
     server.close().await;
     result
+}
+
+/// Starts the daemon in this process, on loopback with a token that never
+/// leaves it.
+async fn start_here(
+    home: PathBuf,
+    config_dir: PathBuf,
+    memory_secrets: bool,
+) -> Result<(RunningServer, String), String> {
+    let token = random::hex::<32>();
+    let ollama_host = std::env::var("OLLAMA_HOST").ok();
+    let server = start(ServerOptions {
+        token: token.clone(),
+        static_dir: None,
+        config_dir,
+        home,
+        version: june_daemon::crate_version().to_string(),
+        port: 0,
+        ollama_url: providers::ollama_from_env(ollama_host.as_deref()),
+        secrets: key_store(memory_secrets),
+        http: HttpClient::new(),
+        presets: None,
+        catalog: Default::default(),
+        clock: Arc::new(clock::System),
+    })
+    .await
+    .map_err(|error| format!("could not start June: {error}"))?;
+    Ok((server, token))
+}
+
+fn key_store(memory_secrets: bool) -> Arc<dyn Secrets> {
+    if memory_secrets {
+        Arc::new(MemorySecrets::new())
+    } else {
+        secrets::platform_default()
+    }
+}
+
+/// Asks the June that runs what it needs, or one in this process.
+async fn run_doctor(
+    home: PathBuf,
+    config_dir: PathBuf,
+    memory_secrets: bool,
+) -> Result<(), String> {
+    let needs = match endpoint::find(&config_dir) {
+        Some(running) => doctor::ask(&running).await?,
+        None => {
+            let (mut server, token) = start_here(home, config_dir, memory_secrets).await?;
+            let busy = server.busy_vault.take();
+            let here = Endpoint {
+                version: june_protocol::VERSION,
+                port: server.port,
+                token,
+            };
+            let told = match busy {
+                None => doctor::ask(&here).await,
+                Some(busy) => Err(busy.to_string()),
+            };
+            server.close().await;
+            told?
+        }
+    };
+    let (lines, well) = doctor::report(&needs);
+    // What it found is the answer, also when June cannot work.
+    let _ = writeln!(std::io::stdout(), "{lines}");
+    if well {
+        Ok(())
+    } else {
+        Err("Repair the first line that says stopped, then run june doctor again.".to_owned())
+    }
 }
 
 async fn chat(console: &mut Console, vault: Option<&str>, resume: bool) -> Result<(), String> {

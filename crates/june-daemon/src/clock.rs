@@ -25,6 +25,12 @@ pub fn now_ms() -> i64 {
     }
 }
 
+/// What the local wall clock reads now, if this computer's zone can be read.
+pub fn local_ms() -> Option<i64> {
+    let zone = TimeZone::load_local().ok()?;
+    Some(zone.clock(now_ms())?.local_ms)
+}
+
 /// The wall clock and the sleep of the routine wake loop. The wall clock
 /// decides when a slot is due; a sleep only decides when to look again, and
 /// a suspended machine may stretch it.

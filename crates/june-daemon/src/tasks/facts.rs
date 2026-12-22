@@ -4,7 +4,7 @@
 
 use june_core::civil_date;
 
-use crate::clock::{self, TimeZone};
+use crate::clock;
 
 const DAY_MS: i64 = 86_400_000;
 /// From 1970-01-01, which was a Thursday.
@@ -34,9 +34,7 @@ const MONTHS: [&str; 12] = [
 
 /// The facts of now for a task offered tools or none.
 pub(super) fn now(tools: bool) -> String {
-    let zone = TimeZone::load_local().ok();
-    let clock = zone.and_then(|zone| zone.clock(clock::now_ms()));
-    text(clock.map(|clock| clock.local_ms), tools)
+    text(clock::local_ms(), tools)
 }
 
 /// The facts at `local_ms`, the local wall clock's reading; without one

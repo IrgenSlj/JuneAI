@@ -398,6 +398,8 @@ async fn has_key(secrets: &Arc<dyn Secrets>, route: &Route) -> bool {
     )
 }
 
+/// The route of the runtime June asks first.
+pub(crate) const OLLAMA: &str = "ollama";
 /// The longest model list read, in bytes.
 const MAX_LIST: usize = 16 * 1024 * 1024;
 /// Every local runtime answers this without loading a model.

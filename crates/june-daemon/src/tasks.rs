@@ -118,6 +118,7 @@ mod prepare;
 mod turn;
 pub(crate) use outbox::decide;
 use prepare::Start;
+pub(crate) use prepare::library;
 pub(crate) use turn::{Frames, preview};
 /// Starts a task on conversation `id` in the vault at `root`. It returns
 /// once the conversation is held and its switch registered, so a second

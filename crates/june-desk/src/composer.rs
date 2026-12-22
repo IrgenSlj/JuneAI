@@ -70,9 +70,11 @@ impl Composer {
                 }
                 top
             }
-            Phase::Stuck(why) => {
+            Phase::Stuck(why) | Phase::Waits(_, why) => {
                 let (top, pressed) = self.ask(ui, Pos2::new(left, foot), width, &why, "Try again");
-                if pressed {
+                // The person may have repaired it elsewhere.
+                let back = |event: &Event| matches!(event, Event::WindowFocused(true));
+                if pressed || ui.input(|input| input.events.iter().any(back)) {
                     talk.open();
                 }
                 top
@@ -120,7 +122,7 @@ impl Composer {
     /// new conversation and back from the news.
     fn mark(&self, ui: &Ui, at: Pos2, width: f32, talk: &mut Talk) {
         let mut words = MARK.to_owned();
-        if let Phase::Ready(model) = talk.phase() {
+        if let Phase::Ready(model) | Phase::Waits(model, _) = talk.phase() {
             words = format!("{words} · {}", runs(model));
         }
         let mut room = width;

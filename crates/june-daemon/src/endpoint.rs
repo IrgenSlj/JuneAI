@@ -16,6 +16,17 @@ use june_protocol::Endpoint;
 const TRIES: u32 = 20;
 const PAUSE: Duration = Duration::from_millis(10);
 
+/// The daemon that serves from `dir`, if one does. Its file is believed only
+/// while it holds the lock: another program may have taken a dead one's port.
+pub fn find(dir: &Path) -> Option<Endpoint> {
+    let lock = File::open(dir.join(Endpoint::LOCK)).ok()?;
+    if !matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)) {
+        return None;
+    }
+    let text = std::fs::read(dir.join(Endpoint::FILE)).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
 /// The one place to serve from a folder. Take it before the vault opens and
 /// drop it after the vault has closed: a daemon that waits for it then finds
 /// the vault free.

@@ -400,6 +400,10 @@ until June may speak first. The person sets how many times a day that is
 and the quiet hours. One telling covers all that has gathered, and it is
 counted in the vault before June speaks, so a restart gives no second
 allowance. Nothing is dropped, and approvals wait like the rest.
+`POST /api/readiness` tells what June needs and whether it has it, for the model
+the body names or the one last used: one list, read by the window and by
+`june doctor`. A feature adds its own minimum to `readiness.rs`.
+
 `GET /api/news` lists what the person has not seen and whether June has
 told it; `GET /api/news/events` streams what June has told, the whole list
 each time it changes; `POST /api/threads/{id}/seen` takes one off.

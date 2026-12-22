@@ -7,7 +7,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use june_protocol::{Endpoint, Event, EventBody, Item, ItemKind, OutboxId, decided};
+use june_protocol::{Cue, Endpoint, Event, EventBody, Item, ItemKind, OutboxId, decided};
 use june_screen::models::Offers;
 use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
@@ -64,6 +64,8 @@ pub enum Phase {
     Stuck(String),
     /// No model is chosen and none runs on this computer.
     NeedsModel,
+    /// This model cannot answer now, for this reason.
+    Waits(Model, String),
     Ready(Model),
 }
 
@@ -86,6 +88,9 @@ pub struct Sent {
 /// What a call brought back.
 enum Told {
     Phase(Phase),
+    /// June can answer with this model, or why not, and what else it cannot
+    /// do now.
+    Checked(Phase, Option<String>),
     /// A vault is open.
     Vault,
     /// The conversation to go on with.
@@ -144,6 +149,8 @@ pub struct Talk {
     news: news::Desk,
     /// What came of the person's last act, where nothing else shows it.
     note: Option<String>,
+    /// What June cannot do now though it answers, with the repair.
+    limits: Option<String>,
     /// Why the daemon does not answer now.
     lost: Option<String>,
 }
@@ -178,6 +185,7 @@ impl Talk {
             drawer: None,
             news: news::Desk::default(),
             note: None,
+            limits: None,
             lost: None,
         };
         talk.open();
@@ -225,6 +233,7 @@ impl Talk {
         let lost = self.lost.as_ref();
         lost.map(|why| format!("{why}. Trying again."))
             .or_else(|| self.note.clone())
+            .or_else(|| self.limits.clone())
     }
 
     /// Whether the draft can go to June now.
@@ -269,6 +278,14 @@ impl Talk {
         self.line.run(stuck, move |at, tell| {
             open(at, asked, thread.is_none(), tell)
         });
+    }
+
+    /// Looks whether June can still answer, after an answer that failed.
+    fn check(&self) {
+        if let Phase::Ready(model) = self.phase.clone() {
+            self.line
+                .run(Told::Failed, move |at, tell| check(at, model, tell));
+        }
     }
 
     /// Opens `folder` as the vault, making it if missing.
@@ -394,6 +411,16 @@ impl Talk {
                     self.open_models();
                 }
             }
+            Told::Checked(phase, limits) => {
+                self.limits = limits;
+                // The person may have chosen another model meanwhile.
+                let other = matches!((&self.phase, &phase),
+                    (Phase::Ready(now), Phase::Waits(then, _)) if now != then);
+                if !other && self.phase != phase {
+                    self.phase = phase;
+                    self.note = None;
+                }
+            }
             Told::Models(read) => self.offered(read),
             Told::Key { route, said, gone } => self.keyed(route, said, gone),
             Told::Vault => self.follow_news(),
@@ -499,6 +526,10 @@ impl Talk {
         if let EventBody::Cue { cue } = &event.body {
             self.read_again();
             let past = self.attached.is_none_or(|at| at.elapsed() < CATCH_UP);
+            // An older failure was looked into as the window opened.
+            if self.begun && matches!(cue, Cue::Error { .. }) {
+                self.check();
+            }
             if shown && !past {
                 eye.cue(cue);
             } else {
@@ -585,12 +616,39 @@ fn open(
         }
     }
     let phase = match choose(at, asked) {
-        Ok(Some(model)) => Phase::Ready(model),
+        Ok(Some(model)) => return check(at, model, tell),
         Ok(None) => Phase::NeedsModel,
         Err(CallError::Refused(_, why)) => Phase::Stuck(why),
         Err(lost) => return Err(lost),
     };
     tell(Told::Phase(phase));
+    Ok(())
+}
+
+/// Asks June whether it has all it needs to answer with `model`. The first
+/// need that stops it decides what the window shows.
+fn check(at: &Endpoint, model: Model, tell: &dyn Fn(Told)) -> Result<(), CallError> {
+    let choice = json!({ "route": model.choice.route, "model": model.choice.model });
+    let needs = http::call(at, "/api/readiness", Some(&choice))?;
+    let mut limits = Vec::new();
+    for need in needs.as_array().into_iter().flatten() {
+        let words = format!("{} {}", text(need, "wrong"), text(need, "repair"));
+        match need["level"].as_str() {
+            Some("ready") => {}
+            Some("limited") => limits.push(words),
+            _ => {
+                let phase = if need["id"] == "model" {
+                    Phase::Waits(model, words)
+                } else {
+                    Phase::Stuck(words)
+                };
+                tell(Told::Checked(phase, None));
+                return Ok(());
+            }
+        }
+    }
+    let limits = (!limits.is_empty()).then(|| limits.join(" "));
+    tell(Told::Checked(Phase::Ready(model), limits));
     Ok(())
 }
 

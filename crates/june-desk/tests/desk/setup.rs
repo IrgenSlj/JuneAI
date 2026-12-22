@@ -10,7 +10,7 @@ use june_daemon::secrets::Secret;
 use june_desk::talk::Phase;
 
 use crate::composer::{Desk, shows};
-use crate::link::host::{self, Host, TempDir, provider_at, says, scripted};
+use crate::link::host::{self, Host, TempDir, provider, provider_at, says, scripted};
 use crate::window::{Seen, find};
 
 const INTRO: &str = "Choose what answers you";
@@ -92,6 +92,55 @@ fn without_a_model_june_says_so_and_looks_again_when_the_person_returns() {
     desk.press(find(&seen, "qwen3:8b").at.center());
     let seen = desk.ready();
     assert!(shows(&seen, "Message June") && !shows(&seen, INTRO));
+}
+
+/// June remembers a model of this computer that answers no more: it says so
+/// with the repair, and goes on by itself once the model is back.
+#[test]
+fn a_remembered_model_that_is_off_is_said_and_june_goes_on_when_it_is_back() {
+    let port = {
+        let free = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        free.local_addr().unwrap().port()
+    };
+    let root = TempDir::new();
+    std::fs::create_dir_all(root.config()).unwrap();
+    let last = r#"{"lastChoice":{"route":"ollama","model":"qwen3:8b"}}"#;
+    std::fs::write(root.config().join("config.json"), last).unwrap();
+    let off = format!("http://127.0.0.1:{port}/v1");
+    let _host = Host::new(&root, Some(off), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, "Ollama does not answer"));
+    find(&seen, "Try again");
+    assert!(!shows(&seen, "Message June") && !shows(&seen, INTRO));
+    // Another may answer meanwhile.
+    desk.press(find(&seen, "June · AI").at.center());
+    desk.until(|seen| shows(seen, INTRO));
+    desk.key(Key::Escape, Modifiers::NONE);
+
+    provider_at(port, &["qwen3:8b"], vec![]);
+    desk.frame(vec![Event::WindowFocused(true)]);
+    let seen = desk.ready();
+    assert!(shows(&seen, "Message June") && !shows(&seen, "does not answer"));
+
+    // It ends while the window is open: its first message finds it gone.
+    desk.write("Hello");
+    desk.key(Key::Enter, Modifiers::NONE);
+    desk.until(|seen| shows(seen, "Ollama does not answer"));
+}
+
+#[test]
+fn a_skill_june_cannot_read_is_named_before_the_first_message() {
+    let root = TempDir::new();
+    let broken = root.0.join("vault/skills/broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("SKILL.md"), "---\nname: broken\n---\n").unwrap();
+    let model = provider(&["qwen3:8b"], vec![]);
+    let _host = Host::new(&root, Some(model), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.until(|seen| shows(seen, "`broken`"));
+    std::fs::remove_dir_all(&broken).unwrap();
+    desk.frame(vec![Event::WindowFocused(true)]);
+    desk.ready();
 }
 
 #[test]

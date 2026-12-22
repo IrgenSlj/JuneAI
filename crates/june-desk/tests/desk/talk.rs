@@ -268,11 +268,18 @@ fn a_refused_message_stays_in_the_window_with_the_reason() {
         model: "no-such-model".to_owned(),
     };
     let mut talk = Talk::new(Daemon::new(root.config(), june), Some(asked), || ());
-    until(&mut talk, is_ready);
-    let Phase::Ready(model) = talk.phase() else {
+    until(&mut talk, |talk| matches!(talk.phase(), Phase::Waits(..)));
+    let Phase::Waits(model, why) = talk.phase() else {
         unreachable!()
     };
-    assert!(model.leaves_device);
+    assert!(model.leaves_device && why.contains("no key"), "{why}");
+
+    // A skill that breaks after June has looked refuses the message.
+    let broken = root.0.join("vault/skills/broken");
+    let mut talk = self::talk(&root);
+    until(&mut talk, is_ready);
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("SKILL.md"), "---\nname: broken\n---\n").unwrap();
     say(&mut talk, "Hello.");
     until(&mut talk, |talk| talk.note().is_some());
     assert!(!talk.is_sending() && talk.can_send());
@@ -280,6 +287,7 @@ fn a_refused_message_stays_in_the_window_with_the_reason() {
     assert!(messages(&talk).is_empty());
 
     // The conversation it made has not begun. The next window goes on in it.
+    std::fs::remove_dir_all(&broken).unwrap();
     let mut next = self::talk(&root);
     until(&mut next, is_ready);
     say(&mut next, "Hello.");

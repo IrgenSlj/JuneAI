@@ -224,7 +224,7 @@ impl Console {
 }
 
 /// The JSON of a successful answer, or the daemon's error message.
-async fn answer(response: HttpResponse) -> Result<Value, String> {
+pub(crate) async fn answer(response: HttpResponse) -> Result<Value, String> {
     if !response.status.is_success() {
         return Err(response.error_message("June", MAX_ANSWER).await);
     }

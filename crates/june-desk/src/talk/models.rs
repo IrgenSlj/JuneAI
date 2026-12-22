@@ -44,7 +44,10 @@ impl Talk {
     /// Whether the drawer can open: June has the folder it keeps its record
     /// in, without which it asks nobody.
     pub fn can_open_models(&self) -> bool {
-        matches!(self.phase, Phase::Ready(_) | Phase::NeedsModel)
+        matches!(
+            self.phase,
+            Phase::Ready(_) | Phase::Waits(..) | Phase::NeedsModel
+        )
     }
 
     pub fn open_models(&mut self) {

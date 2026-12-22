@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F2** in [Next, in order](#next-in-order). Try the desk with
+**Start with F3** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -56,27 +56,24 @@ then, once, with the machine's load under 4.
 Engineering first: steps that need the founder's eyes wait until they have
 time (founder, 2026-12-22).
 
-1. **F2** Readiness ([below](#readiness)). *Done when* June with Ollama off, with
-   no model, or with a vault it cannot write says so in one sentence with the
-   step that repairs it, in the window and in `june doctor`.
-2. **F3** Habits, the first real tool. The person says what they did; June
+1. **F3** Habits, the first real tool. The person says what they did; June
    saves it in a file of the vault and reads the count back. *Done when* a
    count survives a restart, and the person can read and correct the file.
-3. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
+2. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
    answers "what can you do?", "which model are you?" and "why did you refuse
    that?" from its live configuration, with no false claim in 20 answers.
-4. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
+3. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a
    quoted, translated or invented text, and Forget leaves no trace in `me/`.
-5. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
+4. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
    dropped into the vault works in the next message, and a broken one is named
    in the window while chat goes on.
-6. **F7** June adjusts itself, within the three classes below. *Done when*
+5. **F7** June adjusts itself, within the three classes below. *Done when*
    "answer shorter from now on" works and can be undone, and a request inside
    an untrusted document changes nothing.
-7. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
+6. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
    server is added, reviewed, used and removed without editing a file of June's.
-8. **U3** The local model fetched from the window (U3c).
+7. **U3** The local model fetched from the window (U3c).
 
 Waiting for the founder's time: the test of the window, the back panel
 ([U5](#desk)), the eye's path (U6), and the look of U2. Then the rest of daily

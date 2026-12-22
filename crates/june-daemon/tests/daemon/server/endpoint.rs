@@ -16,7 +16,7 @@ use june_protocol::Endpoint;
 use super::*;
 
 /// A June in its own process, killed if its test ends early.
-struct June(Child);
+pub(super) struct June(Child);
 
 impl Drop for June {
     fn drop(&mut self) {
@@ -34,7 +34,7 @@ fn wait_and_serve(root: &Path) -> June {
     run(&mut june(root, &["serve", "--when-free", "--config-dir"]))
 }
 
-fn june(root: &Path, args: &[&str]) -> Command {
+pub(super) fn june(root: &Path, args: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_june"));
     command
         .args(args)
@@ -50,7 +50,7 @@ fn june(root: &Path, args: &[&str]) -> Command {
     command
 }
 
-fn run(command: &mut Command) -> June {
+pub(super) fn run(command: &mut Command) -> June {
     June(command.spawn().unwrap())
 }
 

@@ -6,7 +6,7 @@ use crate::providers::Route;
 use crate::{console, prices, vault};
 use june_core::Thread;
 use june_harness::node::spec::{Autonomy, Egress};
-use june_harness::node::{Library, Model, RunSpec, compile};
+use june_harness::node::{Library, LibraryError, Model, RunSpec, compile};
 use june_harness::schedule::Slot;
 use june_harness::task::{Meter, Pricing, Record, Remote, Scope, Task};
 use june_llm::Protocol;
@@ -219,29 +219,9 @@ impl Start {
                 .ok_or_else(|| HttpError::new(400, format!("unknown profile `{id}`")))
         });
         let profile = profile.transpose()?;
-        let skills = root.map(|root| root.join("skills"));
-        let files = tokio::task::spawn_blocking(move || match skills {
-            Some(dir) => skill_files(&dir),
-            None => Ok(Vec::new()),
-        })
-        .await
-        .map_err(HttpError::internal)?
-        .map_err(HttpError::internal)?;
-        let mut pairs: Vec<_> = files
-            .iter()
-            .map(|(p, t)| (p.as_str(), t.as_str()))
-            .collect();
-        // Preview must work before the console has seeded a new vault, without writing it.
-        if self.target == console::NODE {
-            if pairs.is_empty() {
-                pairs.extend(console::CORE);
-            }
-            if !pairs.iter().any(|(path, _)| path.starts_with("chat/")) {
-                pairs.extend(console::CHAT);
-            }
-        }
-        let library =
-            Library::load(&pairs).map_err(|errors| refused("the skill library", &errors))?;
+        let library = library(root, self.target == console::NODE)
+            .await?
+            .map_err(|errors| refused("the skill library", &errors))?;
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
         let model = Model {
             name: &self.model,
@@ -302,6 +282,36 @@ fn profile(body: &Value) -> Result<Option<String>, HttpError> {
         Some(Value::String(id)) => Ok(Some(id.clone())),
         Some(_) => Err(HttpError::new(400, "profile must be a string")),
     }
+}
+
+/// The skills of the vault at `root`, or what is wrong with them. For `chat`
+/// June's own stand in where the vault has none: a preview must work before
+/// the console has seeded a new vault, without writing it.
+pub(crate) async fn library(
+    root: Option<&Path>,
+    chat: bool,
+) -> Result<Result<Library, Vec<LibraryError>>, HttpError> {
+    let skills = root.map(|root| root.join("skills"));
+    let files = tokio::task::spawn_blocking(move || match skills {
+        Some(dir) => skill_files(&dir),
+        None => Ok(Vec::new()),
+    })
+    .await
+    .map_err(HttpError::internal)?
+    .map_err(HttpError::internal)?;
+    let mut pairs: Vec<_> = files
+        .iter()
+        .map(|(p, t)| (p.as_str(), t.as_str()))
+        .collect();
+    if chat {
+        if pairs.is_empty() {
+            pairs.extend(console::CORE);
+        }
+        if !pairs.iter().any(|(path, _)| path.starts_with("chat/")) {
+            pairs.extend(console::CHAT);
+        }
+    }
+    Ok(Library::load(&pairs))
 }
 
 /// A 400 that lists what is wrong with `what`.

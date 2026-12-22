@@ -1,0 +1,161 @@
+//! What June says it needs: over HTTP, and in the terminal by `june doctor`.
+
+use super::endpoint::june;
+use super::provider::ProviderFixture;
+use super::*;
+
+/// A runtime on this computer that lists `models`.
+async fn lists(models: &[&str]) -> String {
+    let models: Vec<_> = models
+        .iter()
+        .map(|id| serde_json::json!({ "id": id }))
+        .collect();
+    let list = serde_json::json!({ "data": models }).to_string();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut asked = [0; 4096];
+            let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut asked).await;
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close";
+            let answer = format!("{head}\r\nContent-Length: {}\r\n\r\n{list}", list.len());
+            let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, answer.as_bytes()).await;
+        }
+    });
+    url
+}
+
+/// Port 9 answers nobody.
+const NOBODY: &str = "http://127.0.0.1:9/v1";
+
+async fn needs(port: u16, asked: &str) -> Vec<Value> {
+    let answer = post(port, "/api/readiness", asked).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    json(&answer).as_array().unwrap().clone()
+}
+
+/// The need called `id`: its level, then what is wrong and the repair.
+fn need(needs: &[Value], id: &str) -> (String, String) {
+    let need = needs.iter().find(|need| need["id"] == id).unwrap();
+    let text = |key: &str| need[key].as_str().unwrap_or_default().to_owned();
+    (
+        text("level"),
+        format!("{} {}", text("wrong"), text("repair")),
+    )
+}
+
+const CHOSEN: &str = r#"{"route":"ollama","model":"a-model"}"#;
+
+#[tokio::test]
+async fn june_has_what_it_needs_or_names_what_is_missing_and_the_repair() {
+    let june = ProviderFixture::new(lists(&["a-model"]).await).await;
+    let found = needs(june.port(), "{}").await;
+    let (level, words) = need(&found, "vault");
+    assert_eq!((found.len(), &level[..]), (1, "stopped"), "{words}");
+
+    let port = june.open_vault().await;
+    let found = needs(port, CHOSEN).await;
+    for id in ["vault", "skills", "model"] {
+        assert_eq!(need(&found, id), ("ready".to_owned(), " ".to_owned()));
+    }
+    let date = if cfg!(unix) { "ready" } else { "limited" };
+    assert_eq!(need(&found, "date").0, date);
+    // No model asked for yet: one on this computer will do.
+    assert_eq!(need(&needs(port, "{}").await, "model").0, "ready");
+
+    let gone = needs(port, r#"{"route":"ollama","model":"b-model"}"#).await;
+    let (level, words) = need(&gone, "model");
+    assert_eq!(level, "stopped");
+    assert!(words.contains("b-model") && words.contains("Choose another"));
+    let keyless = needs(port, r#"{"route":"anthropic","model":"any"}"#).await;
+    let (level, words) = need(&keyless, "model");
+    assert_eq!(level, "stopped");
+    assert!(words.contains("no key for Anthropic"), "{words}");
+
+    // One folder that June cannot read stops every message.
+    let broken = june.vault.join("skills/broken");
+    std::fs::create_dir_all(&broken).unwrap();
+    std::fs::write(broken.join("SKILL.md"), "---\nname: broken\n---\n").unwrap();
+    let (level, words) = need(&needs(port, CHOSEN).await, "skills");
+    assert_eq!(level, "stopped");
+    assert!(words.contains("`broken`"), "{words}");
+    let left = std::fs::read_dir(&june.vault).unwrap();
+    let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
+    assert!(
+        !left
+            .iter()
+            .any(|name| name.to_string_lossy().contains(".june-")),
+        "looking leaves no file: {left:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_runtime_that_is_off_and_no_model_at_all_are_told_apart() {
+    let june = ProviderFixture::new(NOBODY.to_owned()).await;
+    let port = june.open_vault().await;
+    let (level, words) = need(&needs(port, CHOSEN).await, "model");
+    assert_eq!(level, "stopped");
+    assert!(words.starts_with("Ollama does not answer"), "{words}");
+    assert!(words.contains("Open Ollama"), "{words}");
+    let (level, words) = need(&needs(port, "{}").await, "model");
+    assert_eq!(level, "stopped");
+    assert!(words.starts_with("June has no model"), "{words}");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folder_that_cannot_be_written_stops_june() {
+    use std::os::unix::fs::PermissionsExt;
+    let june = ProviderFixture::new(lists(&["a-model"]).await).await;
+    let port = june.open_vault().await;
+    let mode = |mode| std::fs::set_permissions(&june.vault, PermissionsExt::from_mode(mode));
+    mode(0o500).unwrap();
+    let found = needs(port, CHOSEN).await;
+    mode(0o700).unwrap();
+    let (level, words) = need(&found, "vault");
+    assert_eq!((found.len(), &level[..]), (1, "stopped"));
+    assert!(words.contains("cannot write"), "{words}");
+}
+
+/// `june doctor` asks the June that runs, or looks by itself when none does.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_doctor_says_the_same_with_and_without_a_june_that_runs() {
+    let root = TempDir::new();
+    let model = lists(&["a-model"]).await;
+    let run = async |args: &[&str]| {
+        let mut june = june(&root.path, args);
+        june.env("OLLAMA_HOST", model.trim_end_matches("/v1"));
+        let told = tokio::task::spawn_blocking(move || june.output().unwrap());
+        let told = told.await.unwrap();
+        let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+        (
+            told.status.success(),
+            text(&told.stdout),
+            text(&told.stderr),
+        )
+    };
+    let doctor = &["doctor", "--config-dir"];
+    let (well, said, _) = run(doctor).await;
+    assert!(!well && said.contains("no folder"), "{said}");
+
+    let vault = root.path.join("vault");
+    std::fs::create_dir_all(&vault).unwrap();
+    std::fs::create_dir_all(root.path.join("config")).unwrap();
+    let config = serde_json::json!({
+        "vault": vault,
+        "lastChoice": { "route": "ollama", "model": "a-model" },
+    });
+    std::fs::write(root.path.join("config/config.json"), config.to_string()).unwrap();
+    let (well, alone, why) = run(doctor).await;
+    assert!(well, "{alone}{why}");
+    assert!(alone.contains("June can answer"), "{alone}");
+
+    let mut serving = june(&root.path, &june_protocol::Endpoint::SERVE);
+    serving.env("OLLAMA_HOST", model.trim_end_matches("/v1"));
+    let _serving = endpoint::run(&mut serving);
+    endpoint::published(&root.path.join("config")).await;
+    let (well, beside, why) = run(doctor).await;
+    assert!(well, "{beside}{why}");
+    assert_eq!(alone, beside);
+}

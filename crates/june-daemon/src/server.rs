@@ -26,7 +26,8 @@ use crate::providers::Preset;
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
 use crate::{
-    chat::Chat, config, events, live, news, owner, paths, receipts, static_files, tasks, vault, web,
+    chat::Chat, config, events, live, news, owner, paths, readiness, receipts, static_files, tasks,
+    vault, web,
 };
 
 pub struct ServerOptions {
@@ -331,6 +332,15 @@ impl App {
             let label =
                 tasks::preview(&self.chat, self.vault.get().as_deref(), None, &request).await?;
             return Ok(web::json_response(StatusCode::OK, &label));
+        }
+        if method.as_str() == "POST" && path == "/api/readiness" {
+            let asked = web::read_json(body, web::MAX_BODY).await?;
+            let root = self.vault.get();
+            let needs = readiness::needs(&self.chat, &self.config_dir, root, &asked).await?;
+            return Ok(web::json_response(
+                StatusCode::OK,
+                &serde_json::json!(needs),
+            ));
         }
         if method.as_str() == "GET" && path == "/api/providers" {
             let infos = self.chat.provider_infos(None).await;
