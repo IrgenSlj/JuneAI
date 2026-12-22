@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with U0h** in [Next, in order](#next-in-order).
+**Start with E7** in [Next, in order](#next-in-order).
 The morning brief is the job every next slice carries end to end. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
@@ -61,8 +61,7 @@ file. Speed is measured then, once, with the machine's load under 4.
 
 In order ([tracks](#engine) hold each slice's work):
 
-1. The desk's U0h.
-2. E7, starting with a research note. Prove the sandbox boundaries
+1. E7, starting with a research note. Prove the sandbox boundaries
    before untrusted process access.
 
 Keep the [later options](#when-to-revisit) available.
@@ -96,7 +95,7 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 030); round 5's design file holds every value, with a reference renderer. Slices: U0a, U0b, U0e1, U0d, U0e2, U0g, U0c1 and U0c2 landed; U0h brings the pane solver (the design file's split rules and pane minimums), U0f the moments. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo. |
+| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 030); round 5's design file holds every value, with a reference renderer. Slices: U0a, U0b, U0e1, U0d, U0e2, U0g, U0c1, U0c2 and U0h landed; U0f brings the moments. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo. |
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
 | **U1** Conversation | Landed: U1a, the link to the daemon; U1b1, the conversation on the stage; U1b2, talking in it, with a notice and a mark that June is an AI (Art. 50(1)); U1c1, steering; U1c2, the receipts drawer; U1d, the news and the way back from it. The design round decides the final look. | Done. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |

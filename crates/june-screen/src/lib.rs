@@ -10,8 +10,9 @@
 //! with; [`palette`] holds round 5's colours and the role colours of its
 //! three families. [`relief`] draws the eye's body in the colour under it,
 //! and [`iris`] holds the one part that carries colour. [`rail`] picks the
-//! rail's edge and lays out its cells and the stage; [`layout`] guards
-//! June's moves of it and keeps the history that undoes them.
+//! rail's edge and lays out its cells and the stage; [`panes`] splits the
+//! stage; [`layout`] guards June's changes to both and keeps the history that
+//! undoes them.
 //! [`Conversation`] holds the items a stream of events has built, and
 //! [`page`] the blocks that show them; [`receipts`] says where its requests
 //! went. Pure: time comes from the caller, the random source is seeded, and
@@ -27,6 +28,7 @@ pub mod layout;
 pub mod motion;
 pub mod page;
 pub mod palette;
+pub mod panes;
 pub mod placement;
 pub mod rail;
 pub mod receipts;

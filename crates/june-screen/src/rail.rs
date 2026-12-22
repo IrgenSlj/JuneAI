@@ -61,6 +61,16 @@ pub struct Rect {
     pub rows: u32,
 }
 
+impl Rect {
+    /// Whether all of `other` lies in it.
+    pub fn holds(self, other: Rect) -> bool {
+        self.col <= other.col
+            && self.row <= other.row
+            && self.col + self.cols >= other.col + other.cols
+            && self.row + self.rows >= other.row + other.rows
+    }
+}
+
 /// The desk's window or display, in pixels.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Screen {

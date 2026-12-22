@@ -1,8 +1,9 @@
 //! Where the eye sits. Each state names a placement; the placer keeps the
 //! eye still while the person types and for a while after each move, from
-//! design round 5's placement rules. The rules about panes come with the
-//! pane solver.
+//! design round 5's placement rules.
 
+use crate::panes::Tiles;
+use crate::rail::Arrangement;
 use crate::states::Placement;
 
 /// The least time the eye stays in a placement, in seconds.
@@ -14,6 +15,22 @@ pub const KEY_HOLD: f64 = 1.5;
 pub const SETTLE: f64 = 0.45;
 
 impl Placement {
+    /// Where a state that wants this placement puts the eye among the panes:
+    /// it leaves the rail only for a place wholly over words, and takes the
+    /// centre only of an undivided stage.
+    pub fn among(self, tiles: &Tiles, arrangement: &Arrangement) -> Placement {
+        let at = arrangement.eye_box(self);
+        let over_words = tiles
+            .panes
+            .iter()
+            .any(|(pane, tile)| pane.kind.is_words() && tile.holds(at));
+        if over_words && (self == Placement::Corner || tiles.panes.len() == 1) {
+            self
+        } else {
+            Placement::Rail
+        }
+    }
+
     /// Where a state that wants this placement puts the eye once the stage
     /// holds words: asleep in the centre it would lie over them, and in the
     /// corner too unless there is `room` beside their column.

@@ -4,6 +4,7 @@ mod iris;
 mod layout;
 mod page;
 mod palette;
+mod panes;
 mod placement;
 mod rail;
 mod receipts;

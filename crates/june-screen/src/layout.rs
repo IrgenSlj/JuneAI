@@ -1,17 +1,20 @@
-//! June's moves of the rail and the person's pins: the guard that limits
-//! June, and the history that undoes either. A `Layout` item's proposal
-//! passes the same rules and guard. The timings are platform defaults
-//! until the founder's UI studies.
+//! June's changes to the rail and the panes, and the person's pins: the
+//! guard that limits June, and the one history that undoes any of them. A
+//! `Layout` item's proposal passes the same rules and guard. The timings are
+//! platform defaults until the founder's UI studies.
 
 use std::fmt;
 use std::time::Duration;
 
 use serde_json::Value;
 
-use crate::rail::{Arrangement, Cell, Content, Edge, Screen, arrange, choose};
+use crate::panes::{self, Ask, Density, Pane, Panes, Tiles};
+use crate::rail::{Arrangement, Cell, Content, Edge, Rect, Screen, arrange, choose};
 
 /// June moves the rail at most once in this long.
 pub const MOVE_GAP: Duration = Duration::from_secs(120);
+/// The panes change at most once in this long.
+pub const SPLIT_GAP: Duration = Duration::from_secs(2);
 /// A move's cue shows on the layout cell this long; the history keeps the
 /// move after it fades, so undo has no deadline.
 pub const CUE: Duration = Duration::from_secs(10);
@@ -34,17 +37,28 @@ pub enum By {
 }
 
 /// One entry in the layout history.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Change {
     pub from: Layout,
     pub to: Layout,
+    /// What it did to the panes, where it was not about the rail.
+    pub panes: Option<PaneChange>,
     pub by: By,
     pub at: Duration,
     /// The content on the stage when it was made.
     pub content: Content,
 }
 
-/// Why June does not move the rail.
+/// A change of the panes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PaneChange {
+    /// The panes before it.
+    pub from: Panes,
+    /// The pane it opened, if it opened one.
+    pub opened: Option<String>,
+}
+
+/// Why June does not change the layout.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Refusal {
     Catalog(u32),
@@ -57,6 +71,15 @@ pub enum Refusal {
     Undone,
     Small,
     Shape,
+    /// The edge leaves too little for the panes that show now.
+    Crowded,
+    Panes(panes::Refusal),
+}
+
+impl From<panes::Refusal> for Refusal {
+    fn from(why: panes::Refusal) -> Refusal {
+        Refusal::Panes(why)
+    }
 }
 
 impl fmt::Display for Refusal {
@@ -70,38 +93,52 @@ impl fmt::Display for Refusal {
             Refusal::Unchanged => f.write_str("the content has not changed"),
             Refusal::Pinned => f.write_str("the person pinned the rail's edge"),
             Refusal::Input => f.write_str("the person is typing, pointing or speaking"),
-            Refusal::TooSoon => f.write_str("the rail moved less than 2 minutes ago"),
-            Refusal::Undone => f.write_str("the person undid this move for this content"),
+            Refusal::TooSoon => f.write_str("the layout changed only a moment ago"),
+            Refusal::Undone => f.write_str("the person undid this change"),
             Refusal::Small => f.write_str("that edge leaves less than the 80 x 24 stage"),
             Refusal::Shape => {
                 f.write_str("a screen wider than 2:1 takes a side, a portrait one a row")
             }
+            Refusal::Crowded => f.write_str("that edge leaves too little room for the panes"),
+            Refusal::Panes(why) => why.fmt(f),
         }
     }
 }
 
-/// The rail's layout over time.
+/// A change June does not make again until the person allows it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Undone {
+    Move(Content, Edge),
+    Open(String),
+}
+
+/// The layout over time.
 #[derive(Clone, Debug)]
 pub struct Arranger {
     layout: Layout,
+    panes: Panes,
     screen: Screen,
     content: Content,
     last_move: Option<Duration>,
+    last_split: Option<Duration>,
     history: Vec<Change>,
-    undone: Vec<(Content, Edge)>,
+    undone: Vec<Undone>,
 }
 
 impl Arranger {
-    /// Starts on June's edge for the screen, or the bottom.
+    /// Starts with the conversation alone, and the rail on June's edge for
+    /// the screen, or the bottom.
     pub fn new(screen: Screen, content: Content) -> Arranger {
         Arranger {
             layout: Layout {
                 edge: choose(screen, content).unwrap_or(Edge::Bottom),
                 pinned: false,
             },
+            panes: Panes::default(),
             screen,
             content,
             last_move: None,
+            last_split: None,
             history: Vec::new(),
             undone: Vec::new(),
         }
@@ -118,6 +155,62 @@ impl Arranger {
     /// The rail and stage now, with the person's `granted` personal cells.
     pub fn arrangement(&self, granted: &[Cell]) -> Arrangement {
         arrange(self.screen, self.layout.edge, granted)
+    }
+
+    pub fn panes(&self) -> &Panes {
+        &self.panes
+    }
+
+    /// The panes in whole cells, on the stage the rail leaves now.
+    pub fn tiles(&self) -> Tiles {
+        self.panes.tiles(self.stage(self.layout.edge))
+    }
+
+    /// June opens `pane`, beside the one that `ask` names or where the split
+    /// rules put it. A pane refused for its number or for room waits for
+    /// another to close, and June says so.
+    pub fn open(
+        &mut self,
+        pane: Pane,
+        ask: Option<Ask>,
+        now: Duration,
+        input: bool,
+    ) -> Result<Change, Refusal> {
+        if self.undone.contains(&Undone::Open(pane.id.clone())) {
+            return Err(Refusal::Undone);
+        }
+        let (id, stage) = (pane.id.clone(), self.stage(self.layout.edge));
+        self.split(Some(id), By::June, now, input, |panes| {
+            panes.open(pane, ask, stage)
+        })
+    }
+
+    /// Closes the pane `id`.
+    pub fn close(
+        &mut self,
+        id: &str,
+        by: By,
+        now: Duration,
+        input: bool,
+    ) -> Result<Change, Refusal> {
+        self.split(None, by, now, input, |panes| panes.close(id))
+    }
+
+    /// The task has ended: June folds the stage back to the pane in focus.
+    pub fn fold(&mut self, now: Duration, input: bool) -> Result<Change, Refusal> {
+        self.split(None, By::June, now, input, Panes::fold)
+    }
+
+    /// The person turns to the pane `id`. This moves nothing, so there is
+    /// nothing to undo.
+    pub fn focus(&mut self, id: &str) -> Result<(), Refusal> {
+        Ok(self.panes.set_focus(id)?)
+    }
+
+    /// The person sets how much the stage may hold. Panes past it step back
+    /// and return with the switch.
+    pub fn set_density(&mut self, density: Density) {
+        self.panes.set_density(density);
     }
 
     /// June's answer to an output opening or closing, or the screen
@@ -180,7 +273,7 @@ impl Arranger {
             edge: edge.unwrap_or(self.layout.edge),
             pinned: edge.is_some(),
         };
-        (to != self.layout).then(|| self.record(to, By::Person, now))
+        (to != self.layout).then(|| self.record(to, None, By::Person, now))
     }
 
     /// Undoes the last change, by Cmd+Z or the cue. Once a move of June's
@@ -189,24 +282,37 @@ impl Arranger {
     pub fn undo(&mut self) -> Option<Change> {
         let change = self.history.pop()?;
         self.layout = change.from;
-        let key = (change.content, change.to.edge);
-        if change.by == By::June && !self.undone.contains(&key) {
-            self.undone.push(key);
+        let undone = match &change.panes {
+            None => Some(Undone::Move(change.content, change.to.edge)),
+            Some(split) => {
+                self.panes = self.panes.back_to(split.from.clone());
+                split.opened.clone().map(Undone::Open)
+            }
+        };
+        if change.by == By::June
+            && let Some(undone) = undone
+            && !self.undone.contains(&undone)
+        {
+            self.undone.push(undone);
         }
         Some(change)
     }
 
-    /// The person lets June make undone moves again.
+    /// The person lets June make undone changes again.
     pub fn allow(&mut self) {
         self.undone.clear();
     }
 
-    /// June's last move while its cue shows.
+    /// June's last change while its cue shows.
     pub fn cue(&self, now: Duration) -> Option<Change> {
         self.history
             .last()
             .filter(|c| c.by == By::June && now.saturating_sub(c.at) < CUE)
-            .copied()
+            .cloned()
+    }
+
+    fn stage(&self, edge: Edge) -> Rect {
+        arrange(self.screen, edge, &[]).stage
     }
 
     fn guard(&self, edge: Edge, now: Duration, input: bool) -> Result<(), Refusal> {
@@ -219,11 +325,40 @@ impl Arranger {
             .is_some_and(|t| now.saturating_sub(t) < MOVE_GAP)
         {
             Err(Refusal::TooSoon)
-        } else if self.undone.contains(&(self.content, edge)) {
+        } else if self.undone.contains(&Undone::Move(self.content, edge)) {
             Err(Refusal::Undone)
         } else {
-            Ok(())
+            let hidden = |edge| self.panes.tiles(self.stage(edge)).hidden.len();
+            let crowded = hidden(edge) > hidden(self.layout.edge);
+            if crowded {
+                Err(Refusal::Crowded)
+            } else {
+                Ok(())
+            }
         }
+    }
+
+    /// Changes the panes and records it. June waits while the person types
+    /// and for a moment after each change; the person does not.
+    fn split(
+        &mut self,
+        opened: Option<String>,
+        by: By,
+        now: Duration,
+        input: bool,
+        change: impl FnOnce(&mut Panes) -> Result<(), panes::Refusal>,
+    ) -> Result<Change, Refusal> {
+        let soon = |last| now.saturating_sub(last) < SPLIT_GAP;
+        if by == By::June && input {
+            return Err(Refusal::Input);
+        } else if by == By::June && self.last_split.is_some_and(soon) {
+            return Err(Refusal::TooSoon);
+        }
+        let from = self.panes.clone();
+        change(&mut self.panes)?;
+        self.last_split = Some(now);
+        let split = PaneChange { from, opened };
+        Ok(self.record(self.layout, Some(split), by, now))
     }
 
     fn apply(&mut self, edge: Edge, now: Duration) -> Change {
@@ -232,19 +367,20 @@ impl Arranger {
             edge,
             pinned: false,
         };
-        self.record(to, By::June, now)
+        self.record(to, None, By::June, now)
     }
 
-    fn record(&mut self, to: Layout, by: By, now: Duration) -> Change {
+    fn record(&mut self, to: Layout, panes: Option<PaneChange>, by: By, now: Duration) -> Change {
         let change = Change {
             from: self.layout,
             to,
+            panes,
             by,
             at: now,
             content: self.content,
         };
         self.layout = to;
-        self.history.push(change);
+        self.history.push(change.clone());
         change
     }
 }
