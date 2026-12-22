@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F3** in [Next, in order](#next-in-order). Try the desk with
+**Start with F9** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -56,24 +56,34 @@ then, once, with the machine's load under 4.
 Engineering first: steps that need the founder's eyes wait until they have
 time (founder, 2026-12-22).
 
-1. **F3** Habits, the first real tool. The person says what they did; June
-   saves it in a file of the vault and reads the count back. *Done when* a
-   count survives a restart, and the person can read and correct the file.
-2. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
+1. **F9** June asks for help itself ([below](#readiness)). *Done when* each
+   unmet need reaches the person as June's own words in the conversation, a
+   message June could not answer is answered after the repair without being
+   typed again, and a model that can still answer knows what is missing.
+2. **F3** Habits, the first real tool ([below](#junes-own-tools)). The person
+   says what they did; June saves it in a file of the vault and reads the
+   count back. *Done when* a count survives a restart, the person can read and
+   correct the file, and June never says it saved what it did not.
+3. **F10** Notes. *Done when* "note that…" leaves a Markdown file the person
+   can open in any editor, and June finds it again by a word in it.
+4. **F11** Reminders. *Done when* a reminder set for a time of day reaches the
+   person with the window closed, survives a restart, and one missed while the
+   computer slept is told once, late, and says so.
+5. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
    answers "what can you do?", "which model are you?" and "why did you refuse
    that?" from its live configuration, with no false claim in 20 answers.
-3. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
+6. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a
    quoted, translated or invented text, and Forget leaves no trace in `me/`.
-4. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
+7. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
    dropped into the vault works in the next message, and a broken one is named
    in the window while chat goes on.
-5. **F7** June adjusts itself, within the three classes below. *Done when*
+8. **F7** June adjusts itself, within the three classes below. *Done when*
    "answer shorter from now on" works and can be undone, and a request inside
    an untrusted document changes nothing.
-6. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
+9. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
    server is added, reviewed, used and removed without editing a file of June's.
-7. **U3** The local model fetched from the window (U3c).
+10. **U3** The local model fetched from the window (U3c).
 
 Waiting for the founder's time: the test of the window, the back panel
 ([U5](#desk)), the eye's path (U6), and the look of U2. Then the rest of daily
@@ -95,8 +105,33 @@ answers: does it work, what is wrong in one sentence, and which step repairs it.
 - **Every new feature adds its minimum here** as part of its done-when: habits,
   a file it can write; a skill, the tools it asks for; an own tool, a server
   that starts.
-- **Quiet.** June tells a problem once, in the window, and takes it back when it
-  is solved. It is no notification and spends no model request.
+- **June says it itself** (founder, 2026-12-22). A person who suddenly has no
+  tools says so and asks for help; so does June, in the conversation and in the
+  first person: what it lost, what it can still do, and the one thing it needs.
+  "I cannot answer: Ollama does not run, and I think with it. Can you open it?
+  Your message is safe." Without a model, June's code speaks these words; with
+  one, the facts of the request carry what is missing. The eye shows it too.
+- **Once.** June tells a problem once and takes it back when it is solved. It is
+  no notification and spends no model request.
+
+### June's own tools
+
+One contract for every tool, June's or not, so June fits what others use:
+
+- **The shape is MCP's** (2026-07-28): a name, a description, a JSON Schema for
+  what goes in and one for what comes out. Names use lower case and `_` alone,
+  which MCP and every provider accept. June adds what MCP leaves out: the effect,
+  whether a repeat is safe, how to undo it, and its need in the readiness list.
+- **The data are open files** in the vault: Markdown with ISO dates, one line per
+  entry. Any editor opens them. Reminders can leave as iCalendar once a calendar
+  is connected.
+- **Few and small.** Two tools a family, one to write and one to read, with flat
+  arguments. The local model must choose right among all of them.
+- **Tried before it ships.** Each tool has a card with sentences that must call
+  it and sentences that must not. The bench in the lab tries the card on the
+  local model. "I saved it" without a call counts as the worst fault.
+- **Said only by the result.** The window shows June's code confirming the write,
+  so the person never relies on the model's word.
 
 ### Tools and skills
 
@@ -138,8 +173,8 @@ file or a tool's result.
 
 ### Getting to know the person
 
-On by default for June's own person, and for nobody else (founder, 2026-12-22;
-design proposed in `research/getting-to-know/`). A hello under a minute on day
+On by default for June's own person, and for nobody else (founder, 2026-12-22,
+who also approved this design and what waits for Keep). A hello under a minute on day
 one; later at most one question a day, tied to what the person just said. Every
 note is shown as it is made, with Keep, Fix and Forget. Interests and routines
 file themselves; people, names and age wait for Keep; June never asks about
@@ -301,7 +336,8 @@ These hold in every slice and are tested where they live.
 - **June speaks first at most three times a day**, and never between 22:00
   and 08:00 (founder, 2026-12-22). The person can change both.
 - **Habits come first in daily life** (founder, 2026-12-22): the person
-  types them in, June keeps count and reminds. No connector is needed.
+  types them in, June keeps count and reminds. No connector is needed. Notes
+  and reminders follow, before connections (founder, 2026-12-22).
 - **Default tools, skill packs and loading modes** are chosen with the
   founder. The engine can exercise its mechanisms with synthetic tools,
   explicit skills and a bounded host before picking what ships.
