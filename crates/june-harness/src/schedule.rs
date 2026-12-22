@@ -2,7 +2,7 @@
 //! A slot is only a candidate. The owner must claim it before starting a task.
 
 use june_core::{IdKind, canonical_json, format_id, sha256_hex};
-use serde_json::json;
+use serde_json::{Value, json};
 
 mod cron;
 pub use cron::{Cron, CronError, LocalClock};
@@ -48,7 +48,8 @@ struct Window {
     hours: Option<ActiveHours>,
 }
 
-/// A possible start with a stable journal ID across daemon restarts.
+/// A possible start with a stable journal ID across daemon restarts: a
+/// schedule's nominal time, or a change of a source.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Slot {
     at_ms: i64,
@@ -56,6 +57,20 @@ pub struct Slot {
 }
 
 impl Slot {
+    /// The start that `source`'s change at `at_ms` gives `routine`. The
+    /// change names it, not the time the routine wakes, so a change told
+    /// twice starts one task.
+    pub fn changed(routine: &str, source: &str, at_ms: i64) -> Option<Self> {
+        if routine.is_empty() || source.is_empty() || !(0..=MAX_SLOT_MS).contains(&at_ms) {
+            return None;
+        }
+        let entropy = entropy(&json!(["june.routine.change.v1", routine, source, at_ms]));
+        Some(Self {
+            at_ms,
+            conversation: format_id(IdKind::Thread, at_ms, entropy),
+        })
+    }
+
     pub fn at_ms(&self) -> i64 {
         self.at_ms
     }
@@ -159,20 +174,42 @@ impl Window {
     /// The slot's entropy and how long after nominal `at_ms` its launch
     /// window opens.
     fn jitter(&self, routine: &str, at_ms: i64) -> (u128, i64) {
-        let hash = sha256_hex(&canonical_json(&json!([
-            "june.routine.slot.v1",
-            routine,
-            at_ms
-        ])));
-        let entropy = u128::from_str_radix(&hash[..20], 16).expect("SHA-256 uses hexadecimal");
+        let entropy = entropy(&json!(["june.routine.slot.v1", routine, at_ms]));
         let delay = entropy % (u128::from(self.jitter_ms) + 1);
         (entropy, i64::try_from(delay).expect("jitter fits u32"))
     }
 }
 
+/// The 80 bits that name a start in its conversation's id.
+fn entropy(name: &Value) -> u128 {
+    let hash = sha256_hex(&canonical_json(name));
+    u128::from_str_radix(&hash[..20], 16).expect("SHA-256 uses hexadecimal")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_change_names_one_start_for_each_routine_source_and_time() {
+        let named = |routine, source, at| Slot::changed(routine, source, at).unwrap();
+        let slot = named("brief", "calendar", 1_000);
+        assert_eq!(slot, named("brief", "calendar", 1_000));
+        assert!(june_core::is_thread_id(slot.conversation()));
+        let scheduled = Schedule::at(1_000, 1, 0, None).unwrap();
+        for other in [
+            named("plan", "calendar", 1_000),
+            named("brief", "mail", 1_000),
+            named("brief", "calendar", 1_001),
+            scheduled.due("brief", 1_000, 0).unwrap(),
+        ] {
+            assert_ne!(slot.conversation(), other.conversation());
+        }
+        assert!(Slot::changed("", "calendar", 1_000).is_none());
+        assert!(Slot::changed("brief", "", 1_000).is_none());
+        assert!(Slot::changed("brief", "calendar", -1).is_none());
+        assert!(Slot::changed("brief", "calendar", MAX_SLOT_MS + 1).is_none());
+    }
 
     #[test]
     fn a_single_slot_has_stable_jitter_and_an_exclusive_expiry() {

@@ -147,6 +147,11 @@ impl Home {
         server
     }
 
+    /// Raises the library's core to `autonomy`.
+    pub(super) fn raise(&self, autonomy: &str) {
+        library(&self.vault, autonomy);
+    }
+
     /// Adds the week review to the vault's library.
     pub(super) fn week_review(&self) {
         let node = self.vault.join("skills/week-review");
@@ -194,6 +199,7 @@ pub(super) fn routine(id: &str, target: &str, when: When) -> Routine {
     let variables = [("home_city", "Lisbon"), ("today", "2026-12-14")];
     Routine {
         id: id.into(),
+        on: None,
         when,
         zone: utc(),
         route: "ollama".into(),
@@ -294,7 +300,7 @@ async fn a_refused_slot_claims_nothing_and_grants_are_read_per_slot() {
     assert_eq!(home.journal(&slot(FIRST_MS)), None);
 
     // Once the person raises the core, the next look in the window starts it.
-    library(&home.vault, "outbox");
+    home.raise("outbox");
     wall.wake_at(FIRST_MS + 60_000).await;
     let records = ended(&home.vault, &slot(FIRST_MS)).await;
     assert_eq!(records.last(), Some(&Record::End(Outcome::Silent)));

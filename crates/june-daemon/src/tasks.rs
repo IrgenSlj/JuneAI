@@ -130,7 +130,8 @@ pub async fn start(
     body: &Value,
 ) -> Result<usize, HttpError> {
     let start = Start::parse(body)?;
-    launch(chat, running, hub, root, id, start, None).await
+    let started = launch(chat, running, hub, root, id, start, None).await?;
+    Ok(started.unwrap_or_default())
 }
 
 pub async fn send_turn(
@@ -156,9 +157,10 @@ pub async fn send_turn(
 }
 
 /// Starts `routine`'s task in `slot`'s conversation, compiled against the
-/// grants and budgets of now. A slot already claimed, still running, or
-/// erased, starts nothing; a refusal claims nothing, so a later wake in the
-/// window may start it.
+/// grants and budgets of now, and returns whether it did. A slot already
+/// claimed, still running, or erased, starts nothing, and one look at the
+/// vault says so before anything is compiled; a refusal claims nothing, so
+/// a later wake in the window may start it.
 pub async fn wake(
     chat: &Arc<Chat>,
     running: Arc<Running>,
@@ -166,12 +168,16 @@ pub async fn wake(
     root: PathBuf,
     routine: &Routine,
     slot: Slot,
-) -> Result<(), HttpError> {
+) -> Result<bool, HttpError> {
+    let claimed = Conversation::claimed(&root, &slot).await;
+    if claimed.map_err(HttpError::internal)? {
+        return Ok(false);
+    }
     let id = slot.conversation().to_owned();
     let start = Start::routine(routine, slot);
     match launch(chat, running, hub, root, id, start, None).await {
-        Err(busy) if busy.status == 409 => Ok(()),
-        started => started.map(drop),
+        Err(busy) if busy.status == 409 => Ok(false),
+        started => started.map(|started| started.is_some()),
     }
 }
 
@@ -184,6 +190,8 @@ fn not_opened(error: io::Error) -> HttpError {
     }
 }
 
+/// Starts a task and returns how many earlier exchanges it leaves out; none
+/// when its slot was claimed before.
 async fn launch(
     chat: &Arc<Chat>,
     running: Arc<Running>,
@@ -192,7 +200,7 @@ async fn launch(
     id: String,
     mut start: Start,
     frames: Option<Frames>,
-) -> Result<usize, HttpError> {
+) -> Result<Option<usize>, HttpError> {
     let reservation = chat.reserve_turn(&id)?;
     let (provider, limits, http) = chat.task_model(&start.route, &start.model).await?;
     let spec = start
@@ -223,7 +231,7 @@ async fn launch(
     .map_err(HttpError::internal)?
     .map_err(not_opened)?;
     let Some(conversation) = opened else {
-        return Ok(0);
+        return Ok(None);
     };
 
     let existing = file.is_some();
@@ -330,5 +338,5 @@ async fn launch(
             _ => {}
         }
     });
-    Ok(withheld)
+    Ok(Some(withheld))
 }

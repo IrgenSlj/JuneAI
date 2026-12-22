@@ -6,8 +6,8 @@
 //! refuses the next call of a task already running and the commit of a
 //! preview the tool made. Each handler is made
 //! with its task's sources and serves no other. The routines it holds wake
-//! on their slots. The daemon's own catalog is empty, so a vault gets no
-//! tool from it and nothing wakes.
+//! on their slots, some only after a source has changed. The daemon's own
+//! catalog is empty, so a vault gets no tool from it and nothing wakes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -20,6 +20,7 @@ use june_harness::schedule::{Cron, Schedule, Slot};
 use june_harness::task::{Approval, Checks, Commit};
 use june_runtime::{Found, Tool, Tools, Writer};
 use serde_json::Value;
+use tokio::sync::Notify;
 
 use crate::clock::TimeZone;
 
@@ -39,6 +40,9 @@ pub struct Catalog {
     sources: BTreeSet<String>,
     profiles: BTreeMap<String, Profile>,
     routines: BTreeMap<String, Routine>,
+    /// When each source last changed, as far as it has said.
+    changes: Mutex<BTreeMap<String, i64>>,
+    told: Notify,
     granted: Arc<Mutex<BTreeSet<String>>>,
 }
 
@@ -46,6 +50,10 @@ pub struct Catalog {
 /// slots starts.
 pub struct Routine {
     pub id: String,
+    /// The source whose changes it waits for; none starts it in every slot.
+    /// Changes start at most one task in a slot, and one that finds no slot
+    /// open waits for the next.
+    pub on: Option<String>,
     pub when: When,
     /// Where its local minutes are read.
     pub zone: TimeZone,
@@ -111,7 +119,7 @@ impl Catalog {
             return Err(Duplicate(name));
         }
         let factory: Factory = Box::new(move |sources| Box::new(factory(sources)));
-        grants(&self.granted).insert(name.clone());
+        locked(&self.granted).insert(name.clone());
         self.tools.insert(name, (def, factory));
         Ok(())
     }
@@ -130,7 +138,7 @@ impl Catalog {
     /// granted now.
     pub(crate) fn commit(&self, tool: &str, request: &str, approval: &Approval) -> Commit {
         let refused = |code: &str| Commit::Refused { code: code.into() };
-        if !grants(&self.granted).contains(tool) {
+        if !locked(&self.granted).contains(tool) {
             return refused(NOT_GRANTED);
         }
         match self.writers.get(tool) {
@@ -193,9 +201,33 @@ impl Catalog {
         self.routines.values()
     }
 
+    /// Tells June that `source` changed at `at_ms`, by the clock June read
+    /// when it saved the change. A source says so once it has saved a whole
+    /// round of changes, and says its last change again when June starts.
+    /// It never says what changed: the task reads that through its tools,
+    /// as data. A source the person did not authorise is not heard.
+    pub fn changed(&self, source: &str, at_ms: i64) {
+        if self.sources.contains(source) {
+            locked(&self.changes).insert(source.to_owned(), at_ms);
+            self.told.notify_one();
+        }
+    }
+
+    /// The start that `source`'s last change gives `routine`; none until the
+    /// source has said that it changed.
+    pub(crate) fn change(&self, source: &str, routine: &str) -> Option<Slot> {
+        let at_ms = locked(&self.changes).get(source).copied()?;
+        Slot::changed(routine, source, at_ms)
+    }
+
+    /// Returns once a source has changed since the last call.
+    pub(crate) async fn told(&self) {
+        self.told.notified().await;
+    }
+
     /// Withdraws the grant of tool `name`.
     pub fn revoke(&self, name: &str) {
-        grants(&self.granted).remove(name);
+        locked(&self.granted).remove(name);
     }
 
     /// Calls `compile` with the host's view: every definition, the tools
@@ -207,7 +239,7 @@ impl Catalog {
         compile: impl FnOnce(Host<'_>) -> R,
     ) -> R {
         let registry: Vec<ToolDef> = self.tools.values().map(|(def, _)| def.clone()).collect();
-        let granted = grants(&self.granted).clone();
+        let granted = locked(&self.granted).clone();
         let checks = self.checks.keys().cloned().collect();
         compile(Host {
             registry: &registry,
@@ -231,7 +263,7 @@ impl Catalog {
             }
         }
         let granted = Arc::clone(&self.granted);
-        tools.follow(move |name| grants(&granted).contains(name));
+        tools.follow(move |name| locked(&granted).contains(name));
         tools
     }
 
@@ -246,10 +278,8 @@ impl Catalog {
     }
 }
 
-fn grants(granted: &Mutex<BTreeSet<String>>) -> MutexGuard<'_, BTreeSet<String>> {
-    granted
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner())
+fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
 #[cfg(test)]

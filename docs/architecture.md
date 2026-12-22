@@ -89,7 +89,7 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 | `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
-| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, agent profiles, and the task reducer |
+| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, agent profiles, the slots and changes that start routines, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names, the words for what came of a decision, and the file by which a client finds the daemon; JSON-RPC framing remains an option for new clients |
 | `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement with its guard and undo history, the eye's boxes, the placer's dwell and key hold, a conversation's items built from its events, and the blocks that show them (messages, thoughts, tool calls with their results, held changes, what June is doing), a conversation's receipts in words; gains the pane solver in U0 |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
@@ -374,8 +374,17 @@ The daemon's wake loop reads the wall clock, starts each due slot through
 the shared task path, and sleeps until the next window opens, a minute at
 most. A routine runs a procedure: a target without steps has no prompt
 and ends open. It may start only a target whose autonomy is outbox or
-unattended; a refusal claims nothing. A silent slot writes no thread. The
-attention budget is planned.
+unattended; a refusal claims nothing. A silent slot writes no thread.
+
+A routine may wait for a source. The source tells June that it changed and
+when, never what: the task reads that through its tools, as data, so
+nothing that arrives reaches a prompt through the trigger. The change, not
+the slot, names the conversation. One change therefore starts at most one
+task, however often it is told, and the source tells its last change again
+when June starts. The routine's schedule says when it may start: at most
+once in a slot. Changes in between share the next slot, and a change
+outlasts closed hours, a suspend and a refusal. The attention budget is
+planned.
 
 ## Policy seam
 

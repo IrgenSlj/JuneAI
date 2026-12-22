@@ -1,10 +1,14 @@
 //! The routine wake loop. Each wake reads the wall clock and starts every
 //! routine whose slot is open through the shared task path, then sleeps
-//! until the next launch window opens, a minute at most. A sleep decides
-//! only when to look again: after a suspend or a clock change the next wake
-//! starts a slot only while its window is still open, and never one already
-//! claimed.
+//! until the next launch window opens, a minute at most, or until a source
+//! says it changed. A sleep decides only when to look again: after a
+//! suspend or a clock change the next wake starts a slot only while its
+//! window is still open, and never one already claimed. A routine that
+//! waits for a source starts in the open slot only when that source's last
+//! change has started none yet, so a change outlasts closed hours and a
+//! suspend, and starts one task however often it is told.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tokio::sync::Notify;
@@ -29,8 +33,11 @@ impl WakeLoop {
         let stop = Arc::new(Notify::new());
         let stopped = Arc::clone(&stop);
         let task = tokio::spawn(async move {
+            // The slot each routine last used for a change. A restart
+            // forgets it, so a further change may start before the next slot.
+            let mut used = BTreeMap::new();
             loop {
-                app.wake(clock.now_ms()).await;
+                app.wake(clock.now_ms(), &mut used).await;
                 let now = clock.now_ms();
                 let next = app
                     .chat
@@ -41,6 +48,7 @@ impl WakeLoop {
                 let wait = next.map_or(CHUNK_MS, |at| (at - now).clamp(1, CHUNK_MS));
                 tokio::select! {
                     () = stopped.notified() => break,
+                    () = app.chat.catalog.told() => {}
                     () = clock.sleep(wait.unsigned_abs()) => {}
                 }
             }
@@ -62,21 +70,35 @@ impl WakeLoop {
 impl App {
     /// Starts each routine whose slot is open at `now_ms` in the vault
     /// served now.
-    async fn wake(&self, now_ms: i64) {
+    async fn wake(&self, now_ms: i64, used: &mut BTreeMap<String, i64>) {
         let Some(root) = self.vault.get() else {
             return;
         };
         for routine in self.chat.catalog.routines() {
-            let Some(slot) = routine.due(now_ms) else {
+            let Some(open) = routine.due(now_ms) else {
                 continue;
+            };
+            let at_ms = open.at_ms();
+            let slot = match &routine.on {
+                None => open,
+                Some(_) if used.get(&routine.id) == Some(&at_ms) => continue,
+                Some(source) => match self.chat.catalog.change(source, &routine.id) {
+                    Some(slot) => slot,
+                    None => continue,
+                },
             };
             // An erasure waits from the fence check through the claim.
             let _admitted = self.erasing.read().await;
             let running = Arc::clone(&self.running);
             let hub = Arc::clone(&self.live);
-            let woken = tasks::wake(&self.chat, running, hub, root.clone(), routine, slot).await;
-            if let Err(error) = woken {
-                crate::note!("june: routine {} did not start: {error}", routine.id);
+            match tasks::wake(&self.chat, running, hub, root.clone(), routine, slot).await {
+                Ok(true) => {
+                    used.insert(routine.id.clone(), at_ms);
+                }
+                Ok(false) => {}
+                Err(error) => {
+                    crate::note!("june: routine {} did not start: {error}", routine.id);
+                }
             }
         }
     }
