@@ -860,6 +860,27 @@ async fn a_listing_that_never_ends_stops_after_five_pages() {
     }
 }
 
+/// The person has just typed the key: they hear what the provider says of it,
+/// and the key stays, since it may still be good for chat.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refused_key_is_told_in_the_providers_words_and_kept() {
+    let faux = Faux::start(Mode::Reply).await;
+    let rig = Rig::new(&faux, None, false).await;
+    let wrong = Secret::parse("sk-synthetic-wrong").unwrap();
+    june_daemon::key::save(rig.secrets.as_ref(), "anthropic", &wrong).unwrap();
+
+    let (status, body) = rig
+        .call("GET", "/api/providers/anthropic/models", None)
+        .await;
+    assert_eq!(status, 502, "{body}");
+    let said = "Anthropic refused to list its models for this key: bad key or version";
+    assert!(body.contains(said), "{body}");
+    assert_eq!(faux.requests().len(), 1);
+    assert_eq!(receipts(&rig.root.0.join("vault")).len(), 1);
+    let kept = june_daemon::key::read(rig.secrets.as_ref(), "anthropic").unwrap();
+    assert!(kept.is_some());
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_repeated_cursor_ends_the_listing() {
     let faux = Faux::start(Mode::ListRepeat).await;

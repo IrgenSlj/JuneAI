@@ -14,6 +14,7 @@ use serde_json::Value;
 
 pub mod daemon;
 pub mod http;
+pub mod key;
 
 use http::CallError;
 

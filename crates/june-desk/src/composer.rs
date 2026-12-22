@@ -300,10 +300,7 @@ impl Composer {
     fn write(&self, ui: &mut Ui, field: Id, at: Rect, draft: &mut String) {
         let mut ui = ui.new_child(UiBuilder::new().max_rect(at));
         let body = self.look.body(On::Tile);
-        let cursor = &mut ui.visuals_mut().text_cursor;
-        // A blink would keep the desk drawing for as long as it has the keys.
-        cursor.blink = false;
-        cursor.stroke = Stroke::new(1.5, body.color);
+        ink::caret(&mut ui, body.color);
         let faint = TextFormat {
             color: self.look.faint[On::Tile as usize],
             ..body.clone()

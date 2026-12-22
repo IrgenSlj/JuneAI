@@ -4,8 +4,8 @@ use june_screen::models::{Model, Offer, Offers, State};
 use serde_json::{Value, json};
 
 fn info(id: &str, away: bool, ready: bool, models: Value) -> Value {
-    let route =
-        json!({"id": id, "name": id.to_uppercase(), "leavesDevice": away, "dataNote": "A note."});
+    let route = json!({"id": id, "name": id.to_uppercase(), "leavesDevice": away, "dataNote": "A note.",
+        "host": "a.host"});
     let mut info = json!({"route": route, "needsKey": away, "ready": ready, "models": models});
     if !away {
         info["running"] = json!(ready);
@@ -48,14 +48,24 @@ fn what_runs_here_comes_first_and_what_cannot_answer_is_left_out() {
         route: "near".into(),
         name: "NEAR".into(),
         away: false,
+        host: "a.host".into(),
         note: "A note.".into(),
         state: State::Ready,
+        key_page: None,
         models: vec![Model {
             id: "small".into(),
             price: None,
         }],
     };
     assert_eq!(offers.list[1], near);
+}
+
+#[test]
+fn a_provider_tells_where_to_get_a_key() {
+    let mut keyed = info("x", true, false, json!([priced("m", 1, 1)]));
+    keyed["route"]["keyPage"] = json!("https://a.page");
+    let page = Offers::read(&json!([keyed])).list.remove(0).key_page;
+    assert_eq!(page.as_deref(), Some("https://a.page"));
 }
 
 #[test]

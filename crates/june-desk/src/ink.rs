@@ -228,6 +228,14 @@ pub(crate) fn yours(ui: &Ui, look: &Look, text: &str, width: f32, rows: usize) -
     lay_out(ui, text, look.body(On::You), wrap, rows)
 }
 
+/// A caret in `ink` that stands still: a blink would keep the desk drawing
+/// for as long as a field has the keys.
+pub(crate) fn caret(ui: &mut Ui, ink: Color32) {
+    let caret = &mut ui.visuals_mut().text_cursor;
+    caret.blink = false;
+    caret.stroke = Stroke::new(1.5, ink);
+}
+
 pub(crate) fn lay_out(
     ui: &Ui,
     text: &str,

@@ -2,6 +2,8 @@
 
 mod composer;
 mod feed;
+#[cfg(unix)]
+mod keys;
 mod link;
 mod look;
 mod news;

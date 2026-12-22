@@ -1,18 +1,35 @@
-//! What can answer the person, read from the daemon while it shows, and the
-//! one they choose.
+//! What can answer the person, read from the daemon while it shows, the one
+//! they choose, and the keys it takes.
+
+use std::sync::{Arc, PoisonError};
 
 use june_screen::models::Offers;
 use june_screen::page;
 
 use super::{Drawer, Model, Phase, Talk, Told};
-use crate::link::http;
+use crate::link::http::{self, CallError};
+use crate::link::key;
 
-/// What the models drawer holds.
-#[derive(Debug, Default)]
+/// What the models drawer holds. Without `Debug`, as it may hold a key.
+#[derive(Default)]
 pub struct Models {
     /// What the last reading gave, or why it gave nothing.
     pub read: Option<Result<Offers, String>>,
     reading: bool,
+    /// The change to a key the person is about to make, and at which
+    /// provider.
+    pub change: Option<(String, Change)>,
+    /// The provider whose key changes now.
+    pub changing: Option<String>,
+    /// What came of the last change, and at which provider.
+    pub said: Option<(String, String)>,
+}
+
+/// A change to a provider's key.
+pub enum Change {
+    /// Keep this one, as far as it is typed.
+    Keep(String),
+    Remove,
 }
 
 impl Talk {
@@ -56,10 +73,67 @@ impl Talk {
 
     pub(super) fn offered(&mut self, read: Result<Offers, String>) {
         if let Some(Drawer::Models(models)) = &mut self.drawer {
-            *models = Models {
-                read: Some(read),
-                reading: false,
-            };
+            models.read = Some(read);
+            models.reading = false;
+        }
+    }
+
+    /// Makes the change to a key that the drawer holds, through the program
+    /// `june`. A key it keeps is tried at once, by asking the provider for
+    /// its models: what is wrong with it shows here, not at a message.
+    pub fn change_key(&mut self) {
+        let can = self.can_choose();
+        let Some(Drawer::Models(models)) = self.drawer.as_mut().filter(|_| can) else {
+            return;
+        };
+        let Some((route, change)) = models.change.take() else {
+            return;
+        };
+        models.changing = Some(route.clone());
+        models.said = None;
+        let (failed, daemon) = (route.clone(), Arc::clone(&self.line.daemon));
+        let told = |route, said, gone| Told::Key { route, said, gone };
+        self.line.run(
+            move |why| told(failed, why, false),
+            move |at, tell| {
+                let june = daemon
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .program();
+                let done = match &change {
+                    Change::Keep(typed) => key::keep(&june, &route, typed.trim()),
+                    Change::Remove => key::remove(&june, &route),
+                };
+                let kept = done.is_ok() && matches!(change, Change::Keep(_));
+                let gone = done.is_ok() && !kept;
+                let mut said = done.unwrap_or_else(|why| why);
+                if kept {
+                    let path = format!("/api/providers/{route}/models");
+                    if let Err(CallError::Refused(_, why)) = http::call(at, &path, None) {
+                        said = format!("{said} {why}");
+                    }
+                }
+                tell(told(route, said, gone));
+                Ok(())
+            },
+        );
+    }
+
+    pub(super) fn keyed(&mut self, route: String, said: String, gone: bool) {
+        if gone && matches!(&self.phase, Phase::Ready(model) if model.choice.route == route) {
+            self.asked = None;
+            self.phase = Phase::NeedsModel;
+        }
+        match &mut self.drawer {
+            Some(Drawer::Models(models)) => {
+                models.changing = None;
+                models.said = Some((route, said));
+                // One that runs may have looked for the key before.
+                models.reading = false;
+                self.look_again();
+            }
+            // They left the drawer meanwhile.
+            _ => self.note = Some(said),
         }
     }
 

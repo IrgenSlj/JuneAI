@@ -44,6 +44,9 @@ pub struct Route {
     pub data_note: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_note_source: Option<DataSource>,
+    /// Where the provider's own guide sends a person for a key.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_page: Option<&'static str>,
 }
 
 impl Route {
@@ -84,6 +87,7 @@ fn local(id: &'static str, name: &'static str, host: &'static str) -> Route {
         billing: "none (local)",
         data_note: "Runs on this Mac. Nothing is sent anywhere.",
         data_note_source: None,
+        key_page: None,
     }
 }
 
@@ -94,6 +98,7 @@ fn remote(
     data_note: &'static str,
     url: &'static str,
     kind: &'static str,
+    key_page: Option<&'static str>,
 ) -> Route {
     Route {
         id,
@@ -107,6 +112,7 @@ fn remote(
             url,
             checked: CHECKED,
         }),
+        key_page,
     }
 }
 
@@ -141,6 +147,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "OpenAI says API data is not used to train its models, and keeps abuse-monitoring logs for up to 30 days.",
                 "https://developers.openai.com/api/docs/guides/your-data",
                 "api-key",
+                Some("https://platform.openai.com/api-keys"),
             ),
             protocol: Protocol::OpenAiCompatible,
             base_url: "https://api.openai.com/v1".to_owned(),
@@ -154,6 +161,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "Anthropic says API inputs and outputs are not used for training by default and are deleted within 30 days, with exceptions such as policy enforcement.",
                 "https://privacy.claude.com/en/articles/7996866-how-long-do-you-store-my-organization-s-data",
                 "api-key",
+                Some("https://platform.claude.com/docs/en/get-api-key"),
             ),
             protocol: Protocol::Anthropic,
             base_url: "https://api.anthropic.com/v1".to_owned(),
@@ -167,6 +175,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "Mistral's terms rule out training unless you opt in or leave an opt-in-by-default product on; check the training toggle in its Admin panel. Retention is not stated.",
                 "https://legal.mistral.ai/terms/commercial-terms-of-service",
                 "api-key",
+                Some("https://console.mistral.ai/api-keys"),
             ),
             protocol: Protocol::OpenAiCompatible,
             base_url: "https://api.mistral.ai/v1".to_owned(),
@@ -180,6 +189,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "OpenRouter says it does not train on your inputs, but forwards each request to a provider whose own logging and training policy applies; its privacy settings can exclude providers that train.",
                 "https://openrouter.ai/docs/features/privacy-and-logging",
                 "api-key",
+                None,
             ),
             protocol: Protocol::OpenAiCompatible,
             base_url: "https://openrouter.ai/api/v1".to_owned(),
@@ -193,6 +203,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
                 "OpenCode says training and retention vary by model: most providers keep nothing and do not train, but some retain data and may train on it.",
                 "https://opencode.ai/docs/zen",
                 "gateway",
+                None,
             ),
             protocol: Protocol::OpenAiCompatible,
             base_url: "https://opencode.ai/inference/openai/v1".to_owned(),
@@ -475,7 +486,9 @@ impl Provider {
     /// stopping if a cursor repeats, all under one deadline (the client's list
     /// timeout). A provider's failure ends the listing with what was read so
     /// far. When the deadline passes before any page was read, the error names
-    /// the host. Each page has a receipt in `vault` before it is asked for.
+    /// the host; when the provider refuses the key, it says so in the
+    /// provider's words. Each page has a receipt in `vault` before it is asked
+    /// for.
     pub async fn list_models(
         &self,
         http: &HttpClient,
@@ -501,23 +514,31 @@ impl Provider {
                 .await
                 .map_err(ListError::Receipt)?;
             let fetched = tokio::time::timeout_at(deadline, async {
-                let response = http
-                    .get_with(
-                        &self.endpoint(&request.path),
-                        &request.headers,
-                        credential.as_ref(),
-                    )
-                    .await
-                    .ok()?;
-                if !response.status.is_success() {
-                    return None;
+                let url = self.endpoint(&request.path);
+                let sent = http.get_with(&url, &request.headers, credential.as_ref());
+                let Ok(response) = sent.await else {
+                    return Ok(None);
+                };
+                if response.status.is_success() {
+                    let read = crate::web::read_all(response.body, MAX_LIST).await;
+                    return Ok(read.ok());
                 }
-                crate::web::read_all(response.body, MAX_LIST).await.ok()
+                let refused = matches!(response.status.as_u16(), 401 | 403);
+                match refused && credential.is_some() && pages == 0 {
+                    true => Err(response.error_message(&self.route.host, 1_000_000).await),
+                    false => Ok(None),
+                }
             })
             .await;
             let bytes = match fetched {
-                Ok(Some(bytes)) => bytes,
-                Ok(None) => break,
+                Ok(Ok(Some(bytes))) => bytes,
+                Ok(Ok(None)) => break,
+                Ok(Err(why)) => {
+                    return Err(ListError::Refused(self.redact(&format!(
+                        "{} refused to list its models for this key: {why}",
+                        self.route.name
+                    ))));
+                }
                 Err(_) => {
                     expired = true;
                     break;
@@ -634,6 +655,9 @@ pub enum ListError {
     Receipt(io::Error),
     /// No page arrived in time; the message names the host.
     Late(String),
+    /// The provider did not take the key, or not for this. Some give a key
+    /// that may only chat the same status as a wrong one.
+    Refused(String),
 }
 
 fn failed(message: String) -> Message {

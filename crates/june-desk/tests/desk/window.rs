@@ -2,7 +2,8 @@
 
 use eframe::egui::epaint::Shape;
 use eframe::egui::{
-    Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Ui, Vec2, ViewportId,
+    Context, Event, Modifiers, OutputCommand, PointerButton, Pos2, RawInput, Rect, Ui, Vec2,
+    ViewportId,
 };
 
 /// Words on the stage, where they are, and how much of them shows.
@@ -27,8 +28,19 @@ pub fn frame(
     ctx: &Context,
     time: f64,
     events: Vec<Event>,
-    mut draw: impl FnMut(&mut Ui),
+    draw: impl FnMut(&mut Ui),
 ) -> (Vec<Seen>, f64) {
+    let (seen, rest, _) = frame_with(ctx, time, events, draw);
+    (seen, rest)
+}
+
+/// The same, with what the window asks of the system.
+pub fn frame_with(
+    ctx: &Context,
+    time: f64,
+    events: Vec<Event>,
+    mut draw: impl FnMut(&mut Ui),
+) -> (Vec<Seen>, f64, Vec<OutputCommand>) {
     let input = RawInput {
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 720.0))),
         time: Some(time),
@@ -49,8 +61,9 @@ pub fn frame(
             });
         }
     }
+    let asked = std::mem::take(&mut output.platform_output.commands);
     output.drop_without_applying_deltas();
-    (seen, rest)
+    (seen, rest, asked)
 }
 
 /// The events of two frames that press the primary button at `at` and let

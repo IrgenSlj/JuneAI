@@ -249,8 +249,10 @@ the host. Keep schedule events outside the loop.
   verification across an authority boundary.
 - **Secrets.** Keychain on the Mac (service `ai.june.app`, one account per
   route), memory-only fakes in the sandbox. A key enters through `june key set`
-  on hidden standard input and leaves only as a header to its own route's
-  host over HTTPS. Never in prompts, logs, receipts, the environment or
+  on hidden standard input, also when it is typed in the window, and leaves
+  only as a header to its own route's host over HTTPS. A key the provider
+  refuses is kept, with the provider's words beside it: some refuse one that
+  only lacks a permission. Never in prompts, logs, receipts, the environment or
   process arguments.
 - **Transport.** rustls with ring and the webpki roots; HTTP/1.1. The client
   never follows redirects and never retries: a retry is a new send with its

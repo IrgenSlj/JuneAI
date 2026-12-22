@@ -22,9 +22,13 @@ pub struct Offer {
     pub name: String,
     /// Its models run outside this computer.
     pub away: bool,
+    /// The server its requests go to.
+    pub host: String,
     /// What it does with the words it gets.
     pub note: String,
     pub state: State,
+    /// Where the person gets a key for it.
+    pub key_page: Option<String>,
     pub models: Vec<Model>,
 }
 
@@ -76,8 +80,10 @@ fn offer(info: &Value) -> Option<Offer> {
         route: text("id"),
         name: text("name"),
         away,
+        host: text("host"),
         note: text("dataNote"),
         state,
+        key_page: route["keyPage"].as_str().map(str::to_owned),
         models: models(info)
             .filter_map(|model| {
                 Some(Model {

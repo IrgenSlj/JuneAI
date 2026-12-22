@@ -109,16 +109,10 @@ impl HttpResponse {
         };
         let text = String::from_utf8_lossy(&body);
         let bounded = |message: &str| message.chars().take(500).collect::<String>();
-        if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
-            if let Some(message) = json["error"].as_str() {
-                return bounded(message);
-            }
-            if let Some(message) = json["error"]["message"].as_str() {
-                return bounded(message);
-            }
-            if let Some(message) = json["message"].as_str() {
-                return bounded(message);
-            }
+        if let Ok(json) = serde_json::from_str(&text)
+            && let Some(message) = message_of(&json)
+        {
+            return bounded(message);
         }
         let text = bounded(&text);
         if text.is_empty() {
@@ -127,6 +121,14 @@ impl HttpResponse {
             text
         }
     }
+}
+
+/// Where the providers put the words of an error.
+fn message_of(json: &serde_json::Value) -> Option<&str> {
+    let error = &json["error"];
+    [error, &error["message"], &json["message"], &json["detail"]]
+        .into_iter()
+        .find_map(serde_json::Value::as_str)
 }
 
 /// The ring provider. rustls deprecated its constructor because ring lacks
@@ -439,6 +441,21 @@ mod tests {
     use super::*;
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     use tokio::net::TcpListener;
+
+    #[test]
+    fn an_error_is_found_where_each_provider_puts_it() {
+        let forms = [
+            r#"{"error": "why"}"#,
+            r#"{"error": {"message": "why"}}"#,
+            r#"{"message": "why"}"#,
+            r#"{"detail": "why"}"#,
+        ];
+        for form in forms {
+            let json = serde_json::from_str(form).unwrap();
+            assert_eq!(message_of(&json), Some("why"), "{form}");
+        }
+        assert_eq!(message_of(&serde_json::json!({"code": 401})), None);
+    }
 
     #[tokio::test]
     async fn io_reads_past_its_scratch_buffer_in_order() {

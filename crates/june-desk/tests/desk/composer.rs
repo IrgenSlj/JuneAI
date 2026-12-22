@@ -3,7 +3,10 @@
 
 use std::time::{Duration, Instant};
 
-use eframe::egui::{Context, Event, Key, Modifiers, Pos2, Rect};
+use eframe::egui::{
+    Context, Event, Key, Modifiers, MouseWheelSource, MouseWheelUnit, OutputCommand, Pos2, Rect,
+    TouchPhase, Vec2,
+};
 use june_daemon::catalog::Catalog;
 use june_daemon::clock;
 use june_desk::composer::Composer;
@@ -32,6 +35,7 @@ pub struct Desk {
     eye: Eye,
     time: f64,
     rest: f64,
+    gave: Vec<OutputCommand>,
 }
 
 impl Desk {
@@ -43,7 +47,7 @@ impl Desk {
     fn asking(root: &TempDir, model: Option<Choice>) -> Self {
         let ctx = Context::default();
         fonts::install(&ctx);
-        let june = serve(&root.0.join("no such program"), &root.config());
+        let june = serve(&root.june(), &root.config());
         Self {
             ctx,
             stage: Stage::new(Family::Ceramic),
@@ -52,6 +56,7 @@ impl Desk {
             eye: Eye::new(1, false),
             time: 0.0,
             rest: 0.0,
+            gave: Vec::new(),
         }
     }
 
@@ -60,13 +65,14 @@ impl Desk {
         self.time += 1.0 / 60.0;
         self.talk.step(&mut self.eye, true);
         let (stage, composer, talk) = (&mut self.stage, &mut self.composer, &mut self.talk);
-        let (seen, rest) = window::frame(&self.ctx, self.time, events, |ui| {
+        let (seen, rest, gave) = window::frame_with(&self.ctx, self.time, events, |ui| {
             stage.tile(ui, TILE);
             let foot = composer.show(ui, TILE, talk);
             let above = TILE.with_max_y(TILE.max.y - foot);
             stage.live(ui, above, talk);
         });
         self.rest = rest;
+        self.gave.extend(gave);
         seen
     }
 
@@ -105,6 +111,31 @@ impl Desk {
                 repeat: false,
                 modifiers,
             }]);
+        }
+    }
+
+    /// What the window has asked of the system so far.
+    pub fn gave(&self) -> &[OutputCommand] {
+        &self.gave
+    }
+
+    /// Turns the wheel over the tile by `points`, and lets it come to rest.
+    pub fn scroll(&mut self, points: f32) {
+        let turn = Event::MouseWheel {
+            unit: MouseWheelUnit::Point,
+            delta: Vec2::new(0.0, points),
+            phase: TouchPhase::Move,
+            source: MouseWheelSource::Unknown,
+            modifiers: Modifiers::NONE,
+        };
+        self.frame(vec![Event::PointerMoved(TILE.center()), turn]);
+        self.rest();
+    }
+
+    /// A second in which nothing is touched.
+    pub fn rest(&mut self) {
+        for _ in 0..60 {
+            self.frame(Vec::new());
         }
     }
 
@@ -350,7 +381,10 @@ fn news_shows_above_the_field_and_opens_and_leads_back_with_a_press() {
     assert!(!shows(&seen, "more") && !shows(&seen, "Good evening."));
     desk.press(find(&seen, "Back").at.center());
     let seen = desk.until(|seen| shows(seen, "Good evening."));
-    assert!(!shows(&seen, "Back") && shows(&seen, "Morning brief"));
+    assert!(
+        !shows(&seen, "Back") && shows(&seen, "Morning brief"),
+        "what was read does not come back: {seen:#?}"
+    );
     assert_eq!(desk.talk.draft, "Later", "the words being written stay");
 }
 

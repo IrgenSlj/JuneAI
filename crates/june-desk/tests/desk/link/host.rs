@@ -14,7 +14,8 @@ use june_daemon::catalog::{Catalog, Routine, When};
 use june_daemon::clock::TimeZone;
 use june_daemon::endpoint::Place;
 use june_daemon::net::HttpClient;
-use june_daemon::secrets::MemorySecrets;
+use june_daemon::providers::{self, Preset};
+use june_daemon::secrets::{Account, Secret, Secrets, SecretsError};
 use june_daemon::{RunningServer, ServerOptions, clock, random, start};
 use june_desk::link::http;
 use june_harness::schedule::{Attention, Schedule};
@@ -41,6 +42,11 @@ impl TempDir {
 
     pub fn config(&self) -> PathBuf {
         self.0.join("config")
+    }
+
+    /// Where the desk looks for the program `june`; see [`install`].
+    pub fn june(&self) -> PathBuf {
+        self.0.join("june")
     }
 
     pub fn journal(&self, thread: &str) -> PathBuf {
@@ -106,7 +112,7 @@ pub struct Host {
     runtime: Runtime,
     server: Option<RunningServer>,
     place: Place,
-    pub secrets: Arc<MemorySecrets>,
+    pub secrets: Arc<Folder>,
     pub endpoint: Endpoint,
     pub catalog: Arc<Catalog>,
 }
@@ -128,7 +134,7 @@ impl Host {
             .unwrap();
         let token = random::hex::<32>();
         let catalog = Arc::new(catalog);
-        let secrets = Arc::new(MemorySecrets::new());
+        let secrets = Arc::new(Folder(root.0.clone()));
         let server = runtime
             .block_on(start(ServerOptions {
                 token: token.clone(),
@@ -137,10 +143,10 @@ impl Host {
                 home: root.0.join("home"),
                 version: "test".to_owned(),
                 port: 0,
-                ollama_url: model,
+                ollama_url: None,
                 secrets: secrets.clone(),
                 http: HttpClient::new(),
-                presets: None,
+                presets: Some(presets(model.as_deref())),
                 catalog: Arc::clone(&catalog),
                 clock: Arc::new(clock::System),
             }))
@@ -415,6 +421,94 @@ pub fn cutting(to: &Endpoint, events: usize) -> (Endpoint, Arc<AtomicUsize>) {
 pub const CHILD: &str = "JUNE_DESK_TEST_CHILD";
 /// Makes that child fail as it starts, with these words.
 pub const BROKEN: &str = "JUNE_DESK_TEST_BROKEN";
+
+/// The arguments the desk gave the program [`install`] made.
+#[cfg(unix)]
+const ARGUMENTS: &str = "JUNE_DESK_TEST_ARGUMENTS";
+
+/// Puts a program `june` in `root` that runs the test `name` of this one, as
+/// [`child`] does.
+#[cfg(unix)]
+pub fn install(name: &str, root: &TempDir) {
+    use std::os::unix::fs::PermissionsExt;
+    let (own, folder) = (std::env::current_exe().unwrap(), root.0.display());
+    let script = format!(
+        "#!/bin/sh\n{ARGUMENTS}=\"$*\" {CHILD}='{folder}' exec '{}' --exact {name} --nocapture\n",
+        own.display()
+    );
+    let june = root.june();
+    std::fs::write(&june, script).unwrap();
+    std::fs::set_permissions(&june, PermissionsExt::from_mode(0o700)).unwrap();
+}
+
+/// What `june key` does, with the keys in a [`Folder`].
+#[cfg(unix)]
+pub fn key_as_child() {
+    let (Some(root), Ok(arguments)) = (std::env::var_os(CHILD), std::env::var(ARGUMENTS)) else {
+        return;
+    };
+    let arguments: Vec<String> = arguments.split(' ').map(str::to_owned).collect();
+    assert_eq!(arguments[0], "key");
+    let command = june_daemon::key::parse(&arguments[1..], &providers::presets(None)).unwrap();
+    let mut said = b"\n".to_vec();
+    let keys = Folder(root.into());
+    let done = june_daemon::key::run(&command, &keys, &mut std::io::stdin(), &mut said);
+    std::io::stdout().write_all(&said).unwrap();
+    std::process::exit(match done {
+        Ok(()) => 0,
+        Err(why) => {
+            eprintln!("{why}");
+            1
+        }
+    });
+}
+
+/// Keys in a folder, so that two processes share them.
+pub struct Folder(PathBuf);
+
+impl Folder {
+    fn at(&self, account: &Account) -> PathBuf {
+        self.0.join(account.as_str().replace(':', "-"))
+    }
+}
+
+impl Secrets for Folder {
+    fn get(&self, account: &Account) -> Result<Option<Secret>, SecretsError> {
+        let kept = std::fs::read_to_string(self.at(account)).ok();
+        kept.as_deref().map(Secret::parse).transpose()
+    }
+
+    fn set(&self, account: &Account, secret: &Secret) -> Result<(), SecretsError> {
+        std::fs::write(self.at(account), secret.expose())
+            .map_err(|error| SecretsError::Store(error.to_string()))
+    }
+
+    fn remove(&self, account: &Account) -> Result<bool, SecretsError> {
+        Ok(std::fs::remove_file(self.at(account)).is_ok())
+    }
+
+    fn place(&self) -> &'static str {
+        "the folder"
+    }
+}
+
+/// June's own, with the local ones and the providers where these tests can
+/// answer for them: nothing listens at port 9, and June sends Mistral's key
+/// nowhere but to an HTTPS address.
+fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
+    let mut presets = providers::presets(ollama_url);
+    for preset in &mut presets {
+        if preset.route.leaves_device {
+            let scheme = match preset.route.id {
+                "mistral" => "http",
+                _ => "https",
+            };
+            preset.base_url = format!("{scheme}://localhost:9/v1");
+            preset.route.host = "localhost:9".to_owned();
+        }
+    }
+    presets
+}
 
 /// The body of the test that [`child`] runs in its own process: what
 /// `june serve` does, for the folder in [`CHILD`].

@@ -191,9 +191,9 @@ impl Chat {
         providers::provider_infos(&self.http, &presets, &self.secrets, vault.as_deref()).await
     }
 
-    /// Sorted ids, with names and limits where the provider gave them. Any
-    /// failure to list reads as an empty list; a missing key, a refused
-    /// binding or a receipt that could not be written is an error.
+    /// Sorted ids, with names and limits where the provider gave them. A
+    /// missing or refused key, a refused binding or a receipt that could not
+    /// be written is an error; any other failure reads as an empty list.
     pub async fn models(&self, route_id: &str) -> Result<Value, web::HttpError> {
         let provider = self.provider(route_id).await?;
         let vault = self.root()?;
@@ -204,6 +204,7 @@ impl Chat {
                 format!("the receipt could not be written, so nothing was sent: {error}"),
             ),
             ListError::Late(message) => web::HttpError::new(504, message),
+            ListError::Refused(message) => web::HttpError::new(502, message),
         })?;
         {
             let mut listed = self

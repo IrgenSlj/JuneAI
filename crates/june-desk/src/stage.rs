@@ -22,6 +22,7 @@ use crate::ink::{
 };
 use crate::talk::{Drawer, Phase, Talk};
 
+mod keys;
 mod models;
 mod receipts;
 
@@ -110,18 +111,18 @@ impl Stage {
     /// Draws what `talk` shows above its foot, in `at`, and does what the
     /// person asks there: a drawer, or the conversation.
     pub fn live(&mut self, ui: &mut Ui, at: Rect, talk: &mut Talk) {
-        match talk.drawer() {
-            Some(Drawer::Models(models)) => {
-                let now = match talk.phase() {
-                    Phase::Ready(model) => Some(&model.choice),
-                    _ => None,
-                };
-                match self.models(ui, at, models, now, talk.can_choose()) {
-                    Some(Ask::Choose(model)) => talk.choose(model),
-                    Some(Ask::Look) => talk.look_again(),
-                    None => {}
-                }
-            }
+        let can = talk.can_choose();
+        let now = match talk.phase() {
+            Phase::Ready(model) => Some(model.choice.clone()),
+            _ => None,
+        };
+        match talk.drawer_mut() {
+            Some(Drawer::Models(models)) => match self.models(ui, at, models, now, can) {
+                Some(Ask::Choose(model)) => talk.choose(model),
+                Some(Ask::ChangeKey) => talk.change_key(),
+                Some(Ask::Look) => talk.look_again(),
+                None => {}
+            },
             Some(Drawer::Receipts(receipts)) => self.receipts(ui, at, receipts),
             None => {
                 let decision = self.talk(ui, at, talk.conversation(), talk.deciding());

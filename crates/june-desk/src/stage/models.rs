@@ -1,12 +1,12 @@
 //! The models drawer: what can answer the person, in place of the
-//! conversation, with a button on each model.
+//! conversation, with a button on each model and the provider's key.
 
 use eframe::egui::{Event, OpenUrl, Pos2, Rect, ScrollArea, Ui, UiBuilder};
 use june_screen::models::{Offer, Offers, State};
 
 use super::Stage;
 use crate::ink::{self, Button, GAP, On, PAD, Weight, lay_out};
-use crate::talk::{Choice, Model, Models};
+use crate::talk::{Change, Choice, Model, Models};
 
 const INTRO: &str = "Choose what answers you. A model on this computer keeps your words here. One at a provider gets them with each message, and the provider bills your account there.";
 const SILENT: &str = "Ollama runs models on this computer, and does not run now. Open it, or get it first; June looks again when you come back.";
@@ -19,8 +19,22 @@ const GET_OLLAMA: &str = "https://ollama.com/download";
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Ask {
     Choose(Model),
+    /// Make the change to a key that the drawer holds.
+    ChangeKey,
     /// They came back to the window, and may have changed what runs.
     Look,
+}
+
+/// What the drawer shows beside the offers, and what the person asks there.
+pub(super) struct Shown<'a> {
+    now: Option<&'a Choice>,
+    /// Whether a model or a key can change now.
+    pub can: bool,
+    pub change: &'a mut Option<(String, Change)>,
+    /// The provider whose key changes.
+    pub changing: Option<&'a str>,
+    pub said: Option<&'a (String, String)>,
+    pub asked: Option<Ask>,
 }
 
 impl Stage {
@@ -31,8 +45,8 @@ impl Stage {
         &mut self,
         ui: &mut Ui,
         at: Rect,
-        models: &Models,
-        now: Option<&Choice>,
+        models: &mut Models,
+        now: Option<Choice>,
         can: bool,
     ) -> Option<Ask> {
         // The held changes are out of view meanwhile.
@@ -57,22 +71,23 @@ impl Stage {
             Some(Ok(offers)) => offers,
         };
         let area = ScrollArea::vertical().id_salt("models").auto_shrink(false);
-        let shown = area.show(&mut ui, |ui| self.offers(ui, offers, now, can));
-        shown.inner.map(Ask::Choose).or(look)
+        let mut shown = Shown {
+            now: now.as_ref(),
+            can: can && models.changing.is_none(),
+            change: &mut models.change,
+            changing: models.changing.as_deref(),
+            said: models.said.as_ref(),
+            asked: look,
+        };
+        area.show(&mut ui, |ui| self.offers(ui, offers, &mut shown));
+        shown.asked
     }
 
-    fn offers(
-        &self,
-        ui: &mut Ui,
-        offers: &Offers,
-        now: Option<&Choice>,
-        can: bool,
-    ) -> Option<Model> {
+    fn offers(&self, ui: &mut Ui, offers: &Offers, shown: &mut Shown) {
         let origin = ui.min_rect().min;
         let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
         let mut top = Pos2::new(left, origin.y + 2.0 * PAD.y);
         self.say(ui, INTRO, self.look.body(On::Tile), &mut top, width);
-        let mut chosen = None;
         let mut note = offers.note.as_ref();
         for offer in &offers.list {
             top.y += GAP;
@@ -81,23 +96,13 @@ impl Stage {
                 self.say(ui, note, self.look.aside(), &mut top, width);
                 top.y += GAP;
             }
-            let model = self.offer(ui, offer, now, can, &mut top, width);
-            chosen = chosen.or(model);
+            self.offer(ui, offer, shown, &mut top, width);
         }
         ui.expand_to_include_y(top.y + PAD.y);
-        chosen
     }
 
     /// One provider, from `top` down, which moves past it.
-    fn offer(
-        &self,
-        ui: &Ui,
-        offer: &Offer,
-        now: Option<&Choice>,
-        can: bool,
-        top: &mut Pos2,
-        width: f32,
-    ) -> Option<Model> {
+    fn offer(&self, ui: &mut Ui, offer: &Offer, shown: &mut Shown, top: &mut Pos2, width: f32) {
         let place = match offer.away {
             true => "outside this computer",
             false => "on this computer",
@@ -123,10 +128,13 @@ impl Stage {
             }
             top.y += Button::HEIGHT + GAP / 2.0;
         }
-        let mut chosen = None;
+        if offer.away {
+            self.key(ui, offer, shown, top, width);
+        }
         for model in &offer.models {
+            let now = shown.now;
             let is_now = now.is_some_and(|now| now.route == offer.route && now.model == model.id);
-            let weight = match (is_now, can && offer.state == State::Ready) {
+            let weight = match (is_now, shown.can && offer.state == State::Ready) {
                 (true, _) => Weight::Filled,
                 (false, true) => Weight::Outlined,
                 (false, false) => Weight::Off,
@@ -139,11 +147,11 @@ impl Stage {
                     route: offer.route.clone(),
                     model: model.id.clone(),
                 };
-                chosen = Some(Model {
+                shown.asked = Some(Ask::Choose(Model {
                     choice,
                     provider: offer.name.clone(),
                     leaves_device: offer.away,
-                });
+                }));
             }
             if let Some(price) = &model.price {
                 let room = top.x + width - beside;
@@ -154,6 +162,5 @@ impl Stage {
             }
             top.y += Button::HEIGHT + GAP / 2.0;
         }
-        chosen
     }
 }

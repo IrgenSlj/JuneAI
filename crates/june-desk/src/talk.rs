@@ -20,7 +20,7 @@ use crate::link::{Link, Update};
 mod models;
 mod news;
 mod receipts;
-pub use models::Models;
+pub use models::{Change, Models};
 pub use receipts::Receipts;
 
 /// How long a call waits for the task before it to let go of the
@@ -68,7 +68,6 @@ pub enum Phase {
 }
 
 /// What can show in place of the conversation.
-#[derive(Debug)]
 pub enum Drawer {
     Receipts(Receipts),
     Models(Models),
@@ -103,6 +102,13 @@ enum Told {
     Decided(OutboxId, String),
     /// What can answer, or why it could not be read.
     Models(Result<Offers, String>),
+    /// What came of a change to the key for `route`, and whether that key is
+    /// gone.
+    Key {
+        route: String,
+        said: String,
+        gone: bool,
+    },
     /// The receipts of a conversation, or why they could not be read.
     Receipts(String, Result<Record, String>),
     Failed(String),
@@ -181,6 +187,10 @@ impl Talk {
     /// What shows in place of the conversation, if anything does.
     pub fn drawer(&self) -> Option<&Drawer> {
         self.drawer.as_ref()
+    }
+
+    pub(crate) fn drawer_mut(&mut self) -> Option<&mut Drawer> {
+        self.drawer.as_mut()
     }
 
     pub fn close_drawer(&mut self) {
@@ -385,6 +395,7 @@ impl Talk {
                 }
             }
             Told::Models(read) => self.offered(read),
+            Told::Key { route, said, gone } => self.keyed(route, said, gone),
             Told::Vault => self.follow_news(),
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.
@@ -583,8 +594,8 @@ fn open(
     Ok(())
 }
 
-/// The model asked for, the one the settings remember, or one that runs on
-/// this computer. A remote one the person has to choose.
+/// The model asked for, the one the settings remember while June has its key,
+/// or one that runs on this computer. A remote one the person has to choose.
 fn choose(at: &Endpoint, asked: Option<Choice>) -> Result<Option<Model>, CallError> {
     let info = |route: &str| http::call(at, &format!("/api/providers/{route}"), None);
     let known = |info: &Value, choice| Model {
@@ -593,18 +604,18 @@ fn choose(at: &Endpoint, asked: Option<Choice>) -> Result<Option<Model>, CallErr
         // Unknown is said as the graver of the two.
         leaves_device: info["route"]["leavesDevice"].as_bool().unwrap_or(true),
     };
-    let last = match asked {
-        Some(choice) => Some(choice),
-        None => {
-            let last = &http::call(at, "/api/settings", None)?["lastChoice"];
-            last.is_object().then(|| Choice {
-                route: text(last, "route"),
-                model: text(last, "model"),
-            })
-        }
-    };
-    if let Some(choice) = last {
+    if let Some(choice) = asked {
         return Ok(Some(known(&info(&choice.route)?, choice)));
+    }
+    let last = &http::call(at, "/api/settings", None)?["lastChoice"];
+    if last.is_object() {
+        let choice = Choice {
+            route: text(last, "route"),
+            model: text(last, "model"),
+        };
+        let info = info(&choice.route)?;
+        let keyless = info["needsKey"] == true && info["ready"] == false;
+        return Ok((!keyless).then(|| known(&info, choice)));
     }
     let local = info(LOCAL)?;
     if local["running"].is_null() {
