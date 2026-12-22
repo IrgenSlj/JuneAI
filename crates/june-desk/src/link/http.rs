@@ -48,9 +48,13 @@ impl From<io::Error> for CallError {
 /// Calls `path`: a POST with a `body`, a GET without. Returns the JSON of a
 /// successful answer.
 pub fn call(at: &Endpoint, path: &str, body: Option<&Value>) -> Result<Value, CallError> {
-    let answer = send(at, path, body, None, ANSWER)?;
-    let text = answer.text()?;
-    serde_json::from_str(&text).map_err(|error| CallError::Lost(error.to_string()))
+    send(at, path, body, None, Some(ANSWER))?.json()
+}
+
+/// Posts `body` to a call that answers when June gets to it, however long
+/// that takes. A daemon that ends closes the connection.
+pub fn wait(at: &Endpoint, path: &str, body: &Value) -> Result<Value, CallError> {
+    send(at, path, Some(body), None, None)?.json()
 }
 
 /// Opens the event stream of `thread`, after the event `last`.
@@ -60,7 +64,7 @@ pub fn events(
     last: Option<Seq>,
 ) -> Result<BufReader<TcpStream>, CallError> {
     let path = format!("/api/threads/{thread}/events");
-    let answer = send(at, &path, None, last, STREAM)?;
+    let answer = send(at, &path, None, last, Some(STREAM))?;
     Ok(answer.body)
 }
 
@@ -70,6 +74,11 @@ struct Answer {
 }
 
 impl Answer {
+    fn json(self) -> Result<Value, CallError> {
+        let text = self.text()?;
+        serde_json::from_str(&text).map_err(|error| CallError::Lost(error.to_string()))
+    }
+
     fn text(self) -> io::Result<String> {
         let mut text = String::new();
         self.body.take(MAX_ANSWER).read_to_string(&mut text)?;
@@ -88,13 +97,13 @@ fn send(
     path: &str,
     body: Option<&Value>,
     last: Option<Seq>,
-    silence: Duration,
+    silence: Option<Duration>,
 ) -> Result<Answer, CallError> {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, at.port));
     let mut stream = TcpStream::connect_timeout(&address, CONNECT)?;
     stream.set_nodelay(true)?;
-    stream.set_read_timeout(Some(silence))?;
-    stream.set_write_timeout(Some(silence))?;
+    stream.set_read_timeout(silence)?;
+    stream.set_write_timeout(silence)?;
     let method = if body.is_some() { "POST" } else { "GET" };
     let mut request = format!(
         "{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{}\r\nx-june-token: {}\r\n",

@@ -93,10 +93,11 @@ fn a_message_is_answered_and_the_next_window_goes_on_with_it() {
     assert!(!first.can_send(), "nothing is written");
 
     say(&mut first, " What is on today?\n");
-    assert!(!first.can_send() && first.draft.contains("today"));
-    until(&mut first, |talk| !talk.is_sending());
-    assert_eq!(first.draft, "");
+    assert!(first.draft.is_empty(), "the words have left the field");
+    let sent = first.sent().expect("and show as sent");
+    assert_eq!((&sent.text[..], sent.waits), ("What is on today?", false));
     until(&mut first, is_idle);
+    assert_eq!(first.sent(), None);
     let today = ["> What is on today?", "Stand-up at nine."];
     assert_eq!(messages(&first), today);
     drop(first);
@@ -121,8 +122,6 @@ fn a_stop_ends_the_reply_where_it_is() {
     until(&mut talk, is_ready);
     say(&mut talk, "Count for me.");
     until(&mut talk, |talk| messages(talk).len() == 2);
-    talk.draft = "Another thing".to_owned();
-    assert!(!talk.can_send(), "one task at a time");
     talk.stop();
     until(&mut talk, |talk| !is_running(talk.conversation()));
     let cut = |shows: &Shows<'_>| {
@@ -132,8 +131,80 @@ fn a_stop_ends_the_reply_where_it_is() {
     let shown = blocks(talk.conversation());
     assert!(shown.iter().any(|block| cut(&block.shows)), "{shown:?}");
     // The next message waits for the stopped task to let go.
-    talk.send();
+    say(&mut talk, "Another thing.");
     until(&mut talk, |talk| messages(talk).len() == 4 && is_idle(talk));
+}
+
+/// A window where June counts, in `words` words of 30 ms each.
+fn counting(root: &TempDir, words: usize) -> (Host, Talk) {
+    root.skills("calendar.list");
+    let model = scripted(vec![says(&["word "].repeat(words)), says(&["Good."])]);
+    let host = Host::new(root, Some(model), host::calendar());
+    let mut talk = talk(root);
+    until(&mut talk, is_ready);
+    say(&mut talk, "Count for me.");
+    until(&mut talk, |talk| messages(talk).len() == 2);
+    (host, talk)
+}
+
+/// How many tasks the conversation's journal holds, and how many ended well.
+fn tasks(root: &TempDir) -> (usize, usize) {
+    let journals = std::fs::read_dir(root.0.join("vault/journals")).unwrap();
+    let journal = journals.map(|entry| entry.unwrap().path()).next().unwrap();
+    let text = std::fs::read_to_string(journal).unwrap();
+    let count = |words: &str| text.matches(words).count();
+    (
+        count(r#""type":"started""#),
+        count(r#""outcome":{"type":"complete""#),
+    )
+}
+
+#[test]
+fn words_said_while_june_works_join_the_task_that_runs() {
+    let root = TempDir::new();
+    let (_host, mut talk) = counting(&root, 20);
+    say(&mut talk, "Only to ten.");
+    assert!(talk.sent().is_some_and(|sent| sent.waits));
+    talk.draft = "And after".to_owned();
+    assert!(!talk.can_send(), "one at a time");
+    until(&mut talk, |talk| messages(talk).len() == 4 && is_idle(talk));
+    let said = messages(&talk);
+    assert_eq!(said[2..], ["> Only to ten.", "Good."]);
+    assert_eq!((talk.sent(), &talk.draft[..]), (None, "And after"));
+    assert_eq!(tasks(&root), (1, 1));
+}
+
+#[test]
+fn a_stop_gives_back_the_words_june_has_not_read() {
+    let root = TempDir::new();
+    let (_host, mut talk) = counting(&root, 200);
+    say(&mut talk, "Only to ten.");
+    talk.draft = "And after".to_owned();
+    std::thread::sleep(Duration::from_millis(100));
+    talk.stop();
+    until(&mut talk, |talk| talk.sent().is_none());
+    assert_eq!(talk.draft, "Only to ten.\nAnd after");
+    let note = talk.note().unwrap();
+    assert!(note.contains("before it read"), "{note}");
+    until(&mut talk, |talk| !is_running(talk.conversation()));
+    assert_eq!(messages(&talk).len(), 2);
+}
+
+#[test]
+fn words_sent_as_the_task_ends_begin_the_next_one() {
+    let root = TempDir::new();
+    let (_host, mut talk) = counting(&root, 3);
+    // June is done, and the window has not heard of it yet.
+    let began = Instant::now();
+    while tasks(&root).1 == 0 {
+        assert!(began.elapsed() < LIMIT, "{talk:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(is_running(talk.conversation()));
+    say(&mut talk, "Thanks.");
+    until(&mut talk, |talk| messages(talk).len() == 4 && is_idle(talk));
+    assert_eq!(messages(&talk)[2..], ["> Thanks.", "Good."]);
+    assert_eq!(tasks(&root), (2, 2));
 }
 
 #[test]
@@ -195,7 +266,7 @@ fn a_refused_message_stays_in_the_window_with_the_reason() {
     let mut next = self::talk(&root);
     until(&mut next, is_ready);
     say(&mut next, "Hello.");
-    next.draft.push_str(" And one more thing");
+    next.draft.push_str("And one more thing");
     until(&mut next, |talk| messages(talk).len() == 2 && is_idle(talk));
     assert_eq!(next.draft, "And one more thing", "written meanwhile");
     assert_eq!(next.note(), None);

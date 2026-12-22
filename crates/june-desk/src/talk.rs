@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use june_protocol::{Endpoint, Event, EventBody, Item, ItemKind, OutboxId, decided};
-use june_screen::{Conversation, Eye};
+use june_screen::{Conversation, Eye, page};
 use serde_json::{Value, json};
 
 use crate::link::daemon::Daemon;
@@ -28,6 +28,7 @@ const LOCAL: &str = "ollama";
 const PREFERRED: &str = "qwen3:8b";
 /// The most of a first message that names its conversation, in characters.
 const TITLE: usize = 60;
+const UNREAD: &str = "June stopped before it read this message";
 
 /// A model and the route to it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,6 +57,16 @@ pub enum Phase {
     Ready(Model),
 }
 
+/// A message that has left the field and is not in the conversation yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Sent {
+    pub text: String,
+    /// It is for the task that runs, which reads it after its current step.
+    pub waits: bool,
+    /// June has it.
+    taken: bool,
+}
+
 /// What a call brought back.
 enum Told {
     Phase(Phase),
@@ -67,7 +78,9 @@ enum Told {
         thread: String,
         withheld: u64,
     },
-    NotStarted(String),
+    /// The task that runs has read the message.
+    Read,
+    NotSent(String),
     Decided(OutboxId, String),
     Failed(String),
 }
@@ -94,10 +107,9 @@ pub struct Talk {
     link: Option<Link>,
     attached: Option<Instant>,
     conversation: Conversation,
-    /// The message being written. It stays until June has taken it.
+    /// The message being written.
     pub draft: String,
-    /// The message on its way.
-    sending: Option<String>,
+    sent: Option<Sent>,
     deciding: BTreeSet<OutboxId>,
     /// What came of the person's last act, where nothing else shows it.
     note: Option<String>,
@@ -130,7 +142,7 @@ impl Talk {
             attached: None,
             conversation: Conversation::default(),
             draft: String::new(),
-            sending: None,
+            sent: None,
             deciding: BTreeSet::new(),
             note: None,
             lost: None,
@@ -152,8 +164,14 @@ impl Talk {
         &self.deciding
     }
 
+    /// The message the conversation does not show yet.
+    pub fn sent(&self) -> Option<&Sent> {
+        self.sent.as_ref()
+    }
+
+    /// Whether a message is on its way, so that it may yet come back.
     pub fn is_sending(&self) -> bool {
-        self.sending.is_some()
+        self.sent.as_ref().is_some_and(|sent| !sent.taken)
     }
 
     /// One line on what the conversation itself does not show.
@@ -163,12 +181,9 @@ impl Talk {
             .or_else(|| self.note.clone())
     }
 
-    /// Whether a message can start a task now.
+    /// Whether the draft can go to June now.
     pub fn can_send(&self) -> bool {
-        matches!(self.phase, Phase::Ready(_))
-            && self.sending.is_none()
-            && !june_screen::page::is_running(&self.conversation)
-            && !self.draft.trim().is_empty()
+        matches!(self.phase, Phase::Ready(_)) && !self.is_sending() && !self.draft.trim().is_empty()
     }
 
     /// Whether the conversation can be put away: it holds something, and
@@ -178,8 +193,8 @@ impl Talk {
         let items = self.conversation.items();
         !items.is_empty()
             && !items.iter().any(waits)
-            && self.sending.is_none()
-            && !june_screen::page::is_running(&self.conversation)
+            && !self.is_sending()
+            && !page::is_running(&self.conversation)
     }
 
     /// Puts the conversation away. The next message begins a new one.
@@ -189,6 +204,7 @@ impl Talk {
             self.thread = None;
             self.begun = false;
             self.conversation = Conversation::default();
+            self.sent = None;
             self.note = None;
             self.lost = None;
         }
@@ -213,7 +229,7 @@ impl Talk {
         });
     }
 
-    /// Sends the draft.
+    /// Sends the draft: to the task that runs, or as the start of the next.
     pub fn send(&mut self) {
         let Phase::Ready(model) = &self.phase else {
             return;
@@ -223,9 +239,25 @@ impl Talk {
         }
         let message = self.draft.trim().to_owned();
         let (choice, thread) = (model.choice.clone(), self.thread.clone());
-        self.sending = Some(message.clone());
+        let waits = page::is_running(&self.conversation);
+        self.draft.clear();
+        self.sent = Some(Sent {
+            text: message.clone(),
+            waits,
+            taken: false,
+        });
         self.note = None;
-        self.line.run(Told::NotStarted, move |at, tell| {
+        self.line.run(Told::NotSent, move |at, tell| {
+            if let Some(thread) = thread.as_ref().filter(|_| waits)
+                && let Some(read) = steer(at, thread, &message)?
+            {
+                tell(if read {
+                    Told::Read
+                } else {
+                    Told::NotSent(UNREAD.to_owned())
+                });
+                return Ok(());
+            }
             let thread = match thread {
                 Some(thread) => thread,
                 None => {
@@ -304,27 +336,28 @@ impl Talk {
             }
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.
-                if self.thread.is_none() && self.sending.is_none() {
+                if self.thread.is_none() && self.sent.is_none() {
                     self.listen(thread);
                 }
             }
             Told::Made(thread) => self.thread = Some(thread),
             Told::Started { thread, withheld } => {
-                if let Some(sent) = self.sending.take() {
-                    // What was written since stays.
-                    let rest = self.draft.trim_start().strip_prefix(&sent);
-                    self.draft = rest
-                        .map(|rest| rest.trim_start().to_owned())
-                        .unwrap_or_default();
-                }
+                self.taken();
                 self.note = left_out(withheld);
                 self.begun = true;
                 if self.link.is_none() {
                     self.listen(thread);
                 }
             }
-            Told::NotStarted(why) => {
-                self.sending = None;
+            Told::Read => self.taken(),
+            Told::NotSent(why) => {
+                // The message comes back before what was written since.
+                if let Some(sent) = self.sent.take() {
+                    let since = std::mem::replace(&mut self.draft, sent.text);
+                    if !since.trim().is_empty() {
+                        self.draft = format!("{}\n{since}", self.draft);
+                    }
+                }
                 self.note = Some(why);
             }
             Told::Decided(outbox, words) => {
@@ -332,6 +365,13 @@ impl Talk {
                 self.note = Some(words);
             }
             Told::Failed(why) => self.note = Some(why),
+        }
+    }
+
+    /// June has the message; it shows as sent until the conversation holds it.
+    fn taken(&mut self) {
+        if let Some(sent) = &mut self.sent {
+            sent.taken = true;
         }
     }
 
@@ -380,6 +420,11 @@ impl Talk {
         if !self.conversation.apply(event) {
             return;
         }
+        if let EventBody::Upsert { item } = &event.body
+            && let ItemKind::UserText { text } = &item.kind
+        {
+            self.sent = self.sent.take().filter(|sent| sent.text != *text);
+        }
         if let EventBody::Cue { cue } = &event.body {
             let past = self.attached.is_none_or(|at| at.elapsed() < CATCH_UP);
             if shown && !past {
@@ -396,7 +441,7 @@ impl std::fmt::Debug for Talk {
         f.debug_struct("Talk")
             .field("phase", &self.phase)
             .field("thread", &self.thread)
-            .field("sending", &self.sending)
+            .field("sent", &self.sent)
             .field("deciding", &self.deciding)
             .field("note", &self.note)
             .field("lost", &self.lost)
@@ -521,6 +566,17 @@ fn model(at: &Endpoint, choice: Choice) -> Result<Model, CallError> {
 fn named(message: &str) -> Value {
     let line = message.lines().next().unwrap_or_default();
     json!({ "title": line.chars().take(TITLE).collect::<String>() })
+}
+
+/// Says `text` to the task that runs in `thread`: whether it read it, or
+/// none if no task runs any more.
+fn steer(at: &Endpoint, thread: &str, text: &str) -> Result<Option<bool>, CallError> {
+    let path = format!("/api/threads/{thread}/steer");
+    match http::wait(at, &path, &json!({ "text": text })) {
+        Ok(answer) => Ok(Some(answer["read"].as_bool().unwrap_or(false))),
+        Err(CallError::Refused(409, _)) => Ok(None),
+        Err(error) => Err(error),
+    }
 }
 
 /// Posts `body`, again while the task before it holds the conversation.

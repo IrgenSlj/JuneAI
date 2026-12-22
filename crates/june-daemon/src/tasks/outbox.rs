@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::prepare::Start;
-use super::{Running, not_opened};
+use super::{Reach, Running, not_opened};
 use crate::chat::{Chat, Limits};
 use crate::owner::{Conversation, Word, journal_path};
 use crate::web::HttpError;
@@ -86,7 +86,8 @@ pub(crate) async fn decide(
 
     // A closing daemon waits for the host's answer to be recorded.
     let (switch, _) = watch::channel(false);
-    running.switches().insert(id.clone(), switch);
+    let steers = None;
+    running.tasks().insert(id.clone(), Reach { switch, steers });
     let catalog = Arc::clone(&chat.catalog);
     tokio::task::spawn_blocking(move || {
         let mut conversation = conversation;

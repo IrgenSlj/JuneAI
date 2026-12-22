@@ -4,13 +4,15 @@
 //! its gate. One task runs per conversation; its items reach clients on the
 //! conversation's event stream. With `"continue": true` the task carries
 //! the conversation's earlier turns on the same node. An interrupt turns
-//! the task's switch on. A routine's slot starts the same way, through the
-//! slot's claim, with no person to answer it. A preview either leaves
-//! waits in the outbox for the person's decision.
+//! the task's switch on; a steer hands it the person's words. A routine's
+//! slot starts the same way, through the slot's claim, with no person to
+//! answer it. A preview either leaves waits in the outbox for the person's
+//! decision.
 
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 
 use june_agent::Outcome as RunOutcome;
@@ -18,32 +20,40 @@ use june_harness::schedule::Slot;
 use june_harness::task::{Open, Outcome};
 use serde_json::Value;
 use tokio::runtime::Handle;
-use tokio::sync::{Notify, watch};
+use tokio::sync::{Notify, oneshot, watch};
 
 use crate::catalog::Routine;
 use crate::chat::Chat;
 use crate::live::Hub;
-use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog, Stopped};
+use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
 use crate::web::HttpError;
 use crate::{transcript, vault};
 
-/// The interrupt switch of each conversation with a running task.
+/// How the person reaches a running task.
+struct Reach {
+    /// Turned on to stop it.
+    switch: watch::Sender<bool>,
+    /// Takes words for it; none for a task that asks no model.
+    steers: Option<Sender<Steer>>,
+}
+
+/// Each conversation with a running task.
 #[derive(Default)]
 pub struct Running {
-    switches: Mutex<HashMap<String, watch::Sender<bool>>>,
+    tasks: Mutex<HashMap<String, Reach>>,
     /// Woken as each task lets go of its conversation.
     ended: Notify,
 }
 
 impl Running {
-    fn switches(&self) -> std::sync::MutexGuard<'_, HashMap<String, watch::Sender<bool>>> {
-        self.switches
+    fn tasks(&self) -> std::sync::MutexGuard<'_, HashMap<String, Reach>> {
+        self.tasks
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn end(&self, id: &str) {
-        self.switches().remove(id);
+        self.tasks().remove(id);
         self.ended.notify_waiters();
     }
 
@@ -54,12 +64,12 @@ impl Running {
             let mut ended = std::pin::pin!(self.ended.notified());
             ended.as_mut().enable();
             {
-                let switches = self.switches();
-                if switches.is_empty() {
+                let tasks = self.tasks();
+                if tasks.is_empty() {
                     return;
                 }
-                for switch in switches.values() {
-                    switch.send_replace(true);
+                for task in tasks.values() {
+                    task.switch.send_replace(true);
                 }
             }
             ended.await;
@@ -68,18 +78,39 @@ impl Running {
 
     /// Asks the task running on conversation `id` to stop.
     pub fn interrupt(&self, id: &str) -> Result<(), HttpError> {
-        match self.switches().get(id) {
-            Some(switch) => {
-                switch.send_replace(true);
+        match self.tasks().get(id) {
+            Some(task) => {
+                task.switch.send_replace(true);
                 Ok(())
             }
-            None => Err(HttpError::new(
-                409,
-                "no task is running in this conversation",
-            )),
+            None => Err(HttpError::new(409, NOTHING_RUNS)),
+        }
+    }
+
+    /// Hands `text` to the task running on conversation `id`. Returns once
+    /// the task has read it, or was stopped or failed before: whether it
+    /// was read. A task that is complete runs no more.
+    pub async fn steer(&self, id: &str, text: &str) -> Result<bool, HttpError> {
+        let text = text.trim().to_owned();
+        if text.is_empty() {
+            return Err(HttpError::new(400, "the message is empty"));
+        }
+        let (read, told) = oneshot::channel();
+        let steer = Steer { text, read };
+        let taken = self
+            .tasks()
+            .get(id)
+            .and_then(|task| task.steers.as_ref())
+            .is_some_and(|steers| steers.send(steer).is_ok());
+        match told.await {
+            Ok(true) => Ok(true),
+            Err(_) if taken => Ok(false),
+            _ => Err(HttpError::new(409, NOTHING_RUNS)),
         }
     }
 }
+
+const NOTHING_RUNS: &str = "no task is running in this conversation";
 
 mod outbox;
 mod prepare;
@@ -215,7 +246,10 @@ async fn launch(
         )
     });
     let (switch, interrupt) = watch::channel(false);
-    running.switches().insert(id.clone(), switch);
+    let (steers, said) = channel();
+    let conversation = conversation.steered(said);
+    let steers = Some(steers);
+    running.tasks().insert(id.clone(), Reach { switch, steers });
     let handle = Handle::current();
     tokio::task::spawn_blocking(move || {
         let mut conversation = conversation;

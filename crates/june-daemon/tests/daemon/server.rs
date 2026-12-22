@@ -16,6 +16,7 @@ mod outbox;
 mod profiles;
 mod provider;
 mod routines;
+mod steer;
 mod tasks;
 mod turns;
 

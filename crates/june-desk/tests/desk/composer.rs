@@ -170,13 +170,40 @@ fn the_button_sends_then_stops_and_a_new_conversation_starts_empty() {
     desk.write("Count for me.");
     desk.press(find(&seen, "Send").at.center());
     let seen = desk.until(|seen| shows(seen, "word word"));
-    assert!(!shows(&seen, "Send") && !shows(&seen, "New conversation"));
-    desk.press(find(&seen, "Stop").at.center());
-    let seen = desk.until(|seen| shows(seen, "stopped here") && shows(seen, "Send"));
+    assert!(!shows(&seen, "New conversation"));
+    // A second press on the same place does not stop what the first began.
+    let (stop, send) = (find(&seen, "Stop").at, find(&seen, "Send").at);
+    assert!(stop.max.x < send.min.x);
+    desk.press(stop.center());
+    let seen = desk.until(|seen| shows(seen, "stopped here") && !shows(seen, "Stop"));
     desk.press(find(&seen, "New conversation").at.center());
     let seen = desk.frame(Vec::new());
     find(&seen, NOTICE);
     assert!(!shows(&seen, "Count for me."));
+}
+
+#[test]
+fn words_for_the_running_task_wait_on_a_card_above_the_field() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let model = scripted(vec![says(&["word "; 20]), says(&["Good."])]);
+    let _host = Host::new(&root, Some(model), host::calendar());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    desk.write("Count for me.");
+    desk.key(Key::Enter, Modifiers::NONE);
+    desk.until(|seen| shows(seen, "word word"));
+    desk.write("Only to ten.");
+    desk.key(Key::Enter, Modifiers::NONE);
+    let seen = desk.frame(Vec::new());
+    let (card, field) = (find(&seen, "Only to ten."), find(&seen, "Message June"));
+    let why = find(&seen, "June reads this after its current step");
+    assert!(card.is_whole() && card.at.max.y < why.at.min.y);
+    assert!(why.at.max.y < field.at.min.y);
+    let seen = desk.until(|seen| shows(seen, "Good."));
+    assert!(!shows(&seen, "June reads this"));
+    let said = seen.iter().filter(|seen| seen.words == "Only to ten.");
+    assert_eq!(said.count(), 1);
 }
 
 #[test]

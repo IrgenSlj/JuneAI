@@ -330,8 +330,7 @@ impl Stage {
         let rows = if open { usize::MAX } else { FOLDED };
         match shows {
             Shows::You(text) => {
-                let wrap = width * 0.85 - 2.0 * PAD.x;
-                let galley = lay_out(ui, text, look.body(On::You), wrap, usize::MAX);
+                let galley = ink::yours(ui, look, text, width, usize::MAX);
                 let size = galley.size() + 2.0 * PAD;
                 let card = Rect::from_min_size(Pos2::new(width - size.x, 0.0), size);
                 Laid {

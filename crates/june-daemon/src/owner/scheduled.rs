@@ -25,6 +25,7 @@ impl Conversation {
             recovered: None,
             open: false,
             sent: Default::default(),
+            steers: None,
         }))
     }
 }

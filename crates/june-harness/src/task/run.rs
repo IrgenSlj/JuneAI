@@ -37,6 +37,9 @@ impl Task {
         let run = Run::new(self.spec.config.clone(), self.history.clone());
         self.state = State::Model(Box::new(run));
         self.drive(RunInput::Prompt(prompt), out);
+        for text in std::mem::take(&mut self.steers) {
+            self.drive(RunInput::Steer(text), out);
+        }
     }
 
     /// Takes the preview of an open model call as its result, asking the

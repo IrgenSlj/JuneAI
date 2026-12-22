@@ -515,6 +515,13 @@ impl App {
                 let asked = serde_json::json!({ "thread": id });
                 return Ok(web::json_response(StatusCode::ACCEPTED, &asked));
             }
+            if method.as_str() == "POST" && action == "steer" {
+                let request = web::read_json(body, web::MAX_BODY).await?;
+                let text = request["text"].as_str().unwrap_or_default();
+                let read = self.running.steer(id, text).await?;
+                let answer = serde_json::json!({ "thread": id, "read": read });
+                return Ok(web::json_response(StatusCode::OK, &answer));
+            }
             if method.as_str() == "POST" && action == "turns" {
                 let request = web::read_json(body, web::MAX_BODY).await?;
                 let root = self.root()?;

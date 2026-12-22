@@ -13,19 +13,22 @@
 //! daemon's async code through a runtime handle. Each request's receipt is
 //! durable in the vault's receipt log before the request leaves.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use june_agent::{Entry, Origin};
 use june_core::ReceiptDraft;
 use june_harness::task::{Approval, Checks, Commit, Input, Outcome, Record, Task, resume};
 use june_llm::{Message, Protocol, Request};
 use june_runtime::{Command, Disk, Driver, Gate, Journal, Opened, Tools};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
 
 use crate::live::Hub;
 use crate::providers::{HttpClient, Provider, Route};
@@ -230,6 +233,15 @@ pub struct Ports<'a> {
     pub interrupted: &'a dyn Fn() -> bool,
 }
 
+/// What the person says to the running task.
+pub struct Steer {
+    pub text: String,
+    /// True once the words are in the journal, false when the task was
+    /// already complete. Dropped untold when it ends otherwise without
+    /// reading them.
+    pub read: oneshot::Sender<bool>,
+}
+
 /// Where [`Conversation::run`] stopped.
 #[derive(Debug, PartialEq)]
 pub enum Stopped {
@@ -256,6 +268,8 @@ pub struct Conversation {
     /// The receipt hash of each reply this owner asked for, by the reply's
     /// record number.
     sent: BTreeMap<u64, String>,
+    /// What the person says while the next task runs.
+    steers: Option<Receiver<Steer>>,
 }
 
 impl Conversation {
@@ -293,7 +307,15 @@ impl Conversation {
             recovered,
             open: false,
             sent: BTreeMap::new(),
+            steers: None,
         })
+    }
+
+    /// Passes what comes in on `steers` to the next task that runs here, and
+    /// closes it when that task stops.
+    pub fn steered(mut self, steers: Receiver<Steer>) -> Self {
+        self.steers = Some(steers);
+        self
     }
 
     /// How opening closed a task a crash had left unfinished.
@@ -350,11 +372,15 @@ impl Conversation {
             interrupted,
         } = ports;
         let epoch = Instant::now();
+        let unread = RefCell::<VecDeque<oneshot::Sender<bool>>>::default();
         let journal = Kept {
             disk: &mut self.disk,
             records: &mut self.records,
+            unread: &unread,
         };
         let mut driver = Driver::new(task, journal, gate, GRACE);
+        let steers = self.steers.take();
+        let said = || steers.as_ref().and_then(|steers| steers.try_recv().ok());
         let mut inbox = VecDeque::from([first]);
         let mut out = Vec::new();
         // The abort goes in once, after the start.
@@ -366,6 +392,9 @@ impl Conversation {
                 let next = if started && !aborted && interrupted() {
                     aborted = true;
                     Some(Input::Abort)
+                } else if started && let Some(steer) = said() {
+                    unread.borrow_mut().push_back(steer.read);
+                    Some(Input::Steer(steer.text))
                 } else {
                     started = true;
                     inbox.pop_front()
@@ -411,6 +440,12 @@ impl Conversation {
                     }
                     Command::Done(outcome) => {
                         self.open = false;
+                        if outcome == Outcome::Complete {
+                            let late = std::iter::from_fn(said).map(|steer| steer.read);
+                            for read in unread.take().into_iter().chain(late) {
+                                let _ = read.send(false);
+                            }
+                        }
                         return Ok(Stopped::Done(outcome));
                     }
                 }
@@ -423,12 +458,26 @@ impl Conversation {
 struct Kept<'a> {
     disk: &'a mut Disk,
     records: &'a mut Vec<Record>,
+    /// Who waits for each of the person's words that the task holds, in the
+    /// order it reads them.
+    unread: &'a RefCell<VecDeque<oneshot::Sender<bool>>>,
 }
 
 impl Journal for Kept<'_> {
     fn commit(&mut self, records: &[Record]) -> io::Result<()> {
         self.disk.commit(records)?;
         self.records.extend_from_slice(records);
+        for record in records {
+            if let Record::Run(Entry::User {
+                origin: Origin::Steer,
+                ..
+            }) = record
+                && let Some(read) = self.unread.borrow_mut().pop_front()
+            {
+                // Read all the same when the window that sent them closed.
+                let _ = read.send(true);
+            }
+        }
         Ok(())
     }
 }

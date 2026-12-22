@@ -205,6 +205,12 @@ impl Button {
     }
 }
 
+/// The person's words, for a card at the right of a column `width` wide.
+pub(crate) fn yours(ui: &Ui, look: &Look, text: &str, width: f32, rows: usize) -> Arc<Galley> {
+    let wrap = width * 0.85 - 2.0 * PAD.x;
+    lay_out(ui, text, look.body(On::You), wrap, rows)
+}
+
 pub(crate) fn lay_out(
     ui: &Ui,
     text: &str,

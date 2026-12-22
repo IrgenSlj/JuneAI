@@ -12,9 +12,10 @@ use june_screen::palette::Family;
 use crate::ink::{
     self, BODY_LINE, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
-use crate::talk::{Model, Phase, Talk};
+use crate::talk::{Model, Phase, Sent, Talk};
 
-/// The most rows the field grows to; more scroll inside it.
+/// The most rows the field grows to; more scroll inside it. A sent message
+/// shows as many.
 const ROWS: usize = 6;
 /// Between a line of small words and the card.
 const NEAR: f32 = 6.0;
@@ -22,6 +23,8 @@ const NEAR: f32 = 6.0;
 /// Said wherever a conversation begins (AI Act, Art. 50(1)).
 const NOTICE: &str =
     "June is an AI program, not a person. What it says can be wrong: check what matters.";
+/// Said under a message for the task that runs.
+const WAITS: &str = "June reads this after its current step";
 /// Said at all times.
 const MARK: &str = "June · AI";
 
@@ -78,6 +81,9 @@ impl Composer {
             let small = self.look.small(On::Tile);
             foot = self.say(ui, &note, small, Pos2::new(left, foot - NEAR), width);
         }
+        if let Some(sent) = talk.sent() {
+            foot = self.sent(ui, sent, Pos2::new(left, foot - GAP), width);
+        }
         if talk.conversation().items().is_empty() {
             let aside = self.look.aside();
             foot = self.say(ui, NOTICE, aside, Pos2::new(left, foot - NEAR), width);
@@ -115,6 +121,27 @@ impl Composer {
         at.y
     }
 
+    /// A message on its way, as the conversation will show it, in a card that
+    /// ends at `foot`. Returns its top.
+    fn sent(&self, ui: &Ui, sent: &Sent, mut foot: Pos2, width: f32) -> f32 {
+        if sent.waits {
+            let small = self.look.small(On::Tile);
+            let words = lay_out(ui, WAITS, small, width, 1);
+            foot.y -= words.size().y;
+            let at = Pos2::new(foot.x + width - words.size().x, foot.y);
+            let faint = self.look.faint[On::Tile as usize];
+            ui.painter().galley(at, words, faint);
+            foot.y -= NEAR;
+        }
+        let words = ink::yours(ui, &self.look, &sent.text, width, ROWS);
+        let size = words.size() + 2.0 * PAD;
+        let card = above(foot, size).translate(Vec2::new(width - size.x, 0.0));
+        let painter = ui.painter();
+        painter.rect_filled(card, CARD_RADIUS, colour(self.look.you));
+        painter.galley(card.min + PAD, words, self.look.ink[On::You as usize]);
+        card.min.y
+    }
+
     /// A question from June in a card that ends at `foot`, with one answer
     /// under it. Returns the card's top, and whether the answer was pressed.
     fn ask(&self, ui: &Ui, foot: Pos2, width: f32, words: &str, answer: &str) -> (f32, bool) {
@@ -130,17 +157,22 @@ impl Composer {
         (card.min.y, button.show(ui, Id::unique(answer), at))
     }
 
-    /// The field with its button, in an outline that ends at `foot`. Returns
+    /// The field with its buttons, in an outline that ends at `foot`. Returns
     /// its top.
     fn field(&mut self, ui: &mut Ui, foot: Pos2, width: f32, talk: &mut Talk) -> f32 {
         let running = page::is_running(talk.conversation());
-        let (press, weight) = match (running, talk.can_send()) {
-            (true, _) => ("Stop", Weight::Outlined),
-            (false, true) => ("Send", Weight::Filled),
-            (false, false) => ("Send", Weight::Off),
+        let weight = if talk.can_send() {
+            Weight::Filled
+        } else {
+            Weight::Off
         };
-        let button = Button::new(ui, &self.look, On::Tile, weight, press);
-        let wrap = width - 2.0 * PAD.x - button.size().x - GAP;
+        let send = Button::new(ui, &self.look, On::Tile, weight, "Send");
+        let stop = running.then(|| {
+            let weight = Weight::Outlined;
+            Button::new(ui, &self.look, On::Tile, weight, "Stop")
+        });
+        let beside = stop.as_ref().map_or(0.0, |stop| stop.size().x + NEAR);
+        let wrap = width - 2.0 * PAD.x - send.size().x - beside - GAP;
         let written = lay_out(ui, &talk.draft, self.look.body(On::Tile), wrap, usize::MAX);
         let rows = written.rows.len().clamp(1, ROWS);
         let size = Vec2::new(wrap, rows as f32 * BODY_LINE);
@@ -156,19 +188,24 @@ impl Composer {
         self.write(ui, field, words, &mut talk.draft);
 
         let down = (Button::HEIGHT - BODY_LINE) / 2.0;
-        let at = card.right_bottom() - PAD - button.size() + Vec2::new(0.0, down);
-        let pressed = button.show(ui, Id::unique("send or stop"), at);
-        if running && pressed {
-            talk.stop();
-        } else if !running && (sends || pressed) {
+        let at = card.right_bottom() - PAD - send.size() + Vec2::new(0.0, down);
+        let mut pressed = send.show(ui, Id::unique("send"), at);
+        if sends || pressed {
             talk.send();
+        }
+        if let Some(stop) = stop {
+            let at = at - Vec2::new(beside, 0.0);
+            if stop.show(ui, Id::unique("stop"), at) {
+                talk.stop();
+                pressed = true;
+            }
         }
         // A press beside the field leaves nothing with the keys: it takes
         // them back, so that words typed next are not lost.
         if pressed || ui.memory(|memory| memory.focused().is_none()) {
             ui.memory_mut(|memory| memory.request_focus(field));
         }
-        self.typing = has_keys && !talk.draft.is_empty() && !talk.is_sending();
+        self.typing = has_keys && !talk.draft.is_empty();
         card.min.y
     }
 

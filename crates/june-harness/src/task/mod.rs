@@ -16,6 +16,10 @@
 //!   cancels the running calls; as in the loop, the host reports each call
 //!   that finishes and sends `GraceOver` when its window closes. During
 //!   the model step it goes to the run.
+//! - `Steer` is the person's word to the running task. The model step reads
+//!   it before its next request, in arrival order, as an entry of its run;
+//!   words said during the data steps wait for the model step. Words that
+//!   no entry records were not read, and the host gives them back.
 //! - `Check` asks the host to run the named checks on the answer and the
 //!   bindings. Results come back in `Checked`, all at once or in parts; a
 //!   check reported twice or not asked for is ignored. Checks are
@@ -91,6 +95,8 @@ pub enum Input {
     },
     /// Check results by name: true when the check passed.
     Checked(BTreeMap<String, bool>),
+    /// What the person says while the task runs.
+    Steer(String),
     Abort,
     /// The host's abort grace window closed.
     GraceOver,
@@ -302,6 +308,8 @@ pub struct Task {
     history: Vec<Entry>,
     variables: BTreeMap<String, Value>,
     request: Option<String>,
+    /// What the person said before the model step began.
+    steers: Vec<String>,
     bindings: BTreeMap<String, Value>,
     /// The step that runs next, or is running.
     next: usize,
@@ -366,6 +374,7 @@ impl Task {
             history: Vec::new(),
             variables: BTreeMap::new(),
             request: None,
+            steers: Vec::new(),
             bindings: BTreeMap::new(),
             next: 0,
             state: State::Idle,
@@ -425,6 +434,10 @@ impl Task {
             },
             Input::ModelDone(message) => self.model_done(message, out),
             Input::Checked(results) => self.checked(results, out),
+            Input::Steer(text) => match self.state {
+                State::Steps(_) => self.steers.push(text),
+                _ => self.drive(RunInput::Steer(text), out),
+            },
             Input::Abort => self.abort(out),
             Input::Expired => self.expire(out),
             Input::GraceOver => match self.state {
