@@ -52,7 +52,8 @@ fn text(local_ms: Option<i64>, tools: bool) -> String {
     } else {
         "You have no tools here. You cannot set reminders, keep count or lists, send messages, \
          open files or look things up. When the person asks for such a thing, say first that you \
-         cannot do it yet, then offer what you can do in words."
+         cannot do it yet, then offer what you can do in words. Never offer to remind, note \
+         down, save or repeat something later: you cannot."
     };
     format!(
         "What is true now:\n- {today}\n- {able}\n- This conversation is saved as a file in the \

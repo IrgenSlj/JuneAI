@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F1** in [Next, in order](#next-in-order). Try the desk with
+**Start with F2** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -53,33 +53,53 @@ closes, its evidence goes in the commit message, one line goes in
 [landed.md](docs/landed.md) and its row leaves this file. Speed is measured
 then, once, with the machine's load under 4.
 
-1. **F1** True facts. June's own code now writes today's date and what June
-   cannot do into every request, and the first-day trial finds no false claim
-   in 20 answers (16 before). Left: 11 of the 20 still end by offering a
-   reminder or a note June cannot make. One more sentence brings that to 0; it
-   waits for the founder's yes. On Windows June says it does not know the date.
-2. **F2** Habits, the first real tool. The person says what they did; June
+Engineering first: steps that need the founder's eyes wait until they have
+time (founder, 2026-12-22).
+
+1. **F2** Readiness ([below](#readiness)). *Done when* June with Ollama off, with
+   no model, or with a vault it cannot write says so in one sentence with the
+   step that repairs it, in the window and in `june doctor`.
+2. **F3** Habits, the first real tool. The person says what they did; June
    saves it in a file of the vault and reads the count back. *Done when* a
    count survives a restart, and the person can read and correct the file.
-3. **F3** June knows itself ([below](#june-knows-itself)). *Done when* June
+3. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
    answers "what can you do?", "which model are you?" and "why did you refuse
    that?" from its live configuration, with no false claim in 20 answers.
-4. **F4** June adjusts itself, within the three classes below. *Done when*
-   "answer shorter from now on" works and can be undone, and a request inside
-   an untrusted document changes nothing.
-5. **F5** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
+4. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
+   *Done when* 48 synthetic messages file every stated fact and nothing from a
+   quoted, translated or invented text, and Forget leaves no trace in `me/`.
+5. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
    dropped into the vault works in the next message, and a broken one is named
    in the window while chat goes on.
-6. **F6** The back panel ([U5](#desk)), once its design is back.
-7. **F7** Own tools: a local MCP server the person adds. *Done when* a sample
+6. **F7** June adjusts itself, within the three classes below. *Done when*
+   "answer shorter from now on" works and can be undone, and a request inside
+   an untrusted document changes nothing.
+7. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
    server is added, reviewed, used and removed without editing a file of June's.
 8. **U3** The local model fetched from the window (U3c).
-9. **U2** Memory, skills and the usage meter in the window.
-10. The rest of daily life, planned with the founder first: the day page, food,
-   a calendar as the first outside connection, health, recall, consolidation
-   and a model router.
+
+Waiting for the founder's time: the test of the window, the back panel
+([U5](#desk)), the eye's path (U6), and the look of U2. Then the rest of daily
+life, planned with the founder first: the day page, food, a calendar as the
+first outside connection, health, recall, consolidation and a model router.
 
 Before a step the person can see closes, run the first-day trial by hand.
+
+### Readiness
+
+An assistant that cannot do its job must say so before it disappoints (founder,
+2026-12-22). One list in the daemon holds every minimum June needs. Each entry
+answers: does it work, what is wrong in one sentence, and which step repairs it.
+
+- **Three levels.** Stopped: June cannot answer. Limited: June answers, but
+  something it offers does not work. Ready.
+- **One list, many readers:** the window, `june doctor`, the facts told to the
+  model, and later the lamps of the back panel. No reader keeps its own check.
+- **Every new feature adds its minimum here** as part of its done-when: habits,
+  a file it can write; a skill, the tools it asks for; an own tool, a server
+  that starts.
+- **Quiet.** June tells a problem once, in the window, and takes it back when it
+  is solved. It is no notification and spends no model request.
 
 ### Tools and skills
 
@@ -119,6 +139,17 @@ June may also change its own settings, on the person's word or to suit a task:
 Only the person's own words can ask for a change: never a web page, a mail, a
 file or a tool's result.
 
+### Getting to know the person
+
+On by default for June's own person, and for nobody else (founder, 2026-12-22;
+design proposed in `research/getting-to-know/`). A hello under a minute on day
+one; later at most one question a day, tied to what the person just said. Every
+note is shown as it is made, with Keep, Fix and Forget. Interests and routines
+file themselves; people, names and age wait for Keep; June never asks about
+health, money, faith, politics or sexuality. The notes are plain files in `me/`,
+each with the person's own words and the date. Facts about other people stay
+out of requests to a cloud model unless the person allows it.
+
 ## Tracks
 
 ### Engine
@@ -140,7 +171,7 @@ Every slice so far has landed. Still open from them:
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the back panel and the period screens uses seven-segment or LCD looks. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U5** Back panel | "Unscrew the back" of June (founder, 2026-12-22): a terminal-style view of every step as it happens, what June was offered, what it picked and what a rule refused, each request that left the computer, and a lamp per part. June's own commands work there; it is no system shell. A model's written thoughts are labelled as such, never as the proven reason. | A fault shown in the panel names itself and offers the command that repairs it; the panel shows no key. |
-| **U6** The eye's path | The eye moves only up and down between the windows, changing size, never side to side; sometimes it takes the centre at its largest (founder, 2026-12-22). What brings it there is still open. | A recorded stream moves the eye with no sideways travel. |
+| **U6** The eye's path | The eye moves only up and down between the windows, changing size, never side to side; it takes the centre at its largest when June is idle, when June speaks first and when the person calls it (founder, 2026-12-22). It grows step by step into June's mark. | A recorded stream moves the eye with no sideways travel. |
 | **U3** Setup | The local model fetched from the window (U3c). The routines list and budgets wait for the first real routine; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
 
 ### Last

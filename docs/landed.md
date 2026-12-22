@@ -47,6 +47,10 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **X2** Host decisions: an approved change is applied once through a restart
   or a crash on either side of the write; an unknown outcome is told, never
   guessed.
+- **F1** True facts: June's own code tells the model the date, what June
+  cannot do and where the words go, in every request. First-day trial,
+  qwen3:8b, 20 answers: false claims 16 before, 1 after (June
+  offered to ask again when the time comes).
 
 ## Journal, daemon and receipts
 
