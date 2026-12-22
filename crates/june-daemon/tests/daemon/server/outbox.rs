@@ -11,15 +11,18 @@ use std::sync::atomic::AtomicUsize;
 use june_agent::{Call, ToolResult};
 use june_core::{IdKind, format_id};
 use june_daemon::catalog::When;
+use june_daemon::console::{self, Console};
 use june_harness::schedule::{Cron, LocalClock};
 use june_harness::task::{Approval, Commit, Open, Outcome, Record};
 use june_runtime::{Answer, Found, Writer};
 use serde_json::json;
+use tokio::sync::mpsc;
 
 use crate::faults;
 
 use super::brief;
 use super::catalog::{catalog, receipts};
+use super::console::lines;
 use super::routines::{FIRST_MS, Home, Wall, calling, routine};
 use super::*;
 
@@ -268,7 +271,7 @@ async fn a_change_approved_after_a_restart_is_applied_once_and_sends_nothing() {
         let port = server.port;
         let outbox = waiting(&home, &id);
         let unseen = decide(port, &id, outbox + 1, true).await;
-        assert_eq!(unseen.status, 409, "another change: {}", unseen.body);
+        assert_eq!(unseen.status, 410, "another change: {}", unseen.body);
         assert_eq!(outcome(port, &id, outbox, true).await, "complete");
         assert_eq!(note.read(), (2, vec![format!("{id}:{outbox}")]));
         assert_eq!(
@@ -284,7 +287,7 @@ async fn a_change_approved_after_a_restart_is_applied_once_and_sends_nothing() {
         );
 
         let again = decide(port, &id, outbox, true).await;
-        assert_eq!(again.status, 409, "{}", again.body);
+        assert_eq!(again.status, 410, "{}", again.body);
         assert_eq!(note.read().1.len(), 1);
         assert_eq!(receipts(port).await, 1, "only the task asked a model");
         server.close().await;
@@ -318,9 +321,75 @@ async fn a_change_waits_while_the_person_asks_about_it() {
 
     assert_eq!(outcome(server.port, &id, outbox, true).await, "complete");
     assert_eq!(note.read(), (2, vec![format!("{id}:{outbox}")]));
-    assert_eq!(decide(server.port, &id, outbox, true).await.status, 409);
+    assert_eq!(decide(server.port, &id, outbox, true).await.status, 410);
     assert_eq!(receipts(server.port).await, 2, "one per question");
     server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_terminal_chat_goes_on_while_a_change_waits_and_decides_it() {
+    let home = Home::new("outbox");
+    let note = Note::at(&home.vault);
+    let node = home.vault.join("skills/chat");
+    std::fs::create_dir_all(&node).unwrap();
+    let text = r#"{"schema": 1, "kind": "task", "parents": ["core"], "tools": {"allow": ["notes.search"]}}"#;
+    std::fs::write(node.join("node.json"), text).unwrap();
+    let skill = "---\nname: chat\ndescription: A conversation.\n---\nTalk.\n";
+    std::fs::write(node.join("SKILL.md"), skill).unwrap();
+
+    let id = conversation(From::Chat);
+    let talk = async |url: &str, said: &[&str]| {
+        let mut wall = Wall::at(FIRST_MS + 3_600_000);
+        let server = home.start(url, host(&note), &wall).await;
+        wall.slept().await;
+        let chat = Console {
+            http: HttpClient::new(),
+            port: server.port,
+            token: TOKEN.to_owned(),
+            thread: id.clone(),
+            route: "ollama".to_owned(),
+            model: "m".to_owned(),
+            disable_thinking: false,
+            after: console::last_seq(&home.vault, &id).await.unwrap_or(None),
+        };
+        let (send, mut said) = lines(said).await;
+        drop(send);
+        let (_stop, mut stops) = mpsc::channel(1);
+        let mut out = Vec::new();
+        let talk = chat.talk(&mut said, &mut stops, &mut out);
+        let ended = tokio::time::timeout(Duration::from_secs(5), talk).await;
+        ended.expect("the chat never came back").unwrap();
+        server.close().await;
+        String::from_utf8(out).unwrap()
+    };
+    let (url, _upstream) = calling(TOOL).await;
+    let shown = talk(&url, &["Move the review."]).await;
+    let n = waiting(&home, &id);
+    let held = format!("held for you: Move the review to Friday. (/approve {n} or /decline {n})");
+    assert!(shown.contains(&held), "{shown}");
+    assert!(shown.ends_with("· waiting for you\nyou> \n"), "{shown}");
+
+    let reply = |text: &str| ScriptedTurn {
+        chunks: vec![text.into()],
+        complete: true,
+    };
+    let (url, _upstream) = fake_provider_scripted(vec![reply("One day."), reply("Good.")]).await;
+    let approve = format!("/approve {n}");
+    let said = [
+        "What moves?",
+        "/approve",
+        approve.as_str(),
+        "Thanks.",
+        approve.as_str(),
+    ];
+    let shown = talk(&url, &said).await;
+    let expected = "you> · thinking\njune> One day.\n· waiting for you\n\
+        you> · name the change: /approve 3\n\
+        you> · applied\n\
+        you> · thinking\njune> Good.\n\
+        you> · this change no longer waits for a decision\nyou> \n";
+    assert_eq!(shown, expected);
+    assert_eq!(note.read(), (2, vec![format!("{id}:{n}")]));
 }
 
 /// Parks a task in `root`, approves its change and dies at `point`.
@@ -452,7 +521,7 @@ async fn a_change_is_void_once_its_target_moved_and_waits_while_its_tool_is_revo
     let id = conversation(From::Routine);
     let outbox = waiting(&home, &id);
     assert_eq!(outcome(server.port, &id, outbox, false).await, "declined");
-    assert_eq!(decide(server.port, &id, outbox, true).await.status, 409);
+    assert_eq!(decide(server.port, &id, outbox, true).await.status, 410);
     assert!(note.read().1.is_empty());
     server.close().await;
 }

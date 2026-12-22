@@ -397,7 +397,8 @@ request ID made of the conversation and that record number, then the checks
 run. A decision asks no model: a stale target ends the task, and the
 person, who is there, may ask again. Later tasks leave a preview waiting, so
 the person can ask about it first, and several can wait at once; a
-`Reopened` record names the one a decision carries on.
+`Reopened` record names the one a decision carries on. In `june chat` they are
+`/approve N` and `/decline N`.
 
 When June stops between the decision and the recorded answer, the next
 decision asks the writer first. It answered: that answer is recorded. It

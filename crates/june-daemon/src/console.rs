@@ -3,7 +3,8 @@
 //! vault's chat node that carries the conversation's earlier turns, and the
 //! conversation's event stream shows the task's cues and its reply as it
 //! streams. A stop while a task runs interrupts it; at the prompt it ends the
-//! chat.
+//! chat. A change that waits for the person leaves the prompt free:
+//! `/approve N` and `/decline N` decide it now or later.
 
 use std::collections::VecDeque;
 use std::io::{self, Write};
@@ -20,6 +21,7 @@ use tokio::sync::mpsc::Receiver;
 
 use crate::net::{HttpClient, HttpResponse};
 
+mod decide;
 mod start;
 pub(crate) use start::{CHAT, CORE};
 pub use start::{last_conversation, last_seq, seed};
@@ -27,7 +29,7 @@ pub use start::{last_conversation, last_seq, seed};
 /// The node each message runs.
 pub const NODE: &str = "chat";
 
-/// How long a start waits for the task before it to let go of the
+/// How long a start or a decision waits for the task before it to let go of the
 /// conversation, which it holds a moment past its last event.
 const LET_GO: Duration = Duration::from_secs(5);
 
@@ -96,6 +98,14 @@ impl Console {
             if message.is_empty() {
                 continue;
             }
+            if let Some(word) = decide::word(message) {
+                let said = match word {
+                    Ok((outbox, approved)) => self.decide(outbox, approved).await,
+                    Err(usage) => usage,
+                };
+                writeln!(out, "· {said}").map_err(shown)?;
+                continue;
+            }
             match self.start(message).await {
                 Ok(0) => {}
                 Ok(1) => writeln!(out, "· {LEFT_OUT_ONE}").map_err(shown)?,
@@ -115,9 +125,8 @@ impl Console {
         }
     }
 
-    /// Starts a task for `message`, retrying while the task before it still
-    /// holds the conversation. Returns how many earlier exchanges the task
-    /// leaves out because they used another route or key.
+    /// Starts a task for `message`. Returns how many earlier exchanges the
+    /// task leaves out because they used another route or key.
     async fn start(&self, message: &str) -> Result<u64, String> {
         let path = format!("/api/threads/{}/tasks", self.thread);
         let body = json!({
@@ -128,20 +137,25 @@ impl Console {
             "request": message,
             "continue": true,
         });
+        let response = self.post_when_free(&path, body).await?;
+        if response.status != StatusCode::ACCEPTED {
+            return Err(response.error_message("June", MAX_ANSWER).await);
+        }
+        // The task runs either way: an unreadable count shows none.
+        let started = answer(response).await.unwrap_or_default();
+        Ok(started["withheld"].as_u64().unwrap_or(0))
+    }
+
+    /// Posts `body`, retrying while the task before it still holds the
+    /// conversation.
+    async fn post_when_free(&self, path: &str, body: Value) -> Result<HttpResponse, String> {
         let began = Instant::now();
         loop {
-            let response = self.post(&path, body.clone()).await?;
-            match response.status {
-                // The task runs either way: an unreadable count shows none.
-                StatusCode::ACCEPTED => {
-                    let started = answer(response).await.unwrap_or_default();
-                    return Ok(started["withheld"].as_u64().unwrap_or(0));
-                }
-                StatusCode::CONFLICT if began.elapsed() < LET_GO => {
-                    tokio::time::sleep(Duration::from_millis(20)).await;
-                }
-                _ => return Err(response.error_message("June", MAX_ANSWER).await),
+            let response = self.post(path, body.clone()).await?;
+            if response.status != StatusCode::CONFLICT || began.elapsed() >= LET_GO {
+                return Ok(response);
             }
+            tokio::time::sleep(Duration::from_millis(20)).await;
         }
     }
 
@@ -260,6 +274,9 @@ impl Events {
 /// What one task's events have shown so far.
 #[derive(Default)]
 struct View {
+    /// The task's message was seen. Earlier events belong to a decision
+    /// made between two messages.
+    asked: bool,
     /// The reply being shown, as far as it is shown.
     reply: String,
     /// The cursor is mid-line.
@@ -273,6 +290,14 @@ struct View {
 impl View {
     /// Shows `event`; true once the task has ended.
     fn show(&mut self, event: &Event, out: &mut impl Write) -> io::Result<bool> {
+        if let EventBody::Upsert { item } = &event.body
+            && matches!(item.kind, ItemKind::UserText { .. })
+        {
+            self.asked = true;
+        }
+        if !self.asked {
+            return Ok(false);
+        }
         match &event.body {
             EventBody::Upsert { item } => match &item.kind {
                 ItemKind::AssistantText { text } => {
@@ -283,8 +308,12 @@ impl View {
                     }
                 }
                 ItemKind::ToolCall { name, .. } => self.note(&format!("using {name}"), out)?,
-                ItemKind::Held { summary, .. } => {
-                    self.note(&format!("held for you: {summary}"), out)?;
+                ItemKind::Held {
+                    summary, outbox, ..
+                } => {
+                    let n = &outbox.0;
+                    let held = format!("held for you: {summary} (/approve {n} or /decline {n})");
+                    self.note(&held, out)?;
                 }
                 _ => {}
             },
@@ -341,7 +370,11 @@ impl View {
             Cue::Held { count } => Some(format!("{count} held for you")),
             Cue::Listening | Cue::Quiet | Cue::Passed | Cue::Unknown => None,
         };
-        let ended = matches!(cue, Cue::Idle | Cue::Error { .. });
+        // June lets go of a task whose change waits for the person.
+        let on_person = Cue::Waiting {
+            on: WaitingOn::Person,
+        };
+        let ended = matches!(cue, Cue::Idle | Cue::Error { .. }) || *cue == on_person;
         match note {
             Some(note) => self.note(&note, out)?,
             None if ended => self.end_line(out)?,

@@ -19,6 +19,8 @@ use crate::web::HttpError;
 /// showed, so nobody approves another one unseen. An approval compiles the
 /// task's node again first: when the node, the profile or the grants no
 /// longer offer the tool, nothing is recorded and the preview still waits.
+/// A preview that no longer waits is gone (410); a conversation whose task
+/// still runs is busy (409).
 pub(crate) async fn decide(
     chat: &Arc<Chat>,
     running: Arc<Running>,
@@ -31,7 +33,7 @@ pub(crate) async fn decide(
         .get("approved")
         .and_then(Value::as_bool)
         .ok_or_else(|| HttpError::new(400, "approved must be true or false"))?;
-    let gone = || HttpError::new(409, "this change no longer waits for a decision");
+    let gone = || HttpError::new(410, "this change no longer waits for a decision");
     let reservation = chat.reserve_turn(&id)?;
     let (held_root, held_id) = (root.clone(), id.clone());
     let conversation = tokio::task::spawn_blocking(move || {
