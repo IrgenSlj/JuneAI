@@ -95,20 +95,27 @@ impl Stream {
         Self::open(port, route, last, TOKEN, &format!("127.0.0.1:{port}")).await
     }
 
-    /// The next `count` events; chunk sizes and comments are skipped.
+    /// The next `count` events.
     pub(super) async fn take(&mut self, count: usize) -> Vec<Event> {
         let mut events = Vec::new();
-        while events.len() < count {
+        for _ in 0..count {
+            events.push(serde_json::from_value(self.next().await).unwrap());
+        }
+        events
+    }
+
+    /// The data of the next event; chunk sizes and comments are skipped.
+    pub(super) async fn next(&mut self) -> Value {
+        loop {
             let line = tokio::time::timeout(Duration::from_secs(5), self.lines.next_line())
                 .await
                 .expect("an event in time")
                 .unwrap()
                 .expect("the stream stays open");
             if let Some(data) = line.strip_prefix("data: ") {
-                events.push(serde_json::from_str(data).unwrap());
+                return serde_json::from_str(data).unwrap();
             }
         }
-        events
     }
 
     /// Whether the daemon ends the stream within five seconds. Events still

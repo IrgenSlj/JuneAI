@@ -1,4 +1,5 @@
-//! What June's routines ended with, until the person has seen it. Each
+//! What June's routines ended with, until the person has seen it, and the
+//! stream that says so to a client once June may speak. Each
 //! conversation has one small file at `news/{conversation}` that says
 //! whether June has told the person; seeing it, or erasing the
 //! conversation, removes the file. `told.json` counts the day's tellings
@@ -8,19 +9,24 @@
 use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
+use std::sync::Arc;
 
+use bytes::Bytes;
 use june_core::is_thread_id;
 use june_harness::schedule::Spent;
 use serde_json::{Value, json};
+use tokio::sync::mpsc::{self, Receiver, Sender};
+use tokio::sync::watch;
 
-use crate::vault;
+use crate::vault::{self, VaultState};
+use crate::web;
 
 pub(crate) const DIR: &str = "news";
 const SPENT: &str = "told.json";
 const HELD: &str = "held";
 const TOLD: &str = "told";
 
-/// Held across each read and change of the files.
+/// Held across each change of the files.
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Holds what conversation `id` ended with until June may tell it.
@@ -38,8 +44,73 @@ pub(crate) async fn seen(root: &Path, id: &str) -> io::Result<()> {
     }
 }
 
+/// The summary of each conversation the person has not seen, newest first,
+/// and whether June has told of it.
+pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
+    let news = read(root).await?;
+    let mut threads = Vec::new();
+    for id in news.keys() {
+        // One whose thread was removed by hand has nothing to show.
+        threads.extend(vault::find_thread(root, id).await);
+    }
+    let summaries = vault::list(&threads, usize::MAX, None, None, None);
+    let item = |summary| {
+        let mut item = vault::summary_json(summary);
+        item["told"] = news[&summary.id].into();
+        item
+    };
+    Ok(summaries.iter().map(item).collect())
+}
+
+/// Streams the news June has told in the vault served now: the whole list
+/// as one event, again each time it differs once `changed` says that it may.
+pub(crate) fn stream(vault: Arc<VaultState>, changed: watch::Receiver<()>) -> Receiver<Bytes> {
+    let (sender, receiver) = mpsc::channel(1);
+    tokio::spawn(send(vault, changed, sender));
+    receiver
+}
+
+async fn send(vault: Arc<VaultState>, mut changed: watch::Receiver<()>, sender: Sender<Bytes>) {
+    let mut sent = None;
+    // Without a vault, or once the daemon ends, there is nothing to follow.
+    while let Some(root) = vault.get() {
+        let mut told = match list(&root).await {
+            Ok(news) => news,
+            Err(error) => return crate::note!("june: following the news stopped: {error}"),
+        };
+        told.retain(|item| item["told"] == true);
+        let told = Some(Value::from(told));
+        if sent != told {
+            let data = told.as_ref().map(Value::to_string).unwrap_or_default();
+            if sender
+                .send(format!("data: {data}\n\n").into())
+                .await
+                .is_err()
+            {
+                return;
+            }
+            sent = told;
+        }
+        loop {
+            tokio::select! {
+                () = sender.closed() => return,
+                more = changed.changed() => match more {
+                    Ok(()) => break,
+                    Err(_) => return,
+                },
+                () = tokio::time::sleep(web::HEARTBEAT) => {
+                    if sender.send(web::BEAT).await.is_err() {
+                        return;
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Each conversation the person has not seen, and whether June has told it.
-pub(crate) async fn read(root: &Path) -> io::Result<BTreeMap<String, bool>> {
+/// One seen or erased meanwhile is left out.
+async fn read(root: &Path) -> io::Result<BTreeMap<String, bool>> {
     let mut news = BTreeMap::new();
     let mut files = match tokio::fs::read_dir(root.join(DIR)).await {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(news),
@@ -48,34 +119,37 @@ pub(crate) async fn read(root: &Path) -> io::Result<BTreeMap<String, bool>> {
     while let Some(file) = files.next_entry().await? {
         let name = file.file_name();
         if let Some(id) = name.to_str().filter(|name| is_thread_id(name)) {
-            let told = tokio::fs::read(file.path()).await? == TOLD.as_bytes();
-            news.insert(id.to_owned(), told);
+            let said = match tokio::fs::read(file.path()).await {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                said => said?,
+            };
+            news.insert(id.to_owned(), said == TOLD.as_bytes());
         }
     }
     Ok(news)
 }
 
 /// Tells all that is held in one telling, if `spend` allows one after those
-/// counted so far.
+/// counted so far. Returns whether June has spoken.
 pub(crate) async fn tell(
     root: &Path,
     spend: impl FnOnce(Option<Spent>) -> Option<Spent>,
-) -> io::Result<()> {
+) -> io::Result<bool> {
     let _guard = LOCK.lock().await;
     let mut held = read(root).await?;
     held.retain(|_, told| !*told);
     if held.is_empty() {
-        return Ok(());
+        return Ok(false);
     }
     let Some(spent) = spend(spent(root).await?) else {
-        return Ok(());
+        return Ok(false);
     };
     let count = json!({ "version": 1, "day": spent.day, "count": spent.count });
     vault::write_file(root, SPENT, &count.to_string()).await?;
     for id in held.keys() {
         vault::write_file(root, &format!("{DIR}/{id}"), TOLD).await?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// The tellings counted so far. A count that cannot be read holds June's

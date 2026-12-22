@@ -3,7 +3,7 @@ use super::{HttpError, transcript};
 use crate::catalog::{Catalog, Routine};
 use crate::chat::Limits;
 use crate::providers::Route;
-use crate::{console, prices};
+use crate::{console, prices, vault};
 use june_core::Thread;
 use june_harness::node::spec::{Autonomy, Egress};
 use june_harness::node::{Library, Model, RunSpec, compile};
@@ -27,6 +27,8 @@ pub(super) struct Start {
     /// The task carries the earlier turns of the conversation on its node.
     continues: bool,
     disable_thinking: bool,
+    /// What the conversation is called if the task begins it.
+    pub(super) title: String,
     /// The routine slot whose claim opens the conversation; none opens it
     /// for the person.
     pub(super) slot: Option<Slot>,
@@ -70,6 +72,7 @@ impl Start {
             profile: profile(body)?,
             continues,
             disable_thinking,
+            title: vault::UNTITLED.to_owned(),
             slot: None,
         })
     }
@@ -94,6 +97,7 @@ impl Start {
             profile: profile(body)?,
             continues: true,
             disable_thinking: false,
+            title: vault::UNTITLED.to_owned(),
             slot: None,
         })
     }
@@ -109,6 +113,7 @@ impl Start {
             profile: routine.profile.clone(),
             continues: false,
             disable_thinking: false,
+            title: routine.title.clone(),
             slot: Some(slot),
         }
     }
@@ -135,6 +140,7 @@ impl Start {
             profile,
             continues: false,
             disable_thinking: false,
+            title: vault::UNTITLED.to_owned(),
             slot: None,
         })
     }

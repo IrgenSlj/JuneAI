@@ -234,7 +234,7 @@ async fn launch(
         return Ok(None);
     };
 
-    let existing = file.is_some();
+    let new = file.is_none().then(|| start.title.clone());
     let (task, withheld) = start.task(
         spec,
         provider.protocol,
@@ -315,7 +315,7 @@ async fn launch(
                     conversation.records(),
                     conversation.sent(),
                     &name,
-                    existing,
+                    new.as_deref(),
                     delivery,
                 ))
                 .map(Some),

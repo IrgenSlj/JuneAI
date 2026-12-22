@@ -52,6 +52,8 @@ pub struct Catalog {
 /// slots starts.
 pub struct Routine {
     pub id: String,
+    /// What its conversations are called.
+    pub title: String,
     /// The source whose changes it waits for; none starts it in every slot.
     /// Changes start at most one task in a slot, and one that finds no slot
     /// open waits for the next.

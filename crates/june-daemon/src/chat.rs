@@ -272,7 +272,7 @@ impl Chat {
         let raw = request.get("title").and_then(Value::as_str);
         let title = match raw {
             Some(title) if !title.trim().is_empty() => truncate_utf16(title.trim(), 200),
-            _ => "New conversation".to_owned(),
+            _ => vault::UNTITLED.to_owned(),
         };
         let now = clock::now_iso();
         let thread = Thread {

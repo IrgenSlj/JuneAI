@@ -12,6 +12,7 @@ use june_screen::palette::Family;
 use crate::ink::{
     self, BODY_LINE, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
+use crate::link::News;
 use crate::talk::{Model, Phase, Sent, Talk};
 
 /// The most rows the field grows to; more scroll inside it. A sent message
@@ -81,6 +82,16 @@ impl Composer {
             let small = self.look.small(On::Tile);
             foot = self.say(ui, &note, small, Pos2::new(left, foot - NEAR), width);
         }
+        let newest = talk.news().next().cloned();
+        if let Some(newest) = newest {
+            let more = talk.news().count() - 1;
+            let at = Pos2::new(left, foot - GAP);
+            let (top, pressed) = self.news(ui, at, width, &newest, more, talk.can_turn());
+            if pressed {
+                talk.open_news(&newest.thread);
+            }
+            foot = top;
+        }
         if let Some(sent) = talk.sent() {
             foot = self.sent(ui, sent, Pos2::new(left, foot - GAP), width);
         }
@@ -92,7 +103,7 @@ impl Composer {
     }
 
     /// The mark, where June runs and the model that answers; at the end, the
-    /// ways to the receipts and to a new conversation.
+    /// ways to the receipts, to a new conversation and back from the news.
     fn mark(&self, ui: &Ui, at: Pos2, width: f32, talk: &mut Talk) {
         let mut words = MARK.to_owned();
         if let Phase::Ready(model) = talk.phase() {
@@ -117,9 +128,50 @@ impl Composer {
         if talk.can_begin() && quiet("New conversation", "new conversation") {
             talk.begin();
         }
+        if talk.has_left() && talk.can_turn() && quiet("Back", "back") {
+            talk.go_back();
+        }
         let galley = lay_out(ui, &words, self.look.small(On::Tile), room, 1);
         ui.painter()
             .galley(at, galley, self.look.faint[On::Tile as usize]);
+    }
+
+    /// The newest thing June has told of, and how many `more` there are, in
+    /// a card that ends at `foot` with a button that opens it. Returns its
+    /// top, and whether the button was pressed.
+    fn news(
+        &self,
+        ui: &Ui,
+        foot: Pos2,
+        width: f32,
+        told: &News,
+        more: usize,
+        on: bool,
+    ) -> (f32, bool) {
+        let weight = if on { Weight::Outlined } else { Weight::Off };
+        let open = Button::new(ui, &self.look, On::June, weight, "Open");
+        let card = above(foot, Vec2::new(width, Button::HEIGHT + 2.0 * PAD.y));
+        ui.painter()
+            .rect_filled(card, CARD_RADIUS, colour(self.look.june));
+        let at = card.right_top() + Vec2::new(-PAD.x - open.size().x, PAD.y);
+        let more = match more {
+            0 => String::new(),
+            more => format!("and {more} more"),
+        };
+        let more = lay_out(ui, &more, self.look.small(On::June), f32::INFINITY, 1);
+        let from = card.min.x + PAD.x;
+        let room = at.x - from - more.size().x - 2.0 * GAP;
+        let title = lay_out(ui, &told.title, self.look.body(On::June), room, 1);
+        let beside = from + title.size().x + GAP;
+        for (x, words, ink) in [
+            (from, title, self.look.ink),
+            (beside, more, self.look.faint),
+        ] {
+            let down = card.center().y - words.size().y / 2.0;
+            ui.painter()
+                .galley(Pos2::new(x, down), words, ink[On::June as usize]);
+        }
+        (card.min.y, open.show(ui, Id::unique("news"), at))
     }
 
     /// Words in `format` that end at `foot`. Returns their top.

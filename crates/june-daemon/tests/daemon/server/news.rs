@@ -13,6 +13,7 @@ use serde_json::json;
 
 use super::brief;
 use super::catalog::{catalog, ended};
+use super::events::Stream;
 use super::routines::{FIRST_MS, Home, Wall, routine, utc};
 use super::*;
 
@@ -55,9 +56,12 @@ async fn upstream(replies: usize) -> String {
 
 /// The news, oldest first: each conversation and whether June has told it.
 async fn news(port: u16) -> Vec<(String, bool)> {
-    let listed = json(&get(port, "/api/news").await);
+    items(&json(&get(port, "/api/news").await))
+}
+
+fn items(listed: &Value) -> Vec<(String, bool)> {
     let item = |item: &Value| {
-        assert!(!item["title"].as_str().unwrap().is_empty());
+        assert_eq!(item["title"], "Morning brief");
         let id = item["id"].as_str().unwrap().to_owned();
         (id, item["told"].as_bool().unwrap())
     };
@@ -137,6 +141,14 @@ async fn news_goes_once_it_is_seen_or_its_conversation_erased() {
         assert_eq!(seen.status, 200);
     }
     assert_eq!(news(port).await, [(slot(1), true)]);
+    // One that goes between the listing and the reading is left out.
+    #[cfg(unix)]
+    {
+        let gone = home.vault.join("news").join(slot(0));
+        std::os::unix::fs::symlink("nowhere", &gone).unwrap();
+        assert_eq!(news(port).await, [(slot(1), true)]);
+        std::fs::remove_file(gone).unwrap();
+    }
 
     let body = json!({ "conversations": [slot(1)] }).to_string();
     let erased = post(port, &format!("/api/threads/{}/erasure", slot(1)), &body).await;
@@ -167,4 +179,48 @@ async fn a_silent_routine_and_the_persons_own_task_are_no_news() {
     // Closing waits for both tasks to have written all they write.
     server.close().await;
     assert!(!home.vault.join("news").exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_stream_says_what_june_has_told_and_no_sooner() {
+    let url = upstream(2).await;
+    let home = Home::new("outbox");
+    let mut wall = Wall::at(FIRST_MS - 10_000);
+    let server = home.start(&url, briefs(brief::events()), &wall).await;
+    let port = server.port;
+    wall.slept().await;
+    let mut told = Stream::get(port, "/api/news/events", None).await;
+    assert_eq!(told.status, 200);
+    assert_eq!(told.next().await, json!([]));
+
+    // Ready at 07:30, told at 08:00.
+    run(&mut wall, 0).await;
+    post(port, &format!("/api/threads/{}/seen", slot(9)), "{}").await;
+    assert!(told.quiet().await);
+    wall.wake_at(FIRST_MS + HOUR_MS / 2).await;
+    assert_eq!(items(&told.next().await), [(slot(0), true)]);
+    run(&mut wall, 1).await;
+    let both = [(slot(0), true), (slot(1), true)];
+    assert_eq!(items(&told.next().await), both);
+    post(port, &format!("/api/threads/{}/seen", slot(0)), "{}").await;
+    assert_eq!(items(&told.next().await), both[1..]);
+
+    // It follows the vault that is open, and an erasure in it.
+    let vaults = [home.vault.with_file_name("other"), home.vault.clone()];
+    for (vault, left) in vaults.iter().zip([&both[2..], &both[1..]]) {
+        let opened = post(
+            port,
+            "/api/vault/open",
+            &json!({ "path": vault }).to_string(),
+        )
+        .await;
+        assert_eq!(opened.status, 200, "{}", opened.body);
+        assert_eq!(items(&told.next().await), left);
+    }
+    let body = json!({ "conversations": [slot(1)] }).to_string();
+    let erased = post(port, &format!("/api/threads/{}/erasure", slot(1)), &body).await;
+    assert_eq!(erased.status, 200, "{}", erased.body);
+    assert_eq!(told.next().await, json!([]));
+    server.close().await;
+    assert!(told.ends().await);
 }

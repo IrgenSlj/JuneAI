@@ -57,14 +57,13 @@ pub fn wait(at: &Endpoint, path: &str, body: &Value) -> Result<Value, CallError>
     send(at, path, Some(body), None, None)?.json()
 }
 
-/// Opens the event stream of `thread`, after the event `last`.
+/// Opens the event stream at `path`, after the event `last`.
 pub fn events(
     at: &Endpoint,
-    thread: &str,
+    path: &str,
     last: Option<Seq>,
 ) -> Result<BufReader<TcpStream>, CallError> {
-    let path = format!("/api/threads/{thread}/events");
-    let answer = send(at, &path, None, last, Some(STREAM))?;
+    let answer = send(at, path, None, last, Some(STREAM))?;
     Ok(answer.body)
 }
 

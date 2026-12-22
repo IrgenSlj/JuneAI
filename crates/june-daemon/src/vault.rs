@@ -51,6 +51,9 @@ pub struct Summary {
     pub activity: String,
 }
 
+/// The name of a conversation that nobody named.
+pub(crate) const UNTITLED: &str = "New conversation";
+
 pub fn thread_files(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     let _ = collect(&root.join("threads"), &mut files, false);

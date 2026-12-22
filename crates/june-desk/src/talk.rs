@@ -16,6 +16,7 @@ use crate::link::daemon::Daemon;
 use crate::link::http::{self, CallError};
 use crate::link::{Link, Update};
 
+mod news;
 mod receipts;
 pub use receipts::Drawer;
 
@@ -74,6 +75,8 @@ pub struct Sent {
 /// What a call brought back.
 enum Told {
     Phase(Phase),
+    /// A vault is open.
+    Vault,
     /// The conversation to go on with.
     Last(String),
     /// The conversation a first message made.
@@ -119,6 +122,7 @@ pub struct Talk {
     deciding: BTreeSet<OutboxId>,
     /// The receipts, while they show in place of the conversation.
     drawer: Option<Drawer>,
+    news: news::Desk,
     /// What came of the person's last act, where nothing else shows it.
     note: Option<String>,
     /// Why the daemon does not answer now.
@@ -153,6 +157,7 @@ impl Talk {
             sent: None,
             deciding: BTreeSet::new(),
             drawer: None,
+            news: news::Desk::default(),
             note: None,
             lost: None,
         };
@@ -195,13 +200,14 @@ impl Talk {
         matches!(self.phase, Phase::Ready(_)) && !self.is_sending() && !self.draft.trim().is_empty()
     }
 
-    /// Whether the conversation can be put away: it holds something, and
-    /// nothing in it runs or waits for the person.
+    /// Whether the conversation can be put away for good: it holds
+    /// something, and nothing in it runs or waits for the person, unless the
+    /// news brings them back to it.
     pub fn can_begin(&self) -> bool {
         let waits = |item: &Item| matches!(item.kind, ItemKind::Held { .. });
         let items = self.conversation.items();
         !items.is_empty()
-            && !items.iter().any(waits)
+            && (self.is_news() || !items.iter().any(waits))
             && !self.is_sending()
             && !page::is_running(&self.conversation)
     }
@@ -209,15 +215,19 @@ impl Talk {
     /// Puts the conversation away. The next message begins a new one.
     pub fn begin(&mut self) {
         if self.can_begin() {
-            self.link = None;
-            self.thread = None;
-            self.begun = false;
-            self.conversation = Conversation::default();
-            self.sent = None;
-            self.drawer = None;
-            self.note = None;
-            self.lost = None;
+            self.put_away();
         }
+    }
+
+    fn put_away(&mut self) {
+        self.link = None;
+        self.thread = None;
+        self.begun = false;
+        self.conversation = Conversation::default();
+        self.sent = None;
+        self.drawer = None;
+        self.note = None;
+        self.lost = None;
     }
 
     /// Looks for the vault, the model and the last conversation once more.
@@ -336,6 +346,10 @@ impl Talk {
             self.follow(update, eye, shown);
             news = true;
         }
+        news |= self.hear_news();
+        if news {
+            self.see();
+        }
         news
     }
 
@@ -345,6 +359,7 @@ impl Talk {
                 self.phase = phase;
                 self.note = None;
             }
+            Told::Vault => self.follow_news(),
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.
                 if self.thread.is_none() && self.sent.is_none() {
@@ -391,13 +406,13 @@ impl Talk {
     fn listen(&mut self, thread: String) {
         let (daemon, wake) = (Arc::clone(&self.line.daemon), Arc::clone(&self.line.wake));
         self.conversation = Conversation::default();
-        self.thread = Some(thread.clone());
         self.link = Some(Link::follow(
-            thread,
+            &thread,
             None,
             move || attach(&daemon),
             move || wake(),
         ));
+        self.thread = Some(thread);
     }
 
     fn follow(&mut self, update: Update, eye: &mut Eye, shown: bool) {
@@ -407,6 +422,8 @@ impl Talk {
                 self.attached = Some(Instant::now());
             }
             Update::Event(event) => self.take(&event, eye, shown),
+            // It has a link of its own.
+            Update::News(_) => {}
             Update::Restarted => self.conversation = Conversation::default(),
             Update::Lost(why) => self.lost = Some(why),
             Update::Unbegun => {
@@ -504,7 +521,8 @@ fn attach(daemon: &Mutex<Daemon>) -> Result<Endpoint, String> {
 }
 
 /// Finds the vault, the model that will answer, and with `last` the
-/// conversation that changed last.
+/// conversation that changed last. What a routine ended with is not that
+/// one: June tells of it when it may.
 fn open(
     at: &Endpoint,
     asked: Option<Choice>,
@@ -516,10 +534,17 @@ fn open(
         tell(Told::Phase(Phase::NeedsFolder(text(&vault, "defaultPath"))));
         return Ok(());
     }
+    tell(Told::Vault);
     if last {
-        let threads = http::call(at, "/api/threads?limit=1", None)?;
-        if let Some(id) = threads[0]["id"].as_str() {
-            tell(Told::Last(id.to_owned()));
+        let ids = |listed: &Value| -> Vec<String> {
+            let listed = listed.as_array().into_iter().flatten();
+            listed.map(|item| text(item, "id")).collect()
+        };
+        let news = ids(&http::call(at, "/api/news", None)?);
+        let path = format!("/api/threads?limit={}", news.len() + 1);
+        let mut threads = ids(&http::call(at, &path, None)?).into_iter();
+        if let Some(last) = threads.find(|id| !news.contains(id)) {
+            tell(Told::Last(last));
         }
     }
     let phase = match choose(at, asked) {

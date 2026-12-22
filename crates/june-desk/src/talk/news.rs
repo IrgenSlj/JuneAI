@@ -1,0 +1,120 @@
+//! What June's routines ended with, once June may speak: the person opens it
+//! in place of the conversation and comes back to that one after.
+
+use june_protocol::ItemKind;
+use june_screen::page;
+use serde_json::json;
+
+use super::{Talk, Told, attach};
+use crate::link::http;
+use crate::link::{Link, News, Update};
+
+/// The news, and the way back from it.
+#[derive(Debug, Default)]
+pub(super) struct Desk {
+    link: Option<Link>,
+    /// Newest first.
+    told: Vec<News>,
+    /// The conversation that June knows the person has seen.
+    seen: Option<String>,
+    /// The conversations the person left for the news, the last one last.
+    left: Vec<String>,
+}
+
+impl Talk {
+    /// What June has told and the person has not opened, newest first.
+    pub fn news(&self) -> impl Iterator<Item = &News> {
+        let open = self.thread.as_deref();
+        let told = self.news.told.iter();
+        told.filter(move |news| Some(&news.thread[..]) != open)
+    }
+
+    /// Whether the person can turn to another conversation: nothing they
+    /// said is still on its way in this one. A task in it goes on.
+    pub fn can_turn(&self) -> bool {
+        !self.is_sending() && self.deciding.is_empty()
+    }
+
+    /// Whether there is a conversation to go back to.
+    pub fn has_left(&self) -> bool {
+        !self.news.left.is_empty()
+    }
+
+    /// Opens the conversation `thread` that a routine ended.
+    pub fn open_news(&mut self, thread: &str) {
+        if self.can_turn() {
+            self.news.left.extend(self.thread.take());
+            self.put_away();
+            self.listen(thread.to_owned());
+        }
+    }
+
+    /// Goes back to the conversation the person last left for the news.
+    pub fn go_back(&mut self) {
+        if self.can_turn()
+            && let Some(left) = self.news.left.pop()
+        {
+            self.put_away();
+            self.listen(left);
+        }
+    }
+
+    /// Whether the open conversation is news still, so that it can be
+    /// opened again.
+    pub(super) fn is_news(&self) -> bool {
+        let told = &self.news.told;
+        self.thread
+            .as_ref()
+            .is_some_and(|open| told.iter().any(|news| news.thread == *open))
+    }
+
+    /// Follows the news of the vault that is open.
+    pub(super) fn follow_news(&mut self) {
+        let line = self.line.clone();
+        let wake = line.wake;
+        let attach = move || attach(&line.daemon);
+        self.news
+            .link
+            .get_or_insert_with(|| Link::news(attach, move || wake()));
+    }
+
+    /// Takes the news that has come since the last call. True if any did.
+    pub(super) fn hear_news(&mut self) -> bool {
+        let mut any = false;
+        while let Some(update) = self.news.link.as_ref().and_then(Link::next) {
+            // A lost daemon is told of once, by the conversation's link.
+            if let Update::News(told) = update {
+                (self.news.told, self.news.seen) = (told, None);
+                any = true;
+            }
+        }
+        any
+    }
+
+    /// Tells June that the person has seen the open news, once its last task
+    /// is shown to have ended. While something in it waits for the person it
+    /// stays news.
+    pub(super) fn see(&mut self) {
+        let items = self.conversation.items();
+        let waits = items
+            .iter()
+            .any(|item| matches!(item.kind, ItemKind::Held { .. }));
+        if !self.is_news()
+            || self.news.seen == self.thread
+            || self.conversation.cue().is_none()
+            || waits
+            || page::is_running(&self.conversation)
+        {
+            return;
+        }
+        self.news.seen.clone_from(&self.thread);
+        let path = self
+            .thread
+            .as_ref()
+            .map(|open| format!("/api/threads/{open}/seen"));
+        self.line.run(Told::Failed, move |at, _| {
+            http::call(at, &path.unwrap_or_default(), Some(&json!({})))?;
+            Ok(())
+        });
+    }
+}

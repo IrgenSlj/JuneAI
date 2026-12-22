@@ -1,7 +1,7 @@
-//! The desk's link to the daemon. A thread attaches, follows one
-//! conversation's events and, when the stream is cut, attaches again and
-//! resumes after the last event it passed on, so the window sees each event
-//! once and in order.
+//! The desk's links to the daemon. A thread attaches, follows one stream,
+//! a conversation's events or the news, and attaches again when it is cut.
+//! A conversation resumes after the last event passed on, so the window sees
+//! each event once and in order; the news comes whole each time.
 
 use std::io::{self, BufRead, BufReader};
 use std::net::{Shutdown, TcpStream};
@@ -10,6 +10,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use june_protocol::{Endpoint, Event, Seq};
+use serde_json::Value;
 
 pub mod daemon;
 pub mod http;
@@ -26,6 +27,8 @@ pub enum Update {
     /// The daemon answers and the conversation's events follow.
     Attached,
     Event(Event),
+    /// All that June has told and the person has not seen, newest first.
+    News(Vec<News>),
     /// The conversation is not the one shown: drop its items, all of it
     /// comes again.
     Restarted,
@@ -38,7 +41,15 @@ pub enum Update {
     Ended(String),
 }
 
-/// A followed conversation. Dropping it ends its thread.
+/// What a routine ended with.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct News {
+    /// Its conversation.
+    pub thread: String,
+    pub title: String,
+}
+
+/// A followed stream. Dropping it ends its thread.
 #[derive(Debug)]
 pub struct Link {
     updates: Receiver<Update>,
@@ -63,16 +74,39 @@ impl Link {
     /// Follows `thread` after the event `last`. `attach` gives the daemon's
     /// endpoint on every try, and `wake` runs after each update.
     pub fn follow(
-        thread: String,
+        thread: &str,
         last: Option<Seq>,
+        attach: impl FnMut() -> Result<Endpoint, String> + Send + 'static,
+        wake: impl Fn() + Send + 'static,
+    ) -> Self {
+        let path = format!("/api/threads/{thread}/events");
+        let event = |data: &str| serde_json::from_str(data).map(Update::Event);
+        Self::open(path, last, event, attach, wake)
+    }
+
+    /// Follows the news, with `attach` and `wake` as for a conversation.
+    pub fn news(
+        attach: impl FnMut() -> Result<Endpoint, String> + Send + 'static,
+        wake: impl Fn() + Send + 'static,
+    ) -> Self {
+        let path = "/api/news/events".to_owned();
+        Self::open(path, None, read_news, attach, wake)
+    }
+
+    fn open(
+        path: String,
+        last: Option<Seq>,
+        read: fn(&str) -> serde_json::Result<Update>,
         attach: impl FnMut() -> Result<Endpoint, String> + Send + 'static,
         wake: impl Fn() + Send + 'static,
     ) -> Self {
         let (sender, updates) = mpsc::channel();
         let line = Arc::new(Line::default());
         let follower = Follower {
-            thread,
+            path,
             last,
+            read,
+            heard: false,
             line: Arc::clone(&line),
             sender,
             wake,
@@ -130,8 +164,12 @@ impl Line {
 struct Closed;
 
 struct Follower<W> {
-    thread: String,
+    path: String,
+    /// The last event passed on, where the stream numbers them.
     last: Option<Seq>,
+    read: fn(&str) -> serde_json::Result<Update>,
+    /// Something has come since the last cut.
+    heard: bool,
     line: Arc<Line>,
     sender: Sender<Update>,
     wake: W,
@@ -148,13 +186,13 @@ impl<W: Fn()> Follower<W> {
         let mut wait = FIRST_WAIT;
         let mut lost = None;
         loop {
-            let before = self.last;
+            self.heard = false;
             let cut = match attach() {
                 Ok(at) => self.follow(&at),
                 Err(why) => Ok(why),
             };
             let Ok(why) = cut else { return };
-            if self.last != before {
+            if self.heard {
                 (wait, lost) = (FIRST_WAIT, None);
             }
             // The same reason twice in a row is news only once.
@@ -173,11 +211,11 @@ impl<W: Fn()> Follower<W> {
 
     /// Follows one stream until it is cut, and says why it was.
     fn follow(&mut self, at: &Endpoint) -> Result<String, Closed> {
-        let stream = match http::events(at, &self.thread, self.last) {
+        let stream = match http::events(at, &self.path, self.last) {
             Ok(stream) => stream,
             // The journal ends before the last event seen: it is another one.
             Err(CallError::Refused(409, why)) if why == Endpoint::PAST_END => {
-                self.last = None;
+                (self.last, self.heard) = (None, true);
                 self.tell(Update::Restarted)?;
                 return Ok(why);
             }
@@ -196,7 +234,7 @@ impl<W: Fn()> Follower<W> {
             Ok(false) => return Err(Closed),
             Err(error) => return Ok(error.to_string()),
         }
-        match self.read(stream) {
+        match self.pass_on(stream) {
             Ok(()) => Ok("the event stream ended".to_owned()),
             Err(ReadError::Cut(error)) => Ok(format!("the event stream broke: {error}")),
             Err(ReadError::Unreadable(error)) => {
@@ -210,9 +248,9 @@ impl<W: Fn()> Follower<W> {
         }
     }
 
-    /// Passes on each event. The daemon writes one as an `id` line and one
-    /// `data` line; other lines keep the stream alive.
-    fn read(&mut self, mut stream: BufReader<TcpStream>) -> Result<(), ReadError> {
+    /// Passes on each event, which the daemon writes as one `data` line.
+    /// Other lines number it or keep the stream alive.
+    fn pass_on(&mut self, mut stream: BufReader<TcpStream>) -> Result<(), ReadError> {
         let mut line = String::new();
         loop {
             line.clear();
@@ -224,13 +262,15 @@ impl<W: Fn()> Follower<W> {
             let Some(data) = whole.strip_prefix("data: ") else {
                 continue;
             };
-            let event: Event = serde_json::from_str(data).map_err(ReadError::Unreadable)?;
-            if self.last.is_some_and(|last| event.seq <= last) {
-                continue;
+            let update = (self.read)(data).map_err(ReadError::Unreadable)?;
+            if let Update::Event(event) = &update {
+                if self.last.is_some_and(|last| event.seq <= last) {
+                    continue;
+                }
+                self.last = Some(event.seq);
             }
-            self.last = Some(event.seq);
-            self.tell(Update::Event(event))
-                .map_err(|Closed| ReadError::Closed)?;
+            self.heard = true;
+            self.tell(update).map_err(|Closed| ReadError::Closed)?;
         }
     }
 }
@@ -239,4 +279,14 @@ enum ReadError {
     Cut(io::Error),
     Unreadable(serde_json::Error),
     Closed,
+}
+
+fn read_news(data: &str) -> serde_json::Result<Update> {
+    let listed: Vec<Value> = serde_json::from_str(data)?;
+    let text = |item: &Value, key: &str| item[key].as_str().unwrap_or_default().to_owned();
+    let news = listed.iter().map(|item| News {
+        thread: text(item, "id"),
+        title: text(item, "title"),
+    });
+    Ok(Update::News(news.collect()))
 }

@@ -3,6 +3,7 @@
 use std::convert::Infallible;
 use std::pin::Pin;
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use bytes::Bytes;
 use http::header::{CONTENT_LENGTH, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
@@ -135,6 +136,11 @@ impl Body for Events {
             .map(|bytes| bytes.map(|bytes| Ok(Frame::data(bytes))))
     }
 }
+
+/// How long an event stream stays silent before it sends [`BEAT`], a
+/// comment whose write finds a client that has gone.
+pub(crate) const HEARTBEAT: Duration = Duration::from_secs(15);
+pub(crate) const BEAT: Bytes = Bytes::from_static(b":\n\n");
 
 pub fn sse_response(events: Receiver<Bytes>) -> Resp {
     let mut response = Response::new(Events(events).boxed());

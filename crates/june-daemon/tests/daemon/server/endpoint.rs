@@ -36,7 +36,9 @@ fn held(config: &Path) -> bool {
 
 /// The endpoint of the daemon serving from `config`, once there is one.
 async fn published(config: &Path) -> Endpoint {
-    wait_until("no endpoint", Duration::from_secs(10), || async {
+    // macOS checks a newly built program before its first start, which takes
+    // seconds, more on a busy machine.
+    wait_until("no endpoint", Duration::from_secs(30), || async {
         let text = held(config).then(|| std::fs::read(config.join(Endpoint::FILE)));
         serde_json::from_slice(&text?.ok()?).ok()
     })

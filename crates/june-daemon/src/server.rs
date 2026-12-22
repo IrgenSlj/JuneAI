@@ -15,7 +15,7 @@ use june_core::is_thread_id;
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
 use tokio::net::TcpListener;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::catalog::Catalog;
@@ -103,6 +103,8 @@ struct App {
     running: Arc<tasks::Running>,
     /// The replies streaming now, for event streams to show.
     live: Arc<live::Hub>,
+    /// Woken when the news June has told may have changed.
+    news: watch::Sender<()>,
     /// A thread request shares it from its fence check through its write or
     /// admission; an erasure confirmation holds it alone.
     erasing: tokio::sync::RwLock<()>,
@@ -160,6 +162,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         chat,
         running: running.clone(),
         live: Arc::default(),
+        news: watch::Sender::new(()),
         erasing: tokio::sync::RwLock::default(),
         statics: Mutex::new(HashMap::new()),
         log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),
@@ -345,7 +348,14 @@ impl App {
             return Err(web::HttpError::new(404, "not found"));
         }
         if method.as_str() == "GET" && path == "/api/news" {
-            return self.list_news().await;
+            let news = news::list(&self.root()?).await;
+            let news = Value::from(news.map_err(web::HttpError::internal)?);
+            return Ok(web::json_response(StatusCode::OK, &news));
+        }
+        if method.as_str() == "GET" && path == "/api/news/events" {
+            self.root()?;
+            let told = news::stream(Arc::clone(&self.vault), self.news.subscribe());
+            return Ok(web::sse_response(told));
         }
         if path == "/api/import" {
             return Err(web::HttpError::new(
@@ -520,6 +530,7 @@ impl App {
                 let root = self.root()?;
                 let seen = news::seen(&root, id).await;
                 seen.map_err(web::HttpError::internal)?;
+                self.news.send_replace(());
                 let seen = serde_json::json!({ "thread": id });
                 return Ok(web::json_response(StatusCode::OK, &seen));
             }
@@ -609,32 +620,9 @@ impl App {
             .map_err(web::HttpError::internal)?;
         self.live.close(&scope);
         let complete = crate::erasure::erase(&root, id, &scope).await;
+        self.news.send_replace(());
         let erased = serde_json::json!({ "conversations": scope, "complete": complete });
         Ok(web::json_response(StatusCode::OK, &erased))
-    }
-
-    /// What routines ended with and the person has not seen, newest first:
-    /// each conversation's summary and whether June has told of it.
-    async fn list_news(&self) -> Result<web::Resp, web::HttpError> {
-        let _admitted = self.erasing.read().await;
-        let root = self.root()?;
-        let news = news::read(&root).await.map_err(web::HttpError::internal)?;
-        let mut threads = Vec::new();
-        if !news.is_empty() {
-            let read = vault::read_threads(&root).await;
-            threads = read.map_err(web::HttpError::internal)?;
-            threads.retain(|thread| news.contains_key(&thread.id));
-        }
-        let listed = vault::list(&threads, usize::MAX, None, None, None);
-        let items: Vec<Value> = listed
-            .iter()
-            .map(|summary| {
-                let mut item = vault::summary_json(summary);
-                item["told"] = news[&summary.id].into();
-                item
-            })
-            .collect();
-        Ok(web::json_response(StatusCode::OK, &Value::from(items)))
     }
 
     /// The open vault, which every vault route needs.
@@ -704,6 +692,7 @@ impl App {
             // Not when reopening the vault already served: its writes are in flight.
             crate::erasure::recover(&target).await;
             self.vault.set(target, lock);
+            self.news.send_replace(());
         }
         Ok(self.vault_info())
     }

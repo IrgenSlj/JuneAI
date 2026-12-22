@@ -20,13 +20,10 @@ use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::time::Instant;
 
 use crate::live::{Hub, Reply};
-use crate::web::HttpError;
+use crate::web::{BEAT, HEARTBEAT, HttpError};
 
 /// How often an open stream looks for new records.
 const POLL: Duration = Duration::from_millis(100);
-/// How long a stream stays silent before it sends a comment, whose write
-/// finds a client that has gone.
-const HEARTBEAT: Duration = Duration::from_secs(15);
 
 /// Opens the stream of the journal at `path`. A `last` id past the
 /// journal's end is refused: the client holds records this journal lacks.
@@ -176,7 +173,7 @@ async fn send(
         }
         poll = Instant::now() + POLL;
         if spoke.elapsed() >= HEARTBEAT {
-            if sender.send(Bytes::from_static(b":\n\n")).await.is_err() {
+            if sender.send(BEAT).await.is_err() {
                 return;
             }
             spoke = Instant::now();

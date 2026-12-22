@@ -1,7 +1,7 @@
 //! A real daemon for the link's tests, in this process, with a scripted
 //! model, a wire that cuts every stream, and a daemon in a child process.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
@@ -10,12 +10,14 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
-use june_daemon::catalog::Catalog;
+use june_daemon::catalog::{Catalog, Routine, When};
+use june_daemon::clock::TimeZone;
 use june_daemon::endpoint::Published;
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::MemorySecrets;
 use june_daemon::{RunningServer, ServerOptions, clock, random, start};
 use june_desk::link::http;
+use june_harness::schedule::{Attention, Schedule};
 use june_harness::task::{Approval, Commit};
 use june_llm::ToolSpec;
 use june_protocol::{Endpoint, VERSION};
@@ -47,14 +49,20 @@ impl TempDir {
         dir.join(format!("{thread}.jsonl"))
     }
 
-    /// A core that allows `tool`, and a chat node under it.
+    /// A core that allows `tool` and asks the person first, and a chat node
+    /// under it.
     pub fn skills(&self, tool: &str) {
+        self.library(tool, "ask");
+    }
+
+    /// The same with the core's `autonomy`; a routine needs "outbox".
+    pub fn library(&self, tool: &str, autonomy: &str) {
         self.skill(
             "core/SKILL.md",
             "---\nname: core\ndescription: The rules every run keeps.\n---\n\nKeep replies short.\n",
         );
         let core = json!({"schema": 1, "kind": "core", "tools": {"allow": [tool]},
-            "caveats": {"effects": ["read"], "data": [], "autonomy": "ask", "egress": ["local"]},
+            "caveats": {"effects": ["read"], "data": [], "autonomy": autonomy, "egress": ["local"]},
             "budget": {"turns": 4, "tokens": 4000, "usd_micros": 0, "wall_s": 60}});
         self.skill("core/node.json", &core.to_string());
         self.skill(
@@ -65,6 +73,19 @@ impl TempDir {
             "chat/node.json",
             r#"{"schema": 1, "kind": "task", "parents": ["core"]}"#,
         );
+    }
+
+    /// A node a routine runs, under the core of [`library`](Self::library):
+    /// it calls `tool`, then asks the model about the result.
+    pub fn brief(&self, tool: &str) {
+        self.skill(
+            "brief/SKILL.md",
+            "---\nname: brief\ndescription: A short report.\n---\n\nReport it.\n",
+        );
+        let steps = json!([{"id": "look", "tool": tool, "args": {}, "bind": "found"},
+            {"id": "write", "model": true, "inputs": ["found"]}]);
+        let node = json!({"schema": 1, "kind": "procedure", "parents": ["core"], "steps": steps});
+        self.skill("brief/node.json", &node.to_string());
     }
 
     fn skill(&self, path: &str, text: &str) {
@@ -86,6 +107,7 @@ pub struct Host {
     server: Option<RunningServer>,
     published: Option<Published>,
     pub endpoint: Endpoint,
+    pub catalog: Arc<Catalog>,
 }
 
 impl Host {
@@ -104,6 +126,7 @@ impl Host {
             .build()
             .unwrap();
         let token = random::hex::<32>();
+        let catalog = Arc::new(catalog);
         let server = runtime
             .block_on(start(ServerOptions {
                 token: token.clone(),
@@ -116,7 +139,7 @@ impl Host {
                 secrets: Arc::new(MemorySecrets::new()),
                 http: HttpClient::new(),
                 presets: None,
-                catalog: Arc::new(catalog),
+                catalog: Arc::clone(&catalog),
                 clock: Arc::new(clock::System),
             }))
             .unwrap();
@@ -131,6 +154,7 @@ impl Host {
             server: Some(server),
             published: Some(published),
             endpoint,
+            catalog,
         }
     }
 }
@@ -188,6 +212,42 @@ pub fn notes(note: Note) -> Catalog {
     };
     catalog.tool(tool, propose).unwrap();
     catalog.writer("notes.add", note).unwrap();
+    catalog
+}
+
+/// `catalog` with two routines that run the brief node, each once its source
+/// says that it changed: "Morning brief" on "calendar" and "Evening notes"
+/// on "mail". June may speak first `daily` times a day.
+pub fn routines(mut catalog: Catalog, daily: u32) -> Catalog {
+    let zone = || {
+        let mut file = b"TZif".to_vec();
+        file.extend([0; 16]);
+        for count in [0_u32, 0, 0, 0, 1, 4] {
+            file.extend(count.to_be_bytes());
+        }
+        file.extend([0; 6]);
+        file.extend(b"UTC\0");
+        TimeZone::from_tzif(&file).unwrap()
+    };
+    for (source, title) in [("calendar", "Morning brief"), ("mail", "Evening notes")] {
+        catalog.source(source).unwrap();
+        let hour = 3_600_000;
+        let open = Schedule::every(clock::now_ms(), hour, hour as u32, 0, None).unwrap();
+        let routine = Routine {
+            id: source.to_owned(),
+            title: title.to_owned(),
+            on: Some(source.to_owned()),
+            when: When::Schedule(open),
+            zone: zone(),
+            route: "ollama".to_owned(),
+            model: "qwen3:8b".to_owned(),
+            target: "brief".to_owned(),
+            profile: None,
+            variables: BTreeMap::new(),
+        };
+        catalog.routine(routine).unwrap();
+    }
+    catalog.attention(Attention { daily, quiet: None }, zone());
     catalog
 }
 

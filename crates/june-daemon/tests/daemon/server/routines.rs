@@ -199,6 +199,7 @@ pub(super) fn routine(id: &str, target: &str, when: When) -> Routine {
     let variables = [("home_city", "Lisbon"), ("today", "2026-12-14")];
     Routine {
         id: id.into(),
+        title: "Morning brief".into(),
         on: None,
         when,
         zone: utc(),

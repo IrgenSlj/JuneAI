@@ -114,8 +114,10 @@ impl App {
         // An erasure waits until no news file is written.
         let _admitted = self.erasing.read().await;
         let spend = |spent| self.chat.catalog.spend(spent, now_ms);
-        if let Err(error) = news::tell(&root, spend).await {
-            crate::note!("june: the news could not be told: {error}");
+        match news::tell(&root, spend).await {
+            Ok(true) => self.news.send_replace(()),
+            Ok(false) => {}
+            Err(error) => crate::note!("june: the news could not be told: {error}"),
         }
     }
 }

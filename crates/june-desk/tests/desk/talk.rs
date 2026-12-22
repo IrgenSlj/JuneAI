@@ -17,13 +17,13 @@ use crate::link::host::{self, Host, Note, TempDir, calls, provider, says, script
 const V1: &str = include_str!("../../../../tests/fixtures/journal/v1.jsonl");
 const LIMIT: Duration = Duration::from_secs(10);
 
-fn talk(root: &TempDir) -> Talk {
+pub fn talk(root: &TempDir) -> Talk {
     let june = serve(&root.0.join("no such program"), &root.config());
     Talk::new(Daemon::new(root.config(), june), None, || ())
 }
 
 /// Takes news until `done`; fails with what the desk knows if it never is.
-fn until(talk: &mut Talk, done: impl Fn(&Talk) -> bool) {
+pub fn until(talk: &mut Talk, done: impl Fn(&Talk) -> bool) {
     let mut eye = Eye::new(1, false);
     let began = Instant::now();
     while !done(talk) {
@@ -37,22 +37,22 @@ fn until(talk: &mut Talk, done: impl Fn(&Talk) -> bool) {
     }
 }
 
-fn is_ready(talk: &Talk) -> bool {
+pub fn is_ready(talk: &Talk) -> bool {
     matches!(talk.phase(), Phase::Ready(_))
 }
 
-fn is_idle(talk: &Talk) -> bool {
+pub fn is_idle(talk: &Talk) -> bool {
     !talk.is_sending() && talk.conversation().cue() == Some(&Cue::Idle)
 }
 
-fn say(talk: &mut Talk, words: &str) {
+pub fn say(talk: &mut Talk, words: &str) {
     talk.draft = words.to_owned();
     assert!(talk.can_send(), "{talk:?}");
     talk.send();
 }
 
 /// The conversation's messages, the person's with "> " before them.
-fn messages(talk: &Talk) -> Vec<String> {
+pub fn messages(talk: &Talk) -> Vec<String> {
     let said = |shows: &Shows<'_>| match shows {
         Shows::You(text) => Some(format!("> {text}")),
         Shows::June { text, .. } => Some((*text).to_owned()),
@@ -65,7 +65,7 @@ fn messages(talk: &Talk) -> Vec<String> {
         .collect()
 }
 
-fn held(talk: &Talk) -> Option<OutboxId> {
+pub fn held(talk: &Talk) -> Option<OutboxId> {
     let blocks = blocks(talk.conversation());
     blocks.iter().find_map(|block| match block.shows {
         Shows::Held { outbox, .. } => Some(outbox.clone()),

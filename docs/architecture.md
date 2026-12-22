@@ -392,8 +392,8 @@ and the quiet hours. One telling covers all that has gathered, and it is
 counted in the vault before June speaks, so a restart gives no second
 allowance. Nothing is dropped, and approvals wait like the rest.
 `GET /api/news` lists what the person has not seen and whether June has
-told it; `POST /api/threads/{id}/seen` takes one off the list. No client
-shows it yet.
+told it; `GET /api/news/events` streams what June has told, the whole list
+each time it changes; `POST /api/threads/{id}/seen` takes one off.
 
 ## Policy seam
 
@@ -472,6 +472,7 @@ in a stage corner or the centre.
 | Held items | The rail's held cell, where the person releases or drops each |
 | Receipts | The receipts drawer, read from the log with `GET /api/receipts?thread={id}`, and the console. Protocol v1's `receipt` item stays unused: the log is the one record |
 | Layout proposals | Shown only after `june-screen`'s solver accepts them |
+| News | The newest above the field, and how many more, with a button that opens its conversation in place of the open one; "Back" returns. It is seen once its conversation shows how it ended and nothing in it waits for the person |
 | Notices | A line on the stage |
 
 Three eye inputs belong to the desk: typing shows listening, privacy is

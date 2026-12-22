@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use eframe::egui::{Context, Event, Key, Modifiers, Pos2, Rect};
 use june_daemon::catalog::Catalog;
+use june_daemon::clock;
 use june_desk::composer::Composer;
 use june_desk::fonts;
 use june_desk::link::daemon::{Daemon, serve};
@@ -319,6 +320,44 @@ fn a_change_that_waits_for_the_person_closes_the_receipts() {
     let seen = desk.frame(Vec::new());
     desk.press(find(&seen, "Approve").at.center());
     assert!(desk.talk.deciding().is_empty());
+}
+
+#[test]
+fn news_shows_above_the_field_and_opens_and_leads_back_with_a_press() {
+    let root = TempDir::new();
+    root.library("calendar.list", "outbox");
+    root.brief("calendar.list");
+    let replies = ["Good evening.", "Stand-up at nine.", "Two notes."];
+    let model = scripted(replies.map(|words| says(&[words])).into());
+    let host = Host::new(&root, Some(model), host::routines(host::calendar(), 9));
+    let mut desk = Desk::new(&root);
+    let quiet = desk.ready();
+    desk.write("Hello");
+    desk.key(Key::Enter, Modifiers::NONE);
+    desk.until(|seen| shows(seen, "Good evening.") && shows(seen, "New conv"));
+    for (source, title) in [("calendar", "Morning brief"), ("mail", "Evening notes")] {
+        host.catalog.changed(source, clock::now_ms());
+        desk.until(|seen| shows(seen, title));
+    }
+    desk.write("Later");
+    let seen = desk.frame(Vec::new());
+    let field = find(&seen, "Later").at;
+    assert_eq!(
+        field,
+        find(&quiet, "Message June").at.with_max_x(field.max.x)
+    );
+    let card = find(&seen, "Evening notes").at;
+    assert!(card.max.y < field.min.y && find(&seen, "Good evening.").at.max.y < card.min.y);
+    find(&seen, "and 1 more");
+    assert!(!shows(&seen, "Back"));
+
+    desk.press(find(&seen, "Open").at.center());
+    let seen = desk.until(|seen| shows(seen, "Two notes.") && shows(seen, "Morning brief"));
+    assert!(!shows(&seen, "more") && !shows(&seen, "Good evening."));
+    desk.press(find(&seen, "Back").at.center());
+    let seen = desk.until(|seen| shows(seen, "Good evening."));
+    assert!(!shows(&seen, "Back") && shows(&seen, "Morning brief"));
+    assert_eq!(desk.talk.draft, "Later", "the words being written stay");
 }
 
 #[test]

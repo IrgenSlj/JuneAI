@@ -257,7 +257,8 @@ fn corrections<'a>(
 }
 
 /// Appends to conversation `id`'s thread in the vault at `root` what it
-/// lacks of `records`, creating the thread on first use. `sent` gives
+/// lacks of `records`, creating the thread under the name `new` on first
+/// use; with none, a thread that is gone is an error. `sent` gives
 /// replies their receipt hash by record number; `model` names the model.
 pub(crate) async fn write(
     root: &Path,
@@ -265,21 +266,21 @@ pub(crate) async fn write(
     records: &[Record],
     sent: &BTreeMap<u64, String>,
     model: &str,
-    existing: bool,
+    new: Option<&str>,
     delivery: Option<(&str, Map<String, Value>)>,
 ) -> io::Result<Thread> {
     let now = clock::now_iso();
-    let (path, mut thread) = match vault::find_thread_file(root, id).await {
-        Some((path, _, thread)) => (path, thread),
-        None if existing => {
+    let (path, mut thread) = match (vault::find_thread_file(root, id).await, new) {
+        (Some((path, _, thread)), _) => (path, thread),
+        (None, None) => {
             return Err(io::Error::other(
                 "the original thread is missing or unreadable",
             ));
         }
-        None => {
+        (None, Some(title)) => {
             let thread = Thread {
                 id: id.to_owned(),
-                title: "New conversation".to_owned(),
+                title: title.to_owned(),
                 source: "june".to_owned(),
                 source_id: None,
                 lane: None,

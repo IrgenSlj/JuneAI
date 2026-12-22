@@ -1,0 +1,160 @@
+//! What a routine ended with, on a desk that is open: it comes once June may
+//! speak, is read in place of the conversation, and leads back to it.
+
+use june_daemon::clock;
+use june_desk::link::http;
+use june_desk::talk::Talk;
+use june_screen::page;
+use serde_json::Value;
+
+use crate::link::host::{self, Host, Note, TempDir, calls, says, scripted};
+use crate::talk::{held, is_idle, is_ready, messages, say, talk, until};
+
+/// The titles of the news on the desk.
+fn titles(talk: &Talk) -> Vec<&str> {
+    talk.news().map(|news| &news.title[..]).collect()
+}
+
+/// What the daemon lists: how many, and how many of them June has told.
+fn listed(host: &Host) -> (usize, usize) {
+    let news = http::call(&host.endpoint, "/api/news", None).unwrap();
+    let news = news.as_array().unwrap();
+    let told = |item: &&Value| item["told"] == true;
+    (news.len(), news.iter().filter(told).count())
+}
+
+fn open(talk: &mut Talk, title: &str) {
+    let mut news = talk.news();
+    let thread = news
+        .find(|news| news.title == title)
+        .unwrap()
+        .thread
+        .clone();
+    drop(news);
+    talk.open_news(&thread);
+}
+
+#[test]
+fn news_comes_to_an_open_desk_is_read_there_and_leads_back() {
+    let root = TempDir::new();
+    root.library("calendar.list", "outbox");
+    root.brief("calendar.list");
+    let replies = ["Good evening.", "Stand-up at nine.", "Two notes."];
+    let model = scripted(replies.map(|words| says(&[words])).into());
+    let host = Host::new(&root, Some(model), host::routines(host::calendar(), 9));
+    let mut talk = talk(&root);
+    until(&mut talk, is_ready);
+    say(&mut talk, "Hello");
+    until(&mut talk, is_idle);
+    let hello = ["> Hello", "Good evening."];
+
+    host.catalog.changed("calendar", clock::now_ms());
+    until(&mut talk, |talk| titles(talk) == ["Morning brief"]);
+    host.catalog.changed("mail", clock::now_ms());
+    until(&mut talk, |talk| {
+        titles(talk) == ["Evening notes", "Morning brief"]
+    });
+    assert_eq!(
+        messages(&talk),
+        hello,
+        "nothing moves until the person asks"
+    );
+    assert!(!talk.has_left());
+
+    // Each is seen once it is read, and the way back passes both.
+    open(&mut talk, "Morning brief");
+    assert_eq!(titles(&talk), ["Evening notes"]);
+    until(&mut talk, |talk| messages(talk) == ["Stand-up at nine."]);
+    until(&mut talk, |_| listed(&host) == (1, 1));
+    open(&mut talk, "Evening notes");
+    until(&mut talk, |talk| messages(talk) == ["Two notes."]);
+    until(&mut talk, |_| listed(&host) == (0, 0));
+    talk.go_back();
+    until(&mut talk, |talk| messages(talk) == ["Stand-up at nine."]);
+    talk.go_back();
+    until(&mut talk, |talk| messages(talk) == hello);
+    assert!(!talk.has_left() && titles(&talk).is_empty());
+}
+
+#[test]
+fn news_june_may_not_tell_yet_shows_on_no_desk() {
+    let root = TempDir::new();
+    root.library("calendar.list", "outbox");
+    root.brief("calendar.list");
+    let replies = ["Good evening.", "Stand-up at nine."];
+    let model = scripted(replies.map(|words| says(&[words])).into());
+    let host = Host::new(&root, Some(model), host::routines(host::calendar(), 0));
+    let mut first = talk(&root);
+    until(&mut first, is_ready);
+    say(&mut first, "Hello");
+    until(&mut first, is_idle);
+    host.catalog.changed("calendar", clock::now_ms());
+    until(&mut first, |_| listed(&host) == (1, 0));
+
+    // The next window goes on with the person's own conversation, though
+    // the routine's is newer.
+    let mut second = talk(&root);
+    until(&mut second, |talk| is_ready(talk) && is_idle(talk));
+    assert_eq!(messages(&second), ["> Hello", "Good evening."]);
+    assert!(titles(&first).is_empty() && titles(&second).is_empty());
+}
+
+#[test]
+fn news_that_waits_for_the_person_stays_until_they_decide() {
+    let root = TempDir::new();
+    root.library("notes.add", "outbox");
+    root.brief("notes.add");
+    let model = scripted(vec![
+        says(&["Good evening."]),
+        calls("notes.add"),
+        says(&["Milk is on the list."]),
+    ]);
+    let note = Note::default();
+    let catalog = host::routines(host::notes(note.clone()), 9);
+    let host = Host::new(&root, Some(model), catalog);
+    let mut talk = talk(&root);
+    until(&mut talk, is_ready);
+    say(&mut talk, "Hello");
+    until(&mut talk, is_idle);
+    host.catalog.changed("mail", clock::now_ms());
+    until(&mut talk, |talk| titles(talk) == ["Evening notes"]);
+
+    open(&mut talk, "Evening notes");
+    until(&mut talk, |talk| held(talk).is_some());
+    assert!(talk.can_begin(), "the news brings them back to it");
+    talk.go_back();
+    until(&mut talk, |talk| messages(talk).len() == 2);
+    assert_eq!(titles(&talk), ["Evening notes"]);
+    assert_eq!(listed(&host), (1, 1));
+
+    open(&mut talk, "Evening notes");
+    until(&mut talk, |talk| held(talk).is_some());
+    let change = held(&talk).unwrap();
+    talk.decide(&change, true);
+    assert!(!talk.can_turn(), "the answer is on its way");
+    until(&mut talk, |_| listed(&host) == (0, 0));
+    assert_eq!(note.revision(), 1);
+}
+
+#[test]
+fn a_routine_that_failed_says_so_and_is_seen() {
+    let root = TempDir::new();
+    root.library("calendar.list", "outbox");
+    root.brief("calendar.list");
+    let node = root.0.join("vault/skills/brief/node.json");
+    std::fs::write(
+        node,
+        r#"{"schema": 1, "kind": "task", "parents": ["core"]}"#,
+    )
+    .unwrap();
+    let catalog = host::routines(host::calendar(), 9);
+    let host = Host::new(&root, Some(scripted(Vec::new())), catalog);
+    let mut talk = talk(&root);
+    until(&mut talk, is_ready);
+    host.catalog.changed("mail", clock::now_ms());
+    until(&mut talk, |talk| titles(talk) == ["Evening notes"]);
+    open(&mut talk, "Evening notes");
+    until(&mut talk, |_| listed(&host) == (0, 0));
+    let why = page::doing(talk.conversation()).unwrap();
+    assert_eq!(why, "There was nothing to ask the model");
+}

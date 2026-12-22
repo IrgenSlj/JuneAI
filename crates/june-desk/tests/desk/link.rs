@@ -81,7 +81,7 @@ fn a_stream_cut_after_every_third_event_shows_each_event_once() {
     let events = recorded(&id);
 
     let (wire, connections) = host::cutting(&host.endpoint, 3);
-    let link = Link::follow(id, None, move || Ok(wire.clone()), || ());
+    let link = Link::follow(&id, None, move || Ok(wire.clone()), || ());
     let mut seen = Seen::default();
     seen.until(&link, |seen| seen.events.len() == events.len());
     assert_eq!(seen.events, events);
@@ -95,7 +95,7 @@ fn a_conversation_that_has_not_begun_ends_the_link() {
     let root = TempDir::new();
     let host = Host::new(&root, None, Catalog::default());
     let at = host.endpoint.clone();
-    let link = Link::follow(thread(3), None, move || Ok(at.clone()), || ());
+    let link = Link::follow(&thread(3), None, move || Ok(at.clone()), || ());
     assert_eq!(link.wait(LIMIT), Some(Update::Unbegun));
 }
 
@@ -111,9 +111,9 @@ fn a_run_with_a_tool_reads_the_same_over_a_whole_and_a_cut_stream() {
         json!({"route": "ollama", "model": "m", "target": "chat", "request": "What is on today?"});
     http::call(&at, &format!("/api/threads/{id}/tasks"), Some(&ask)).unwrap();
 
-    let steady = Link::follow(id.clone(), None, move || Ok(at.clone()), || ());
+    let steady = Link::follow(&id, None, move || Ok(at.clone()), || ());
     let (wire, connections) = host::cutting(&host.endpoint, 2);
-    let cut = Link::follow(id, None, move || Ok(wire.clone()), || ());
+    let cut = Link::follow(&id, None, move || Ok(wire.clone()), || ());
     let idle = |seen: &Seen| seen.shown.cue() == Some(&Cue::Idle);
     let (mut one, mut two) = (Seen::default(), Seen::default());
     one.until(&steady, idle);
@@ -148,7 +148,7 @@ fn a_restarted_daemon_is_found_again_and_a_shorter_history_starts_over() {
     let first = host.endpoint.clone();
     let config = root.config();
     let attach = move || find(&config).ok_or_else(|| "no June runs".to_owned());
-    let link = Link::follow(id, None, attach, || ());
+    let link = Link::follow(&id, None, attach, || ());
     let mut seen = Seen::default();
     seen.until(&link, |seen| seen.events.len() == within(12));
     drop(host);
@@ -169,6 +169,24 @@ fn a_restarted_daemon_is_found_again_and_a_shorter_history_starts_over() {
         seen.others.contains(&Update::Restarted) && seen.events.len() == within(12)
     });
     assert_eq!(seen.shown, whole(&events[..within(12)]));
+}
+
+#[test]
+fn the_news_comes_whole_again_from_a_restarted_daemon() {
+    let root = TempDir::new();
+    let host = Host::new(&root, None, Catalog::default());
+    let config = root.config();
+    let attach = move || find(&config).ok_or_else(|| "no June runs".to_owned());
+    let link = Link::news(attach, || ());
+    let whole = [Update::Attached, Update::News(Vec::new())];
+    let next = || link.wait(LIMIT).unwrap();
+    assert_eq!([next(), next()], whole);
+    drop(host);
+    assert!(matches!(next(), Update::Lost(_)));
+    let _host = Host::new(&root, None, Catalog::default());
+    let mut updates = std::iter::repeat_with(next);
+    assert!(updates.by_ref().take(9).any(|update| update == whole[0]));
+    assert_eq!(updates.next().unwrap(), whole[1]);
 }
 
 #[test]
