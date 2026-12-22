@@ -24,6 +24,7 @@ pub mod key;
 pub mod live;
 pub mod lock;
 pub mod net;
+mod news;
 pub mod owner;
 pub mod paths;
 mod prices;

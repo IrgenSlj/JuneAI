@@ -13,6 +13,7 @@ mod erasure;
 mod events;
 mod http;
 mod lock;
+mod news;
 mod outbox;
 mod profiles;
 mod provider;

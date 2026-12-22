@@ -1,5 +1,5 @@
-//! Erasure cleanup. Salts go first, so receipts unbind at once; then journals
-//! and Markdown; then one content-free tombstone; then the job is marked
+//! Erasure cleanup. Salts go first, so receipts unbind at once; then
+//! journals, news and Markdown; then one content-free tombstone; then the job is marked
 //! complete. Every step can repeat, so recovery on open reruns an interrupted
 //! job from the start.
 
@@ -11,11 +11,11 @@ use june_core::parse_thread;
 
 use super::Fence;
 use super::fence::FILE;
-use crate::{owner, receipts, vault};
+use crate::{news, owner, receipts, vault};
 
-/// Folders that hold conversation content. Atomic writes leave their
+/// Folders with a file for each conversation. Atomic writes leave their
 /// temporary copies beside the target.
-const CONTENT: [&str; 3] = ["threads", "journals", "salts"];
+const CONTENT: [&str; 4] = ["threads", "journals", "salts", news::DIR];
 
 /// Runs when this daemon takes the vault lock, before it serves the vault.
 /// No write is in flight then, so every temporary copy is abandoned. Errors
@@ -72,6 +72,11 @@ fn remove(root: &Path, conversations: &BTreeSet<String>) -> io::Result<()> {
         remove_file(&owner::journal_path(root, id))?;
     }
     vault::sync_dir_now(&root.join("journals"));
+    let news = root.join(news::DIR);
+    for id in conversations {
+        remove_file(&news.join(id))?;
+    }
+    vault::sync_dir_now(&news);
 
     // Front matter owns the id, so every record is read.
     let mut touched = BTreeSet::new();

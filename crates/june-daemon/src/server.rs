@@ -26,7 +26,7 @@ use crate::providers::Preset;
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
 use crate::{
-    chat::Chat, config, events, live, owner, paths, receipts, static_files, tasks, vault, web,
+    chat::Chat, config, events, live, news, owner, paths, receipts, static_files, tasks, vault, web,
 };
 
 pub struct ServerOptions {
@@ -344,6 +344,9 @@ impl App {
             }
             return Err(web::HttpError::new(404, "not found"));
         }
+        if method.as_str() == "GET" && path == "/api/news" {
+            return self.list_news().await;
+        }
         if path == "/api/import" {
             return Err(web::HttpError::new(
                 501,
@@ -513,6 +516,13 @@ impl App {
                 let started = serde_json::json!({ "thread": id, "withheld": withheld });
                 return Ok(web::json_response(StatusCode::ACCEPTED, &started));
             }
+            if method.as_str() == "POST" && action == "seen" {
+                let root = self.root()?;
+                let seen = news::seen(&root, id).await;
+                seen.map_err(web::HttpError::internal)?;
+                let seen = serde_json::json!({ "thread": id });
+                return Ok(web::json_response(StatusCode::OK, &seen));
+            }
             if method.as_str() == "POST" && action == "interrupt" {
                 self.running.interrupt(id)?;
                 let asked = serde_json::json!({ "thread": id });
@@ -601,6 +611,30 @@ impl App {
         let complete = crate::erasure::erase(&root, id, &scope).await;
         let erased = serde_json::json!({ "conversations": scope, "complete": complete });
         Ok(web::json_response(StatusCode::OK, &erased))
+    }
+
+    /// What routines ended with and the person has not seen, newest first:
+    /// each conversation's summary and whether June has told of it.
+    async fn list_news(&self) -> Result<web::Resp, web::HttpError> {
+        let _admitted = self.erasing.read().await;
+        let root = self.root()?;
+        let news = news::read(&root).await.map_err(web::HttpError::internal)?;
+        let mut threads = Vec::new();
+        if !news.is_empty() {
+            let read = vault::read_threads(&root).await;
+            threads = read.map_err(web::HttpError::internal)?;
+            threads.retain(|thread| news.contains_key(&thread.id));
+        }
+        let listed = vault::list(&threads, usize::MAX, None, None, None);
+        let items: Vec<Value> = listed
+            .iter()
+            .map(|summary| {
+                let mut item = vault::summary_json(summary);
+                item["told"] = news[&summary.id].into();
+                item
+            })
+            .collect();
+        Ok(web::json_response(StatusCode::OK, &Value::from(items)))
     }
 
     /// The open vault, which every vault route needs.

@@ -184,7 +184,7 @@ fn library(vault: &Path, autonomy: &str) {
 }
 
 /// UTC as a TZif file: one zone type at offset zero, no transitions.
-fn utc() -> TimeZone {
+pub(super) fn utc() -> TimeZone {
     let mut bytes = b"TZif".to_vec();
     bytes.extend([0; 16]);
     for count in [0_u32, 0, 0, 0, 1, 4] {

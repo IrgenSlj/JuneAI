@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use june_agent::{Call, ToolDef};
 use june_harness::node::Host;
 use june_harness::profile::Profile;
-use june_harness::schedule::{Cron, Schedule, Slot};
+use june_harness::schedule::{Attention, Cron, Schedule, Slot, Spent};
 use june_harness::task::{Approval, Checks, Commit};
 use june_runtime::{Found, Tool, Tools, Writer};
 use serde_json::Value;
@@ -42,7 +42,9 @@ pub struct Catalog {
     routines: BTreeMap<String, Routine>,
     /// When each source last changed, as far as it has said.
     changes: Mutex<BTreeMap<String, i64>>,
-    told: Notify,
+    /// Wakes the loop that starts routines and tells what came of them.
+    nudged: Notify,
+    attention: Option<(Attention, TimeZone)>,
     granted: Arc<Mutex<BTreeSet<String>>>,
 }
 
@@ -209,7 +211,7 @@ impl Catalog {
     pub fn changed(&self, source: &str, at_ms: i64) {
         if self.sources.contains(source) {
             locked(&self.changes).insert(source.to_owned(), at_ms);
-            self.told.notify_one();
+            self.nudge();
         }
     }
 
@@ -220,9 +222,28 @@ impl Catalog {
         Slot::changed(routine, source, at_ms)
     }
 
-    /// Returns once a source has changed since the last call.
-    pub(crate) async fn told(&self) {
-        self.told.notified().await;
+    /// Has the wake loop look again now.
+    pub(crate) fn nudge(&self) {
+        self.nudged.notify_one();
+    }
+
+    /// Returns once there is something new to look at since the last call.
+    pub(crate) async fn nudged(&self) {
+        self.nudged.notified().await;
+    }
+
+    /// Lets June speak first as often as `attention` allows, by the clock
+    /// of `zone`. Until the person says so, what June has to say waits to
+    /// be asked for.
+    pub fn attention(&mut self, attention: Attention, zone: TimeZone) {
+        self.attention = Some((attention, zone));
+    }
+
+    /// The tellings counted once June speaks at `now_ms`; none while it may
+    /// not.
+    pub(crate) fn spend(&self, spent: Option<Spent>, now_ms: i64) -> Option<Spent> {
+        let (attention, zone) = self.attention.as_ref()?;
+        attention.spend(spent, zone.clock(now_ms)?)
     }
 
     /// Withdraws the grant of tool `name`.

@@ -27,7 +27,7 @@ use crate::chat::Chat;
 use crate::live::Hub;
 use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
 use crate::web::HttpError;
-use crate::{transcript, vault};
+use crate::{news, transcript, vault};
 
 /// How the person reaches a running task.
 struct Reach {
@@ -320,6 +320,13 @@ async fn launch(
                 ))
                 .map(Some),
         };
+        // What a routine ended with waits until the person has seen it.
+        if routine && matches!(saved, Ok(Some(_))) {
+            if let Err(error) = handle.block_on(news::hold(&root, &id)) {
+                crate::note!("june: the news of conversation {id} was not kept: {error}");
+            }
+            catalog.nudge();
+        }
         running.end(&id);
         drop(conversation);
         drop(reservation);

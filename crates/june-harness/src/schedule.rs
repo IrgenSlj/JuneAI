@@ -1,13 +1,17 @@
-//! Select the current routine slot from clock readings supplied by the host.
-//! A slot is only a candidate. The owner must claim it before starting a task.
+//! Select the current routine slot from clock readings supplied by the host,
+//! and judge when June may tell what came of it. A slot is only a candidate.
+//! The owner must claim it before starting a task.
 
 use june_core::{IdKind, canonical_json, format_id, sha256_hex};
 use serde_json::{Value, json};
 
+mod attention;
 mod cron;
+pub use attention::{Attention, Spent};
 pub use cron::{Cron, CronError, LocalClock};
 
 const DAY_MINUTES: u16 = 24 * 60;
+const DAY_MS: i64 = 86_400_000;
 const MAX_SLOT_MS: i64 = (1 << 48) - 1;
 
 /// A half-open local time range, measured in minutes after midnight.

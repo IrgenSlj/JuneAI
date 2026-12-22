@@ -1,7 +1,8 @@
 //! The routine wake loop. Each wake reads the wall clock and starts every
-//! routine whose slot is open through the shared task path, then sleeps
+//! routine whose slot is open through the shared task path, tells the
+//! person what earlier ones ended with if June may speak now, then sleeps
 //! until the next launch window opens, a minute at most, or until a source
-//! says it changed. A sleep decides only when to look again: after a
+//! changes or a routine's task ends. A sleep decides only when to look again: after a
 //! suspend or a clock change the next wake starts a slot only while its
 //! window is still open, and never one already claimed. A routine that
 //! waits for a source starts in the open slot only when that source's last
@@ -16,7 +17,7 @@ use tokio::task::JoinHandle;
 
 use super::App;
 use crate::clock::Clock;
-use crate::tasks;
+use crate::{news, tasks};
 
 /// The longest sleep: after a suspend, a slot starts at most this late.
 const CHUNK_MS: i64 = 60_000;
@@ -38,6 +39,7 @@ impl WakeLoop {
             let mut used = BTreeMap::new();
             loop {
                 app.wake(clock.now_ms(), &mut used).await;
+                app.tell(clock.now_ms()).await;
                 let now = clock.now_ms();
                 let next = app
                     .chat
@@ -48,7 +50,7 @@ impl WakeLoop {
                 let wait = next.map_or(CHUNK_MS, |at| (at - now).clamp(1, CHUNK_MS));
                 tokio::select! {
                     () = stopped.notified() => break,
-                    () = app.chat.catalog.told() => {}
+                    () = app.chat.catalog.nudged() => {}
                     () = clock.sleep(wait.unsigned_abs()) => {}
                 }
             }
@@ -100,6 +102,20 @@ impl App {
                     crate::note!("june: routine {} did not start: {error}", routine.id);
                 }
             }
+        }
+    }
+
+    /// Tells what routines ended with, all of it at once, if June may speak
+    /// first at `now_ms`.
+    async fn tell(&self, now_ms: i64) {
+        let Some(root) = self.vault.get() else {
+            return;
+        };
+        // An erasure waits until no news file is written.
+        let _admitted = self.erasing.read().await;
+        let spend = |spent| self.chat.catalog.spend(spent, now_ms);
+        if let Err(error) = news::tell(&root, spend).await {
+            crate::note!("june: the news could not be told: {error}");
         }
     }
 }

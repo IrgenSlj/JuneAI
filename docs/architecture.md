@@ -89,7 +89,7 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 | `june-core` | Exists: ids, canonical JSON, receipts, thread format, turn send plan |
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
-| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, agent profiles, the slots and changes that start routines, and the task reducer |
+| `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, agent profiles, the slots and changes that start routines, when June may speak first, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names, the words for what came of a decision, and the file by which a client finds the daemon; JSON-RPC framing remains an option for new clients |
 | `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement with its guard and undo history, the eye's boxes, the placer's dwell and key hold, a conversation's items built from its events, and the blocks that show them (messages, thoughts, tool calls with their results, held changes, what June is doing), a conversation's receipts in words; gains the pane solver in U0 |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
@@ -383,8 +383,17 @@ the slot, names the conversation. One change therefore starts at most one
 task, however often it is told, and the source tells its last change again
 when June starts. The routine's schedule says when it may start: at most
 once in a slot. Changes in between share the next slot, and a change
-outlasts closed hours, a suspend and a refusal. The attention budget is
-planned.
+outlasts closed hours, a suspend and a refusal.
+
+What a routine ends with is news, unless it ends silent. June holds the
+telling, not the work: a routine may finish at night, and its news waits
+until June may speak first. The person sets how many times a day that is
+and the quiet hours. One telling covers all that has gathered, and it is
+counted in the vault before June speaks, so a restart gives no second
+allowance. Nothing is dropped, and approvals wait like the rest.
+`GET /api/news` lists what the person has not seen and whether June has
+told it; `POST /api/threads/{id}/seen` takes one off the list. No client
+shows it yet.
 
 ## Policy seam
 
@@ -531,6 +540,8 @@ approval and recovery records must survive deletion of derived state.
   outbox/        outward actions awaiting human release
   receipts/      YYYY-MM.jsonl hash chain (existing)
   salts/         one per conversation, binding its receipts' bodies
+  news/          one per routine result the person has not seen
+  told.json      how often June spoke first today
   erasures.json  durable conversation ids fenced before erasure
   data/          connector copies: calendar, mail, contacts, health
   .june/         derived indexes and disposable caches

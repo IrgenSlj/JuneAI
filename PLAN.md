@@ -12,13 +12,13 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Track | State |
 | --- | --- |
 | Engine | The daemon streams chat turns from local and remote models through one conversation owner, with a receipt before each request and a durable save. `june-llm` holds the provider codecs, `june-agent` the tool loop, `june-protocol` the client contract. |
-| Harness | Tasks compile from the vault's `skills/` under agent profiles and run through `june-runtime`'s journal, with grant checks, `script` and pinned MCP tools, and a context limit. The daemon wakes routines on their slots. `june chat` holds one conversation; `--resume` continues the last. |
+| Harness | Tasks compile from the vault's `skills/` under agent profiles and run through `june-runtime`'s journal, with grant checks, `script` and pinned MCP tools, and a context limit. The daemon wakes routines on their slots and on a source's changes. `june chat` holds one conversation; `--resume` continues the last. |
 | Desk | `june-desk` holds a live conversation (U1): it finds or starts the daemon, sends, steers, stops, approves or declines a held change, and shows which requests left the computer, beside the rail's tiles and the eye at round 5's fidelity; it also plays recorded streams. `june-screen` holds the eye, colour, palette, iris and placement. Renderer: egui with egui-wgpu (founder, 2026-12-16). |
 | Repo | Rust only: nine crates, 330 locked packages, Rust 1.95.0 pinned, edition 2024, unsafe code forbidden; `cargo deny` checks duplicate versions against named exceptions in `deny.toml`; a privacy check on Node built-ins. Measured 2026-12-21: the gate's tests 57 s with `cargo test`, 16 s with nextest, a crate's test relink 7 s, a push's CI 67-77 s with the build cache (151-204 s before). The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
 
-**Start with E6b2** in [Next, in order](#next-in-order).
+**Start with U1d** in [Next, in order](#next-in-order).
 The morning brief is the job every next slice carries end to end. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
@@ -61,9 +61,10 @@ file. Speed is measured then, once, with the machine's load under 4.
 
 In order ([tracks](#engine) hold each slice's work):
 
-1. E6b2, then E6c.
-2. The desk's U0h.
-3. E7, starting with a research note. Prove the sandbox boundaries
+1. The desk's U1d, so what a routine ends with has a screen.
+2. E6c.
+3. The desk's U0h.
+4. E7, starting with a research note. Prove the sandbox boundaries
    before untrusted process access.
 
 Keep the [later options](#when-to-revisit) available.
@@ -86,7 +87,7 @@ Engine first; the desk is built in parallel against the same protocol.
 | **E3** `june-runtime` | Landed: R0-R3 and E3a-E3i, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4g landed; the cost comparison keeps the brief as one procedure (2026-12-21). | Done. |
 | **C1–C2, P2** Context and profiles | Landed (C1, C2, P2a-b) on the task path: continuation by route, key and profile; profiles compile after the target and bind sources at the adapter. Summaries must carry scope once compaction joins the path. | The person can see a single thread while each request contains only authorised evidence. |
-| **E6** Routines | Landed (E6a1-a3): the scheduler on a simulated clock (at, every, cron in the user's time zone through June's own TZif reader; jitter, expiry, no catch-up), the deterministic pre-check, typed outcomes and the daemon's wake loop; a previewed change parks. An approved procedure runs unattended up to the outbox, where the person releases it (X2). A source's change wakes a routine (E6b1). Left: **E6b2**, the attention budget; **E6c**, the launchd agent. | E6b2: the daily attention budget and quiet hours hold. E6c: routines run with the window closed; the three-platform run passes. |
+| **E6** Routines | Landed (E6a1-a3): the scheduler on a simulated clock (at, every, cron in the user's time zone through June's own TZif reader; jitter, expiry, no catch-up), the deterministic pre-check, typed outcomes and the daemon's wake loop; a previewed change parks. An approved procedure runs unattended up to the outbox, where the person releases it (X2). A source's change wakes a routine, and what it ends with waits until June may speak (E6b). Left: **E6c**, the launchd agent. | E6c: routines run with the window closed; the three-platform run passes. |
 | **E7** Sandbox v0 | Use a VM, recording proxy and fake services for the [first sandbox targets](docs/alignment.md#first-sandbox-targets). Exercise file access through `Env`, child network isolation, time and byte limits. | Record scenario counts and update the register. A restricted child cannot send directly or write outside its roots. |
 
 After E7, the daily-life phase: day page, habits, food, calendar and health
@@ -99,7 +100,7 @@ sandbox evidence.
 | --- | --- | --- |
 | **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 030); round 5's design file holds every value, with a reference renderer. Slices: U0a, U0b, U0e1, U0d, U0e2, U0g, U0c1 and U0c2 landed; U0h brings the pane solver (the design file's split rules and pane minimums), U0f the moments. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo. |
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
-| **U1** Conversation | Landed: U1a, the link to the daemon; U1b1, the conversation on the stage; U1b2, talking in it, with a notice and a mark that June is an AI (Art. 50(1)); U1c1, steering; U1c2, the receipts drawer. The design round decides its final look. | Done. |
+| **U1** Conversation | Landed: U1a, the link to the daemon; U1b1, the conversation on the stage; U1b2, talking in it, with a notice and a mark that June is an AI (Art. 50(1)); U1c1, steering; U1c2, the receipts drawer. Left: **U1d**, the news: what routines ended with, told when June may speak (`GET /api/news`), opened from the desk and marked seen. The design round decides the final look. | A routine's result reaches an open desk without a restart and none shows before June may speak. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U3** Setup | Models and keys, routines list and budgets; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
 
@@ -126,7 +127,7 @@ until a real use case and its acceptance test justify a change.
 | Tool discovery, richer extensions and transports | A larger catalog or named integration demonstrates a gap. Compare with fixed scoped tools, first-party Rust adapters and pinned MCP. |
 | Model handoff during long jobs | A task boundary cannot serve the use case. Try a checkpoint and a fresh scoped task with compatible evidence. Keep one route per task. |
 | Adaptive approval prompts | Repeated safe previews show a usability problem. Compare prompting rules by person, resource and operation. Preserve mandatory releases and denials. |
-| Routine file | A person approves a routine outside tests. Name a reviewed procedure, its trigger and zone, route and profile; read the system zone. Variables such as `today` must follow the slot: today they are fixed when the routine is registered. A routine that waits for a change needs one for what it has already seen. |
+| Routine file | A person approves a routine outside tests. Name a reviewed procedure, its trigger and zone, route and profile; read the system zone. Variables such as `today` must follow the slot: today they are fixed when the routine is registered. A routine that waits for a change needs one for what it has already seen. The person also sets how often June may speak first and the quiet hours; research supports about three times a day. |
 | Token estimate per route | Runs end `oversized` well before a provider's window. Measure bytes per token on each route and replace the three-byte estimate. |
 | More crates or services | A second consumer needs an independent dependency graph, or a measured isolation or deployment need warrants a process boundary. |
 | Encrypted replication or remote coordination | A second device requires it and ownership, conflicts and erasure have a tested design. Keep the local vault usable offline. |
