@@ -122,9 +122,9 @@ pub async fn send_turn(
 }
 
 /// Starts `routine`'s task in `slot`'s conversation, compiled against the
-/// grants and budgets of now. A slot already claimed, or erased, starts
-/// nothing; a refusal claims nothing, so a later wake in the window may
-/// start it.
+/// grants and budgets of now. A slot already claimed, still running, or
+/// erased, starts nothing; a refusal claims nothing, so a later wake in the
+/// window may start it.
 pub async fn wake(
     chat: &Arc<Chat>,
     running: Arc<Running>,
@@ -135,9 +135,10 @@ pub async fn wake(
 ) -> Result<(), HttpError> {
     let id = slot.conversation().to_owned();
     let start = Start::routine(routine, slot);
-    launch(chat, running, hub, root, id, start, None)
-        .await
-        .map(drop)
+    match launch(chat, running, hub, root, id, start, None).await {
+        Err(busy) if busy.status == 409 => Ok(()),
+        started => started.map(drop),
+    }
 }
 
 async fn launch(
