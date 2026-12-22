@@ -20,6 +20,8 @@ use crate::ink::{
     self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
 
+mod drawer;
+
 /// The tile's corner, from the design file.
 const TILE_RADIUS: u8 = 14;
 /// The space a tool's or a thought's mark takes before its words.

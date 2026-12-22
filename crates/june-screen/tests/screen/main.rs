@@ -6,3 +6,4 @@ mod page;
 mod palette;
 mod placement;
 mod rail;
+mod receipts;

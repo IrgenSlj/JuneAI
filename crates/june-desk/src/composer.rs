@@ -91,21 +91,31 @@ impl Composer {
         tile.max.y - foot + GAP
     }
 
-    /// The mark, the model that answers and where it runs; at the end, the
-    /// way to a new conversation.
+    /// The mark, where June runs and the model that answers; at the end, the
+    /// ways to the receipts and to a new conversation.
     fn mark(&self, ui: &Ui, at: Pos2, width: f32, talk: &mut Talk) {
         let mut words = MARK.to_owned();
         if let Phase::Ready(model) = talk.phase() {
             words = format!("{words} · {}", runs(model));
         }
         let mut room = width;
-        if talk.can_begin() {
-            let new = Button::new(ui, &self.look, On::Tile, Weight::Quiet, "New conversation");
-            room -= new.size().x + GAP;
-            let end = Pos2::new(at.x + width - new.size().x, at.y);
-            if new.show(ui, Id::unique("new conversation"), end) {
-                talk.begin();
+        let mut quiet = |words: &str, id| {
+            let button = Button::new(ui, &self.look, On::Tile, Weight::Quiet, words);
+            room -= button.size().x;
+            let at = Pos2::new(at.x + room, at.y);
+            room -= GAP;
+            button.show(ui, Id::unique(id), at)
+        };
+        if talk.receipts().is_some() {
+            let escape = ui.input(|input| input.key_pressed(Key::Escape));
+            if quiet("Close receipts", "receipts") || escape {
+                talk.close_receipts();
             }
+        } else if !talk.conversation().items().is_empty() && quiet("Receipts", "receipts") {
+            talk.open_receipts();
+        }
+        if talk.can_begin() && quiet("New conversation", "new conversation") {
+            talk.begin();
         }
         let galley = lay_out(ui, &words, self.look.small(On::Tile), room, 1);
         ui.painter()
@@ -246,16 +256,13 @@ fn above(foot: Pos2, size: Vec2) -> Rect {
     Rect::from_min_size(Pos2::new(foot.x, foot.y - size.y), size)
 }
 
-/// The model and where it runs, in words.
+/// Where the model runs, and its name last: a line too long loses its end.
 fn runs(model: &Model) -> String {
     let name = &model.choice.model;
     if model.leaves_device {
-        format!(
-            "{name} at {} · what you write leaves this computer",
-            model.provider
-        )
+        format!("outside this computer, at {} · {name}", model.provider)
     } else {
-        format!("{name} on this computer")
+        format!("on this computer · {name}")
     }
 }
 

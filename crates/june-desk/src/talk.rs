@@ -8,12 +8,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use june_protocol::{Endpoint, Event, EventBody, Item, ItemKind, OutboxId, decided};
+use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
 use serde_json::{Value, json};
 
 use crate::link::daemon::Daemon;
 use crate::link::http::{self, CallError};
 use crate::link::{Link, Update};
+
+mod receipts;
+pub use receipts::Drawer;
 
 /// How long a call waits for the task before it to let go of the
 /// conversation, which it holds a moment past its last event.
@@ -82,6 +86,8 @@ enum Told {
     Read,
     NotSent(String),
     Decided(OutboxId, String),
+    /// The receipts of a conversation, or why they could not be read.
+    Receipts(String, Result<Record, String>),
     Failed(String),
 }
 
@@ -111,6 +117,8 @@ pub struct Talk {
     pub draft: String,
     sent: Option<Sent>,
     deciding: BTreeSet<OutboxId>,
+    /// The receipts, while they show in place of the conversation.
+    drawer: Option<Drawer>,
     /// What came of the person's last act, where nothing else shows it.
     note: Option<String>,
     /// Why the daemon does not answer now.
@@ -144,6 +152,7 @@ impl Talk {
             draft: String::new(),
             sent: None,
             deciding: BTreeSet::new(),
+            drawer: None,
             note: None,
             lost: None,
         };
@@ -205,6 +214,7 @@ impl Talk {
             self.begun = false;
             self.conversation = Conversation::default();
             self.sent = None;
+            self.drawer = None;
             self.note = None;
             self.lost = None;
         }
@@ -246,6 +256,7 @@ impl Talk {
             waits,
             taken: false,
         });
+        self.drawer = None;
         self.note = None;
         self.line.run(Told::NotSent, move |at, tell| {
             if let Some(thread) = thread.as_ref().filter(|_| waits)
@@ -364,6 +375,7 @@ impl Talk {
                 self.deciding.remove(&outbox);
                 self.note = Some(words);
             }
+            Told::Receipts(thread, read) => self.read(&thread, read),
             Told::Failed(why) => self.note = Some(why),
         }
     }
@@ -420,12 +432,18 @@ impl Talk {
         if !self.conversation.apply(event) {
             return;
         }
-        if let EventBody::Upsert { item } = &event.body
-            && let ItemKind::UserText { text } = &item.kind
-        {
-            self.sent = self.sent.take().filter(|sent| sent.text != *text);
+        if let EventBody::Upsert { item } = &event.body {
+            match &item.kind {
+                ItemKind::UserText { text } => {
+                    self.sent = self.sent.take().filter(|sent| sent.text != *text);
+                }
+                // It waits for the person, who must see it.
+                ItemKind::Held { .. } => self.drawer = None,
+                _ => {}
+            }
         }
         if let EventBody::Cue { cue } = &event.body {
+            self.read_again();
             let past = self.attached.is_none_or(|at| at.elapsed() < CATCH_UP);
             if shown && !past {
                 eye.cue(cue);

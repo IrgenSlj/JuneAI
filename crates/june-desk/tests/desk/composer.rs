@@ -9,7 +9,7 @@ use june_desk::composer::Composer;
 use june_desk::fonts;
 use june_desk::link::daemon::{Daemon, serve};
 use june_desk::stage::Stage;
-use june_desk::talk::{Phase, Talk};
+use june_desk::talk::{Choice, Phase, Talk};
 use june_screen::Eye;
 use june_screen::palette::Family;
 
@@ -35,6 +35,11 @@ struct Desk {
 
 impl Desk {
     fn new(root: &TempDir) -> Self {
+        Self::asking(root, None)
+    }
+
+    /// The desk with the model asked for on its command line.
+    fn asking(root: &TempDir, model: Option<Choice>) -> Self {
         let ctx = Context::default();
         fonts::install(&ctx);
         let june = serve(&root.0.join("no such program"), &root.config());
@@ -42,7 +47,7 @@ impl Desk {
             ctx,
             stage: Stage::new(Family::Ceramic),
             composer: Composer::new(Family::Ceramic),
-            talk: Talk::new(Daemon::new(root.config(), june), None, || ()),
+            talk: Talk::new(Daemon::new(root.config(), june), model, || ()),
             eye: Eye::new(1, false),
             time: 0.0,
             rest: 0.0,
@@ -58,6 +63,9 @@ impl Desk {
             stage.tile(ui, TILE);
             let foot = composer.show(ui, TILE, talk);
             let above = TILE.with_max_y(TILE.max.y - foot);
+            if let Some(drawer) = talk.receipts() {
+                return stage.receipts(ui, above, drawer);
+            }
             let decision = stage.talk(ui, above, talk.conversation(), talk.deciding());
             if let Some(decision) = decision {
                 talk.decide(&decision.outbox, decision.approved);
@@ -128,7 +136,7 @@ fn a_message_is_typed_sent_with_enter_and_answered() {
     find(&seen, "Message June");
     assert_eq!(
         find(&seen, "June · AI").words,
-        "June · AI · qwen3:8b on this computer"
+        "June · AI · on this computer · qwen3:8b"
     );
     assert!(!desk.composer.is_typing());
 
@@ -234,6 +242,105 @@ fn a_held_change_is_approved_or_declined_on_its_card() {
         assert!(!shows(&seen, press));
         assert_eq!(note.revision(), revision);
     }
+}
+
+#[test]
+fn the_receipts_open_in_place_of_the_conversation() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let replies = vec![says(&["Good evening."]), says(&["word "; 20])];
+    let _host = Host::new(&root, Some(scripted(replies)), host::calendar());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    assert!(!shows(&seen, "Receipts"), "nothing was sent yet");
+    desk.write("Hello");
+    desk.key(Key::Enter, Modifiers::NONE);
+    let seen = desk.until(|seen| shows(seen, "Good evening.") && shows(seen, "New conv"));
+
+    desk.press(find(&seen, "Receipts").at.center());
+    let seen = desk.until(|seen| shows(seen, "stayed on this computer"));
+    assert!(!shows(&seen, "Good evening."));
+    let sum = find(&seen, "The one request stayed on this computer");
+    let proof = find(&seen, "June's whole record holds together");
+    let to = |seen: &&Seen| seen.words == "this computer · qwen3:8b";
+    let line = seen.iter().find(to).unwrap();
+    let (when, size) = (find(&seen, "just now"), find(&seen, " bytes"));
+    assert!(sum.at.max.y < proof.at.min.y && proof.at.max.y < line.at.min.y);
+    assert!(when.at.max.x < line.at.min.x && line.at.max.x < size.at.min.x);
+    assert!([when, line, size].iter().all(|seen| seen.is_whole()));
+    // The desk rests until the words change: "1 min ago".
+    for _ in 0..120 {
+        desk.frame(Vec::new());
+    }
+    assert!((1.0..61.0).contains(&desk.rest), "in {} s", desk.rest);
+
+    desk.key(Key::Escape, Modifiers::NONE);
+    let seen = desk.frame(Vec::new());
+    assert!(shows(&seen, "Good evening.") && !shows(&seen, "just now"));
+
+    // The next message shows the conversation, and its receipt comes in.
+    desk.press(find(&seen, "Receipts").at.center());
+    desk.write("Count for me.");
+    desk.key(Key::Enter, Modifiers::NONE);
+    let seen = desk.until(|seen| shows(seen, "word word"));
+    desk.press(find(&seen, "Receipts").at.center());
+    let seen = desk.until(|seen| shows(seen, "All 2 requests stayed on this computer"));
+    desk.press(find(&seen, "Close receipts").at.center());
+    desk.until(|seen| shows(seen, "word word"));
+}
+
+#[test]
+fn a_change_that_waits_for_the_person_closes_the_receipts() {
+    let root = TempDir::new();
+    root.skills("notes.add");
+    // June speaks for 0.6 s, then proposes the change.
+    let (mut reply, (call, stop)) = (says(&["Now. "; 20]).0, calls("notes.add"));
+    reply.extend(call);
+    let _host = Host::new(
+        &root,
+        Some(scripted(vec![(reply, stop)])),
+        host::notes(Note::default()),
+    );
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    desk.write("Add milk.");
+    desk.key(Key::Enter, Modifiers::NONE);
+    let seen = desk.until(|seen| shows(seen, "Now. Now."));
+    desk.press(find(&seen, "Receipts").at.center());
+    desk.until(|seen| shows(seen, "stayed on this computer"));
+    let seen = desk.until(|seen| shows(seen, "HELD FOR YOU"));
+    assert!(!shows(&seen, "stayed on this computer"));
+    // They can be read again before the answer. The change is then new to
+    // the eye once more, and takes no answer at once.
+    desk.time += 0.5;
+    desk.press(find(&seen, "Receipts").at.center());
+    desk.until(|seen| shows(seen, "stayed on this computer"));
+    desk.key(Key::Escape, Modifiers::NONE);
+    let seen = desk.frame(Vec::new());
+    desk.press(find(&seen, "Approve").at.center());
+    assert!(desk.talk.deciding().is_empty());
+}
+
+#[test]
+fn where_the_words_go_is_never_cut_from_the_mark() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let model = scripted(vec![says(&["Good evening."])]);
+    let _host = Host::new(&root, Some(model), host::calendar());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    desk.write("Hello");
+    desk.key(Key::Enter, Modifiers::NONE);
+    desk.until(|seen| shows(seen, "Good evening.") && shows(seen, "New conv"));
+    // The next window goes on with it, and asks a model elsewhere.
+    let (route, model) = ("anthropic".to_owned(), "a-model-".repeat(8));
+    let mut desk = Desk::asking(&root, Some(Choice { route, model }));
+    let seen = desk.until(|seen| shows(seen, "a-model-") && shows(seen, "New conv"));
+    let mark = &find(&seen, "June · AI").shown;
+    assert!(
+        mark.starts_with("June · AI · outside this computer, at Anthropic · a-"),
+        "{mark}"
+    );
 }
 
 #[test]

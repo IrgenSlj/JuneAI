@@ -222,6 +222,8 @@ pub(crate) fn lay_out(
     job.wrap = TextWrapping {
         max_width: width,
         max_rows: rows,
+        // One row that is cut ends within a word, not before it.
+        break_anywhere: rows == 1,
         ..Default::default()
     };
     ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))

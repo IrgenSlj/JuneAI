@@ -175,6 +175,23 @@ fn words_said_while_june_works_join_the_task_that_runs() {
 }
 
 #[test]
+fn a_request_made_while_the_receipts_show_joins_them() {
+    let root = TempDir::new();
+    let (_host, mut talk) = counting(&root, 20);
+    say(&mut talk, "Only to ten.");
+    talk.open_receipts();
+    let sum = |talk: &Talk| match &talk.receipts()?.read {
+        Some(Ok(record)) => Some(record.sum.clone()),
+        _ => None,
+    };
+    until(&mut talk, |talk| sum(talk).is_some());
+    let one = "The one request stayed on this computer";
+    assert_eq!(sum(&talk).as_deref(), Some(one));
+    let both = "All 2 requests stayed on this computer";
+    until(&mut talk, |talk| sum(talk).as_deref() == Some(both));
+}
+
+#[test]
 fn a_stop_gives_back_the_words_june_has_not_read() {
     let root = TempDir::new();
     let (_host, mut talk) = counting(&root, 200);

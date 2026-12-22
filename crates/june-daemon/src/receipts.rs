@@ -253,6 +253,29 @@ fn salt_file(conversation: &str) -> io::Result<String> {
 /// Receipts with seq above `after`, oldest first, at most `limit`. An unreadable
 /// file is an error rather than a silently shorter list.
 pub async fn list(root: &Path, after: u64, limit: usize) -> io::Result<Vec<Value>> {
+    select(root, after, limit, |_| true).await
+}
+
+/// As [`list`], of the receipts that name `conversation`.
+pub async fn list_of(
+    root: &Path,
+    conversation: &str,
+    after: u64,
+    limit: usize,
+) -> io::Result<Vec<Value>> {
+    let names = |receipt: &Value| {
+        let targets = receipt["targets"].as_array();
+        targets.is_some_and(|targets| targets.iter().any(|target| target == conversation))
+    };
+    select(root, after, limit, names).await
+}
+
+async fn select(
+    root: &Path,
+    after: u64,
+    limit: usize,
+    wanted: impl Fn(&Value) -> bool,
+) -> io::Result<Vec<Value>> {
     let mut out = Vec::new();
     for file in vault::receipt_files(root)? {
         let Some(contents) = vault::read_bytes(root, &file).await? else {
@@ -264,7 +287,7 @@ pub async fn list(root: &Path, after: u64, limit: usize) -> io::Result<Vec<Value
                 continue;
             };
             let seq = receipt["seq"].as_u64().unwrap_or(0);
-            if seq > after {
+            if seq > after && wanted(&receipt) {
                 out.push(receipt);
             }
             if out.len() >= limit {

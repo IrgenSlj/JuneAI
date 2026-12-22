@@ -2,6 +2,8 @@
 //! checking whether a local route answers. Each has a durable receipt before
 //! it leaves, and none leaves without one.
 
+use june_core::{IdKind, ReceiptDraft, format_id};
+use june_daemon::receipts::append;
 use serde_json::json;
 
 use crate::faults::{Endpoint, break_receipts, receipts};
@@ -85,4 +87,32 @@ async fn no_listing_or_probe_leaves_without_its_receipt() {
     // A log that cannot be read is not reported as an intact one.
     assert_eq!(post(port, "/api/receipts/verify", "").await.status, 500);
     assert_eq!(get(port, "/api/receipts").await.status, 500);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_client_reads_the_receipts_of_one_conversation() {
+    let (_endpoint, fixture) = fixture().await;
+    let port = fixture.open_vault().await;
+    let [one, other] = [1, 2].map(|n| format_id(IdKind::Thread, 1_765_000_000_000, n));
+    get(port, "/api/providers/ollama/models").await;
+    for id in [&one, &other, &one] {
+        let draft = ReceiptDraft {
+            kind: "send".to_owned(),
+            actor: "june".to_owned(),
+            targets: vec![id.clone()],
+            payload: Value::Null,
+            meta: None,
+        };
+        append(&fixture.vault, draft).await.unwrap();
+    }
+    let seqs = async |query: String| -> Vec<u64> {
+        let answer = json(&get(port, &format!("/api/receipts?{query}")).await);
+        let receipts = answer.as_array().unwrap().iter();
+        receipts.map(|line| line["seq"].as_u64().unwrap()).collect()
+    };
+    assert_eq!(seqs(String::new()).await, [1, 2, 3, 4]);
+    assert_eq!(seqs(format!("thread={one}")).await, [2, 4]);
+    assert_eq!(seqs(format!("thread={one}&after=2")).await, [4]);
+    assert_eq!(seqs(format!("thread={other}")).await, [3]);
+    assert_eq!(get(port, "/api/receipts?thread=../x").await.status, 400);
 }

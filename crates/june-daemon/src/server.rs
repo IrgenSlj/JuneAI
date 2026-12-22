@@ -405,9 +405,12 @@ impl App {
                 value.min(u64::MAX as f64) as u64
             }
         };
-        let receipts = receipts::list(&root, after, 500)
-            .await
-            .map_err(web::HttpError::internal)?;
+        let listed = match params.get("thread") {
+            Some(id) if is_thread_id(id) => receipts::list_of(&root, id, after, 500).await,
+            Some(_) => return Err(web::HttpError::new(400, "thread must be a thread id")),
+            None => receipts::list(&root, after, 500).await,
+        };
+        let receipts = listed.map_err(web::HttpError::internal)?;
         Ok(web::json_response(StatusCode::OK, &Value::Array(receipts)))
     }
 

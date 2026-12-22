@@ -13,8 +13,9 @@
 //! rail's edge and lays out its cells and the stage; [`layout`] guards
 //! June's moves of it and keeps the history that undoes them.
 //! [`Conversation`] holds the items a stream of events has built, and
-//! [`page`] the blocks that show them. Pure: time comes from the caller, the random source is seeded, and nothing here
-//! does I/O.
+//! [`page`] the blocks that show them; [`receipts`] says where its requests
+//! went. Pure: time comes from the caller, the random source is seeded, and
+//! nothing here does I/O.
 
 #![forbid(unsafe_code)]
 
@@ -28,6 +29,7 @@ pub mod page;
 pub mod palette;
 pub mod placement;
 pub mod rail;
+pub mod receipts;
 pub mod relief;
 mod states;
 

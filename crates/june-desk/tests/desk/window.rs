@@ -9,6 +9,8 @@ use eframe::egui::{
 #[derive(Clone, Debug, PartialEq)]
 pub struct Seen {
     pub words: String,
+    /// The part of the words that a cut line still shows.
+    pub shown: String,
     pub at: Rect,
     clip: Rect,
 }
@@ -41,6 +43,7 @@ pub fn frame(
         if let Shape::Text(text) = &clipped.shape {
             seen.push(Seen {
                 words: text.galley.text().to_owned(),
+                shown: text.galley.rows.iter().map(|row| row.text()).collect(),
                 at: text.galley.rect.translate(text.pos.to_vec2()),
                 clip: clipped.clip_rect,
             });
