@@ -13,7 +13,7 @@ use june_protocol::{Cue, Endpoint, Event, EventBody, ItemKind, ItemStatus};
 use june_screen::Conversation;
 use serde_json::json;
 
-mod host;
+pub mod host;
 use host::{Host, TempDir};
 
 const V1: &str = include_str!("../../../../tests/fixtures/journal/v1.jsonl");
@@ -91,21 +91,18 @@ fn a_stream_cut_after_every_third_event_shows_each_event_once() {
 }
 
 #[test]
+fn a_conversation_that_has_not_begun_ends_the_link() {
+    let root = TempDir::new();
+    let host = Host::new(&root, None, Catalog::default());
+    let at = host.endpoint.clone();
+    let link = Link::follow(thread(3), None, move || Ok(at.clone()), || ());
+    assert_eq!(link.wait(LIMIT), Some(Update::Unbegun));
+}
+
+#[test]
 fn a_run_with_a_tool_reads_the_same_over_a_whole_and_a_cut_stream() {
     let root = TempDir::new();
-    root.skill(
-        "core/SKILL.md",
-        "---\nname: core\ndescription: The rules every run keeps.\n---\n\nKeep replies short.\n",
-    );
-    root.skill("core/node.json", r#"{"schema": 1, "kind": "core", "tools": {"allow": ["calendar.list"]}, "caveats": {"effects": ["read"], "data": [], "autonomy": "ask", "egress": ["local"]}, "budget": {"turns": 4, "tokens": 4000, "usd_micros": 0, "wall_s": 60}}"#);
-    root.skill(
-        "chat/SKILL.md",
-        "---\nname: chat\ndescription: A conversation.\n---\n\nTalk.\n",
-    );
-    root.skill(
-        "chat/node.json",
-        r#"{"schema": 1, "kind": "task", "parents": ["core"]}"#,
-    );
+    root.skills("calendar.list");
     let model = host::model(&["Stand-up ", "is ", "at ", "nine."]);
     let host = Host::new(&root, Some(model), host::calendar());
     let at = host.endpoint.clone();

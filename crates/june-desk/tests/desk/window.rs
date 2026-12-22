@@ -1,0 +1,70 @@
+//! Frames of a window that is never opened, and the words seen in them.
+
+use eframe::egui::epaint::Shape;
+use eframe::egui::{
+    Context, Event, Modifiers, PointerButton, Pos2, RawInput, Rect, Ui, Vec2, ViewportId,
+};
+
+/// Words on the stage, where they are, and how much of them shows.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Seen {
+    pub words: String,
+    pub at: Rect,
+    clip: Rect,
+}
+
+impl Seen {
+    pub fn is_whole(&self) -> bool {
+        self.clip.expand(1.0).contains_rect(self.at)
+    }
+}
+
+/// One frame at `time`: what `draw` puts in it, and the seconds until it
+/// wants the next one.
+pub fn frame(
+    ctx: &Context,
+    time: f64,
+    events: Vec<Event>,
+    mut draw: impl FnMut(&mut Ui),
+) -> (Vec<Seen>, f64) {
+    let input = RawInput {
+        screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 720.0))),
+        time: Some(time),
+        events,
+        ..Default::default()
+    };
+    let mut output = ctx.run_ui(input, |ui| draw(ui));
+    let root = &output.viewport_output[&ViewportId::ROOT];
+    let rest = root.repaint_delay.as_secs_f64();
+    let mut seen = Vec::new();
+    for clipped in std::mem::take(&mut output.shapes) {
+        if let Shape::Text(text) = &clipped.shape {
+            seen.push(Seen {
+                words: text.galley.text().to_owned(),
+                at: text.galley.rect.translate(text.pos.to_vec2()),
+                clip: clipped.clip_rect,
+            });
+        }
+    }
+    output.drop_without_applying_deltas();
+    (seen, rest)
+}
+
+/// The events of two frames that press the primary button at `at` and let
+/// it go.
+pub fn press(at: Pos2) -> [Vec<Event>; 2] {
+    [true, false].map(|pressed| {
+        let press = Event::PointerButton {
+            pos: at,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        };
+        vec![Event::PointerMoved(at), press]
+    })
+}
+
+pub fn find<'a>(seen: &'a [Seen], words: &str) -> &'a Seen {
+    let found = seen.iter().find(|seen| seen.words.contains(words));
+    found.unwrap_or_else(|| panic!("{words:?} is not in {seen:#?}"))
+}

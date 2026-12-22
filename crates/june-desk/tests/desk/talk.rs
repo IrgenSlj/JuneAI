@@ -1,0 +1,269 @@
+//! A live conversation against a real daemon with a scripted model: what the
+//! person does in the window, and what the window then shows.
+
+use std::time::{Duration, Instant};
+
+use june_daemon::catalog::Catalog;
+use june_desk::link::daemon::{Daemon, serve};
+use june_desk::link::http;
+use june_desk::talk::{Choice, Phase, Talk};
+use june_protocol::{Cue, ItemStatus, OutboxId};
+use june_screen::page::{Shows, blocks, is_running};
+use june_screen::{Eye, State};
+use serde_json::json;
+
+use crate::link::host::{self, Host, Note, TempDir, calls, provider, says, scripted};
+
+const V1: &str = include_str!("../../../../tests/fixtures/journal/v1.jsonl");
+const LIMIT: Duration = Duration::from_secs(10);
+
+fn talk(root: &TempDir) -> Talk {
+    let june = serve(&root.0.join("no such program"), &root.config());
+    Talk::new(Daemon::new(root.config(), june), None, || ())
+}
+
+/// Takes news until `done`; fails with what the desk knows if it never is.
+fn until(talk: &mut Talk, done: impl Fn(&Talk) -> bool) {
+    let mut eye = Eye::new(1, false);
+    let began = Instant::now();
+    while !done(talk) {
+        assert!(
+            began.elapsed() < LIMIT,
+            "{talk:?} {:?}",
+            blocks(talk.conversation())
+        );
+        std::thread::sleep(Duration::from_millis(5));
+        talk.step(&mut eye, true);
+    }
+}
+
+fn is_ready(talk: &Talk) -> bool {
+    matches!(talk.phase(), Phase::Ready(_))
+}
+
+fn is_idle(talk: &Talk) -> bool {
+    !talk.is_sending() && talk.conversation().cue() == Some(&Cue::Idle)
+}
+
+fn say(talk: &mut Talk, words: &str) {
+    talk.draft = words.to_owned();
+    assert!(talk.can_send(), "{talk:?}");
+    talk.send();
+}
+
+/// The conversation's messages, the person's with "> " before them.
+fn messages(talk: &Talk) -> Vec<String> {
+    let said = |shows: &Shows<'_>| match shows {
+        Shows::You(text) => Some(format!("> {text}")),
+        Shows::June { text, .. } => Some((*text).to_owned()),
+        _ => None,
+    };
+    let blocks = blocks(talk.conversation());
+    blocks
+        .iter()
+        .filter_map(|block| said(&block.shows))
+        .collect()
+}
+
+fn held(talk: &Talk) -> Option<OutboxId> {
+    let blocks = blocks(talk.conversation());
+    blocks.iter().find_map(|block| match block.shows {
+        Shows::Held { outbox, .. } => Some(outbox.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn a_message_is_answered_and_the_next_window_goes_on_with_it() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let replies = vec![
+        calls("calendar.list"),
+        says(&["Stand-up ", "at nine."]),
+        says(&["Until ten."]),
+    ];
+    let _host = Host::new(&root, Some(scripted(replies)), host::calendar());
+    let mut first = talk(&root);
+    until(&mut first, is_ready);
+    let Phase::Ready(model) = first.phase() else {
+        unreachable!()
+    };
+    assert_eq!(model.choice.model, "qwen3:8b", "preferred to the first");
+    assert!(!model.leaves_device && !model.provider.is_empty());
+    assert!(!first.can_send(), "nothing is written");
+
+    say(&mut first, " What is on today?\n");
+    assert!(!first.can_send() && first.draft.contains("today"));
+    until(&mut first, |talk| !talk.is_sending());
+    assert_eq!(first.draft, "");
+    until(&mut first, is_idle);
+    let today = ["> What is on today?", "Stand-up at nine."];
+    assert_eq!(messages(&first), today);
+    drop(first);
+
+    let mut second = talk(&root);
+    until(&mut second, |talk| is_ready(talk) && is_idle(talk));
+    assert_eq!(messages(&second), today);
+    say(&mut second, "Until when?");
+    until(&mut second, |talk| {
+        messages(talk).len() == 4 && is_idle(talk)
+    });
+    assert_eq!(messages(&second)[2..], ["> Until when?", "Until ten."]);
+}
+
+#[test]
+fn a_stop_ends_the_reply_where_it_is() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let long = scripted(vec![says(&["word "; 200]), says(&["Good."])]);
+    let _host = Host::new(&root, Some(long), host::calendar());
+    let mut talk = talk(&root);
+    until(&mut talk, is_ready);
+    say(&mut talk, "Count for me.");
+    until(&mut talk, |talk| messages(talk).len() == 2);
+    talk.draft = "Another thing".to_owned();
+    assert!(!talk.can_send(), "one task at a time");
+    talk.stop();
+    until(&mut talk, |talk| !is_running(talk.conversation()));
+    let cut = |shows: &Shows<'_>| {
+        matches!(shows, Shows::June { text, status: ItemStatus::Interrupted }
+            if text.split(' ').count() < 200)
+    };
+    let shown = blocks(talk.conversation());
+    assert!(shown.iter().any(|block| cut(&block.shows)), "{shown:?}");
+    // The next message waits for the stopped task to let go.
+    talk.send();
+    until(&mut talk, |talk| messages(talk).len() == 4 && is_idle(talk));
+}
+
+#[test]
+fn a_held_change_waits_for_the_word_and_says_what_came_of_it() {
+    for (approved, revision, words) in [
+        (true, 1, "applied"),
+        (false, 0, "declined: nothing was changed"),
+    ] {
+        let root = TempDir::new();
+        root.skills("notes.add");
+        let note = Note::default();
+        let model = scripted(vec![calls("notes.add")]);
+        let _host = Host::new(&root, Some(model), host::notes(note.clone()));
+        let mut talk = talk(&root);
+        until(&mut talk, is_ready);
+        say(&mut talk, "Add milk.");
+        until(&mut talk, |talk| held(talk).is_some());
+        let outbox = held(&talk).unwrap();
+        assert_eq!(note.revision(), 0);
+
+        talk.decide(&outbox, approved);
+        // A second press before the answer does nothing.
+        talk.decide(&outbox, !approved);
+        assert!(talk.deciding().contains(&outbox));
+        until(&mut talk, |talk| talk.deciding().is_empty());
+        assert_eq!(talk.note().as_deref(), Some(words));
+        until(&mut talk, |talk| held(talk).is_none());
+        assert_eq!(note.revision(), revision);
+        std::thread::sleep(Duration::from_millis(50));
+        talk.step(&mut Eye::new(1, false), true);
+        assert_eq!(talk.note().as_deref(), Some(words), "one answer was sent");
+    }
+}
+
+#[test]
+fn a_refused_message_stays_in_the_window_with_the_reason() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let model = scripted(vec![says(&["Hello."])]);
+    let host = Host::new(&root, Some(model), host::calendar());
+    let june = serve(&root.0.join("no such program"), &root.config());
+    let asked = Choice {
+        route: "anthropic".to_owned(),
+        model: "no-such-model".to_owned(),
+    };
+    let mut talk = Talk::new(Daemon::new(root.config(), june), Some(asked), || ());
+    until(&mut talk, is_ready);
+    let Phase::Ready(model) = talk.phase() else {
+        unreachable!()
+    };
+    assert!(model.leaves_device);
+    say(&mut talk, "Hello.");
+    until(&mut talk, |talk| talk.note().is_some());
+    assert!(!talk.is_sending() && talk.can_send());
+    assert_eq!(talk.draft, "Hello.");
+    assert!(messages(&talk).is_empty());
+
+    // The conversation it made has not begun. The next window goes on in it.
+    let mut next = self::talk(&root);
+    until(&mut next, is_ready);
+    say(&mut next, "Hello.");
+    next.draft.push_str(" And one more thing");
+    until(&mut next, |talk| messages(talk).len() == 2 && is_idle(talk));
+    assert_eq!(next.draft, "And one more thing", "written meanwhile");
+    assert_eq!(next.note(), None);
+    let threads = http::call(&host.endpoint, "/api/threads", None).unwrap();
+    assert_eq!(threads.as_array().map(Vec::len), Some(1));
+}
+
+#[test]
+fn a_check_that_passed_before_the_window_opened_is_not_shown_as_news() {
+    let root = TempDir::new();
+    let host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let made = http::call(&host.endpoint, "/api/threads", Some(&json!({}))).unwrap();
+    let journal = root.journal(made["id"].as_str().unwrap());
+    let passed = V1.find(r#""passed":true"#).unwrap();
+    let end = passed + V1[passed..].find('\n').unwrap();
+    std::fs::write(journal, &V1[..=end]).unwrap();
+
+    let mut talk = talk(&root);
+    let mut eye = Eye::new(1, false);
+    let began = Instant::now();
+    let mut after = 0;
+    while after < 20 {
+        assert!(began.elapsed() < LIMIT, "{talk:?}");
+        std::thread::sleep(Duration::from_millis(5));
+        talk.step(&mut eye, true);
+        assert_ne!(eye.state(), State::Confident);
+        after += usize::from(!talk.conversation().items().is_empty());
+    }
+}
+
+#[test]
+fn a_first_start_asks_for_the_folder_before_it_makes_one() {
+    let root = TempDir::new();
+    let _host = Host::closed(&root, Some(scripted(vec![])), Catalog::default());
+    let mut talk = talk(&root);
+    until(&mut talk, |talk| {
+        matches!(talk.phase(), Phase::NeedsFolder(_))
+    });
+    let Phase::NeedsFolder(folder) = talk.phase().clone() else {
+        unreachable!()
+    };
+    assert!(folder.starts_with(root.0.to_str().unwrap()));
+    assert!(!std::path::Path::new(&folder).exists());
+    talk.use_folder(&folder);
+    until(&mut talk, is_ready);
+    assert!(std::path::Path::new(&folder).is_dir());
+}
+
+#[test]
+fn a_model_that_is_missing_or_a_daemon_that_does_not_start_is_said() {
+    let root = TempDir::new();
+    let mut alone = talk(&root);
+    until(&mut alone, |talk| matches!(talk.phase(), Phase::Stuck(_)));
+    let Phase::Stuck(why) = alone.phase() else {
+        unreachable!()
+    };
+    assert!(why.starts_with("could not start June"), "{why}");
+
+    // Port 9 answers nobody.
+    let nobody = "http://127.0.0.1:9/v1".to_owned();
+    let host = Host::new(&root, Some(nobody), Catalog::default());
+    alone.open();
+    let said = |words: &'static str| move |talk: &Talk| matches!(talk.phase(), Phase::Stuck(why) if why.contains(words));
+    until(&mut alone, said("Ollama does not run"));
+    let threads = http::call(&host.endpoint, "/api/threads", None).unwrap();
+    assert_eq!(threads, json!([]), "looking makes no conversation");
+
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(provider(&[], vec![])), Catalog::default());
+    until(&mut talk(&root), said("ollama pull"));
+}

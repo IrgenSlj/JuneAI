@@ -1,0 +1,542 @@
+//! A live conversation: what the window shows of it and what the person may
+//! do with it. Each call to the daemon runs on a thread of its own, so the
+//! window never waits and a stop does not queue behind a slow start.
+
+use std::collections::BTreeSet;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+use june_protocol::{Endpoint, Event, EventBody, Item, ItemKind, OutboxId, decided};
+use june_screen::{Conversation, Eye};
+use serde_json::{Value, json};
+
+use crate::link::daemon::Daemon;
+use crate::link::http::{self, CallError};
+use crate::link::{Link, Update};
+
+/// How long a call waits for the task before it to let go of the
+/// conversation, which it holds a moment past its last event.
+const LET_GO: Duration = Duration::from_secs(5);
+const RETRY: Duration = Duration::from_millis(20);
+/// Events this soon after the link opens tell what already happened.
+const CATCH_UP: Duration = Duration::from_secs(1);
+/// The node each message runs.
+const NODE: &str = "chat";
+/// The local route, and the model June prefers on it.
+const LOCAL: &str = "ollama";
+const PREFERRED: &str = "qwen3:8b";
+/// The most of a first message that names its conversation, in characters.
+const TITLE: usize = 60;
+
+/// A model and the route to it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Choice {
+    pub route: String,
+    pub model: String,
+}
+
+/// The model that answers, and where it runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Model {
+    pub choice: Choice,
+    /// The provider's name.
+    pub provider: String,
+    pub leaves_device: bool,
+}
+
+/// How far the desk is with opening the vault.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Phase {
+    Opening,
+    /// No vault is open: June asks to use this folder.
+    NeedsFolder(String),
+    /// No daemon or no model answers, for this reason.
+    Stuck(String),
+    Ready(Model),
+}
+
+/// What a call brought back.
+enum Told {
+    Phase(Phase),
+    /// The conversation to go on with.
+    Last(String),
+    /// The conversation a first message made.
+    Made(String),
+    Started {
+        thread: String,
+        withheld: u64,
+    },
+    NotStarted(String),
+    Decided(OutboxId, String),
+    Failed(String),
+}
+
+type Wake = Arc<dyn Fn() + Send + Sync>;
+
+/// The way to the daemon, for calls and for the link.
+#[derive(Clone)]
+struct Line {
+    daemon: Arc<Mutex<Daemon>>,
+    teller: Sender<Told>,
+    wake: Wake,
+}
+
+pub struct Talk {
+    line: Line,
+    told: Receiver<Told>,
+    /// The model asked for on the command line, before the one the settings remember.
+    asked: Option<Choice>,
+    phase: Phase,
+    thread: Option<String>,
+    link: Option<Link>,
+    attached: Option<Instant>,
+    conversation: Conversation,
+    /// The message being written. It stays until June has taken it.
+    pub draft: String,
+    /// The message on its way.
+    sending: Option<String>,
+    deciding: BTreeSet<OutboxId>,
+    /// What came of the person's last act, where nothing else shows it.
+    note: Option<String>,
+    /// Why the daemon does not answer now.
+    lost: Option<String>,
+}
+
+impl Talk {
+    /// Opens the vault's last conversation. `wake` runs after each piece of
+    /// news.
+    pub fn new(
+        daemon: Daemon,
+        asked: Option<Choice>,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Self {
+        let (teller, told) = mpsc::channel();
+        let line = Line {
+            daemon: Arc::new(Mutex::new(daemon)),
+            teller,
+            wake: Arc::new(wake),
+        };
+        let mut talk = Self {
+            line,
+            told,
+            asked,
+            phase: Phase::Opening,
+            thread: None,
+            link: None,
+            attached: None,
+            conversation: Conversation::default(),
+            draft: String::new(),
+            sending: None,
+            deciding: BTreeSet::new(),
+            note: None,
+            lost: None,
+        };
+        talk.open();
+        talk
+    }
+
+    pub fn phase(&self) -> &Phase {
+        &self.phase
+    }
+
+    pub fn conversation(&self) -> &Conversation {
+        &self.conversation
+    }
+
+    /// The changes whose decision is on its way.
+    pub fn deciding(&self) -> &BTreeSet<OutboxId> {
+        &self.deciding
+    }
+
+    pub fn is_sending(&self) -> bool {
+        self.sending.is_some()
+    }
+
+    /// One line on what the conversation itself does not show.
+    pub fn note(&self) -> Option<String> {
+        let lost = self.lost.as_ref();
+        lost.map(|why| format!("{why}. Trying again."))
+            .or_else(|| self.note.clone())
+    }
+
+    /// Whether a message can start a task now.
+    pub fn can_send(&self) -> bool {
+        matches!(self.phase, Phase::Ready(_))
+            && self.sending.is_none()
+            && !june_screen::page::is_running(&self.conversation)
+            && !self.draft.trim().is_empty()
+    }
+
+    /// Whether the conversation can be put away: it holds something, and
+    /// nothing in it runs or waits for the person.
+    pub fn can_begin(&self) -> bool {
+        let waits = |item: &Item| matches!(item.kind, ItemKind::Held { .. });
+        let items = self.conversation.items();
+        !items.is_empty()
+            && !items.iter().any(waits)
+            && self.sending.is_none()
+            && !june_screen::page::is_running(&self.conversation)
+    }
+
+    /// Puts the conversation away. The next message begins a new one.
+    pub fn begin(&mut self) {
+        if self.can_begin() {
+            self.link = None;
+            self.thread = None;
+            self.conversation = Conversation::default();
+            self.note = None;
+            self.lost = None;
+        }
+    }
+
+    /// Looks for the vault, the model and the last conversation once more.
+    pub fn open(&mut self) {
+        self.phase = Phase::Opening;
+        let (asked, thread) = (self.asked.clone(), self.thread.clone());
+        self.line.run(stuck, move |at, tell| {
+            open(at, asked, thread.is_none(), tell)
+        });
+    }
+
+    /// Opens `folder` as the vault, making it if missing.
+    pub fn use_folder(&mut self, folder: &str) {
+        self.phase = Phase::Opening;
+        let (asked, body) = (self.asked.clone(), json!({ "path": folder }));
+        self.line.run(stuck, move |at, tell| {
+            http::call(at, "/api/vault/open", Some(&body))?;
+            open(at, asked, true, tell)
+        });
+    }
+
+    /// Sends the draft.
+    pub fn send(&mut self) {
+        let Phase::Ready(model) = &self.phase else {
+            return;
+        };
+        if !self.can_send() {
+            return;
+        }
+        let message = self.draft.trim().to_owned();
+        let (choice, thread) = (model.choice.clone(), self.thread.clone());
+        self.sending = Some(message.clone());
+        self.note = None;
+        self.line.run(Told::NotStarted, move |at, tell| {
+            let thread = match thread {
+                Some(thread) => thread,
+                None => {
+                    let made = http::call(at, "/api/threads", Some(&named(&message)))?;
+                    let made = text(&made, "id");
+                    tell(Told::Made(made.clone()));
+                    made
+                }
+            };
+            let body = json!({
+                "route": choice.route,
+                "model": choice.model,
+                "disableThinking": choice.route == LOCAL && choice.model == PREFERRED,
+                "target": NODE,
+                "request": message,
+                "continue": true,
+            });
+            let started = when_free(at, &format!("/api/threads/{thread}/tasks"), &body)?;
+            let withheld = started["withheld"].as_u64().unwrap_or(0);
+            tell(Told::Started { thread, withheld });
+            Ok(())
+        });
+    }
+
+    /// Stops the task that runs now.
+    pub fn stop(&mut self) {
+        let Some(thread) = &self.thread else { return };
+        let path = format!("/api/threads/{thread}/interrupt");
+        self.line.run(Told::Failed, move |at, _| {
+            match http::call(at, &path, Some(&json!({}))) {
+                // A refusal means that the task has ended already.
+                Ok(_) | Err(CallError::Refused(..)) => Ok(()),
+                Err(lost) => Err(lost),
+            }
+        });
+    }
+
+    /// Gives the person's word on the held change `outbox`.
+    pub fn decide(&mut self, outbox: &OutboxId, approved: bool) {
+        let Some(thread) = &self.thread else { return };
+        if !self.deciding.insert(outbox.clone()) {
+            return;
+        }
+        self.note = None;
+        let path = format!("/api/threads/{thread}/outbox/{}", outbox.0);
+        let (failed, outbox) = (outbox.clone(), outbox.clone());
+        let failed = move |why| Told::Decided(failed, why);
+        self.line.run(failed, move |at, tell| {
+            let body = json!({ "approved": approved });
+            let answer = when_free(at, &path, &body)?;
+            tell(Told::Decided(outbox, decided(&text(&answer, "outcome"))));
+            Ok(())
+        });
+    }
+
+    /// Takes the news since the last call; hands cues to the eye, as live
+    /// while the window shows. True if there was any.
+    pub fn step(&mut self, eye: &mut Eye, shown: bool) -> bool {
+        let mut news = false;
+        while let Ok(told) = self.told.try_recv() {
+            self.hear(told);
+            news = true;
+        }
+        while let Some(update) = self.link.as_ref().and_then(Link::next) {
+            self.follow(update, eye, shown);
+            news = true;
+        }
+        news
+    }
+
+    fn hear(&mut self, told: Told) {
+        match told {
+            Told::Phase(phase) => {
+                self.phase = phase;
+                self.note = None;
+            }
+            Told::Last(thread) => {
+                // The person may have begun another meanwhile.
+                if self.thread.is_none() && self.sending.is_none() {
+                    self.listen(thread);
+                }
+            }
+            Told::Made(thread) => self.thread = Some(thread),
+            Told::Started { thread, withheld } => {
+                if let Some(sent) = self.sending.take() {
+                    // What was written since stays.
+                    let rest = self.draft.trim_start().strip_prefix(&sent);
+                    self.draft = rest
+                        .map(|rest| rest.trim_start().to_owned())
+                        .unwrap_or_default();
+                }
+                self.note = left_out(withheld);
+                if self.link.is_none() {
+                    self.listen(thread);
+                }
+            }
+            Told::NotStarted(why) => {
+                self.sending = None;
+                self.note = Some(why);
+            }
+            Told::Decided(outbox, words) => {
+                self.deciding.remove(&outbox);
+                self.note = Some(words);
+            }
+            Told::Failed(why) => self.note = Some(why),
+        }
+    }
+
+    /// Follows `thread` from its first event.
+    fn listen(&mut self, thread: String) {
+        let (daemon, wake) = (Arc::clone(&self.line.daemon), Arc::clone(&self.line.wake));
+        self.conversation = Conversation::default();
+        self.thread = Some(thread.clone());
+        self.link = Some(Link::follow(
+            thread,
+            None,
+            move || attach(&daemon),
+            move || wake(),
+        ));
+    }
+
+    fn follow(&mut self, update: Update, eye: &mut Eye, shown: bool) {
+        match update {
+            Update::Attached => {
+                self.lost = None;
+                self.attached = Some(Instant::now());
+            }
+            Update::Event(event) => self.take(&event, eye, shown),
+            Update::Restarted => self.conversation = Conversation::default(),
+            Update::Lost(why) => self.lost = Some(why),
+            // The next message begins it.
+            Update::Unbegun => {
+                self.link = None;
+                self.lost = None;
+            }
+            Update::Ended(why) => {
+                // The next message begins a new conversation.
+                self.link = None;
+                self.thread = None;
+                self.lost = None;
+                self.note = Some(why);
+            }
+        }
+    }
+
+    fn take(&mut self, event: &Event, eye: &mut Eye, shown: bool) {
+        if !self.conversation.apply(event) {
+            return;
+        }
+        if let EventBody::Cue { cue } = &event.body {
+            let past = self.attached.is_none_or(|at| at.elapsed() < CATCH_UP);
+            if shown && !past {
+                eye.cue(cue);
+            } else {
+                eye.replay(cue);
+            }
+        }
+    }
+}
+
+impl std::fmt::Debug for Talk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Talk")
+            .field("phase", &self.phase)
+            .field("thread", &self.thread)
+            .field("sending", &self.sending)
+            .field("deciding", &self.deciding)
+            .field("note", &self.note)
+            .field("lost", &self.lost)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Line {
+    /// Runs `job` on a thread of its own. Its error comes back as `failed`.
+    fn run(
+        &self,
+        failed: impl FnOnce(String) -> Told + Send + 'static,
+        job: impl FnOnce(&Endpoint, &dyn Fn(Told)) -> Result<(), CallError> + Send + 'static,
+    ) {
+        let Self {
+            daemon,
+            teller,
+            wake,
+        } = self.clone();
+        std::thread::spawn(move || {
+            let tell = |told| {
+                // Without a window nobody wants the news.
+                let _ = teller.send(told);
+                wake();
+            };
+            let done =
+                attach(&daemon).and_then(|at| job(&at, &tell).map_err(|error| error.to_string()));
+            if let Err(why) = done {
+                tell(failed(why));
+            }
+        });
+    }
+}
+
+fn stuck(why: String) -> Told {
+    Told::Phase(Phase::Stuck(why))
+}
+
+fn attach(daemon: &Mutex<Daemon>) -> Result<Endpoint, String> {
+    let mut daemon = daemon.lock().unwrap_or_else(PoisonError::into_inner);
+    daemon.attach()
+}
+
+/// Finds the vault, the model that will answer, and with `last` the
+/// conversation that changed last.
+fn open(
+    at: &Endpoint,
+    asked: Option<Choice>,
+    last: bool,
+    tell: &dyn Fn(Told),
+) -> Result<(), CallError> {
+    let vault = http::call(at, "/api/vault", None)?;
+    if vault["path"].is_null() {
+        tell(Told::Phase(Phase::NeedsFolder(text(&vault, "defaultPath"))));
+        return Ok(());
+    }
+    if last {
+        let threads = http::call(at, "/api/threads?limit=1", None)?;
+        if let Some(id) = threads[0]["id"].as_str() {
+            tell(Told::Last(id.to_owned()));
+        }
+    }
+    let phase = match choose(at, asked) {
+        Ok(choice) => Phase::Ready(model(at, choice)?),
+        Err(CallError::Refused(_, why)) => Phase::Stuck(why),
+        Err(lost) => return Err(lost),
+    };
+    tell(Told::Phase(phase));
+    Ok(())
+}
+
+/// The model asked for, the one the settings remember, or a local one.
+fn choose(at: &Endpoint, asked: Option<Choice>) -> Result<Choice, CallError> {
+    if let Some(choice) = asked {
+        return Ok(choice);
+    }
+    let last = &http::call(at, "/api/settings", None)?["lastChoice"];
+    if last.is_object() {
+        return Ok(Choice {
+            route: text(last, "route"),
+            model: text(last, "model"),
+        });
+    }
+    let listed = http::call(at, &format!("/api/providers/{LOCAL}/models"), None)?;
+    let models: Vec<&str> = listed["models"]
+        .as_array()
+        .map(|models| models.iter().filter_map(Value::as_str).collect())
+        .unwrap_or_default();
+    let preferred = models.iter().find(|model| **model == PREFERRED);
+    match preferred.or(models.first()) {
+        Some(model) => Ok(Choice {
+            route: LOCAL.to_owned(),
+            model: (*model).to_owned(),
+        }),
+        None => {
+            let info = http::call(at, &format!("/api/providers/{LOCAL}"), None)?;
+            let why = match info["running"].as_bool() {
+                Some(false) => {
+                    "Ollama does not run on this computer. Start it, then try again.".to_owned()
+                }
+                _ => format!(
+                    "Ollama has no model yet. Get one with `ollama pull {PREFERRED}`, then try again."
+                ),
+            };
+            Err(CallError::Refused(404, why))
+        }
+    }
+}
+
+fn model(at: &Endpoint, choice: Choice) -> Result<Model, CallError> {
+    let info = http::call(at, &format!("/api/providers/{}", choice.route), None)?;
+    let route = &info["route"];
+    Ok(Model {
+        choice,
+        provider: text(route, "name"),
+        // Unknown is said as the graver of the two.
+        leaves_device: route["leavesDevice"].as_bool().unwrap_or(true),
+    })
+}
+
+/// The body that makes a conversation named by its first message.
+fn named(message: &str) -> Value {
+    let line = message.lines().next().unwrap_or_default();
+    json!({ "title": line.chars().take(TITLE).collect::<String>() })
+}
+
+/// Posts `body`, again while the task before it holds the conversation.
+fn when_free(at: &Endpoint, path: &str, body: &Value) -> Result<Value, CallError> {
+    let began = Instant::now();
+    loop {
+        match http::call(at, path, Some(body)) {
+            Err(CallError::Refused(409, _)) if began.elapsed() < LET_GO => {
+                std::thread::sleep(RETRY);
+            }
+            answer => return answer,
+        }
+    }
+}
+
+fn text(value: &Value, key: &str) -> String {
+    value[key].as_str().unwrap_or_default().to_owned()
+}
+
+fn left_out(exchanges: u64) -> Option<String> {
+    match exchanges {
+        0 => None,
+        1 => Some("1 earlier exchange used another route or key, so June leaves it out".into()),
+        n => Some(format!(
+            "{n} earlier exchanges used another route or key, so June leaves them out"
+        )),
+    }
+}

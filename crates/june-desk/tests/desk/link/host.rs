@@ -16,9 +16,10 @@ use june_daemon::net::HttpClient;
 use june_daemon::secrets::MemorySecrets;
 use june_daemon::{RunningServer, ServerOptions, clock, random, start};
 use june_desk::link::http;
+use june_harness::task::{Approval, Commit};
 use june_llm::ToolSpec;
 use june_protocol::{Endpoint, VERSION};
-use june_runtime::Answer;
+use june_runtime::{Answer, Found, Writer};
 use serde_json::json;
 use tokio::runtime::Runtime;
 
@@ -46,7 +47,27 @@ impl TempDir {
         dir.join(format!("{thread}.jsonl"))
     }
 
-    pub fn skill(&self, path: &str, text: &str) {
+    /// A core that allows `tool`, and a chat node under it.
+    pub fn skills(&self, tool: &str) {
+        self.skill(
+            "core/SKILL.md",
+            "---\nname: core\ndescription: The rules every run keeps.\n---\n\nKeep replies short.\n",
+        );
+        let core = json!({"schema": 1, "kind": "core", "tools": {"allow": [tool]},
+            "caveats": {"effects": ["read"], "data": [], "autonomy": "ask", "egress": ["local"]},
+            "budget": {"turns": 4, "tokens": 4000, "usd_micros": 0, "wall_s": 60}});
+        self.skill("core/node.json", &core.to_string());
+        self.skill(
+            "chat/SKILL.md",
+            "---\nname: chat\ndescription: A conversation.\n---\n\nTalk.\n",
+        );
+        self.skill(
+            "chat/node.json",
+            r#"{"schema": 1, "kind": "task", "parents": ["core"]}"#,
+        );
+    }
+
+    fn skill(&self, path: &str, text: &str) {
         let file = self.0.join("vault/skills").join(path);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
         std::fs::write(file, text).unwrap();
@@ -69,6 +90,14 @@ pub struct Host {
 
 impl Host {
     pub fn new(root: &TempDir, model: Option<String>, catalog: Catalog) -> Self {
+        let host = Self::closed(root, model, catalog);
+        let vault = json!({ "path": root.0.join("vault") });
+        http::call(&host.endpoint, "/api/vault/open", Some(&vault)).unwrap();
+        host
+    }
+
+    /// One that has no vault open yet.
+    pub fn closed(root: &TempDir, model: Option<String>, catalog: Catalog) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -97,8 +126,6 @@ impl Host {
             token,
         };
         let published = Published::new(&root.config(), &endpoint).unwrap();
-        let vault = json!({ "path": root.0.join("vault") });
-        http::call(&endpoint, "/api/vault/open", Some(&vault)).unwrap();
         Self {
             runtime,
             server: Some(server),
@@ -139,39 +166,119 @@ pub fn calendar() -> Catalog {
     catalog
 }
 
+/// A catalog whose `notes.add` proposes a change to a note that `note`
+/// writes once the person approves it.
+pub fn notes(note: Note) -> Catalog {
+    let spec = ToolSpec {
+        name: "notes.add".into(),
+        description: "Synthetic notes.".into(),
+        parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+    };
+    let tool = ToolDef::new(spec, vec![ToolEffect::Read]).unwrap();
+    let mut catalog = Catalog::default();
+    let read = note.clone();
+    let propose = move |_: &BTreeSet<String>| {
+        let note = read.clone();
+        move |_: &Call| Answer::Proposed {
+            result: ToolResult::ok("Add milk to the list."),
+            proposal: "list@1".into(),
+            target: "note:list".into(),
+            revision: note.revision(),
+        }
+    };
+    catalog.tool(tool, propose).unwrap();
+    catalog.writer("notes.add", note).unwrap();
+    catalog
+}
+
+/// A note that counts its revisions.
+#[derive(Clone, Default)]
+pub struct Note(Arc<AtomicU64>);
+
+impl Note {
+    pub fn revision(&self) -> u64 {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
+impl Writer for Note {
+    fn commit(&self, _: &str, approval: &Approval) -> Commit {
+        let revision = approval.revision + 1;
+        let old = approval.revision;
+        match self
+            .0
+            .compare_exchange(old, revision, Ordering::SeqCst, Ordering::SeqCst)
+        {
+            Ok(_) => Commit::Done { revision },
+            Err(revision) => Commit::Stale { revision },
+        }
+    }
+
+    fn find(&self, _: &str) -> Found {
+        Found::Never
+    }
+}
+
+/// One answer of a scripted model: its deltas and why it stops.
+pub type Reply = (Vec<serde_json::Value>, &'static str);
+
 /// A model that calls the calendar, then answers with `words`, one at a
 /// time so that the reply is seen to grow.
 pub fn model(words: &'static [&'static str]) -> String {
+    scripted(vec![calls("calendar.list"), says(words)])
+}
+
+pub fn calls(tool: &str) -> Reply {
+    let call = json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+        "function": {"name": tool, "arguments": "{}"}}]});
+    (vec![call], "tool_calls")
+}
+
+pub fn says(words: &[&str]) -> Reply {
+    let words = words.iter().map(|word| json!({ "content": word }));
+    (words.collect(), "stop")
+}
+
+/// A local provider with two models that gives `replies` in order.
+pub fn scripted(replies: Vec<Reply>) -> String {
+    provider(&["a-model", "qwen3:8b"], replies)
+}
+
+pub fn provider(models: &[&str], replies: Vec<Reply>) -> String {
+    let models: Vec<_> = models.iter().map(|id| json!({ "id": id })).collect();
+    let list = json!({ "data": models }).to_string();
     let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
-        let call = json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
-            "function": {"name": "calendar.list", "arguments": "{}"}}]});
-        let words = words
-            .iter()
-            .map(|word| json!({ "content": word }))
-            .collect();
-        for (deltas, stop) in [(vec![call], "tool_calls"), (words, "stop")] {
-            let (mut socket, _) = listener.accept().unwrap();
-            request(&socket);
-            let head =
-                "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
-            socket.write_all(head.as_bytes()).unwrap();
-            for delta in deltas {
-                let chunk = json!({"choices": [{"delta": delta}]});
-                socket
-                    .write_all(format!("data: {chunk}\n\n").as_bytes())
-                    .unwrap();
-                std::thread::sleep(Duration::from_millis(30));
+        let mut replies = replies.into_iter();
+        for socket in listener.incoming() {
+            let mut socket = socket.unwrap();
+            if request(&socket).starts_with("GET ") {
+                let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close";
+                let length = list.len();
+                let answer = format!("{head}\r\nContent-Length: {length}\r\n\r\n{list}");
+                socket.write_all(answer.as_bytes()).unwrap();
+                continue;
             }
-            let end = json!({"choices": [{"delta": {}, "finish_reason": stop}],
-                "usage": {"prompt_tokens": 3, "completion_tokens": 2}});
-            socket
-                .write_all(format!("data: {end}\n\ndata: [DONE]\n\n").as_bytes())
-                .unwrap();
+            let Some(reply) = replies.next() else { return };
+            // A stopped task closes its side first.
+            let _ = stream(&mut socket, reply);
         }
     });
     format!("http://127.0.0.1:{port}/v1")
+}
+
+fn stream(socket: &mut TcpStream, (deltas, stop): Reply) -> std::io::Result<()> {
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
+    socket.write_all(head.as_bytes())?;
+    for delta in deltas {
+        let chunk = json!({"choices": [{"delta": delta}]});
+        socket.write_all(format!("data: {chunk}\n\n").as_bytes())?;
+        std::thread::sleep(Duration::from_millis(30));
+    }
+    let end = json!({"choices": [{"delta": {}, "finish_reason": stop}],
+        "usage": {"prompt_tokens": 3, "completion_tokens": 2}});
+    socket.write_all(format!("data: {end}\n\ndata: [DONE]\n\n").as_bytes())
 }
 
 /// Reads one request whole.

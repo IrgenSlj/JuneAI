@@ -1,15 +1,21 @@
-//! `june-desk [RECORDING] [--family day|evening|night] [--spectrum]
-//! [--reduce-motion] [--stats] [--shot FILE] [--at SECONDS]`: opens the desk
-//! and plays a protocol v1 recording, one cue a beat. With no recording the
-//! eye idles. The iris is warm unless `--spectrum` gives it the design
-//! file's hues. `--shot` saves a picture of the desk after `--at` seconds,
-//! by default one, and closes it.
+//! `june-desk [RECORDING] [--route ROUTE --model MODEL] [--family
+//! day|evening|night] [--spectrum] [--reduce-motion] [--stats] [--shot FILE]
+//! [--at SECONDS]`: opens the desk on the person's last conversation, and
+//! starts June's daemon if none runs. `--route` and `--model` pick the model
+//! that answers. With a RECORDING it plays that
+//! protocol v1 stream instead, one cue a beat. The iris is warm unless
+//! `--spectrum` gives it the design file's hues. `--shot` saves a picture of
+//! the desk after `--at` seconds, by default one, and closes it.
 
-use june_desk::app::{Desk, Options};
+use june_desk::app::{Desk, Opens, Options};
+use june_desk::link::daemon::{Daemon, serve};
 use june_desk::replay::Replay;
 use june_desk::shot::Shot;
+use june_desk::talk::Choice;
+use june_protocol::Endpoint;
 use june_screen::iris::Hues;
 use june_screen::palette::Family;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -35,6 +41,7 @@ fn run(started: Instant) -> Result<(), String> {
         shot: None,
     };
     let (mut shot, mut at) = (None, 1.0);
+    let (mut route, mut model) = (None, None);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -46,6 +53,8 @@ fn run(started: Instant) -> Result<(), String> {
                 let seconds = args.next().and_then(|s| s.parse().ok());
                 at = seconds.ok_or("--at needs a number of seconds")?;
             }
+            "--route" => route = Some(args.next().ok_or("--route needs a name")?),
+            "--model" => model = Some(args.next().ok_or("--model needs a name")?),
             "--family" => {
                 options.family = match args.next().as_deref() {
                     Some("day") => Family::Ceramic,
@@ -59,11 +68,18 @@ fn run(started: Instant) -> Result<(), String> {
         }
     }
     options.shot = shot.map(|file| Shot::new(file.into(), at));
-    let text = match &recording {
-        Some(path) => std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
-        None => String::new(),
+    let asked = match (route, model) {
+        (Some(route), Some(model)) => Some(Choice { route, model }),
+        (None, None) => None,
+        _ => return Err("--route and --model go together".into()),
     };
-    let replay = Replay::parse(&text).map_err(|e| e.to_string())?;
+    let opens = match recording {
+        Some(path) => {
+            let text = std::fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
+            Opens::Recording(Replay::parse(&text).map_err(|e| e.to_string())?)
+        }
+        None => Opens::Live(Box::new(daemon()?), asked),
+    };
     let native = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("June")
@@ -74,7 +90,22 @@ fn run(started: Instant) -> Result<(), String> {
     eframe::run_native(
         "June",
         native,
-        Box::new(move |cc| Ok(Box::new(Desk::new(cc, replay, options)))),
+        Box::new(move |cc| Ok(Box::new(Desk::new(cc, opens, options)))),
     )
     .map_err(|e| e.to_string())
+}
+
+/// June's daemon for this person, from the `june` beside this program or, if
+/// there is none, the one on the path.
+fn daemon() -> Result<Daemon, String> {
+    let home = std::env::home_dir().ok_or("no home folder")?;
+    let config = Endpoint::default_dir(&home);
+    let name = format!("june{}", std::env::consts::EXE_SUFFIX);
+    let beside = std::env::current_exe().map(|desk| desk.with_file_name(&name));
+    let june = beside
+        .ok()
+        .filter(|june| june.is_file())
+        .unwrap_or_else(|| PathBuf::from(name));
+    let june = serve(&june, &config);
+    Ok(Daemon::new(config, june))
 }

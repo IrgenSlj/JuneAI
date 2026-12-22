@@ -36,9 +36,11 @@ fn the_box_eases_on_the_placement_spring_and_reduce_motion_cuts() {
 #[test]
 fn no_state_puts_the_eye_over_the_words() {
     let wants = [Placement::Rail, Placement::Corner, Placement::Centre];
-    let beside = wants.map(Placement::beside_words);
+    let beside = wants.map(|want| want.beside_words(true));
     assert_eq!(
         beside,
         [Placement::Rail, Placement::Corner, Placement::Rail]
     );
+    let narrow = wants.map(|want| want.beside_words(false));
+    assert_eq!(narrow, [Placement::Rail; 3]);
 }

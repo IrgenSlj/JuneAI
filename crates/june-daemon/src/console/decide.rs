@@ -34,20 +34,9 @@ impl Console {
             )
             .await
         };
-        let outcome = match decided.await {
-            Ok(decided) => decided["outcome"].as_str().unwrap_or_default().to_owned(),
-            Err(error) => return error,
-        };
-        match outcome.as_str() {
-            "complete" => "applied".to_owned(),
-            "checks" => "applied, but a check did not pass".to_owned(),
-            "declined" => "declined: nothing was changed".to_owned(),
-            "stale" => "nothing was applied: it changed since June looked, so ask again".to_owned(),
-            "commit_refused" => "refused: nothing was applied".to_owned(),
-            "unsettled" => {
-                "June cannot tell whether this was applied: look before you ask again".to_owned()
-            }
-            other => format!("ended: {other}"),
+        match decided.await {
+            Ok(answer) => june_protocol::decided(answer["outcome"].as_str().unwrap_or_default()),
+            Err(error) => error,
         }
     }
 }

@@ -1,29 +1,27 @@
 //! The conversation on the stage: one tile that holds a column of blocks,
 //! the newest at the bottom, with the line that says what June is doing.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
-    self, Color32, Context, FontFamily, FontId, Galley, Label, Pos2, Rect, ScrollArea, Sense,
-    Shadow, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+    self, Color32, Context, Galley, Label, Pos2, Rect, ScrollArea, Sense, Shadow, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2,
 };
-use june_protocol::{ItemId, ItemStatus};
+use june_protocol::{ItemId, ItemStatus, OutboxId};
 use june_screen::Conversation;
 use june_screen::colour::Rgb;
 use june_screen::page::{self, Block, Shows, Tool, ToolState};
-use june_screen::palette::{Family, Kind, Meaning, Surface};
+use june_screen::palette::Family;
 
-/// The widest a line of text runs, in points: about 75 letters.
-const MEASURE: f32 = 640.0;
+use crate::ink::{
+    self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
+};
+
 /// The tile's corner, from the design file.
 const TILE_RADIUS: u8 = 14;
-const CARD_RADIUS: u8 = 12;
-/// Inside a card, and between a card and the tile's edge.
-const PAD: Vec2 = Vec2::new(16.0, 12.0);
-const GAP: f32 = 12.0;
 /// The space a tool's or a thought's mark takes before its words.
 const MARK: f32 = 16.0;
 /// The rows of a folded result or thought.
@@ -32,104 +30,18 @@ const FOLDED: usize = 3;
 const STEP: usize = 200;
 /// Seconds after which the line for what June is doing counts them.
 const COUNT_FROM: f64 = 3.0;
-
-const BODY: f32 = 16.0;
-const BODY_LINE: f32 = 24.0;
-const ASIDE: f32 = 14.0;
-const ASIDE_LINE: f32 = 21.0;
-const SMALL: f32 = 13.0;
-const SMALL_LINE: f32 = 19.0;
-const LABEL: f32 = 11.0;
-const TRACKING: f32 = 1.6;
-
-/// A family's colours for the conversation, worked out once.
-#[derive(Clone, Debug)]
-pub struct Look {
-    tile: Rgb,
-    you: Rgb,
-    june: Rgb,
-    held: Rgb,
-    family: Family,
-    ink: [Color32; 4],
-    faint: [Color32; 4],
-    now: Color32,
-    done: Color32,
-    failed: Color32,
-    held_edge: Color32,
-}
-
-/// The surface a text sits on, as a place in [`Look`]'s inks.
-#[derive(Clone, Copy)]
-enum On {
-    Tile,
-    You,
-    June,
-    Held,
-}
-
-impl Look {
-    pub fn new(family: Family) -> Self {
-        let tile = family.surface(Surface::Conversation).rgb;
-        let you = family.surface(Surface::You).rgb;
-        let june = family.surface(Surface::June).rgb;
-        let held = family.held_card_on(tile);
-        let on = [tile, you, june, held];
-        let mark = |meaning| colour(family.meaning_on(meaning, tile, Kind::Graphic));
-        Self {
-            tile,
-            you,
-            june,
-            held,
-            family,
-            ink: on.map(|on| colour(family.ink_on(on))),
-            faint: on.map(|on| colour(family.ink2_on(on))),
-            now: mark(Meaning::Now),
-            done: mark(Meaning::Cool),
-            failed: mark(Meaning::Accent2),
-            held_edge: mark(Meaning::Held),
-        }
-    }
-
-    fn body(&self, on: On) -> TextFormat {
-        format(
-            FontFamily::Proportional,
-            BODY,
-            BODY_LINE,
-            self.ink[on as usize],
-        )
-    }
-
-    fn small(&self, on: On) -> TextFormat {
-        format(
-            FontFamily::Monospace,
-            SMALL,
-            SMALL_LINE,
-            self.faint[on as usize],
-        )
-    }
-
-    /// What June thought: words to read, but not said to the person.
-    fn aside(&self) -> TextFormat {
-        format(FontFamily::Proportional, ASIDE, ASIDE_LINE, self.faint[0])
-    }
-
-    fn label(&self, on: On) -> TextFormat {
-        TextFormat {
-            extra_letter_spacing: TRACKING,
-            ..format(
-                FontFamily::Monospace,
-                LABEL,
-                SMALL_LINE,
-                self.faint[on as usize],
-            )
-        }
-    }
-}
+/// Seconds a held change is in view before it takes an answer: it may come
+/// under a pointer that was on its way to something else.
+const LOOK_FIRST: f64 = 0.5;
 
 /// How one conversation is shown: what is unfolded and how far back it goes.
 #[derive(Debug)]
 pub struct Stage {
     look: Look,
+    /// Whether the held changes have buttons: a recording takes no answer.
+    asks: bool,
+    /// When each held change came into view.
+    seen: HashMap<OutboxId, f64>,
     open: HashSet<ItemId>,
     heights: HashMap<ItemId, Height>,
     shown: usize,
@@ -139,6 +51,13 @@ pub struct Stage {
     added: f32,
     /// The line for what June is doing, and since when.
     doing: Option<(String, f64)>,
+}
+
+/// The person's word on a held change.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Decision {
+    pub outbox: OutboxId,
+    pub approved: bool,
 }
 
 /// A block's height, and what it was measured for.
@@ -172,6 +91,8 @@ impl Stage {
     pub fn new(family: Family) -> Self {
         Self {
             look: Look::new(family),
+            asks: false,
+            seen: HashMap::new(),
             open: HashSet::new(),
             heights: HashMap::new(),
             shown: STEP,
@@ -181,9 +102,33 @@ impl Stage {
         }
     }
 
-    /// Draws `conversation` in the tile that fills `at`.
+    /// Draws `conversation` in the tile that fills `at`, to look at.
     pub fn show(&mut self, ui: &mut Ui, at: Rect, conversation: &Conversation) {
         self.tile(ui, at);
+        self.words(ui, at, conversation, &BTreeSet::new());
+    }
+
+    /// Draws `conversation` in `at`, a part of the tile, with buttons on the
+    /// changes that wait for the person; those in `deciding` have their
+    /// answer already. Returns the word given now.
+    pub fn talk(
+        &mut self,
+        ui: &mut Ui,
+        at: Rect,
+        conversation: &Conversation,
+        deciding: &BTreeSet<OutboxId>,
+    ) -> Option<Decision> {
+        self.asks = true;
+        self.words(ui, at, conversation, deciding)
+    }
+
+    fn words(
+        &mut self,
+        ui: &mut Ui,
+        at: Rect,
+        conversation: &Conversation,
+        deciding: &BTreeSet<OutboxId>,
+    ) -> Option<Decision> {
         let inside = at.shrink2(Vec2::new(0.0, 1.0));
         let mut ui = ui.new_child(UiBuilder::new().max_rect(inside));
         ui.set_clip_rect(inside.intersect(ui.clip_rect()));
@@ -199,12 +144,14 @@ impl Stage {
             self.added = 0.0;
         }
         let shown = area.show_viewport(&mut ui, |ui, viewport| {
-            self.column(ui, viewport, &blocks, doing.as_deref());
+            self.column(ui, viewport, &blocks, deciding, doing.as_deref())
         });
         self.offset = shown.state.clamped_offset().y;
+        shown.inner
     }
 
-    fn tile(&self, ui: &Ui, at: Rect) {
+    /// The tile that holds the conversation.
+    pub fn tile(&self, ui: &Ui, at: Rect) {
         let shadow = Shadow {
             offset: [0, 3],
             blur: 10,
@@ -220,10 +167,17 @@ impl Stage {
     }
 
     /// The blocks the viewport shows, and the height of them all.
-    fn column(&mut self, ui: &mut Ui, viewport: Rect, blocks: &[Block<'_>], doing: Option<&str>) {
+    fn column(
+        &mut self,
+        ui: &mut Ui,
+        viewport: Rect,
+        blocks: &[Block<'_>],
+        deciding: &BTreeSet<OutboxId>,
+        doing: Option<&str>,
+    ) -> Option<Decision> {
         let origin = ui.min_rect().min;
-        let width = (ui.available_width() - 2.0 * PAD.x).min(MEASURE);
-        let left = origin.x + (ui.available_width() - width) / 2.0;
+        let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
+        let mut decision = None;
         let earlier = blocks.len().saturating_sub(self.shown);
         let mut y = PAD.y + GAP;
         if earlier > 0 {
@@ -233,7 +187,15 @@ impl Stage {
             let height = self.height(ui, block, width);
             if y <= viewport.max.y && y + height >= viewport.min.y {
                 let laid = self.lay(ui, &block.shows, width, self.open.contains(block.id));
-                self.paint(ui, block.id, laid, Vec2::new(left, origin.y + y));
+                let to = Vec2::new(left, origin.y + y);
+                let card = laid.card.translate(to);
+                self.paint(ui, block.id, laid, to);
+                if let Shows::Held { outbox, .. } = &block.shows
+                    && self.asks
+                {
+                    let decided = self.ask(ui, card, outbox, deciding.contains(*outbox));
+                    decision = decided.or(decision);
+                }
             }
             y += height + GAP;
         }
@@ -246,6 +208,40 @@ impl Stage {
         }
         // From the top: the blocks painted have moved the cursor already.
         ui.expand_to_include_y(origin.y + y + PAD.y);
+        decision
+    }
+
+    /// The two answers to a held change, at the foot of its `card`.
+    fn ask(&mut self, ui: &Ui, card: Rect, outbox: &OutboxId, decided: bool) -> Option<Decision> {
+        let now = ui.input(|input| input.time);
+        let seen = *self.seen.entry(outbox.clone()).or_insert(now);
+        let left = LOOK_FIRST - (now - seen);
+        if left > 0.0 {
+            ui.ctx()
+                .request_repaint_after(Duration::from_secs_f64(left));
+        }
+        let mut at = card.left_bottom() + Vec2::new(PAD.x, -PAD.y - Button::HEIGHT);
+        let mut decision = None;
+        for (words, weight, approved) in [
+            ("Approve", Weight::Filled, true),
+            ("Decline", Weight::Outlined, false),
+        ] {
+            let weight = if decided || left > 0.0 {
+                Weight::Off
+            } else {
+                weight
+            };
+            let button = Button::new(ui, &self.look, On::Held, weight, words);
+            let wide = button.size().x;
+            if button.show(ui, ui.scope_id().with((&outbox.0, approved)), at) {
+                decision = Some(Decision {
+                    outbox: outbox.clone(),
+                    approved,
+                });
+            }
+            at.x += wide + GAP;
+        }
+        decision
     }
 
     /// The line for what June is doing, with its seconds once it lasts.
@@ -318,7 +314,7 @@ impl Stage {
                 tool.answer.map_or(0, str::len),
                 usize::from(tool.answer.is_some()),
             ),
-            Shows::Held { summary, .. } => (summary.len(), 0),
+            Shows::Held { summary, .. } => (summary.len(), usize::from(self.asks)),
         };
         Print {
             width,
@@ -381,7 +377,8 @@ impl Stage {
                 let head = lay_out(ui, "HELD FOR YOU", look.label(On::Held), wrap, 1);
                 let below = PAD.y + head.size().y + 2.0;
                 let galley = lay_out(ui, summary, look.body(On::Held), wrap, usize::MAX);
-                let height = below + galley.size().y + PAD.y;
+                let asks = if self.asks { GAP + Button::HEIGHT } else { 0.0 };
+                let height = below + galley.size().y + asks + PAD.y;
                 let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
                 let texts = vec![(PAD.to_pos2(), head), (Pos2::new(PAD.x, below), galley)];
                 Laid {
@@ -498,28 +495,4 @@ fn cut(status: ItemStatus) -> Option<&'static str> {
 /// The centre of the mark before a small line whose words start at `at`.
 fn mark_at(at: Pos2) -> Pos2 {
     at + Vec2::new(-MARK + 4.0, SMALL_LINE / 2.0)
-}
-
-fn lay_out(ui: &Ui, text: &str, format: TextFormat, width: f32, rows: usize) -> Arc<Galley> {
-    let mut job = LayoutJob::single_section(text.to_owned(), format);
-    job.wrap = TextWrapping {
-        max_width: width,
-        max_rows: rows,
-        ..Default::default()
-    };
-    ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
-}
-
-fn format(family: FontFamily, size: f32, line: f32, color: Color32) -> TextFormat {
-    TextFormat {
-        font_id: FontId::new(size, family),
-        line_height: Some(line),
-        color,
-        ..Default::default()
-    }
-}
-
-pub fn colour(c: Rgb) -> Color32 {
-    let [r, g, b] = c.0;
-    Color32::from_rgb(r, g, b)
 }

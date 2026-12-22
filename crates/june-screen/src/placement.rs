@@ -15,11 +15,12 @@ pub const SETTLE: f64 = 0.45;
 
 impl Placement {
     /// Where a state that wants this placement puts the eye once the stage
-    /// holds words: asleep in the centre it would lie over them.
-    pub fn beside_words(self) -> Placement {
+    /// holds words: asleep in the centre it would lie over them, and in the
+    /// corner too unless there is `room` beside their column.
+    pub fn beside_words(self, room: bool) -> Placement {
         match self {
-            Placement::Centre => Placement::Rail,
-            Placement::Rail | Placement::Corner => self,
+            Placement::Corner if room => self,
+            Placement::Rail | Placement::Corner | Placement::Centre => Placement::Rail,
         }
     }
 }

@@ -1,0 +1,236 @@
+//! What the words on the stage share: a family's colours and type, the
+//! column they run in, and the buttons.
+
+use std::sync::Arc;
+
+use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
+use eframe::egui::{
+    Color32, CursorIcon, FontFamily, FontId, Galley, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
+    Vec2,
+};
+use june_screen::colour::Rgb;
+use june_screen::palette::{Family, Kind, Meaning, Surface};
+
+/// The widest a line of text runs, in points: about 75 letters.
+const MEASURE: f32 = 640.0;
+pub(crate) const CARD_RADIUS: u8 = 12;
+/// Inside a card, and between a card and the tile's edge.
+pub(crate) const PAD: Vec2 = Vec2::new(16.0, 12.0);
+pub(crate) const GAP: f32 = 12.0;
+
+const BODY: f32 = 16.0;
+pub(crate) const BODY_LINE: f32 = 24.0;
+const ASIDE: f32 = 14.0;
+const ASIDE_LINE: f32 = 21.0;
+const SMALL: f32 = 13.0;
+pub(crate) const SMALL_LINE: f32 = 19.0;
+const LABEL: f32 = 11.0;
+const TRACKING: f32 = 1.6;
+/// Inside a button.
+const PRESS: Vec2 = Vec2::new(14.0, 5.0);
+
+/// A family's colours for the conversation, worked out once.
+#[derive(Clone, Debug)]
+pub struct Look {
+    pub(crate) tile: Rgb,
+    pub(crate) you: Rgb,
+    pub(crate) june: Rgb,
+    pub(crate) held: Rgb,
+    pub(crate) family: Family,
+    pub(crate) ink: [Color32; 4],
+    pub(crate) faint: [Color32; 4],
+    pub(crate) now: Color32,
+    pub(crate) done: Color32,
+    pub(crate) failed: Color32,
+    pub(crate) held_edge: Color32,
+}
+
+/// The surface a text sits on, as a place in [`Look`]'s inks.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum On {
+    Tile,
+    You,
+    June,
+    Held,
+}
+
+impl Look {
+    pub fn new(family: Family) -> Self {
+        let tile = family.surface(Surface::Conversation).rgb;
+        let you = family.surface(Surface::You).rgb;
+        let june = family.surface(Surface::June).rgb;
+        let held = family.held_card_on(tile);
+        let on = [tile, you, june, held];
+        let mark = |meaning| colour(family.meaning_on(meaning, tile, Kind::Graphic));
+        Self {
+            tile,
+            you,
+            june,
+            held,
+            family,
+            ink: on.map(|on| colour(family.ink_on(on))),
+            faint: on.map(|on| colour(family.ink2_on(on))),
+            now: mark(Meaning::Now),
+            done: mark(Meaning::Cool),
+            failed: mark(Meaning::Accent2),
+            held_edge: mark(Meaning::Held),
+        }
+    }
+
+    pub(crate) fn body(&self, on: On) -> TextFormat {
+        format(
+            FontFamily::Proportional,
+            BODY,
+            BODY_LINE,
+            self.ink[on as usize],
+        )
+    }
+
+    pub(crate) fn small(&self, on: On) -> TextFormat {
+        format(
+            FontFamily::Monospace,
+            SMALL,
+            SMALL_LINE,
+            self.faint[on as usize],
+        )
+    }
+
+    pub(crate) fn surface(&self, on: On) -> Rgb {
+        match on {
+            On::Tile => self.tile,
+            On::You => self.you,
+            On::June => self.june,
+            On::Held => self.held,
+        }
+    }
+
+    /// What June thought: words to read, but not said to the person.
+    pub(crate) fn aside(&self) -> TextFormat {
+        format(FontFamily::Proportional, ASIDE, ASIDE_LINE, self.faint[0])
+    }
+
+    pub(crate) fn label(&self, on: On) -> TextFormat {
+        TextFormat {
+            extra_letter_spacing: TRACKING,
+            ..format(
+                FontFamily::Monospace,
+                LABEL,
+                SMALL_LINE,
+                self.faint[on as usize],
+            )
+        }
+    }
+}
+
+/// Where the column of words runs in a tile that spans `from` to `to`: its
+/// left edge and its width.
+pub(crate) fn column(from: f32, to: f32) -> (f32, f32) {
+    let width = (to - from - 2.0 * PAD.x).min(MEASURE);
+    (from + (to - from - width) / 2.0, width)
+}
+
+/// How much a button calls for a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Weight {
+    Filled,
+    Outlined,
+    /// Bare words.
+    Quiet,
+    /// It cannot be pressed now.
+    Off,
+}
+
+/// A button with words on it, laid out.
+pub(crate) struct Button {
+    words: Arc<Galley>,
+    weight: Weight,
+    /// Its fill, if any, and its outline.
+    fill: Color32,
+    edge: Stroke,
+    ink: Color32,
+    ring: Color32,
+}
+
+impl Button {
+    /// Of any but a quiet one.
+    pub(crate) const HEIGHT: f32 = ASIDE_LINE + 2.0 * PRESS.y;
+
+    pub(crate) fn new(ui: &Ui, look: &Look, on: On, weight: Weight, words: &str) -> Self {
+        let (ink, faint) = (look.ink[on as usize], look.faint[on as usize]);
+        let clear = Color32::TRANSPARENT;
+        let (fill, edge, ink) = match weight {
+            Weight::Filled => (ink, Stroke::NONE, colour(look.surface(on))),
+            Weight::Outlined => (clear, Stroke::new(1.0, faint), ink),
+            Weight::Quiet => (clear, Stroke::NONE, faint),
+            Weight::Off => (clear, Stroke::new(1.0, faint.gamma_multiply(0.5)), faint),
+        };
+        let format = match weight {
+            Weight::Quiet => look.small(on),
+            _ => format(FontFamily::Proportional, ASIDE, ASIDE_LINE, ink),
+        };
+        Self {
+            words: lay_out(ui, words, format, f32::INFINITY, 1),
+            weight,
+            fill,
+            edge,
+            ink,
+            ring: look.now,
+        }
+    }
+
+    pub(crate) fn size(&self) -> Vec2 {
+        match self.weight {
+            Weight::Quiet => self.words.size(),
+            _ => self.words.size() + 2.0 * PRESS,
+        }
+    }
+
+    /// Draws it with its top left corner at `at`; true when it is pressed.
+    pub(crate) fn show(self, ui: &Ui, id: Id, at: Pos2) -> bool {
+        let body = Rect::from_min_size(at, self.size());
+        let radius = body.height() / 2.0;
+        let painter = ui.painter();
+        painter.rect(body, radius, self.fill, self.edge, StrokeKind::Inside);
+        let words = body.center() - self.words.size() / 2.0;
+        painter.galley(words, self.words, self.ink);
+        if self.weight == Weight::Off {
+            return false;
+        }
+        let press = ui.interact(body, id, Sense::click());
+        if press.has_focus() {
+            let ring = Stroke::new(2.0, self.ring);
+            painter.rect_stroke(body.expand(3.0), radius + 3.0, ring, StrokeKind::Inside);
+        }
+        press.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    }
+}
+
+pub(crate) fn lay_out(
+    ui: &Ui,
+    text: &str,
+    format: TextFormat,
+    width: f32,
+    rows: usize,
+) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(text.to_owned(), format);
+    job.wrap = TextWrapping {
+        max_width: width,
+        max_rows: rows,
+        ..Default::default()
+    };
+    ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+fn format(family: FontFamily, size: f32, line: f32, color: Color32) -> TextFormat {
+    TextFormat {
+        font_id: FontId::new(size, family),
+        line_height: Some(line),
+        color,
+        ..Default::default()
+    }
+}
+
+pub fn colour(c: Rgb) -> Color32 {
+    let [r, g, b] = c.0;
+    Color32::from_rgb(r, g, b)
+}

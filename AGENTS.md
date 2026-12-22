@@ -88,6 +88,7 @@ cargo test -p june-llm partial              # tests whose names match
 cargo test -p june-daemon --test daemon agent_live:: -- --ignored   # live loop; Ollama with qwen3:8b, JUNE_LIVE_MODEL overrides
 cargo test -p june-daemon --test daemon owner:: -- --ignored --nocapture   # the morning brief through the owner, same model
 cargo run -p june-daemon -- serve --memory-secrets          # daemon on loopback, keys in memory only
+cargo build --release -p june-daemon -p june-desk && target/release/june-desk   # the live desk; it starts the `june` beside it
 cargo run -p june-desk --release -- tests/fixtures/journal/v1.events.jsonl --stats   # the desk on a recording
 cargo run -p june-desk --release -- tests/fixtures/desk/day.events.jsonl --at 15 --shot FILE.bmp   # a picture of it
 ```

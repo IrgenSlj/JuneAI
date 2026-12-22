@@ -1,0 +1,236 @@
+//! The foot of the conversation's tile, where the person talks to June: the
+//! field with its button, what the daemon needs before that, what came of
+//! the last act, and the mark that says June is an AI.
+
+use eframe::egui::{
+    Event, Frame, Id, Key, KeyboardShortcut, Modifiers, Pos2, Rect, ScrollArea, Stroke, StrokeKind,
+    TextBuffer, TextEdit, TextFormat, Ui, UiBuilder, Vec2,
+};
+use june_screen::page;
+use june_screen::palette::Family;
+
+use crate::ink::{
+    self, BODY_LINE, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
+};
+use crate::talk::{Model, Phase, Talk};
+
+/// The most rows the field grows to; more scroll inside it.
+const ROWS: usize = 6;
+/// Between a line of small words and the card.
+const NEAR: f32 = 6.0;
+
+/// Said wherever a conversation begins (AI Act, Art. 50(1)).
+const NOTICE: &str =
+    "June is an AI program, not a person. What it says can be wrong: check what matters.";
+/// Said at all times.
+const MARK: &str = "June · AI";
+
+#[derive(Debug)]
+pub struct Composer {
+    look: Look,
+    typing: bool,
+}
+
+impl Composer {
+    pub fn new(family: Family) -> Self {
+        Self {
+            look: Look::new(family),
+            typing: false,
+        }
+    }
+
+    /// Whether the person is writing a message now.
+    pub fn is_typing(&self) -> bool {
+        self.typing
+    }
+
+    /// Draws the foot of `tile` and does what the person asks there.
+    /// Returns its height.
+    pub fn show(&mut self, ui: &mut Ui, tile: Rect, talk: &mut Talk) -> f32 {
+        let (left, width) = ink::column(tile.min.x, tile.max.x);
+        let mut foot = tile.max.y - PAD.y;
+        foot -= SMALL_LINE;
+        self.mark(ui, Pos2::new(left, foot), width, talk);
+        foot -= NEAR;
+        self.typing = false;
+        foot = match talk.phase().clone() {
+            Phase::NeedsFolder(folder) => {
+                let words = format!(
+                    "June keeps your conversations and notes in one folder on this computer: {folder}"
+                );
+                let at = Pos2::new(left, foot);
+                let (top, pressed) = self.ask(ui, at, width, &words, "Use this folder");
+                if pressed {
+                    talk.use_folder(&folder);
+                }
+                top
+            }
+            Phase::Stuck(why) => {
+                let (top, pressed) = self.ask(ui, Pos2::new(left, foot), width, &why, "Try again");
+                if pressed {
+                    talk.open();
+                }
+                top
+            }
+            Phase::Opening | Phase::Ready(_) => self.field(ui, Pos2::new(left, foot), width, talk),
+        };
+        if let Some(note) = talk.note() {
+            let small = self.look.small(On::Tile);
+            foot = self.say(ui, &note, small, Pos2::new(left, foot - NEAR), width);
+        }
+        if talk.conversation().items().is_empty() {
+            let aside = self.look.aside();
+            foot = self.say(ui, NOTICE, aside, Pos2::new(left, foot - NEAR), width);
+        }
+        tile.max.y - foot + GAP
+    }
+
+    /// The mark, the model that answers and where it runs; at the end, the
+    /// way to a new conversation.
+    fn mark(&self, ui: &Ui, at: Pos2, width: f32, talk: &mut Talk) {
+        let mut words = MARK.to_owned();
+        if let Phase::Ready(model) = talk.phase() {
+            words = format!("{words} · {}", runs(model));
+        }
+        let mut room = width;
+        if talk.can_begin() {
+            let new = Button::new(ui, &self.look, On::Tile, Weight::Quiet, "New conversation");
+            room -= new.size().x + GAP;
+            let end = Pos2::new(at.x + width - new.size().x, at.y);
+            if new.show(ui, Id::unique("new conversation"), end) {
+                talk.begin();
+            }
+        }
+        let galley = lay_out(ui, &words, self.look.small(On::Tile), room, 1);
+        ui.painter()
+            .galley(at, galley, self.look.faint[On::Tile as usize]);
+    }
+
+    /// Words in `format` that end at `foot`. Returns their top.
+    fn say(&self, ui: &Ui, words: &str, format: TextFormat, foot: Pos2, width: f32) -> f32 {
+        let ink = format.color;
+        let galley = lay_out(ui, words, format, width, usize::MAX);
+        let at = Pos2::new(foot.x, foot.y - galley.size().y);
+        ui.painter().galley(at, galley, ink);
+        at.y
+    }
+
+    /// A question from June in a card that ends at `foot`, with one answer
+    /// under it. Returns the card's top, and whether the answer was pressed.
+    fn ask(&self, ui: &Ui, foot: Pos2, width: f32, words: &str, answer: &str) -> (f32, bool) {
+        let wrap = width - 2.0 * PAD.x;
+        let galley = lay_out(ui, words, self.look.body(On::June), wrap, usize::MAX);
+        let button = Button::new(ui, &self.look, On::June, Weight::Filled, answer);
+        let height = galley.size().y + GAP + Button::HEIGHT + 2.0 * PAD.y;
+        let card = above(foot, Vec2::new(width, height));
+        let painter = ui.painter();
+        painter.rect_filled(card, CARD_RADIUS, colour(self.look.june));
+        painter.galley(card.min + PAD, galley, self.look.ink[On::June as usize]);
+        let at = card.left_bottom() + Vec2::new(PAD.x, -PAD.y - Button::HEIGHT);
+        (card.min.y, button.show(ui, Id::unique(answer), at))
+    }
+
+    /// The field with its button, in an outline that ends at `foot`. Returns
+    /// its top.
+    fn field(&mut self, ui: &mut Ui, foot: Pos2, width: f32, talk: &mut Talk) -> f32 {
+        let running = page::is_running(talk.conversation());
+        let (press, weight) = match (running, talk.can_send()) {
+            (true, _) => ("Stop", Weight::Outlined),
+            (false, true) => ("Send", Weight::Filled),
+            (false, false) => ("Send", Weight::Off),
+        };
+        let button = Button::new(ui, &self.look, On::Tile, weight, press);
+        let wrap = width - 2.0 * PAD.x - button.size().x - GAP;
+        let written = lay_out(ui, &talk.draft, self.look.body(On::Tile), wrap, usize::MAX);
+        let rows = written.rows.len().clamp(1, ROWS);
+        let size = Vec2::new(wrap, rows as f32 * BODY_LINE);
+        let card = above(foot, Vec2::new(width, size.y + 2.0 * PAD.y));
+        let edge = Stroke::new(1.0, self.look.faint[On::Tile as usize]);
+        ui.painter()
+            .rect_stroke(card, CARD_RADIUS, edge, StrokeKind::Inside);
+
+        let field = Id::unique("message");
+        let has_keys = ui.memory(|memory| memory.has_focus(field));
+        let sends = has_keys && takes_enter(ui);
+        let words = Rect::from_min_size(card.min + PAD, size);
+        self.write(ui, field, words, &mut talk.draft);
+
+        let down = (Button::HEIGHT - BODY_LINE) / 2.0;
+        let at = card.right_bottom() - PAD - button.size() + Vec2::new(0.0, down);
+        let pressed = button.show(ui, Id::unique("send or stop"), at);
+        if running && pressed {
+            talk.stop();
+        } else if !running && (sends || pressed) {
+            talk.send();
+        }
+        // A press beside the field leaves nothing with the keys: it takes
+        // them back, so that words typed next are not lost.
+        if pressed || ui.memory(|memory| memory.focused().is_none()) {
+            ui.memory_mut(|memory| memory.request_focus(field));
+        }
+        self.typing = has_keys && !talk.draft.is_empty() && !talk.is_sending();
+        card.min.y
+    }
+
+    /// The words being written, in `at`; more rows than it has scroll.
+    fn write(&self, ui: &mut Ui, field: Id, at: Rect, draft: &mut String) {
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(at));
+        let body = self.look.body(On::Tile);
+        let cursor = &mut ui.visuals_mut().text_cursor;
+        // A blink would keep the desk drawing for as long as it has the keys.
+        cursor.blink = false;
+        cursor.stroke = Stroke::new(1.5, body.color);
+        let faint = TextFormat {
+            color: self.look.faint[On::Tile as usize],
+            ..body.clone()
+        };
+        let hint = lay_out(&ui, "Message June", faint, at.width(), 1);
+        let mut lay = |ui: &Ui, text: &dyn TextBuffer, wrap: f32| {
+            lay_out(ui, text.as_str(), body.clone(), wrap, usize::MAX)
+        };
+        let field = TextEdit::multiline(draft)
+            .id(field)
+            .hint_text(hint)
+            .layouter(&mut lay)
+            .frame(Frame::NONE)
+            .margin(Vec2::ZERO)
+            .desired_width(at.width())
+            .desired_rows(1)
+            .return_key(KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter));
+        ScrollArea::vertical()
+            .id_salt("draft")
+            .max_height(at.height())
+            .show(&mut ui, |ui| ui.add(field));
+    }
+}
+
+/// A box of `size` whose lower left corner is `foot`.
+fn above(foot: Pos2, size: Vec2) -> Rect {
+    Rect::from_min_size(Pos2::new(foot.x, foot.y - size.y), size)
+}
+
+/// The model and where it runs, in words.
+fn runs(model: &Model) -> String {
+    let name = &model.choice.model;
+    if model.leaves_device {
+        format!(
+            "{name} at {} · what you write leaves this computer",
+            model.provider
+        )
+    } else {
+        format!("{name} on this computer")
+    }
+}
+
+/// Takes the Enter that sends, so that the field does not see it. One with
+/// Shift, or any other key held, is the field's.
+fn takes_enter(ui: &Ui) -> bool {
+    ui.input_mut(|input| {
+        let before = input.events.len();
+        input.events.retain(|event| {
+            !matches!(event, Event::Key { key: Key::Enter, pressed: true, modifiers, .. }
+                if modifiers.is_none())
+        });
+        input.events.len() < before
+    })
+}

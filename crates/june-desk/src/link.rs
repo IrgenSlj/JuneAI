@@ -31,7 +31,10 @@ pub enum Update {
     Restarted,
     /// The link was cut, or never made, for this reason; it is trying again.
     Lost(String),
-    /// The conversation cannot be followed any more.
+    /// The conversation has no events yet: follow it again once it has. The
+    /// link ends.
+    Unbegun,
+    /// The conversation cannot be followed any more. The link ends.
     Ended(String),
 }
 
@@ -177,6 +180,10 @@ impl<W: Fn()> Follower<W> {
                 self.last = None;
                 self.tell(Update::Restarted)?;
                 return Ok(why);
+            }
+            Err(CallError::Refused(404, _)) => {
+                self.tell(Update::Unbegun)?;
+                return Err(Closed);
             }
             Err(CallError::Refused(410, why)) => {
                 self.tell(Update::Ended(why))?;

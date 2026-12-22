@@ -4,7 +4,7 @@
 use june_desk::pace::{self, BREATHING_HZ, Motion, Pace, QUIET, Repaint};
 use june_desk::replay::{BEAT, LATE, Replay};
 use june_protocol::{Cue, Event, EventBody};
-use june_screen::{Eye, State, state_for};
+use june_screen::{Desk, Eye, State, state_for};
 
 const V1_EVENTS: &str = include_str!("../../../../tests/fixtures/journal/v1.events.jsonl");
 const FRAME: f64 = 1.0 / 60.0;
@@ -83,6 +83,20 @@ fn a_bad_line_names_its_number() {
     let error = Replay::parse(text).expect_err("line 3 is not an event");
     assert_eq!(error.line, 3);
     assert!(error.to_string().starts_with("line 3: "));
+}
+
+#[test]
+fn a_message_left_unsent_lets_the_desk_come_to_rest() {
+    let mut eye = Eye::new(7, false);
+    eye.desk(Desk::Typing, true);
+    let mut pace = Pace::new(0.0);
+    let mut now = 0.0;
+    while !pace.is_still() {
+        now += FRAME;
+        assert!(now < QUIET + 30.0, "the listening eye keeps drawing");
+        let frame = eye.tick(FRAME);
+        pace.after_frame(now, pace::motion(&eye, &frame), None);
+    }
 }
 
 #[test]

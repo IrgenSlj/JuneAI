@@ -1167,6 +1167,7 @@ dependencies = [
  "june-agent",
  "june-core",
  "june-daemon",
+ "june-harness",
  "june-llm",
  "june-protocol",
  "june-runtime",

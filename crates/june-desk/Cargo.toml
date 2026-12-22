@@ -37,6 +37,7 @@ wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "m
 june-agent = { path = "../june-agent" }
 june-core = { path = "../june-core" }
 june-daemon = { path = "../june-daemon" }
+june-harness = { path = "../june-harness" }
 june-llm = { path = "../june-llm" }
 june-runtime = { path = "../june-runtime" }
 tokio = { version = "1", features = ["rt-multi-thread"] }

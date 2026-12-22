@@ -1,13 +1,17 @@
 //! The window: the conversation on the stage in one family, the rail as a
-//! row of tiles and the eye, driven by a feed of protocol v1 events.
+//! row of tiles and the eye, driven by a recording or a live conversation.
 
+use crate::composer::Composer;
 use crate::fonts;
 use crate::gpu::{EyePaint, EyePipeline};
+use crate::ink::{self, colour};
+use crate::link::daemon::Daemon;
 use crate::look::{self, Target};
 use crate::pace::{self, MAX_STEP, Motion, Pace, Repaint};
 use crate::replay::Replay;
 use crate::shot::Shot;
-use crate::stage::{Stage, colour};
+use crate::stage::Stage;
+use crate::talk::{Choice, Talk};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Vec2};
 use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb};
 use june_screen::iris::Hues;
@@ -16,11 +20,34 @@ use june_screen::palette::{Family, Surface};
 use june_screen::placement::{Placer, SETTLE};
 use june_screen::rail::{self, Arrangement, CELL_PX, Cell, Content, Edge, Rect, Screen};
 use june_screen::relief::{HOUSING_OCCLUSION, HOUSING_RIM, merge};
-use june_screen::{Eye, Frame, Placement};
+use june_screen::{Conversation, Eye, Frame, Placement};
 use std::time::{Duration, Instant};
 
 /// The ground around the stage's tile, in points.
 const GUTTER: f32 = 5.0;
+
+/// What the desk shows.
+#[derive(Debug)]
+pub enum Opens {
+    Recording(Replay),
+    /// The person's conversation with the daemon, answered by the model
+    /// chosen here if any.
+    Live(Box<Daemon>, Option<Choice>),
+}
+
+enum Feed {
+    Recording(Replay),
+    Live(Box<Talk>, Composer),
+}
+
+impl Feed {
+    fn conversation(&self) -> &Conversation {
+        match self {
+            Feed::Recording(replay) => replay.conversation(),
+            Feed::Live(talk, _) => talk.conversation(),
+        }
+    }
+}
 
 /// How the desk starts.
 #[derive(Debug)]
@@ -38,8 +65,11 @@ pub struct Options {
 pub struct Desk {
     eye: Eye,
     frame: Frame,
-    replay: Replay,
+    feed: Feed,
     stage: Stage,
+    /// Whether the eye fits in the corner beside the words.
+    room: bool,
+    typing: bool,
     pace: Pace,
     placer: Placer,
     at: Placement,
@@ -65,7 +95,7 @@ struct Stats {
 impl Desk {
     /// The desk, with the eye's pipeline installed when the window draws
     /// with wgpu.
-    pub fn new(cc: &eframe::CreationContext<'_>, replay: Replay, options: Options) -> Desk {
+    pub fn new(cc: &eframe::CreationContext<'_>, opens: Opens, options: Options) -> Desk {
         let encode = cc.wgpu_render_state.as_ref().is_some_and(|state| {
             EyePipeline::install(state);
             !state.target_format.is_srgb()
@@ -75,11 +105,21 @@ impl Desk {
             .with_look(options.family.into(), options.hues);
         let frame = eye.tick(0.0);
         let ground = options.family.surface(Surface::Rail).rgb.oklab();
+        let feed = match opens {
+            Opens::Recording(replay) => Feed::Recording(replay),
+            Opens::Live(daemon, asked) => {
+                let window = cc.egui_ctx.clone();
+                let talk = Talk::new(*daemon, asked, move || window.request_repaint());
+                Feed::Live(Box::new(talk), Composer::new(options.family))
+            }
+        };
         Desk {
             eye,
             frame,
-            replay,
+            feed,
             stage: Stage::new(options.family),
+            room: false,
+            typing: false,
             pace: Pace::new(0.0),
             placer: Placer::new(frame.placement),
             at: frame.placement,
@@ -125,7 +165,11 @@ impl Desk {
         if key {
             self.placer.key(now);
         }
-        if self.replay.feed(&mut self.eye, now, !hidden) {
+        let news = match &mut self.feed {
+            Feed::Recording(replay) => replay.feed(&mut self.eye, now, !hidden),
+            Feed::Live(talk, _) => talk.step(&mut self.eye, !hidden),
+        };
+        if news {
             self.pace.wake(now);
         }
         let dt = (now - self.last).clamp(0.0, MAX_STEP);
@@ -137,8 +181,8 @@ impl Desk {
         self.frame = self.eye.tick(dt);
         self.churn += (self.frame.churn_phase - phase).rem_euclid(1.0);
         let mut want = self.frame.placement;
-        if !self.replay.conversation().items().is_empty() {
-            want = want.beside_words();
+        if !self.feed.conversation().items().is_empty() {
+            want = want.beside_words(self.room);
         }
         self.at = self.placer.place(want, now);
         let under = match self.at {
@@ -165,9 +209,11 @@ impl Desk {
             return;
         }
         let now = self.last;
-        let repaint = self
-            .pace
-            .after_frame(now, self.motion(), self.replay.next_at());
+        let next = match &self.feed {
+            Feed::Recording(replay) => replay.next_at(),
+            Feed::Live(..) => None,
+        };
+        let repaint = self.pace.after_frame(now, self.motion(), next);
         match repaint {
             Repaint::Now => ctx.request_repaint(),
             Repaint::After(s) => ctx.request_repaint_after(Duration::from_secs_f64(s)),
@@ -213,8 +259,31 @@ impl Desk {
             }
         }
         let stage = points(grid, arrangement.stage).shrink(GUTTER);
-        self.stage.show(ui, stage, self.replay.conversation());
+        let (left, width) = ink::column(stage.min.x, stage.max.x);
+        let corner = points(grid, arrangement.eye_box(Placement::Corner));
+        self.room = left + width <= corner.min.x;
+        self.draw_words(ui, stage);
         self.draw_eye(ui, grid, &arrangement);
+    }
+
+    fn draw_words(&mut self, ui: &mut egui::Ui, stage: egui::Rect) {
+        let (talk, composer) = match &mut self.feed {
+            Feed::Recording(replay) => return self.stage.show(ui, stage, replay.conversation()),
+            Feed::Live(talk, composer) => (talk, composer),
+        };
+        self.stage.tile(ui, stage);
+        let foot = composer.show(ui, stage, talk);
+        let above = stage.with_max_y(stage.max.y - foot);
+        let decision = self
+            .stage
+            .talk(ui, above, talk.conversation(), talk.deciding());
+        if let Some(decision) = decision {
+            talk.decide(&decision.outbox, decision.approved);
+        }
+        if self.typing != composer.is_typing() {
+            self.typing = composer.is_typing();
+            self.eye.desk(june_screen::Desk::Typing, self.typing);
+        }
     }
 
     fn draw_eye(&mut self, ui: &mut egui::Ui, grid: Pos2, arrangement: &Arrangement) {

@@ -13,12 +13,12 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | --- | --- |
 | Engine | The daemon streams chat turns from local and remote models through one conversation owner, with a receipt before each request and a durable save. `june-llm` holds the provider codecs, `june-agent` the tool loop, `june-protocol` the client contract. |
 | Harness | Tasks compile from the vault's `skills/` under agent profiles and run through `june-runtime`'s journal, with grant checks, `script` and pinned MCP tools, and a context limit. The daemon wakes routines on their slots. `june chat` holds one conversation; `--resume` continues the last. |
-| Desk | `june-desk` draws the conversation on the stage (U1b1), the rail's tiles and the eye at round 5's fidelity from a recorded protocol v1 stream; the link that finds or starts the daemon and follows a conversation landed (U1a); joining the two is U1b2. `june-screen` holds the eye, colour, palette, iris and placement. Renderer: egui with egui-wgpu (founder, 2026-12-16). |
+| Desk | `june-desk` holds a live conversation (U1a, U1b): it finds or starts the daemon, sends, stops, and approves or declines a held change, beside the rail's tiles and the eye at round 5's fidelity; it also plays recorded streams. `june-screen` holds the eye, colour, palette, iris and placement. Renderer: egui with egui-wgpu (founder, 2026-12-16). |
 | Repo | Rust only: nine crates, 330 locked packages, Rust 1.95.0 pinned, edition 2024, unsafe code forbidden; `cargo deny` checks duplicate versions against named exceptions in `deny.toml`; a privacy check on Node built-ins. Measured 2026-12-21: the gate's tests 57 s with `cargo test`, 16 s with nextest, a crate's test relink 7 s, a push's CI 67-77 s with the build cache (151-204 s before). The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
 
-**Start with U1b2** in [Next, in order](#next-in-order).
+**Start with U1c** in [Next, in order](#next-in-order).
 The morning brief is the job every next slice carries end to end. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
@@ -27,7 +27,8 @@ says how many it left out. A profile narrows a task's tools, sources and
 budget and adds one style line.
 Routines wake in the daemon on their slots through the same owner; a
 proposed change waits in the outbox.
-Try `june chat --vault DIR`, with `--resume` for the last conversation or
+Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
+`target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last conversation or
 `--thinking default` for the provider setting. [Landed slices and
 evidence](docs/landed.md).
 
@@ -100,7 +101,7 @@ sandbox evidence.
 | --- | --- | --- |
 | **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 030); round 5's design file holds every value, with a reference renderer. Slices: U0a, U0b, U0e1, U0d, U0e2, U0g, U0c1 and U0c2 landed; U0h brings the pane solver (the design file's split rules and pane minimums), U0f the moments. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo. |
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
-| **U1** Conversation | Landed: U1a, the link to the daemon; U1b1, the conversation on the stage. **U1b2**: the desk opens a live conversation, with typing, stop, and approving or declining a held change; a first-run notice and a persistent AI marker (Art. 50(1)). **U1c**: the receipts drawer and steering. Until U1b2 the desk plays recorded streams (U0c1). | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
+| **U1** Conversation | Landed: U1a, the link to the daemon; U1b1, the conversation on the stage; U1b2, talking in it, with a notice and a mark that June is an AI (Art. 50(1)). **U1c**: the receipts drawer and steering. | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U3** Setup | Models and keys, routines list and budgets; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
 

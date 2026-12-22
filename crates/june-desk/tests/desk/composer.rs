@@ -1,0 +1,248 @@
+//! The foot of the tile, drawn without a window over a real daemon: what the
+//! person sees and types, and what comes of it.
+
+use std::time::{Duration, Instant};
+
+use eframe::egui::{Context, Event, Key, Modifiers, Pos2, Rect};
+use june_daemon::catalog::Catalog;
+use june_desk::composer::Composer;
+use june_desk::fonts;
+use june_desk::link::daemon::{Daemon, serve};
+use june_desk::stage::Stage;
+use june_desk::talk::{Phase, Talk};
+use june_screen::Eye;
+use june_screen::palette::Family;
+
+use crate::link::host::{self, Host, Note, TempDir, calls, says, scripted};
+use crate::window::{self, Seen, find};
+
+const TILE: Rect = Rect {
+    min: Pos2::new(6.0, 5.0),
+    max: Pos2::new(1194.0, 661.0),
+};
+const NOTICE: &str = "June is an AI program, not a person";
+
+/// The conversation's tile, over the daemon for `root`.
+struct Desk {
+    ctx: Context,
+    stage: Stage,
+    composer: Composer,
+    talk: Talk,
+    eye: Eye,
+    time: f64,
+    rest: f64,
+}
+
+impl Desk {
+    fn new(root: &TempDir) -> Self {
+        let ctx = Context::default();
+        fonts::install(&ctx);
+        let june = serve(&root.0.join("no such program"), &root.config());
+        Self {
+            ctx,
+            stage: Stage::new(Family::Ceramic),
+            composer: Composer::new(Family::Ceramic),
+            talk: Talk::new(Daemon::new(root.config(), june), None, || ()),
+            eye: Eye::new(1, false),
+            time: 0.0,
+            rest: 0.0,
+        }
+    }
+
+    /// One frame, as the window draws it.
+    fn frame(&mut self, events: Vec<Event>) -> Vec<Seen> {
+        self.time += 1.0 / 60.0;
+        self.talk.step(&mut self.eye, true);
+        let (stage, composer, talk) = (&mut self.stage, &mut self.composer, &mut self.talk);
+        let (seen, rest) = window::frame(&self.ctx, self.time, events, |ui| {
+            stage.tile(ui, TILE);
+            let foot = composer.show(ui, TILE, talk);
+            let above = TILE.with_max_y(TILE.max.y - foot);
+            let decision = stage.talk(ui, above, talk.conversation(), talk.deciding());
+            if let Some(decision) = decision {
+                talk.decide(&decision.outbox, decision.approved);
+            }
+        });
+        self.rest = rest;
+        seen
+    }
+
+    /// Frames until `done` holds for what is seen.
+    fn until(&mut self, done: impl Fn(&[Seen]) -> bool) -> Vec<Seen> {
+        let began = Instant::now();
+        loop {
+            let seen = self.frame(Vec::new());
+            if done(&seen) {
+                return seen;
+            }
+            assert!(began.elapsed() < Duration::from_secs(10), "{seen:#?}");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// Frames until the model that answers is known.
+    fn ready(&mut self) -> Vec<Seen> {
+        let seen = self.until(|seen| shows(seen, "qwen3:8b"));
+        assert!(matches!(self.talk.phase(), Phase::Ready(_)));
+        seen
+    }
+
+    fn write(&mut self, words: &str) {
+        self.frame(vec![Event::Text(words.to_owned())]);
+        // The button knows of the words one frame later.
+        self.frame(Vec::new());
+    }
+
+    fn key(&mut self, key: Key, modifiers: Modifiers) {
+        for pressed in [true, false] {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers,
+            }]);
+        }
+    }
+
+    fn press(&mut self, on: Pos2) {
+        for events in window::press(on) {
+            self.frame(events);
+        }
+    }
+}
+
+fn shows(seen: &[Seen], words: &str) -> bool {
+    seen.iter().any(|seen| seen.words.contains(words))
+}
+
+#[test]
+fn a_message_is_typed_sent_with_enter_and_answered() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let model = scripted(vec![says(&["Good ", "evening."])]);
+    let _host = Host::new(&root, Some(model), host::calendar());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    find(&seen, NOTICE);
+    find(&seen, "Message June");
+    assert_eq!(
+        find(&seen, "June · AI").words,
+        "June · AI · qwen3:8b on this computer"
+    );
+    assert!(!desk.composer.is_typing());
+
+    desk.write("Hello");
+    desk.key(Key::Enter, Modifiers::SHIFT);
+    desk.write("June");
+    assert_eq!(
+        desk.talk.draft, "Hello\nJune",
+        "Shift and Enter begin a line"
+    );
+    assert!(desk.composer.is_typing());
+    let seen = desk.frame(Vec::new());
+    assert!(!shows(&seen, "Message June"));
+    desk.key(Key::Enter, Modifiers::NONE);
+    let seen = desk.until(|seen| shows(seen, "Good evening."));
+    assert_eq!(find(&seen, "Hello").words, "Hello\nJune");
+    find(&seen, "June · AI");
+    find(&seen, "Message June");
+    assert!(!shows(&seen, NOTICE), "only where a conversation begins");
+    assert_eq!(desk.talk.draft, "");
+    assert!(!desk.composer.is_typing());
+
+    // The field still has the keys.
+    desk.write("Bye");
+    assert_eq!(desk.talk.draft, "Bye");
+}
+
+#[test]
+fn the_button_sends_then_stops_and_a_new_conversation_starts_empty() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let model = scripted(vec![says(&["word "; 200])]);
+    let _host = Host::new(&root, Some(model), host::calendar());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    assert!(!shows(&seen, "New conversation"));
+    desk.press(find(&seen, "Send").at.center());
+    assert!(!desk.talk.is_sending(), "nothing is written");
+    desk.write("Count for me.");
+    desk.press(find(&seen, "Send").at.center());
+    let seen = desk.until(|seen| shows(seen, "word word"));
+    assert!(!shows(&seen, "Send") && !shows(&seen, "New conversation"));
+    desk.press(find(&seen, "Stop").at.center());
+    let seen = desk.until(|seen| shows(seen, "stopped here") && shows(seen, "Send"));
+    desk.press(find(&seen, "New conversation").at.center());
+    let seen = desk.frame(Vec::new());
+    find(&seen, NOTICE);
+    assert!(!shows(&seen, "Count for me."));
+}
+
+#[test]
+fn a_held_change_is_approved_or_declined_on_its_card() {
+    for (press, words, revision) in [("Approve", "applied", 1), ("Decline", "declined", 0)] {
+        let root = TempDir::new();
+        root.skills("notes.add");
+        let note = Note::default();
+        let model = scripted(vec![calls("notes.add")]);
+        let _host = Host::new(&root, Some(model), host::notes(note.clone()));
+        let mut desk = Desk::new(&root);
+        desk.ready();
+        desk.write("Add milk.");
+        desk.key(Key::Enter, Modifiers::NONE);
+        let seen = desk.until(|seen| shows(seen, "HELD FOR YOU"));
+        // The card came under a pointer that meant something else.
+        desk.press(find(&seen, press).at.center());
+        assert!(desk.talk.deciding().is_empty());
+        assert!(desk.rest <= 0.5, "the buttons wake in {} s", desk.rest);
+        desk.time += 0.5;
+        let seen = desk.frame(Vec::new());
+        let (button, summary) = (find(&seen, press), find(&seen, "Add milk to the list."));
+        assert!(button.is_whole() && button.at.min.y > summary.at.max.y);
+        // It stays in reach: nothing else leaves it behind.
+        assert!(!shows(&seen, "New conversation"));
+        desk.press(button.at.center());
+        let seen = desk.until(|seen| !shows(seen, "HELD FOR YOU") && shows(seen, words));
+        assert!(!shows(&seen, press));
+        assert_eq!(note.revision(), revision);
+    }
+}
+
+#[test]
+fn a_first_start_says_what_june_is_and_asks_for_the_folder() {
+    let root = TempDir::new();
+    let _host = Host::closed(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, "Use this folder"));
+    find(&seen, NOTICE);
+    find(&seen, "June · AI");
+    find(&seen, "in one folder on this computer");
+    assert!(!shows(&seen, "Message June"));
+    desk.press(find(&seen, "Use this folder").at.center());
+    desk.ready();
+    desk.write("Hello");
+    assert_eq!(desk.talk.draft, "Hello", "the field takes the keys");
+}
+
+#[test]
+fn a_long_message_grows_to_six_rows_and_a_resting_field_draws_nothing() {
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    let mark = |seen: &[Seen]| find(seen, "June · AI").at;
+    let top = |seen: &[Seen]| find(seen, NOTICE).at.max.y;
+    let one = desk.frame(Vec::new());
+    desk.write("one\ntwo\nthree");
+    let three = desk.until(|seen| shows(seen, "three"));
+    assert!((top(&one) - top(&three) - 48.0).abs() < 1.0);
+    desk.write(&"\nmore".repeat(20));
+    for _ in 0..120 {
+        desk.frame(Vec::new());
+    }
+    let many = desk.frame(Vec::new());
+    assert!((top(&one) - top(&many) - 120.0).abs() < 1.0);
+    assert_eq!(mark(&one), mark(&many));
+    assert!(desk.rest > 1e6, "draws again in {} s", desk.rest);
+}

@@ -1,16 +1,16 @@
 //! The conversation on the stage, drawn without a window: what is seen, and
 //! where, as events come in.
 
-use eframe::egui::epaint::Shape;
 use eframe::egui::{
-    Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, PointerButton, Pos2, RawInput,
-    Rect, TouchPhase, Vec2, ViewportId,
+    Context, Event, Modifiers, MouseWheelSource, MouseWheelUnit, Pos2, Rect, TouchPhase, Vec2,
 };
 use june_desk::fonts;
 use june_desk::stage::Stage;
 use june_protocol::Event as Told;
 use june_screen::Conversation;
 use june_screen::palette::Family;
+
+use crate::window::{self, Seen, find};
 
 const DAY: &str = include_str!("../../../../tests/fixtures/desk/day.events.jsonl");
 const TILE: Rect = Rect {
@@ -28,20 +28,6 @@ struct Window {
     rest: f64,
 }
 
-/// Words on the stage, where they are, and how much of them shows.
-#[derive(Clone, Debug, PartialEq)]
-struct Seen {
-    words: String,
-    at: Rect,
-    clip: Rect,
-}
-
-impl Seen {
-    fn is_whole(&self) -> bool {
-        self.clip.expand(1.0).contains_rect(self.at)
-    }
-}
-
 impl Window {
     fn new() -> Self {
         let ctx = Context::default();
@@ -57,28 +43,10 @@ impl Window {
 
     fn frame(&mut self, conversation: &Conversation, events: Vec<Event>) -> Vec<Seen> {
         self.time += 1.0 / 60.0;
-        let input = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 720.0))),
-            time: Some(self.time),
-            events,
-            ..Default::default()
-        };
-        let mut output = self
-            .ctx
-            .run_ui(input, |ui| self.stage.show(ui, self.tile, conversation));
-        let root = &output.viewport_output[&ViewportId::ROOT];
-        self.rest = root.repaint_delay.as_secs_f64();
-        let mut seen = Vec::new();
-        for clipped in std::mem::take(&mut output.shapes) {
-            if let Shape::Text(text) = &clipped.shape {
-                seen.push(Seen {
-                    words: text.galley.text().to_owned(),
-                    at: text.galley.rect.translate(text.pos.to_vec2()),
-                    clip: clipped.clip_rect,
-                });
-            }
-        }
-        output.drop_without_applying_deltas();
+        let (seen, rest) = window::frame(&self.ctx, self.time, events, |ui| {
+            self.stage.show(ui, self.tile, conversation);
+        });
+        self.rest = rest;
         seen
     }
 
@@ -112,14 +80,8 @@ impl Window {
     }
 
     fn click(&mut self, conversation: &Conversation, at: Pos2) {
-        for pressed in [true, false] {
-            let press = Event::PointerButton {
-                pos: at,
-                button: PointerButton::Primary,
-                pressed,
-                modifiers: Modifiers::NONE,
-            };
-            self.frame(conversation, vec![Event::PointerMoved(at), press]);
+        for events in window::press(at) {
+            self.frame(conversation, events);
         }
     }
 }
@@ -133,11 +95,6 @@ fn after(events: &[Told]) -> Conversation {
     let mut conversation = Conversation::default();
     assert!(events.iter().all(|event| conversation.apply(event)));
     conversation
-}
-
-fn find<'a>(seen: &'a [Seen], words: &str) -> &'a Seen {
-    let found = seen.iter().find(|seen| seen.words.contains(words));
-    found.unwrap_or_else(|| panic!("{words:?} is not in {seen:#?}"))
 }
 
 /// A conversation of `count` short notes, "note 0" the oldest.
