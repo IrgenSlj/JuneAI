@@ -542,7 +542,7 @@ async fn turn_streams_and_persists_only_after_saved() {
     assert!(system.contains("You are June"));
     assert!(system.contains("Talk with the person"));
     assert!(system.contains("You have no tools here"), "{system}");
-    assert_eq!(system.contains("Today is "), cfg!(target_os = "macos"));
+    assert_eq!(system.contains("Today is "), cfg!(unix));
     assert_eq!(label["systemChars"], system.encode_utf16().count());
     assert_eq!(
         &messages[1..],
