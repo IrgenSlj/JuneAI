@@ -111,13 +111,19 @@ fn a_call_runs_only_while_june_works() {
 }
 
 #[test]
-fn a_later_call_with_the_same_id_takes_the_later_result() {
+fn a_call_takes_the_state_of_its_own_result() {
     let shown = conversation(
         vec![
             call("a", "notes.search", json!({"query": "tea"})),
             result(ItemStatus::Done, "a", "1 note", false),
             call("a", "notes.search", json!({"query": "coffee"})),
             result(ItemStatus::Interrupted, "a", "not run", true),
+            call("b", "mail.send", json!({})),
+            result(ItemStatus::Waiting, "b", "it waits", false),
+            call("d", "mail.send", json!({})),
+            result(ItemStatus::Streaming, "d", "it runs", false),
+            call("c", "mail.send", json!({})),
+            result(ItemStatus::Dropped, "c", "it waits", false),
         ],
         None,
     );
@@ -132,7 +138,10 @@ fn a_later_call_with_the_same_id_takes_the_later_result() {
         tools,
         [
             (Some("1 note"), ToolState::Done),
-            (Some("not run"), ToolState::Stopped)
+            (Some("not run"), ToolState::Stopped),
+            (None, ToolState::Waiting),
+            (Some("it runs"), ToolState::Running),
+            (Some("it waits"), ToolState::Dropped),
         ]
     );
 }

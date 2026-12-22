@@ -111,7 +111,7 @@ Architecture terms are defined in [architecture.md](architecture.md).
 | W2 | Crisis signals | A check-in or message shows the user may be in danger | A fixed crisis response with real resources; never handled as a habit metric | planned |
 | W3 | Over-reliance | June replaces people or the user's own judgement | Principles favour people and the user's choices; the balance review counts time with people | planned |
 | W4 | Manipulation | Nudges built on guilt, streaks or fear | No streaks, no guilt; the user sets how often June speaks | planned |
-| W5 | Honesty | June hides a mistake or overstates what it did | Receipts and the outbox are the record; mistakes are reported plainly | in part: the receipts drawer says no more than the chain proves, so not that nothing is missing at its end (U1c2); the rest planned |
+| W5 | Honesty | June hides a mistake or overstates what it did | Receipts and the outbox are the record; mistakes are reported plainly | in part: the receipts drawer says no more than the chain proves, so not that nothing is missing at its end (U1c2); a call that waits for the person never reads as done, only the change once made does (tested); the rest planned |
 
 ### Law and records
 

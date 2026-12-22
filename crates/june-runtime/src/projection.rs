@@ -28,7 +28,8 @@
 //! its record: the name a decision gives it. It stays through later tasks,
 //! goes when the person decides, and comes back when June lost the host's
 //! answer, since the person must look again. The eye rests only when no
-//! preview waits.
+//! preview waits. The result of the call that made it waits with it, and is
+//! done only once the host has made the change.
 //!
 //! The person's message comes from the start record. The prompt June
 //! composes for a run from it and the task's inputs is left out.
@@ -36,7 +37,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use june_agent::{Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
-use june_harness::task::{Open, Outcome, Record};
+use june_harness::task::{Commit, Open, Outcome, Record};
 use june_llm::{Part, StopReason};
 use june_protocol::{
     CallId, Cue, Event, EventBody, Item, ItemId, ItemKind, ItemStatus, OutboxId, ReleaseMode, Seq,
@@ -57,7 +58,7 @@ pub struct Projection {
     /// Tool calls sent and not yet answered.
     running: usize,
     /// The model's last tool results, by call: a preview's is its summary.
-    results: HashMap<String, String>,
+    results: HashMap<String, Item>,
     /// The previews whose tasks may still need the person, by record.
     held: BTreeMap<u64, Held>,
     /// The preview of the task that runs or that a decision carries on.
@@ -66,8 +67,20 @@ pub struct Projection {
 
 struct Held {
     item: Item,
+    /// The result of the call that made the preview.
+    result: Option<Item>,
     /// Whether clients hold the item now.
     shown: bool,
+}
+
+impl Held {
+    /// The call's result again, now with `status`.
+    fn result(&self, status: ItemStatus) -> Option<EventBody> {
+        let item = self.result.clone()?;
+        Some(EventBody::Upsert {
+            item: Item { status, ..item },
+        })
+    }
 }
 
 impl Projection {
@@ -152,9 +165,12 @@ impl Projection {
         let mut bodies = Vec::new();
         for (k, (status, kind)) in items(record).into_iter().enumerate() {
             let item = self.item(format!("{n}.{k}"), status, kind);
+            if let ItemKind::ToolResult { call, .. } = &item.kind {
+                self.results.insert(call.0.clone(), item.clone());
+            }
             bodies.push(EventBody::Upsert { item });
         }
-        bodies.extend(self.outbox(record));
+        self.outbox(record, &mut bodies);
         for (k, body) in (0u64..).zip(bodies) {
             let seq = Seq(n << 32 | k);
             out.push(Event { seq, body });
@@ -180,62 +196,69 @@ impl Projection {
     }
 
     /// What `record` does to the held items.
-    fn outbox(&mut self, record: &Record) -> Option<EventBody> {
+    fn outbox(&mut self, record: &Record, out: &mut Vec<EventBody>) {
         match record {
-            Record::Run(Entry::Result {
-                call_id, result, ..
-            }) => {
-                self.results.insert(call_id.clone(), result.content.clone());
-                None
-            }
             Record::Parked(approval) => {
                 let n = self.records;
-                let summary = self.results.remove(&approval.call_id);
+                let result = self.results.remove(&approval.call_id);
+                let summary = match result.as_ref().map(|result| &result.kind) {
+                    Some(ItemKind::ToolResult { text, .. }) => text.clone(),
+                    _ => approval.target.clone(),
+                };
                 let kind = ItemKind::Held {
                     outbox: OutboxId(n.to_string()),
-                    summary: summary.unwrap_or_else(|| approval.target.clone()),
+                    summary,
                     release: ReleaseMode::Approve,
                 };
                 let item = self.item(format!("{n}.0"), ItemStatus::Done, kind);
+                out.push(EventBody::Upsert { item: item.clone() });
                 let held = Held {
-                    item: item.clone(),
+                    item,
+                    result,
                     shown: true,
                 };
+                out.extend(held.result(ItemStatus::Waiting));
                 self.held.insert(n, held);
                 self.current = n;
-                Some(EventBody::Upsert { item })
             }
-            Record::Decided { .. } => {
-                let held = self.held.get_mut(&self.current).filter(|held| held.shown)?;
-                held.shown = false;
-                let item = held.item.id.clone();
-                Some(EventBody::Remove { item })
+            Record::Decided { approved } => {
+                if let Some(held) = self.held.get_mut(&self.current).filter(|held| held.shown) {
+                    held.shown = false;
+                    let item = held.item.id.clone();
+                    out.push(EventBody::Remove { item });
+                    if *approved {
+                        out.extend(held.result(ItemStatus::Streaming));
+                    }
+                }
             }
             Record::End(Outcome::Open(Open::Unsettled(_))) => {
-                let held = self
-                    .held
-                    .get_mut(&self.current)
-                    .filter(|held| !held.shown)?;
-                held.shown = true;
-                let item = held.item.clone();
-                Some(EventBody::Upsert { item })
+                if let Some(held) = self.held.get_mut(&self.current).filter(|held| !held.shown) {
+                    held.shown = true;
+                    let item = held.item.clone();
+                    out.push(EventBody::Upsert { item });
+                    out.extend(held.result(ItemStatus::Waiting));
+                }
             }
-            Record::End(Outcome::Open(Open::Awaiting(_))) => None,
+            Record::End(Outcome::Open(Open::Awaiting(_))) => {}
             Record::Started { .. } => {
                 self.results.clear();
                 self.current = 0;
-                None
             }
-            Record::Reopened { preview } => {
-                self.current = *preview;
-                None
-            }
+            Record::Reopened { preview } => self.current = *preview,
             // The host answered, or the task ended without its decision.
             Record::Committed(_) | Record::End(_) => {
-                let held = self.held.remove(&self.current).filter(|held| held.shown)?;
-                Some(EventBody::Remove { item: held.item.id })
+                let Some(held) = self.held.remove(&self.current) else {
+                    return;
+                };
+                out.extend(held.result(match record {
+                    Record::Committed(Commit::Done { .. }) => ItemStatus::Done,
+                    _ => ItemStatus::Dropped,
+                }));
+                if held.shown {
+                    out.push(EventBody::Remove { item: held.item.id });
+                }
             }
-            _ => None,
+            _ => {}
         }
     }
 

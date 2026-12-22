@@ -402,18 +402,20 @@ impl Stage {
     /// A call on one line, its state at the end, and its result under it.
     fn lay_tool(&self, ui: &Ui, tool: &Tool<'_>, width: f32, rows: usize) -> Laid {
         let look = &self.look;
+        let small = look.small(On::Tile);
         let (word, mark) = match tool.state {
             ToolState::Running => ("running", look.now),
             ToolState::Unanswered => ("no result", look.failed),
             ToolState::Done => ("done", look.done),
             ToolState::Failed => ("failed", look.failed),
             ToolState::Stopped => ("stopped", look.failed),
+            ToolState::Waiting => ("waits for you", look.now),
+            ToolState::Dropped => ("not done", small.color),
         };
         let end = match &tool.about {
             Some(about) => format!("{about} · {word}"),
             None => word.to_owned(),
         };
-        let small = look.small(On::Tile);
         let end = lay_out(ui, &end, small.clone(), width / 2.0, 1);
         let name = TextFormat {
             color: look.ink[0],
@@ -489,7 +491,7 @@ fn cut(status: ItemStatus) -> Option<&'static str> {
     match status {
         ItemStatus::Interrupted => Some("stopped here"),
         ItemStatus::Failed => Some("the model failed here"),
-        ItemStatus::Streaming | ItemStatus::Done | ItemStatus::Unknown => None,
+        _ => None,
     }
 }
 

@@ -22,6 +22,10 @@ pub enum ItemStatus {
     Done,
     Failed,
     Interrupted,
+    /// A tool's result that waits for the person's word: nothing is done yet.
+    Waiting,
+    /// What waited was not done: declined, refused or out of date.
+    Dropped,
     #[serde(other)]
     Unknown,
 }

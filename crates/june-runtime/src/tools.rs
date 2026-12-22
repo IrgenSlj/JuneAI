@@ -167,7 +167,7 @@ for the person, and only one thing can. Say so, and offer to go on once they hav
 /// The answer to a call that acts outside June: nothing ran, the run ends,
 /// and the person reads each argument as it would be used.
 fn held(call: &Call) -> Answer {
-    let mut content = format!("`{}` waits for approval; nothing was done yet.", call.name);
+    let mut content = format!("For approval: {}", call.name);
     for (name, value) in call.arguments.as_object().into_iter().flatten() {
         let (name, value) = (plain(name), plain(&value.to_string()));
         write!(content, "\n{name}: {value}").expect("a string takes text");

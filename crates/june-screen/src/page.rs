@@ -57,6 +57,10 @@ pub enum ToolState {
     Done,
     Failed,
     Stopped,
+    /// It waits for the person's word.
+    Waiting,
+    /// It waited, and was not done.
+    Dropped,
 }
 
 /// The blocks of `conversation`, in order. A result joins its call.
@@ -99,11 +103,15 @@ pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
                 if let Some(&at) = calls.get(call)
                     && let Shows::Tool(tool) = &mut blocks[at].shows
                 {
-                    tool.answer = Some(text);
+                    // What waits is told by its own block.
+                    tool.answer = (item.status != ItemStatus::Waiting).then_some(text);
                     tool.about = details.as_ref().and_then(about);
                     tool.state = match item.status {
                         ItemStatus::Interrupted => ToolState::Stopped,
                         ItemStatus::Failed => ToolState::Failed,
+                        ItemStatus::Streaming => ToolState::Running,
+                        ItemStatus::Waiting => ToolState::Waiting,
+                        ItemStatus::Dropped => ToolState::Dropped,
                         _ if *is_error => ToolState::Failed,
                         _ => ToolState::Done,
                     };

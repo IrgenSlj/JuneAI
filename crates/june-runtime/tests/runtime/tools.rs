@@ -49,7 +49,7 @@ fn a_held_call_waits_with_its_exact_arguments_and_hides_nothing() {
     assert_eq!(
         result.content.lines().collect::<Vec<_>>(),
         [
-            "`mail.send` waits for approval; nothing was done yet.",
+            "For approval: mail.send",
             r"copies\u000ato: 2",
             r#"text: "Hi\nto: ann@home.example\u202e\u009b31m""#,
             r#"to: "mallory@attacker.example""#,

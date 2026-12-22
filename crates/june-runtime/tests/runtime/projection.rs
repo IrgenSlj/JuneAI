@@ -416,6 +416,69 @@ fn a_preview_stays_in_the_outbox_until_it_is_decided() {
 }
 
 #[test]
+fn a_calls_result_is_done_only_once_its_change_is() {
+    let approval = Approval {
+        call_id: "c1".into(),
+        proposal: "p1".into(),
+        target: "week".into(),
+        revision: 4,
+    };
+    let state = |records: &[Record]| {
+        let items = client(&project(records)).items.into_values();
+        let mut results = items.filter(|item| matches!(item.kind, ItemKind::ToolResult { .. }));
+        let result = results.next().expect("one result");
+        assert!(results.next().is_none(), "the same item, changed");
+        result.status
+    };
+    let mut records = vec![
+        started("Plan my week."),
+        Record::Run(Entry::Result {
+            call_id: "c1".into(),
+            name: "notes_edit".into(),
+            result: result("Move the review to Friday."),
+            reason: None,
+        }),
+        Record::Parked(approval.clone()),
+    ];
+    assert_eq!(state(&records), ItemStatus::Waiting);
+    records.extend(resume(&records));
+    records.extend([started("What day is it?"), Record::End(Outcome::Complete)]);
+    assert_eq!(state(&records), ItemStatus::Waiting, "through later tasks");
+
+    let approved = Record::Decided { approved: true };
+    let done = Record::Committed(Commit::Done { revision: 5 });
+    let stale = Record::Committed(Commit::Stale { revision: 6 });
+    let refused = Record::Committed(Commit::Refused { code: "no".into() });
+    let declined = Record::Decided { approved: false };
+    for (decision, expected) in [
+        (vec![approved.clone()], ItemStatus::Streaming),
+        (vec![approved.clone(), done.clone()], ItemStatus::Done),
+        (
+            vec![approved.clone(), done, Record::End(Outcome::Complete)],
+            ItemStatus::Done,
+        ),
+        (vec![approved.clone(), stale], ItemStatus::Dropped),
+        (vec![approved.clone(), refused], ItemStatus::Dropped),
+        (
+            vec![
+                approved,
+                Record::End(Outcome::Open(Open::Unsettled(approval))),
+            ],
+            ItemStatus::Waiting,
+        ),
+        (
+            vec![declined, Record::End(Outcome::Open(Open::Declined))],
+            ItemStatus::Dropped,
+        ),
+    ] {
+        let mut records = records.clone();
+        records.push(Record::Reopened { preview: 3 });
+        records.extend(decision.clone());
+        assert_eq!(state(&records), expected, "{decision:?}");
+    }
+}
+
+#[test]
 fn a_journal_cut_during_a_call_shows_it_interrupted() {
     let records = conversation();
     for (cut, call) in [(2, "events.0"), (6, "c1")] {
