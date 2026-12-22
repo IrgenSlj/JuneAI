@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with U3** in [Next, in order](#next-in-order). Try the desk with
+**Start with F1** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -53,12 +53,43 @@ closes, its evidence goes in the commit message, one line goes in
 [landed.md](docs/landed.md) and its row leaves this file. Speed is measured
 then, once, with the machine's load under 4.
 
-1. U3, setup in the window: a new user reaches a first answer without a
-   terminal.
-2. U2, memory, skills and the usage meter in the window.
-3. The daily-life phase, which begins with habits the person types in; the
-   founder plans it with the agent first. Then the day page, food, calendar and
-   health connectors, recall, consolidation and a model router.
+1. **F1** True facts. June's own code writes today's date and what June cannot
+   do into every request. *Done when* the first-day trial finds no false claim
+   in 20 answers.
+2. **F2** Habits, the first real tool. The person says what they did; June
+   saves it in a file of the vault and reads the count back. *Done when* a
+   count survives a restart, and the person can read and correct the file.
+3. **F3** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
+   dropped into the vault works in the next message, and a broken one is named
+   in the window while chat goes on.
+4. **F4** The back panel ([U5](#desk)), once its design is back.
+5. **F5** Own tools: a local MCP server the person adds. *Done when* a sample
+   server is added, reviewed, used and removed without editing a file of June's.
+6. **U3** The local model fetched from the window (U3c).
+7. **U2** Memory, skills and the usage meter in the window.
+8. The rest of daily life, planned with the founder first: the day page, food,
+   a calendar as the first outside connection, health, recall, consolidation
+   and a model router.
+
+Before a step the person can see closes, run the first-day trial by hand.
+
+### Tools and skills
+
+A **skill** is text: how to do something. A **tool** is code: it does it. A
+skill can ask for a tool; it can never grant one.
+
+| | Built in | The person's own |
+| --- | --- | --- |
+| Skill | A reviewed node with `SKILL.md` and `node.json` | A folder in the vault's `skills/`. `SKILL.md` alone is enough: without `node.json` it gets the narrowest limits, no tools and no authority |
+| Tool | A Rust adapter in the daemon's catalog, for what June does itself | A local MCP server, the one way in for outside code. June shows its tools and what each may do; the person approves, and June pins that version |
+
+- **Loading.** A request carries each skill's name and one-line description.
+  June opens the full text when the task needs it, through one read-only tool.
+- **A broken skill stops only itself.** Today one bad folder refuses the whole
+  library, and with it every chat.
+- **Own tools start confined:** no network, only the folders named, macOS only.
+  A server that needs the network waits for a reviewed egress path.
+- **No store.** Skills and tools come from files the person placed.
 
 ## Tracks
 
@@ -78,17 +109,21 @@ Every slice so far has landed. Still open from them:
 | Slice | Work | Done when |
 | --- | --- | --- |
 | **U0** Screen and eye | Landed but for U0f. | The founder approves the look on a real screen. |
-| **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
+| **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the back panel and the period screens uses seven-segment or LCD looks. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
+| **U5** Back panel | "Unscrew the back" of June (founder, 2026-12-22): a terminal-style view of every step as it happens, what June was offered, what it picked and what a rule refused, each request that left the computer, and a lamp per part. June's own commands work there; it is no system shell. A model's written thoughts are labelled as such, never as the proven reason. | A fault shown in the panel names itself and offers the command that repairs it; the panel shows no key. |
+| **U6** The eye's path | The eye moves only up and down between the windows, changing size, never side to side; sometimes it takes the centre at its largest (founder, 2026-12-22). What brings it there is still open. | A recorded stream moves the eye with no sideways travel. |
 | **U3** Setup | The local model fetched from the window (U3c). The routines list and budgets wait for the first real routine; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
 
 ### Last
 
-Telegram and the desk scene come after everything above (founder, 2026-12-16).
+Telegram and the desk scene come after everything above (founder, 2026-12-16),
+and so does a wider command line (founder, 2026-12-22).
 
 | Slice | Work | Done when |
 | --- | --- | --- |
 | **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
+| **C1** Command line | Commands for the features that have settled, starting with `june ask`: one question in, one answer out, as text or JSON. | A script asks June a question with no window open. |
 | **U4** Desk scene (parked) | The lab 014 scene around the screen (a room relit by the real sun, the monitor casing, the residents), drawn by `june-desk`. | The founder reopens it; no code before then. |
 
 ## When to revisit
@@ -186,6 +221,7 @@ These hold in every slice and are tested where they live.
 - **Development models.** Use `qwen3:8b` for the local baseline (M1).
   Keep other models as comparison and failure cases when they fit the
   machine. The Anthropic key comes later.
+- **No SDK** (founder, 2026-12-22). Other apps use the client protocol.
 - **Open source first.** June is an open-source project; the business model
   waits (2026-12-12).
 - **Health stays non-medical.** One wellbeing purpose stated everywhere; no
@@ -238,7 +274,7 @@ Waiting on the founder, later:
 
 Brainstorms the founder will lead, later:
 
-- Tools, skills and loading modes.
+- Which tools and skill packs ship with June.
 - Fonts, all together; OFL only (2026-12-16), with round 5's teletext
   font and font review questions.
 - The main pages and which personal cell ships first, once June's use of
