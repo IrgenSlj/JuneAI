@@ -60,7 +60,7 @@ async fn repair_torn_tail(root: &Path, file: &str, contents: &[u8]) -> io::Resul
         let mut repaired = contents.to_vec();
         repaired.push(b'\n');
         vault::write_bytes(root, file, &repaired).await?;
-        eprintln!("june: restored the missing newline on the last receipt in {file}");
+        crate::note!("june: restored the missing newline on the last receipt in {file}");
         return Ok(Some(repaired));
     }
     let kept = &contents[..contents.len() - fragment.len()];
@@ -86,7 +86,7 @@ async fn quarantine(root: &Path, file: &str, fragment: &[u8]) -> io::Result<()> 
     // backslash, so a Windows-style name would resolve to the vault root.
     let relative = vault::relative_path(root, &path);
     vault::write_bytes(root, &relative, fragment).await?;
-    eprintln!(
+    crate::note!(
         "june: recovered a torn receipt tail in {file}; the partial last line was moved to {relative}",
     );
     Ok(())

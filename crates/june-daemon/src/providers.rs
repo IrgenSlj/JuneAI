@@ -349,7 +349,7 @@ async fn admit_probes(vault: &Path, presets: &[Preset]) -> bool {
         .collect();
     let admitted = receipts::admit(vault, &attempts).await;
     if let Err(error) = &admitted {
-        eprintln!("june: no local route was checked, its receipt failed: {error}");
+        crate::note!("june: no local route was checked, its receipt failed: {error}");
     }
     admitted.is_ok()
 }

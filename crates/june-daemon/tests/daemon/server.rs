@@ -7,6 +7,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 mod catalog;
 mod console;
 mod egress;
+mod endpoint;
 mod erasure;
 mod events;
 mod http;

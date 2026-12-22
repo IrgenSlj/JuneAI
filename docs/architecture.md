@@ -90,11 +90,11 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 | `june-llm` | Exists: stream vocabulary, SSE, partial JSON, OpenAI-compatible and Anthropic codecs, faux provider |
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, agent profiles, and the task reducer |
-| `june-protocol` | Exists: thread items, events, cues, method names; JSON-RPC framing remains an option for new clients |
-| `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement with its guard and undo history, the eye's boxes, and the placer's dwell and key hold; gains the pane solver in U0 |
+| `june-protocol` | Exists: thread items, events, cues, method names, and the file by which a client finds the daemon; JSON-RPC framing remains an option for new clients |
+| `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement with its guard and undo history, the eye's boxes, the placer's dwell and key hold, and a conversation's items built from its events; gains the pane solver in U0 |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
 | `june-daemon` | Exists: server, vault, receipts, chat, tasks started over HTTP from the vault's skill library and interrupted mid-reply, each writing its visible turns to the thread Markdown, and a conversation's events over SSE with the reply's text as it streams; composes the engine and product adapters |
-| `june-desk` | Exists: one window with the stage, the rail's tiles and the eye in our WGSL port of round 5's renderer, fed by a recorded protocol v1 stream, and pacing that stops drawing when hidden or settled; attaches to the daemon in U1 |
+| `june-desk` | Exists: one window with the stage, the rail's tiles and the eye in our WGSL port of round 5's renderer, fed by a recorded protocol v1 stream, and pacing that stops drawing when hidden or settled; a link that finds or starts the daemon and follows a conversation, which the window shows next (U1) |
 
 ## Model layer (`june-llm`)
 
@@ -416,10 +416,15 @@ an editor adapter when a consumer needs one. Keep the same task path.
 ## The desk
 
 A native Rust client drawn with egui and egui-wgpu, no web engine. It
-attaches to the running daemon, or starts one as a child the way the
-retired shell did: a fresh token in the environment, the port read from the
-daemon's first line, and stdin held open so the daemon exits with it. It
-never calls a model or touches the vault: what it shows comes from protocol
+attaches to the running daemon, or starts one as a child and holds its
+stdin open, so that daemon exits with it. `june serve` writes its port,
+token and protocol to `endpoint.json` in June's config folder, readable by
+its owner alone, and holds `endpoint.lock` beside it; a client believes the
+file only while the lock is held. The desk's link is a thread with a
+blocking HTTP client of its own: it passes on each event once and in order,
+and when the stream is cut it looks for the daemon again and resumes after
+the last event. `june-screen`'s `Conversation` turns the events into items.
+The desk never calls a model or touches the vault: what it shows comes from protocol
 v1, and what it changes goes back as a protocol call. `june-screen` holds
 everything it decides (the eye, colour, layout); `june-desk` only draws.
 

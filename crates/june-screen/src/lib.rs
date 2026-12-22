@@ -11,13 +11,15 @@
 //! three families. [`relief`] draws the eye's body in the colour under it,
 //! and [`iris`] holds the one part that carries colour. [`rail`] picks the
 //! rail's edge and lays out its cells and the stage; [`layout`] guards
-//! June's moves of it and keeps the history that undoes them. Pure: time
+//! June's moves of it and keeps the history that undoes them.
+//! [`Conversation`] holds the items a stream of events has built. Pure: time
 //! comes from the caller, the random source is seeded, and nothing here
 //! does I/O.
 
 #![forbid(unsafe_code)]
 
 pub mod colour;
+mod conversation;
 mod eye;
 pub mod iris;
 pub mod layout;
@@ -28,5 +30,6 @@ pub mod rail;
 pub mod relief;
 mod states;
 
+pub use conversation::Conversation;
 pub use eye::{Desk, Eye, Frame, GazeTargets};
 pub use states::{Controls, Placement, State, state_for};

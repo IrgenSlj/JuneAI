@@ -1,0 +1,49 @@
+use std::fmt;
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+/// Where a client on this machine reaches the running daemon. The daemon
+/// keeps it in [`Endpoint::FILE`] and holds an OS lock on
+/// [`Endpoint::LOCK`] for as long as it serves, so a file left by a daemon
+/// that was killed is known to be stale: nothing holds its lock.
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Endpoint {
+    /// The protocol the daemon speaks; see [`crate::VERSION`].
+    pub version: u32,
+    pub port: u16,
+    /// Sent with every call as `x-june-token`.
+    pub token: String,
+}
+
+impl Endpoint {
+    pub const FILE: &'static str = "endpoint.json";
+    pub const LOCK: &'static str = "endpoint.lock";
+    /// What a client passes `june`, before the folder, to start a daemon
+    /// that serves until its standard input closes.
+    pub const SERVE: [&'static str; 3] = ["serve", "--exit-with-stdin", "--config-dir"];
+    /// How the line begins that says the daemon serves and can be found.
+    pub const READY: &'static str = "JUNE_READY ";
+    /// The refusal of a resume after an event this conversation lacks: the
+    /// client holds another history and starts over.
+    pub const PAST_END: &'static str = "Last-Event-ID is past the end of this conversation";
+
+    /// The folder every client and daemon of this person shares.
+    pub fn default_dir(home: &Path) -> PathBuf {
+        if cfg!(target_os = "macos") {
+            home.join("Library/Application Support/ai.june.app")
+        } else {
+            home.join(".config/june")
+        }
+    }
+}
+
+/// Without the token, which opens the person's vault.
+impl fmt::Debug for Endpoint {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Endpoint")
+            .field("version", &self.version)
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
+}

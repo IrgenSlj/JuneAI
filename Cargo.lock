@@ -1164,9 +1164,15 @@ name = "june-desk"
 version = "0.1.0"
 dependencies = [
  "eframe",
+ "june-agent",
+ "june-core",
+ "june-daemon",
+ "june-llm",
  "june-protocol",
+ "june-runtime",
  "june-screen",
  "serde_json",
+ "tokio",
  "wgpu",
 ]
 

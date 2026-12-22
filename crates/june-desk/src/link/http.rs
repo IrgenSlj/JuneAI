@@ -1,0 +1,163 @@
+//! One call to the daemon on loopback, over a blocking socket. The request
+//! is HTTP/1.0, so the daemon ends its answer by closing the connection and
+//! never splits a body into chunks.
+
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+use std::time::Duration;
+
+use june_protocol::{Endpoint, Seq};
+use serde_json::Value;
+
+const CONNECT: Duration = Duration::from_secs(2);
+/// How long an answer may stay silent. A decision runs its writer first.
+const ANSWER: Duration = Duration::from_secs(60);
+/// The daemon speaks at least every 15 s on an open event stream, so a
+/// stream silent for longer than this is dead.
+const STREAM: Duration = Duration::from_secs(40);
+/// The most read from an answer; an event stream has no bound.
+const MAX_ANSWER: u64 = 4 * 1024 * 1024;
+const MAX_HEADERS: usize = 100;
+
+/// Why a call gave no result.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CallError {
+    /// The daemon did not answer, or not in full.
+    Lost(String),
+    /// The daemon refused, with its status and its words.
+    Refused(u16, String),
+}
+
+impl std::fmt::Display for CallError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Lost(why) => write!(f, "June did not answer: {why}"),
+            Self::Refused(_, why) => f.write_str(why),
+        }
+    }
+}
+
+impl std::error::Error for CallError {}
+
+impl From<io::Error> for CallError {
+    fn from(error: io::Error) -> Self {
+        Self::Lost(error.to_string())
+    }
+}
+
+/// Calls `path`: a POST with a `body`, a GET without. Returns the JSON of a
+/// successful answer.
+pub fn call(at: &Endpoint, path: &str, body: Option<&Value>) -> Result<Value, CallError> {
+    let answer = send(at, path, body, None, ANSWER)?;
+    let text = answer.text()?;
+    serde_json::from_str(&text).map_err(|error| CallError::Lost(error.to_string()))
+}
+
+/// Opens the event stream of `thread`, after the event `last`.
+pub fn events(
+    at: &Endpoint,
+    thread: &str,
+    last: Option<Seq>,
+) -> Result<BufReader<TcpStream>, CallError> {
+    let path = format!("/api/threads/{thread}/events");
+    let answer = send(at, &path, None, last, STREAM)?;
+    Ok(answer.body)
+}
+
+struct Answer {
+    length: Option<u64>,
+    body: BufReader<TcpStream>,
+}
+
+impl Answer {
+    fn text(self) -> io::Result<String> {
+        let mut text = String::new();
+        self.body.take(MAX_ANSWER).read_to_string(&mut text)?;
+        match self.length {
+            Some(length) if length != text.len() as u64 => Err(io::Error::new(
+                io::ErrorKind::UnexpectedEof,
+                "the answer was cut short",
+            )),
+            _ => Ok(text),
+        }
+    }
+}
+
+fn send(
+    at: &Endpoint,
+    path: &str,
+    body: Option<&Value>,
+    last: Option<Seq>,
+    silence: Duration,
+) -> Result<Answer, CallError> {
+    let address = SocketAddr::from((Ipv4Addr::LOCALHOST, at.port));
+    let mut stream = TcpStream::connect_timeout(&address, CONNECT)?;
+    stream.set_nodelay(true)?;
+    stream.set_read_timeout(Some(silence))?;
+    stream.set_write_timeout(Some(silence))?;
+    let method = if body.is_some() { "POST" } else { "GET" };
+    let mut request = format!(
+        "{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{}\r\nx-june-token: {}\r\n",
+        at.port, at.token
+    );
+    if let Some(Seq(last)) = last {
+        request.push_str(&format!("Last-Event-ID: {last}\r\n"));
+    }
+    match body {
+        Some(body) => {
+            let body = body.to_string();
+            let length = body.len();
+            request.push_str(&format!(
+                "Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
+            ));
+        }
+        None => request.push_str("\r\n"),
+    }
+    stream.write_all(request.as_bytes())?;
+
+    let mut body = BufReader::new(stream);
+    let status = line(&mut body)?;
+    let status: u16 = status
+        .split(' ')
+        .nth(1)
+        .and_then(|status| status.parse().ok())
+        .ok_or_else(|| CallError::Lost("the answer is not HTTP".to_owned()))?;
+    let mut length = None;
+    for _ in 0..MAX_HEADERS {
+        let header = line(&mut body)?;
+        if header.is_empty() {
+            let answer = Answer { length, body };
+            return if (200..300).contains(&status) {
+                Ok(answer)
+            } else {
+                Err(CallError::Refused(status, refusal(answer)))
+            };
+        }
+        if let Some((name, value)) = header.split_once(':')
+            && name.eq_ignore_ascii_case("content-length")
+        {
+            length = value.trim().parse().ok();
+        }
+    }
+    Err(CallError::Lost("the answer has too many headers".into()))
+}
+
+/// The daemon's words for a refusal.
+fn refusal(answer: Answer) -> String {
+    let text = answer.text().unwrap_or_default();
+    serde_json::from_str::<Value>(&text)
+        .ok()
+        .and_then(|value| value["error"].as_str().map(str::to_owned))
+        .unwrap_or_else(|| "June refused without a reason".to_owned())
+}
+
+/// One header line without its ending.
+fn line(body: &mut BufReader<TcpStream>) -> io::Result<String> {
+    let mut line = String::new();
+    body.take(16 * 1024).read_line(&mut line)?;
+    if !line.ends_with('\n') {
+        return Err(io::ErrorKind::UnexpectedEof.into());
+    }
+    line.truncate(line.trim_end().len());
+    Ok(line)
+}

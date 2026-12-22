@@ -138,7 +138,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
             // A missing or unwritable vault: start with none open, as the
             // first launch does, and let the person open one.
             Err(LockError::Io(error)) => {
-                eprintln!("june: not opening {}: {error}", root.display());
+                crate::note!("june: not opening {}: {error}", root.display());
             }
         }
     }
@@ -224,7 +224,7 @@ impl App {
             Ok(response) => response,
             Err(error) => {
                 if error.status.is_server_error() {
-                    eprintln!("june: {}", error.message);
+                    crate::note!("june: {}", error.message);
                 }
                 let message = if error.status == StatusCode::INTERNAL_SERVER_ERROR {
                     "internal error"
@@ -235,7 +235,7 @@ impl App {
             }
         };
         if let Some((method, path)) = log {
-            eprintln!("{} {} {}", method, path, response.status().as_u16());
+            crate::note!("{} {} {}", method, path, response.status().as_u16());
         }
         response
     }

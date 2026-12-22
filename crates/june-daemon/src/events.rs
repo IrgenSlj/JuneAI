@@ -14,7 +14,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use http::HeaderValue;
 use june_harness::task::Record;
-use june_protocol::{Event, ThreadId};
+use june_protocol::{Endpoint, Event, ThreadId};
 use june_runtime::{Follow, Projection};
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::time::Instant;
@@ -57,10 +57,7 @@ pub async fn stream(
         _ => HttpError::internal(error),
     })?;
     if usize::try_from(after >> 32).map_or(true, |record| record > records.len()) {
-        return Err(HttpError::new(
-            409,
-            "Last-Event-ID is past the end of this conversation",
-        ));
+        return Err(HttpError::new(409, Endpoint::PAST_END));
     }
     let (sender, receiver) = mpsc::channel(64);
     let follower = Follower {
@@ -194,7 +191,7 @@ async fn send(
         records = match read {
             Ok(records) => records,
             Err(error) => {
-                eprintln!("june: following a journal stopped: {error}");
+                crate::note!("june: following a journal stopped: {error}");
                 return;
             }
         };

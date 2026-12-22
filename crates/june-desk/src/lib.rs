@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod gpu;
+pub mod link;
 pub mod look;
 pub mod pace;
 pub mod replay;

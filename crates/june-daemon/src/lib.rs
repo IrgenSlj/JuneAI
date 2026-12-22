@@ -2,11 +2,22 @@
 
 #![forbid(unsafe_code)]
 
+/// Writes a line to standard error, for whoever runs the daemon. `eprintln!`
+/// panics once the reader has gone, which would end the daemon with it.
+#[macro_export]
+macro_rules! note {
+    ($($text:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($text)*);
+    }};
+}
+
 pub mod catalog;
 pub mod chat;
 pub mod clock;
 pub mod config;
 pub mod console;
+pub mod endpoint;
 mod erasure;
 mod events;
 pub mod key;

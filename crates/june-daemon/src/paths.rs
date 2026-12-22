@@ -48,13 +48,7 @@ pub fn expand_home(home: &Path, raw: &str) -> PathBuf {
 
 /// The same folder every client of this daemon uses, so they share one bookmark.
 pub fn default_config_dir(home: &Path) -> PathBuf {
-    if cfg!(target_os = "macos") {
-        home.join("Library")
-            .join("Application Support")
-            .join("ai.june.app")
-    } else {
-        home.join(".config").join("june")
-    }
+    june_protocol::Endpoint::default_dir(home)
 }
 
 #[cfg(test)]

@@ -275,7 +275,9 @@ impl Conversation {
             _ => error,
         })?;
         if dropped > 0 {
-            eprintln!("june: cut {dropped} bytes of an unfinished commit from journals/{id}.jsonl");
+            crate::note!(
+                "june: cut {dropped} bytes of an unfinished commit from journals/{id}.jsonl"
+            );
         }
         let closing = resume(&records);
         disk.commit(&closing)?;

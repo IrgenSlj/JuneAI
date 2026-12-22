@@ -10,12 +10,14 @@
 #![forbid(unsafe_code)]
 
 mod cue;
+mod endpoint;
 mod event;
 mod ids;
 mod item;
 mod rpc;
 
 pub use cue::{Cue, WaitingOn};
+pub use endpoint::Endpoint;
 pub use event::{Event, EventBody};
 pub use ids::{CallId, ItemId, OutboxId, Seq, TaskId, ThreadId, TurnId};
 pub use item::{Item, ItemKind, ItemStatus, ReleaseMode};

@@ -76,7 +76,7 @@ impl App {
             let hub = Arc::clone(&self.live);
             let woken = tasks::wake(&self.chat, running, hub, root.clone(), routine, slot).await;
             if let Err(error) = woken {
-                eprintln!("june: routine {} did not start: {error}", routine.id);
+                crate::note!("june: routine {} did not start: {error}", routine.id);
             }
         }
     }

@@ -25,12 +25,12 @@ pub(crate) async fn recover(root: &Path) {
     let swept = root.to_path_buf();
     let swept = tokio::task::spawn_blocking(move || sweep(&swept)).await;
     if let Err(error) = swept.map_err(io::Error::other).and_then(|swept| swept) {
-        eprintln!("june: could not remove abandoned temporary files: {error}");
+        crate::note!("june: could not remove abandoned temporary files: {error}");
     }
     let fence = match Fence::read(root).await {
         Ok(fence) => fence,
         Err(error) => {
-            eprintln!(
+            crate::note!(
                 "june: {FILE} could not be read ({error}). June opens and sends no conversation \
                  until it is restored from a backup or repaired."
             );
@@ -48,7 +48,7 @@ pub(crate) async fn recover(root: &Path) {
 pub(crate) async fn erase(root: &Path, job: &str, conversations: &BTreeSet<String>) -> bool {
     let result = run(root, job, conversations).await;
     if let Err(error) = &result {
-        eprintln!("june: an erasure is still pending and will resume on the next open: {error}");
+        crate::note!("june: an erasure is still pending and will resume on the next open: {error}");
     }
     result.is_ok()
 }

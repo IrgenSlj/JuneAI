@@ -292,7 +292,7 @@ async fn launch(
             (Some(turn), _, Err(error)) => {
                 handle.block_on(turn.frames.failure(turn.stage, &error.to_string()))
             }
-            (_, _, Err(error)) => eprintln!("june: a task in conversation {id} stopped: {error}"),
+            (_, _, Err(error)) => crate::note!("june: a task in conversation {id} stopped: {error}"),
             _ => {}
         }
     });

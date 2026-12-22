@@ -15,16 +15,18 @@
 
 #![forbid(unsafe_code)]
 
-use std::io::{IsTerminal, Read};
+use std::io::{IsTerminal, Read, Write};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use june_core::{IdKind, format_id};
 use june_daemon::console::{self, Console};
+use june_daemon::endpoint::Published;
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::{self, MemorySecrets, Secrets};
-use june_daemon::{ServerOptions, clock, key, paths, providers, random, start};
+use june_daemon::{ServerOptions, clock, key, note, paths, providers, random, start};
+use june_protocol::Endpoint;
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 
@@ -161,7 +163,7 @@ async fn run() -> Result<(), String> {
     let mut server = start(ServerOptions {
         token: token.clone(),
         static_dir: Some(static_dir),
-        config_dir,
+        config_dir: config_dir.clone(),
         home,
         version: june_daemon::crate_version().to_string(),
         port,
@@ -183,15 +185,27 @@ async fn run() -> Result<(), String> {
         return Err(format!("could not start June: {busy}"));
     }
 
-    println!("JUNE_READY {}", serde_json::json!({ "port": server.port }));
-    if environment_token.is_none() {
-        println!(
+    let endpoint = Endpoint {
+        version: june_protocol::VERSION,
+        port: server.port,
+        token: token.clone(),
+    };
+    // Held until the daemon has stopped. Without it June still serves whoever
+    // has the token; clients that look for her do not find her.
+    let published = Published::new(&config_dir, &endpoint)
+        .inspect_err(|error| note!("june: clients cannot find this daemon: {error}"));
+
+    let running = if environment_token.is_none() {
+        format!(
             "June is running. Open: http://127.0.0.1:{}/#token={token}",
             server.port
-        );
+        )
     } else {
-        println!("June is running on 127.0.0.1:{}", server.port);
-    }
+        format!("June is running on 127.0.0.1:{}", server.port)
+    };
+    let ready = serde_json::json!({ "port": server.port });
+    // A parent that has stopped reading does not stop June.
+    let _ = writeln!(std::io::stdout(), "{}{ready}\n{running}", Endpoint::READY);
 
     let stop = server.shutdown_signal();
     let stdin_stop = stop.clone();
@@ -216,6 +230,7 @@ async fn run() -> Result<(), String> {
     });
 
     stop.notified().await;
+    drop(published);
     server.close().await;
     if let Some(task) = stdin_task {
         task.abort();

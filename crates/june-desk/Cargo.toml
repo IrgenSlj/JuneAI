@@ -32,3 +32,11 @@ june-screen = { path = "../june-screen" }
 serde_json.workspace = true
 eframe = { version = "0.38.1", default-features = false, features = ["wgpu_no_default_features", "x11"] }
 wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal", "dx12", "vulkan"] }
+
+[dev-dependencies]
+june-agent = { path = "../june-agent" }
+june-core = { path = "../june-core" }
+june-daemon = { path = "../june-daemon" }
+june-llm = { path = "../june-llm" }
+june-runtime = { path = "../june-runtime" }
+tokio = { version = "1", features = ["rt-multi-thread"] }
