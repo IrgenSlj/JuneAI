@@ -29,6 +29,8 @@
 //!   run ends `Budget` where it would send the next request.
 //! - A host may give a run calls of its own ([`Run::opening`]); the first
 //!   request then follows their results.
+//! - A host that can tell an untrue reply says so ([`Run::refute`]). The
+//!   model is asked once more, without that reply.
 //! - Inputs that do not fit the state (late `ToolDone`, unknown ids,
 //!   anything after the end) are ignored and produce no effects.
 
@@ -45,5 +47,5 @@ mod tool;
 pub use entry::{Entry, Origin, Outcome, Reason, ToolResult};
 pub use request::{build_request, estimate};
 pub use resume::resume;
-pub use run::{Call, Config, Effect, End, Input, Pending, Run};
+pub use run::{Call, Config, Effect, End, Input, Pending, Refute, Run};
 pub use tool::{ToolDef, ToolEffect};

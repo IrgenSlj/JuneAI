@@ -214,9 +214,10 @@ async fn launch(
     let spec = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
+    let said = start.request.as_deref().unwrap_or_default();
     let mut tools = chat
         .catalog
-        .router(&spec.config.tools, &spec.sources, &root);
+        .router(&spec.config.tools, &spec.sources, &root, said);
     let catalog = Arc::clone(&chat.catalog);
     let file = vault::find_thread_file(&root, &id).await;
     if frames.is_some() && file.is_none() {
@@ -250,6 +251,8 @@ async fn launch(
         Some(request) => own::first_look(&root, offered, &provider.route, request).await,
         None => None,
     };
+    let message = start.request.as_deref();
+    let refute = message.and_then(|message| own::refute(offered, message));
     let (task, withheld) = start.task(
         spec,
         provider.protocol,
@@ -258,7 +261,10 @@ async fn launch(
         &provider.route,
         provider.key_id.as_deref(),
     );
-    let task = task.opening(opening.into_iter().collect());
+    let mut task = task.opening(opening.into_iter().collect());
+    if let Some(refute) = refute {
+        task = task.refute(refute);
+    }
     let turn = frames.zip(file).map(|(frames, file)| {
         turn::Turn::new(
             frames,

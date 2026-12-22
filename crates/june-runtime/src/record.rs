@@ -192,6 +192,7 @@ fn entry_value(entry: &Entry) -> Value {
         Entry::Summary { text, call_ids } => Object::tagged("summary")
             .with("text", text.as_str())
             .with("call_ids", call_ids.clone()),
+        Entry::Refuted { text } => Object::tagged("refuted").with("text", text.as_str()),
         Entry::End(outcome) => Object::tagged("end").with("outcome", run_outcome(outcome)),
     }
     .into()
@@ -575,6 +576,9 @@ fn entry_from(fields: &Fields) -> Result<Entry, Error> {
         "summary" => Entry::Summary {
             text: fields.string("text")?,
             call_ids: fields.strings("call_ids")?,
+        },
+        "refuted" => Entry::Refuted {
+            text: fields.string("text")?,
         },
         "end" => Entry::End(run_outcome_from(&fields.object("outcome", "outcome")?)?),
         other => return Err(fields.unknown("type", other)),

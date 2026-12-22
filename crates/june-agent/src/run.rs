@@ -106,6 +106,10 @@ struct Tools {
     aborting: bool,
 }
 
+/// Looks at a run's own entries, a reply without calls last, and returns what
+/// the person reads under that reply when it is not true.
+pub type Refute = Box<dyn Fn(&[Entry]) -> Option<String> + Send>;
+
 /// One run of the loop, from the first user message to its end.
 pub struct Run {
     config: Config,
@@ -117,6 +121,10 @@ pub struct Run {
     batch_results: usize,
     batch_terminate: bool,
     opening: Vec<Call>,
+    /// Where this run's own entries begin.
+    began: usize,
+    refute: Option<Refute>,
+    refuted: bool,
 }
 
 impl Run {
@@ -125,6 +133,7 @@ impl Run {
     pub fn new(config: Config, history: Vec<Entry>) -> Self {
         Self {
             config,
+            began: history.len(),
             entries: history,
             state: State::Idle,
             model_calls: 0,
@@ -133,6 +142,8 @@ impl Run {
             batch_results: 0,
             batch_terminate: true,
             opening: Vec::new(),
+            refute: None,
+            refuted: false,
         }
     }
 
@@ -142,6 +153,13 @@ impl Run {
     /// id for a call that has none.
     pub fn opening(mut self, calls: Vec<Call>) -> Self {
         self.opening = calls;
+        self
+    }
+
+    /// Has `refute` look at each reply that would end the run. The first one
+    /// it finds untrue is asked for again; a second one ends the run.
+    pub fn refute(mut self, refute: Refute) -> Self {
+        self.refute = Some(refute);
         self
     }
 
@@ -390,6 +408,12 @@ impl Run {
         }));
     }
 
+    /// Whether the run may send no further request.
+    fn is_spent(&self) -> bool {
+        let limit = self.config.turn_limit;
+        self.exhausted || limit.is_some_and(|limit| self.model_calls >= limit)
+    }
+
     fn steering_queued(&self) -> bool {
         self.queue
             .iter()
@@ -466,7 +490,14 @@ impl Run {
             return;
         }
         if calls.is_empty() {
-            if self.steering_queued() {
+            let own = &self.entries[self.began..];
+            let untrue = self.refute.as_ref().and_then(|refute| refute(own));
+            let again = untrue.is_some() && !self.refuted && !self.is_spent();
+            if let Some(text) = untrue {
+                self.refuted = true;
+                self.append(Entry::Refuted { text }, out);
+            }
+            if again || self.steering_queued() {
                 self.next_request(out);
             } else {
                 self.end(Outcome::Answered, out);
@@ -665,12 +696,7 @@ impl Run {
     }
 
     fn next_request(&mut self, out: &mut Vec<Effect>) {
-        if self.exhausted
-            || self
-                .config
-                .turn_limit
-                .is_some_and(|limit| self.model_calls >= limit)
-        {
+        if self.is_spent() {
             self.end(Outcome::Budget, out);
             return;
         }

@@ -65,6 +65,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   writes over one; `find_notes` searches them by word, with the person's own
   files and folders among them. For a question that a note may answer, June's
   code searches before a model on this computer speaks.
+- **F13** What June says is what June did: a reply that claims a save no tool
+  made gets a line that says so and is asked for once more without it, and
+  "slept at 1am" is saved as a time, not as one hour.
 
 ## Journal, daemon and receipts
 

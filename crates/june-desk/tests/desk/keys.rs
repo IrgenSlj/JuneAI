@@ -8,6 +8,7 @@ use june_desk::talk::Phase;
 
 use crate::composer::{Desk, shows};
 use crate::link::host::{self, Host, TempDir, scripted};
+use crate::setup::{INTRO, mark};
 use crate::window::{Seen, find};
 
 const KEY: &str = "sk-synthetic-typed";
@@ -201,4 +202,35 @@ fn the_way_to_a_key_is_the_providers_own_page() {
     let opens =
         |gave: &OutputCommand| matches!(gave, OutputCommand::OpenUrl(open) if open.url == page);
     assert!(gave.iter().any(opens), "{gave:?}");
+}
+
+#[test]
+fn a_provider_answers_only_with_a_key_and_the_mark_says_where_words_go() {
+    let root = TempDir::new();
+    let host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    desk.press(find(&seen, "June · AI").at.center());
+    let astra = "gpt-6.3-astra";
+    let seen = desk.until(|seen| shows(seen, astra));
+    assert!(find(&seen, astra).is_whole(), "it can be pressed");
+    desk.press(find(&seen, astra).at.center());
+    let seen = desk.frame(Vec::new());
+    assert!(shows(&seen, INTRO), "it cannot be chosen without a key");
+    assert!(shows(&seen, "June needs your key for it."));
+
+    let secret = Secret::parse("synthetic-key").unwrap();
+    key::save(host.secrets.as_ref(), "openai", &secret).unwrap();
+    desk.frame(vec![Event::WindowFocused(true)]);
+    let needs = |seen: &[Seen]| {
+        seen.iter()
+            .filter(|seen| seen.words.contains("your key"))
+            .count()
+    };
+    let before = needs(&seen);
+    let seen = desk.until(|seen| needs(seen) < before);
+    desk.press(find(&seen, astra).at.center());
+    let seen = desk.frame(Vec::new());
+    let words = "June · AI · outside this computer, at OpenAI · gpt-6.3-astra";
+    assert_eq!(mark(&seen), words);
 }

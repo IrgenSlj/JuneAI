@@ -178,3 +178,24 @@ fn the_window_shows_what_june_saved_in_junes_own_words() {
         "{file}"
     );
 }
+
+#[test]
+fn the_window_says_so_when_june_only_claims_a_save() {
+    let root = TempDir::new();
+    let model = provider(
+        &["qwen3:8b"],
+        vec![
+            says(&["I've saved your swim!"]),
+            says(&["Shall I save it?"]),
+        ],
+    );
+    let _host = Host::new(&root, Some(model), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    ask(&mut desk, "I swam.");
+    let seen = desk.until(|seen| shows(seen, "Shall I save it?"));
+    assert!(
+        shows(&seen, "Nothing was saved with this answer."),
+        "{seen:?}"
+    );
+}

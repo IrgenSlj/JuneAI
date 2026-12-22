@@ -32,6 +32,10 @@ pub enum Entry {
     /// results, which later requests carry in their place. User messages
     /// are never summarised; the replies and results stay in the record.
     Summary { text: String, call_ids: Vec<String> },
+    /// June's own code found the reply before it untrue, and tells the person
+    /// so in `text`. Later requests leave that reply out, since a model
+    /// repeats what it reads; the reply stays in the record.
+    Refuted { text: String },
     /// The end of a run.
     End(Outcome),
 }

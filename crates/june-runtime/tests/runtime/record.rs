@@ -249,6 +249,9 @@ fn every_shape() -> Vec<Record> {
     }));
     records.push(Record::End(Outcome::Open(Open::Unsettled(approval))));
     records.push(Record::Reopened { preview: 51 });
+    records.push(Record::Run(Entry::Refuted {
+        text: s("Nothing was saved."),
+    }));
     records
 }
 

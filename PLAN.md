@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F13** in [Next, in order](#next-in-order). Try the desk with
+**Start with F14** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -34,11 +34,12 @@ decides which earlier work a model may see.
 
 - The shipped catalog has habits and notes and no routine; tests supply synthetic
   ones. The outbox commits through fake writers only.
-- The local model can still save a number nobody said, keep a note nobody asked
-  for, or claim a save with no call (F13). The window shows only what was saved,
-  and the person can correct the files.
+- The local model can still save a number nobody said, or keep a note nobody
+  asked for (F14). The window shows only what was saved, and the person can
+  correct the files. June's check for a save that did not happen reads English
+  only.
 - It also says at times that it does not know plain facts, such as how a boiler
-  works.
+  works (F14).
 - Prices are an indicative table checked by hand, and a remote model outside
   it is refused. A model in neither the listing nor the table has no context
   limit.
@@ -61,9 +62,9 @@ then, once, with the machine's load under 4.
 Engineering first: steps that need the founder's eyes wait until they have
 time (founder, 2026-12-22).
 
-1. **F13** What June says is what June did. *Done when* June's code catches a
-   reply that claims a save without a call, and puts it right in the window; and
-   a time of day, as in "slept at 1am", never becomes an amount.
+1. **F14** June keeps a note only when asked, and says what it knows. *Done
+   when* a plain statement ("My sister has a new job") gets a question or an
+   answer and leaves no file, and "How does a boiler work?" gets an answer.
 2. **F11** Reminders. *Done when* a reminder set for a time of day reaches the
    person with the window closed, survives a restart, and one missed while the
    computer slept is told once, late, and says so. June must run in the

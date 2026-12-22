@@ -50,3 +50,4 @@
 {"seq":259845521407,"body":{"type":"cue","cue":{"type":"waiting","on":"person"}}}
 {"seq":268435455999,"body":{"type":"cue","cue":{"type":"error","code":"oversized"}}}
 {"seq":285615325183,"body":{"type":"cue","cue":{"type":"error","code":"unsettled"}}}
+{"seq":292057776128,"body":{"type":"upsert","item":{"id":"68.0","thread":"t1","turn":"2","status":"done","kind":{"type":"notice","code":"refuted","text":"Nothing was saved."}}}}

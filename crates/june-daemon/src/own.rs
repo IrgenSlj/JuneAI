@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
+use june_agent::{Call, Entry, Refute, ToolDef, ToolEffect, ToolResult};
 use june_core::{civil_date, parse_date};
 use june_llm::ToolSpec;
 use serde_json::{Value, json};
@@ -17,11 +17,13 @@ use serde_json::{Value, json};
 use crate::clock::{self, weekday};
 use crate::providers::Route;
 
+mod claims;
 pub(crate) mod habits;
 pub(crate) mod notes;
 
-/// What performs a call on the vault at a folder.
-pub(crate) type Run = fn(&Path, &Call) -> ToolResult;
+/// What performs a call on the vault at a folder, for the message that the
+/// person sent.
+pub(crate) type Run = fn(&Path, &str, &Call) -> ToolResult;
 
 /// Every tool June ships. The core June writes into a new vault allows
 /// these names, and a test holds the two together.
@@ -46,6 +48,20 @@ pub(crate) async fn first_look(
     let (root, message) = (root.to_owned(), message.to_owned());
     let look = move || notes::first_look(&root, &message, &habits::names(&root));
     tokio::task::spawn_blocking(look).await.ok().flatten()
+}
+
+/// What finds a reply to `message` untrue: it says that June saved something,
+/// and no tool among those `offered` did.
+pub(crate) fn refute(offered: &[ToolDef], message: &str) -> Option<Refute> {
+    let write = offered.iter().filter(|def| !def.read_only());
+    claims::refute(message, write.map(|def| def.spec().name.clone()).collect())
+}
+
+/// Shortens what June said of its own saves in an earlier exchange, for the
+/// model that reads it again.
+pub(crate) fn quiet(mut entries: Vec<Entry>) -> Vec<Entry> {
+    claims::quiet(&mut entries);
+    entries
 }
 
 /// The tool `name`, with its arguments as JSON Schema properties.

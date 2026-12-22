@@ -28,8 +28,9 @@ use tokio::sync::Notify;
 use crate::clock::TimeZone;
 use crate::own;
 
-/// Makes a handler for the sources a task may read and the vault it runs in.
-type Factory = Box<dyn Fn(&BTreeSet<String>, &Path) -> Box<dyn Tool> + Send + Sync>;
+/// Makes a handler for the sources a task may read, the vault it runs in and
+/// the person's message.
+type Factory = Box<dyn Fn(&BTreeSet<String>, &Path, &str) -> Box<dyn Tool> + Send + Sync>;
 type Check = Box<dyn Fn(&Checks) -> bool + Send + Sync>;
 
 /// The code of a commit refused because its tool's grant was withdrawn.
@@ -122,9 +123,9 @@ impl Catalog {
     pub fn shipped() -> Self {
         let mut catalog = Self::default();
         for (def, run) in own::tools() {
-            let factory: Factory = Box::new(move |_, root| {
-                let root = root.to_owned();
-                Box::new(move |call: &Call| Answer::Done(run(&root, call)))
+            let factory: Factory = Box::new(move |_, root, said| {
+                let (root, said) = (root.to_owned(), said.to_owned());
+                Box::new(move |call: &Call| Answer::Done(run(&root, &said, call)))
             });
             catalog
                 .define(def, Some(factory))
@@ -144,7 +145,7 @@ impl Catalog {
     ) -> Result<(), Duplicate> {
         self.define(
             def,
-            Some(Box::new(move |sources, _| Box::new(factory(sources)))),
+            Some(Box::new(move |sources, _, _| Box::new(factory(sources)))),
         )
     }
 
@@ -313,20 +314,22 @@ impl Catalog {
     }
 
     /// A router for one task with a new handler for each tool it was
-    /// offered, made with the task's `sources` and the vault at `root`; calls
-    /// to one that acts outside June are held. Each call asks the live grants first.
+    /// offered, made with the task's `sources`, the vault at `root` and what the
+    /// person `said`; calls to one that acts outside June are held. Each call
+    /// asks the live grants first.
     pub(crate) fn router(
         &self,
         offered: &[ToolDef],
         sources: &BTreeSet<String>,
         root: &Path,
+        said: &str,
     ) -> Tools {
         let mut tools = Tools::new();
         for def in offered {
             let name = &def.spec().name;
             match self.tools.get(name) {
                 Some((_, Some(factory))) if !def.acts_outside() => {
-                    let mut handler = factory(sources, root);
+                    let mut handler = factory(sources, root, said);
                     tools.add(name, move |call: &Call| handler.call(call));
                 }
                 Some(_) => tools.hold(name),

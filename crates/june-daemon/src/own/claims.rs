@@ -1,0 +1,228 @@
+//! Catches a reply that says June saved something when no tool did. A small
+//! model writes "I've saved it" after it has read that a few times, and the
+//! person would believe it. English only, like June's other words.
+
+use std::collections::BTreeSet;
+
+use june_agent::{Entry, Refute};
+use june_llm::Part;
+
+use super::notes::{ASKING, plain, telling};
+
+/// What the person reads under such a reply.
+const UNSAVED: &str = "Nothing was saved with this answer.";
+const UNSET: &str = "No reminder was set with this answer.";
+
+/// First words of a question that a true "I've saved it" can answer, beside
+/// [`ASKING`].
+const LOOKS_BACK: &str = "are did do does had has have is was were";
+/// First words that ask for a text, in which "I" is the person.
+const ASKS_FOR_TEXT: &str = "draft rewrite summarise summarize translate write";
+/// Words of an answer to what June said or did, which name no new thing.
+const NODS: &str = "alright awesome cool fine great nice okay perfect right super wonderful";
+/// First words that take up an offer.
+const TAKES: &str = "yes yeah yep yup sure please do go";
+
+const DONE: &str = "saved noted recorded logged stored";
+const DOING: &str = "saving noting recording logging storing";
+const TO_DO: &str = "save note record log store";
+const BETWEEN: &str = "just also now then successfully";
+
+/// What finds a false claim in a reply to `message`, given the tools that
+/// `write`. A claim is false when none of them has written in this run.
+pub(super) fn refute(message: &str, write: BTreeSet<String>) -> Option<Refute> {
+    if !may_ask_to_save(message) {
+        return None;
+    }
+    Some(Box::new(move |entries| {
+        let wrote = |entry: &Entry| {
+            matches!(entry, Entry::Result { name, result, .. }
+                if !result.is_error && write.contains(name))
+        };
+        let Some(Entry::Assistant { parts, .. }) = entries.last() else {
+            return None;
+        };
+        if entries.iter().any(wrote) {
+            return None;
+        }
+        let mut said = parts.iter().filter_map(|part| match part {
+            Part::Text(text) => claimed(text),
+            _ => None,
+        });
+        said.next().map(str::to_owned)
+    }))
+}
+
+/// Has the model read `Done.` where June said that it saved something, in the
+/// `entries` of an earlier exchange. Its call and the result stay. A small
+/// model that reads four such sentences writes the fifth without a call: 5 of
+/// 10 times, and never with this. A long reply says more than that, and stays.
+pub(super) fn quiet(entries: &mut [Entry]) {
+    const LONG: usize = 400;
+    for entry in entries {
+        let Entry::Assistant { parts, .. } = entry else {
+            continue;
+        };
+        for part in parts {
+            if let Part::Text(text) = part
+                && text.chars().count() <= LONG
+                && claimed(text).is_some()
+            {
+                "Done.".clone_into(text);
+            }
+        }
+    }
+}
+
+fn is_in(word: &str, list: &str) -> bool {
+    list.split(' ').any(|other| other == word)
+}
+
+/// Whether a reply that claims to have saved something can only mean what
+/// `message` says: not what was saved before it, nor a text that the person
+/// wants written.
+fn may_ask_to_save(message: &str) -> bool {
+    let words = plain(message);
+    let first = words.split(' ').next().unwrap_or_default();
+    let elsewhere = [ASKING, LOOKS_BACK, ASKS_FOR_TEXT];
+    if first.starts_with("thank") || elsewhere.iter().any(|list| is_in(first, list)) {
+        return false;
+    }
+    let names = telling(message).iter().any(|word| !is_in(word, NODS));
+    (names || is_in(first, TAKES)) && claimed(message).is_none()
+}
+
+/// What to tell the person if `reply` says that June has saved something, or
+/// does it now.
+fn claimed(reply: &str) -> Option<&'static str> {
+    if plain(reply) == "done" {
+        return Some(UNSAVED);
+    }
+    let ends = |c: char| matches!(c, '.' | '!' | '\n');
+    reply.split_inclusive(ends).find_map(|sentence| {
+        // An offer is no claim.
+        let words = plain(sentence);
+        let words: Vec<&str> = words.split(' ').collect();
+        let offers = ["if", "once", "when", "whenever"];
+        if sentence.contains('?') || words.iter().any(|word| offers.contains(word)) {
+            return None;
+        }
+        (0..words.len()).find_map(|at| claim_at(&words[at..], at == 0))
+    })
+}
+
+/// The claim that `words` begin with, at the `start` of a sentence or not.
+fn claim_at(words: &[&str], start: bool) -> Option<&'static str> {
+    let (said, rest) = match words {
+        ["ive", rest @ ..] | ["i" | "has" | "have", "have" | "been", rest @ ..] => (DONE, rest),
+        ["ill", rest @ ..] | ["i", "will", rest @ ..] | ["let", "me", rest @ ..] => (TO_DO, rest),
+        ["im", rest @ ..] | ["i", "am", rest @ ..] => (DOING, rest),
+        ["i", rest @ ..] => (DONE, rest),
+        _ if start => (DONE, words),
+        _ => return None,
+    };
+    let skipped = rest.iter().take_while(|word| is_in(word, BETWEEN)).count();
+    match &rest[skipped..] {
+        [_, "nothing" | "no", ..] => None,
+        [verb, ..] if is_in(verb, said) => Some(UNSAVED),
+        ["remind", "you", ..] if said == TO_DO => Some(UNSET),
+        ["set", rest @ ..] if rest.iter().take(3).any(|word| *word == "reminder") => Some(UNSET),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use june_agent::ToolResult;
+    use june_llm::{StopReason, Usage};
+
+    use super::*;
+
+    fn reply(text: &str) -> Entry {
+        Entry::Assistant {
+            parts: vec![Part::Text(text.into())],
+            stop: StopReason::Stop,
+            usage: Usage::default(),
+        }
+    }
+
+    fn wrote(is_error: bool) -> Entry {
+        Entry::Result {
+            call_id: "c1".into(),
+            name: "save_note".into(),
+            result: ToolResult {
+                is_error,
+                ..ToolResult::ok("")
+            },
+            reason: None,
+        }
+    }
+
+    #[test]
+    fn a_reply_that_says_it_saved_something_is_a_claim() {
+        for said in [
+            "I've saved your walk and sleep for today. Anything else?",
+            "I saved the note about your sister's new job in your vault.",
+            "Well done! I have also recorded it.",
+            "I'll save that you meditated today.",
+            "Sure. Let me note that down for you.",
+            "Your walk has been logged.",
+            "Noted! The bins go out on Thursday.",
+            "Done.",
+        ] {
+            assert_eq!(claimed(said), Some(UNSAVED), "{said}");
+        }
+        for said in [
+            "I'll remind you tomorrow at 9.",
+            "I've set a reminder for tomorrow.",
+        ] {
+            assert_eq!(claimed(said), Some(UNSET), "{said}");
+        }
+        for said in [
+            "I have not saved anything.",
+            "I've saved nothing.",
+            "I can save it as a note. Would you like me to?",
+            "If you tell me how long, I'll save it.",
+            "This conversation is saved as a file on this computer.",
+            "I can't set reminders yet.",
+            "Would you like me to save this?",
+        ] {
+            assert_eq!(claimed(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_model_does_not_read_its_own_claims_again() {
+        let long = format!("I've saved it. {}", "More of it. ".repeat(40));
+        let mut entries = [reply("I've saved it! Bye."), reply("Hi."), reply(&long)];
+        quiet(&mut entries);
+        assert_eq!(entries, [reply("Done."), reply("Hi."), reply(&long)]);
+    }
+
+    #[test]
+    fn a_claim_is_false_only_when_nothing_was_written_for_this_message() {
+        let write = || BTreeSet::from(["save_note".to_owned()]);
+        let claim = || reply("I've saved it.");
+        for message in [
+            "My sister has a new job.",
+            "Yes please",
+            "OK, I walked home.",
+        ] {
+            let refute = refute(message, write()).unwrap();
+            assert_eq!(refute(&[claim()]).as_deref(), Some(UNSAVED));
+            assert!(refute(&[wrote(true), claim()]).is_some());
+            assert!(refute(&[wrote(false), claim()]).is_none());
+            assert!(refute(&[reply("How nice.")]).is_none());
+        }
+        // It may well be true of what was saved before.
+        for message in [
+            "Did you save my walk?",
+            "What did I tell you about the boiler?",
+            "Thanks for saving my walk!",
+            "OK great",
+            "Write to Tom that I've saved the file.",
+        ] {
+            assert!(refute(message, write()).is_none(), "{message}");
+        }
+    }
+}

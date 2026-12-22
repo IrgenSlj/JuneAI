@@ -31,9 +31,9 @@ fn calls(name: &str, arguments: Value) -> (Value, &'static str) {
     (json!({ "tool_calls": [call] }), "tool_calls")
 }
 
-/// What the model is asked when the person says `line` to a June that serves
-/// the vault at `root`, or its own.
-async fn say(root: Option<&Path>, line: &str, script: Vec<(Value, &'static str)>) -> Said {
+/// What the model is asked when the person says each line of `text` to a June
+/// that serves the vault at `root`, or its own.
+async fn say(root: Option<&Path>, text: &str, script: Vec<(Value, &'static str)>) -> Said {
     let (url, upstream) = scripted(script, || {}).await;
     let june = ProviderFixture::with_catalog(url, Arc::new(Catalog::shipped())).await;
     let root = root.unwrap_or(&june.vault).to_owned();
@@ -41,10 +41,10 @@ async fn say(root: Option<&Path>, line: &str, script: Vec<(Value, &'static str)>
     chat.thread = june_core::format_id(
         june_core::IdKind::Thread,
         1_765_000_000_000,
-        line.len() as u128,
+        text.len() as u128,
     );
     chat.vault(Some(&root.to_string_lossy())).await.unwrap();
-    let (send, mut said) = lines(&[line]).await;
+    let (send, mut said) = lines(&Vec::from_iter(text.lines())).await;
     drop(send);
     let (_stop, mut stops) = mpsc::channel(1);
     let mut out = Vec::new();
@@ -145,4 +145,48 @@ async fn a_core_june_wrote_gets_the_new_tools_and_an_edited_one_stays() {
         assert_eq!(now == written, tools == 0);
         said.june.server.close().await;
     }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_save_that_did_not_happen_is_told_and_asked_for_once_more() {
+    let swim = json!({"habit": "swim", "day": "2026-12-20"});
+    let script = vec![
+        says("I've saved your swim!"),
+        calls("save_habit", swim),
+        says("I've saved your swim. Well done!"),
+        says("Good night."),
+    ];
+    let said = say(None, "I swam on Sunday.\nI am tired.", script).await;
+    let again = said.asked[1]["messages"].to_string();
+    assert!(again.contains("I swam") && !again.contains("saved your swim"));
+    assert!(said.root.join("habits/2026.md").exists());
+    let threads = june_threads(&said.root);
+    assert!(again.contains("I swam on Sunday."));
+    let told = "I've saved your swim!\n\n(Nothing was saved with this answer.)";
+    assert!(threads.contains(told), "{threads}");
+    // The next request does not teach the model to say so without a call.
+    let next = said.asked[3]["messages"].to_string();
+    assert!(
+        next.contains("save_habit") && next.contains("Done."),
+        "{next}"
+    );
+    assert!(!next.contains("saved your swim"), "{next}");
+    said.june.server.close().await;
+}
+
+/// Every conversation file in the vault at `root`, as one text.
+fn june_threads(root: &Path) -> String {
+    let mut text = String::new();
+    let mut folders = vec![root.join("threads")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                folders.push(path);
+            } else {
+                text.push_str(&std::fs::read_to_string(path).unwrap());
+            }
+        }
+    }
+    text
 }

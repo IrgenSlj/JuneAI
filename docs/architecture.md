@@ -352,6 +352,20 @@ what June ships, and `own/` holds one file for each family.
   counted, since no model wrote it. Two limits: only for a model on this
   computer, since another company's gets a note only when it asks for one, and
   not for a question about a saved habit.
+- **What June says is what June did.** A small model at times writes "I've saved
+  it" with no call. June's code (`own/claims.rs`) looks at each reply that
+  would end a chat turn. If it claims a save or a reminder and no tool wrote
+  anything, a line under it says so, in the window, in `june chat` and in the
+  conversation's file. The model is then asked once more, without that reply
+  (`Run::refute`); a second false claim gets the line and ends the turn. The
+  cause is that a model copies its own sentences: after four saves it claimed
+  the fifth. So in later requests a short "I saved…" reads `Done.`, while the
+  call and its result stay. English only. A question about the past, thanks and
+  a text the person wants written are left alone, since "I've saved it" can be
+  true there.
+- **A time of day is no amount.** The model saves "slept at 1am" as one hour.
+  When the number it gives stands in the person's message only as a time,
+  June's code writes it as they said it: `sleep: at 1am`.
 
 Local Agent Skills provide
 selected `SKILL.md` procedures with `node.json` metadata. A later skill

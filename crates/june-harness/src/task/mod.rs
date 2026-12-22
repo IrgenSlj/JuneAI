@@ -59,7 +59,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
-use june_agent::{Call, Entry, Input as RunInput, Outcome as RunOutcome, Reason, Run, ToolResult};
+use june_agent::{
+    Call, Entry, Input as RunInput, Outcome as RunOutcome, Reason, Refute, Run, ToolResult,
+};
 use june_llm::{Message, Request};
 use serde_json::Value;
 
@@ -312,6 +314,8 @@ pub struct Task {
     history: Vec<Entry>,
     /// The host's own calls, made before the first request.
     opening: Vec<Call>,
+    /// What the host knows to be untrue in a reply.
+    refute: Option<Refute>,
     variables: BTreeMap<String, Value>,
     request: Option<String>,
     /// What the person said before the model step began.
@@ -379,6 +383,7 @@ impl Task {
             meter,
             history: Vec::new(),
             opening: Vec::new(),
+            refute: None,
             variables: BTreeMap::new(),
             request: None,
             steers: Vec::new(),
@@ -416,6 +421,13 @@ impl Task {
     /// [`Run::opening`]).
     pub fn opening(mut self, calls: Vec<Call>) -> Self {
         self.opening = calls;
+        self
+    }
+
+    /// Has the host's `refute` look at the first model run's reply (see
+    /// [`Run::refute`]).
+    pub fn refute(mut self, refute: Refute) -> Self {
+        self.refute = Some(refute);
         self
     }
 

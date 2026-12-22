@@ -61,10 +61,10 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
         &[],
     );
     [
-        (save, |root, call| {
-            save_habit(root, &call.arguments, today())
+        (save, |root, said, call| {
+            save_habit(root, said, &call.arguments, today())
         }),
-        (read, |root, call| {
+        (read, |root, _, call| {
             read_habits(root, &call.arguments, today())
         }),
     ]
@@ -92,8 +92,8 @@ pub(crate) fn need(root: &Path) -> Need {
     }
 }
 
-fn save_habit(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
-    let entry = match entry(asked, today) {
+fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
+    let entry = match entry(said, asked, today) {
         Ok(entry) => entry,
         Err(why) => return ToolResult::error(&format!("Nothing was saved. {why}")),
     };
@@ -113,7 +113,7 @@ fn save_habit(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
 }
 
 /// The entry that `asked` describes, or what is wrong with it.
-fn entry(asked: &Value, today: Option<i64>) -> Result<Entry, String> {
+fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Entry, String> {
     let text = |key: &str, most| line(asked[key].as_str().unwrap_or_default(), most);
     // The line's own signs would make the file read back otherwise.
     let habit = line(
@@ -140,6 +140,14 @@ fn entry(asked: &Value, today: Option<i64>) -> Result<Entry, String> {
         && let Some(hour) = amount.take()
     {
         detail = format!("{hour} {unit} {detail}").trim_end().to_owned();
+    }
+    let mut unit = unit;
+    if let Some(time) = amount.and_then(|amount| time_of_day(said, amount, &unit)) {
+        amount = None;
+        unit.clear();
+        if !detail.contains(time.trim_start_matches("at ")) {
+            detail = format!("{time} {detail}").trim_end().to_owned();
+        }
     }
     if detail == unit {
         detail.clear();
@@ -282,6 +290,58 @@ fn is_time(unit: &str) -> bool {
     ["am", "pm", "a.m.", "p.m."].contains(&unit.to_lowercase().as_str())
 }
 
+/// The time of day in what the person `said` that `amount` was taken from, as
+/// they wrote it: a small model saves "slept at 1am" as one hour. None when
+/// they also said that number as an amount, or did not say it at all.
+fn time_of_day(said: &str, amount: f64, unit: &str) -> Option<String> {
+    let words: Vec<&str> = said.split_whitespace().collect();
+    let bare = |word: &str| {
+        let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+        word.to_lowercase().replace('.', "")
+    };
+    let mut time = None;
+    for (at, word) in words.iter().enumerate() {
+        let next = words.get(at + 1).map(|word| bare(word)).unwrap_or_default();
+        let word = word.trim_matches(|c: char| !c.is_alphanumeric());
+        let digits = word.trim_start_matches(|c: char| c.is_ascii_digit() || ".,:".contains(c));
+        let number = word[..word.len() - digits.len()].trim_end_matches(['.', ',']);
+        let (hour, minutes) = number.split_once(':').unwrap_or((number, ""));
+        let (is_clock, after) = (number.contains(':'), bare(digits));
+        let value = |text: &str| text.replace(',', ".").parse::<f64>().ok();
+        let Some(hour) = value(hour) else {
+            // "an hour" is one of them.
+            let one = ["a", "an", "one"].contains(&bare(word).as_str());
+            if one
+                && amount == 1.0
+                && !unit.is_empty()
+                && next.starts_with(unit.trim_end_matches('s'))
+            {
+                return None;
+            }
+            continue;
+        };
+        let minutes = value(minutes).unwrap_or(0.0);
+        if ![hour, hour + minutes / 60.0, hour + minutes / 100.0].contains(&amount) {
+            continue;
+        }
+        let before = at.checked_sub(1).map(|at| words[at].to_lowercase());
+        let led = before.filter(|word| ["at", "until", "till"].contains(&word.as_str()));
+        let spaced = after.is_empty() && (is_time(&next) || next == "oclock" || next == "o'clock");
+        let ends = after.is_empty() && ["", "and", "but", "then"].contains(&next.as_str());
+        if !(is_clock || is_time(&after) || spaced || (led.is_some() && ends)) {
+            return None;
+        }
+        let tail = if spaced {
+            format!(" {}", bare(words[at + 1]))
+        } else {
+            String::new()
+        };
+        let led = led.map(|word| format!("{word} ")).unwrap_or_default();
+        time = Some(format!("{led}{word}{tail}"));
+    }
+    time
+}
+
 /// One name for the ways to write a unit of time, so that they add up.
 fn same_unit(unit: &str) -> String {
     match unit.to_lowercase().as_str() {
@@ -414,7 +474,7 @@ mod tests {
 
     impl Vault {
         fn save(&self, asked: Value) -> ToolResult {
-            save_habit(&self.0, &asked, parse_date("2026-12-22"))
+            save_habit(&self.0, "", &asked, parse_date("2026-12-22"))
         }
 
         fn read(&self, asked: Value) -> String {
@@ -543,7 +603,7 @@ mod tests {
             assert!(result.is_error && result.details.is_none(), "{asked}");
             assert!(result.content.starts_with("Nothing was saved."), "{asked}");
         }
-        assert!(save_habit(&vault.0, &json!({"habit": "swim"}), None).is_error);
+        assert!(save_habit(&vault.0, "", &json!({"habit": "swim"}), None).is_error);
         assert!(!vault.0.join("habits").exists());
     }
 
@@ -557,11 +617,44 @@ mod tests {
         let lacks = need(&vault.0);
         assert_eq!(lacks.level, Level::Limited);
         assert!(lacks.words().unwrap().contains("I can still answer"));
-        let refused = save_habit(&vault.0, &json!({"habit": "swim"}), today());
+        let refused = save_habit(&vault.0, "", &json!({"habit": "swim"}), today());
         assert!(
             refused
                 .content
                 .starts_with("Nothing was saved: June cannot write")
+        );
+    }
+    #[test]
+    fn a_time_of_day_is_no_amount() {
+        let time = |said, amount, unit| time_of_day(said, amount, unit);
+        for (said, amount, is) in [
+            ("I walked 30 minutes today and slept at 1am.", 1.0, "at 1am"),
+            ("Slept at 1 a.m. again", 1.0, "at 1 am"),
+            ("went to bed at 1:30", 1.5, "at 1:30"),
+            ("I slept until 7.", 7.0, "until 7"),
+            ("Up at 7 o'clock!", 7.0, "at 7 o'clock"),
+            ("11pm bed", 11.0, "11pm"),
+        ] {
+            assert_eq!(time(said, amount, "hours").as_deref(), Some(is), "{said}");
+        }
+        for (said, amount) in [
+            ("Slept 6 hours, from 1am.", 6.0),
+            ("Slept from 11pm to 7am.", 8.0),
+            ("I walked 1 hour at 1am.", 1.0),
+            ("I walked an hour at 1am.", 1.0),
+            ("Ran at 7 km an hour", 7.0),
+            ("Drank 300ml at 3", 300.0),
+        ] {
+            assert_eq!(time(said, amount, "hours"), None, "{said}");
+        }
+        let vault = Vault::new();
+        let asked = json!({"habit": "sleep", "amount": 1, "unit": "hour"});
+        let today = parse_date("2026-12-22");
+        let saved = save_habit(&vault.0, "I slept at 1am.", &asked, today);
+        assert!(
+            saved.content.ends_with("sleep: at 1am"),
+            "{}",
+            saved.content
         );
     }
 }

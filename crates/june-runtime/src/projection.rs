@@ -405,6 +405,10 @@ fn items(record: &Record) -> Vec<(ItemStatus, ItemKind)> {
                 code: "summary".into(),
                 text: text.clone(),
             }),
+            Entry::Refuted { text } => done(ItemKind::Notice {
+                code: "refuted".into(),
+                text: text.clone(),
+            }),
             _ => Vec::new(),
         },
         _ => Vec::new(),

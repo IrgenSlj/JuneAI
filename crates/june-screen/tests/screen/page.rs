@@ -304,7 +304,7 @@ fn the_recording_shows_every_message_and_tool_once() {
     assert_eq!(count(|s| matches!(s, Shows::June { .. })), 6);
     assert_eq!(count(|s| matches!(s, Shows::Tool(_))), 4);
     assert_eq!(count(|s| matches!(s, Shows::Thought(_))), 2);
-    assert_eq!(count(|s| matches!(s, Shows::Note(_))), 1);
+    assert_eq!(count(|s| matches!(s, Shows::Note(_))), 2);
     assert_eq!(count(|s| matches!(s, Shows::Held { .. })), 0, "decided");
     assert_eq!(most, 17, "the held change came and went");
     assert_eq!(shown.last(), Some(last));

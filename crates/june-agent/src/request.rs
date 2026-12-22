@@ -84,7 +84,8 @@ pub(crate) fn render(entries: &[Entry]) -> Vec<(usize, Wire)> {
                     }
                     continue;
                 }
-                if parts.is_empty() {
+                let refuted = matches!(entries.get(index + 1), Some(Entry::Refuted { .. }));
+                if parts.is_empty() || refuted {
                     continue;
                 }
                 messages.push((index, Wire::Assistant(parts.clone())));
@@ -127,6 +128,7 @@ pub(crate) fn render(entries: &[Entry]) -> Vec<(usize, Wire)> {
             | Entry::Result { .. }
             | Entry::Cleared { .. }
             | Entry::Summary { .. }
+            | Entry::Refuted { .. }
             | Entry::End(_) => {}
         }
     }

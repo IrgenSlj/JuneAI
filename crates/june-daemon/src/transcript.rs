@@ -22,7 +22,7 @@ use june_protocol::{EventBody, ItemKind, ItemStatus, ThreadId};
 use june_runtime::Projection;
 use serde_json::{Map, Value, json};
 
-use crate::{clock, console, vault};
+use crate::{clock, console, own, vault};
 
 /// One message or reply as the journal holds it.
 #[derive(Debug, PartialEq)]
@@ -45,8 +45,8 @@ fn project(projection: &mut Projection, records: &[Record]) -> Vec<Said> {
     for record in records {
         projection.record(record, &mut events);
     }
-    let mut order = Vec::new();
-    let mut last = HashMap::new();
+    let mut order: Vec<String> = Vec::new();
+    let mut last: HashMap<String, Said> = HashMap::new();
     for event in events {
         let EventBody::Upsert { item } = event.body else {
             continue;
@@ -54,6 +54,13 @@ fn project(projection: &mut Projection, records: &[Record]) -> Vec<Said> {
         let (role, text) = match item.kind {
             ItemKind::UserText { text } => (Role::User, text),
             ItemKind::AssistantText { text } => (Role::Assistant, text),
+            // The file must not keep an untrue reply without a word on it.
+            ItemKind::Notice { code, text } if code == "refuted" => {
+                if let Some(said) = order.last().and_then(|id| last.get_mut(id)) {
+                    said.text.push_str(&format!("\n\n({text})"));
+                }
+                continue;
+            }
             _ => continue,
         };
         let id = item.id.0;
@@ -214,7 +221,7 @@ pub(crate) fn select(
         }
         match corrections(&items, &links, written) {
             Revision::Original => {
-                entries.extend(history(exchange, target));
+                entries.extend(own::quiet(history(exchange, target)));
                 whole.push(numbers);
             }
             Revision::Edited(turns) if local && thread.is_some_and(|t| t.source == "june") => {

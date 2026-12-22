@@ -234,6 +234,7 @@ fn steering_lands_after_results_and_before_the_next_request() {
             Entry::Result { .. } => "result",
             Entry::Cleared { .. } => "cleared",
             Entry::Summary { .. } => "summary",
+            Entry::Refuted { .. } => "refuted",
             Entry::End(_) => "end",
             Entry::User { .. } => "user",
         })
@@ -913,4 +914,59 @@ fn the_hosts_opening_call_is_answered_before_the_first_request() {
         panic!("{out:?}");
     };
     assert!(format!("{:?}", request.messages).contains("Under the pot."));
+}
+
+#[test]
+fn a_reply_the_host_refutes_is_asked_for_once_more_without_it() {
+    let said = |text: &str| {
+        Input::ModelDone(june_llm::Message {
+            parts: vec![Part::Text(text.into())],
+            stop: StopReason::Stop,
+            usage: Usage::default(),
+            failure: None,
+        })
+    };
+    let begin = |turns: u32| {
+        let mut config = config(tools());
+        config.turn_limit = Some(turns);
+        let history = vec![Entry::End(Outcome::Answered)];
+        let mut run = Run::new(config, history).refute(Box::new(|own| {
+            assert!(matches!(own.first(), Some(Entry::User { .. })));
+            let last = format!("{:?}", own.last());
+            last.contains("I saved it")
+                .then(|| "Nothing was saved.".into())
+        }));
+        run.step(Input::Prompt("I swam.".into()), &mut Vec::new());
+        run
+    };
+    let mut out = Vec::new();
+    let mut run = begin(9);
+    run.step(said("I saved it."), &mut out);
+    let refuted = Effect::Append(Entry::Refuted {
+        text: "Nothing was saved.".into(),
+    });
+    assert!(out.contains(&refuted));
+    let Some(Effect::CallModel(request)) = out.last() else {
+        panic!("{out:?}");
+    };
+    let read = format!("{:?}", request.messages);
+    assert!(read.contains("I swam.") && !read.contains("I saved it"));
+
+    // The same again: the person is told, and the run ends.
+    out.clear();
+    run.step(said("I saved it!"), &mut out);
+    assert!(out.contains(&refuted) && run.is_done());
+
+    // A true reply ends the run at once.
+    let mut run = begin(9);
+    out.clear();
+    run.step(said("Well done."), &mut out);
+    assert!(!out.contains(&refuted) && run.is_done());
+
+    // No further request is allowed: told, and answered all the same.
+    let mut run = begin(1);
+    out.clear();
+    run.step(said("I saved it."), &mut out);
+    assert!(out.contains(&refuted));
+    assert!(matches!(out.last(), Some(Effect::Done(end)) if end.outcome == Outcome::Answered));
 }

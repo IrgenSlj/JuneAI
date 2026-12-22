@@ -42,7 +42,7 @@ const MAY_NOT_MATTER: &str = "Notes are found by their words, so they may not ma
      not answer the question, answer as if they were not here, and call another tool if that fits.\n\n";
 
 /// How a question begins, for one without its mark.
-const ASKING: &str = "how what whats when whens where wheres which who whos whose";
+pub(super) const ASKING: &str = "how what whats when whens where wheres which who whos whose";
 /// Words of four letters or more that say nothing of a note's subject, and
 /// two short ones that look like names.
 const COMMON: &str = "about after again also been before best call came cant come could does doing \
@@ -80,8 +80,10 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
         &["words"],
     );
     [
-        (save, |root, call| save_note(root, &call.arguments, today())),
-        (find, |root, call| find_notes(root, &call.arguments)),
+        (save, |root, _, call| {
+            save_note(root, &call.arguments, today())
+        }),
+        (find, |root, _, call| find_notes(root, &call.arguments)),
     ]
 }
 
@@ -243,7 +245,7 @@ fn find_notes(root: &Path, asked: &Value) -> ToolResult {
 
 /// `text` as the search compares it: lower case, words apart by one space,
 /// and "Wi-Fi" the same as "wifi".
-fn plain(text: &str) -> String {
+pub(super) fn plain(text: &str) -> String {
     let text = text.to_lowercase().replace(['-', '\'', '’'], "");
     let words = text.split(|c: char| !c.is_alphanumeric());
     let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
@@ -340,7 +342,7 @@ pub(super) fn first_look(root: &Path, message: &str, habits: &BTreeSet<String>) 
 
 /// The words of `message` that may name a subject: those of four letters or
 /// more that are not common, and shorter ones written as a name.
-fn telling(message: &str) -> BTreeSet<String> {
+pub(super) fn telling(message: &str) -> BTreeSet<String> {
     let mut words = BTreeSet::new();
     let mut begins = true;
     for word in message.split_whitespace() {

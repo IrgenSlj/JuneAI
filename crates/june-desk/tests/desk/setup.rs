@@ -5,18 +5,16 @@ use std::net::TcpListener;
 
 use eframe::egui::{Event, Key, Modifiers};
 use june_daemon::catalog::Catalog;
-use june_daemon::key;
-use june_daemon::secrets::Secret;
 use june_desk::talk::Phase;
 
 use crate::composer::{Desk, shows};
 use crate::link::host::{self, Host, TempDir, provider, provider_at, says, scripted};
 use crate::window::{Seen, find};
 
-const INTRO: &str = "Choose what answers you";
+pub const INTRO: &str = "Choose what answers you";
 
 /// The model that answers now, as the mark says it.
-fn mark(seen: &[Seen]) -> &str {
+pub fn mark(seen: &[Seen]) -> &str {
     &find(seen, "June · AI").words
 }
 
@@ -191,39 +189,6 @@ fn the_choice_can_wait_while_the_person_reads_and_opens_again() {
     assert!(!shows(&seen, INTRO));
     desk.press(find(&seen, "Choose a model").at.center());
     desk.until(|seen| shows(seen, "Get Ollama"));
-}
-
-// Elsewhere June does not know the date, and says so where the list would be.
-#[cfg(unix)]
-#[test]
-fn a_provider_answers_only_with_a_key_and_the_mark_says_where_words_go() {
-    let root = TempDir::new();
-    let host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
-    let mut desk = Desk::new(&root);
-    let seen = desk.ready();
-    desk.press(find(&seen, "June · AI").at.center());
-    let astra = "gpt-6.3-astra";
-    let seen = desk.until(|seen| shows(seen, astra));
-    assert!(find(&seen, astra).is_whole(), "it can be pressed");
-    desk.press(find(&seen, astra).at.center());
-    let seen = desk.frame(Vec::new());
-    assert!(shows(&seen, INTRO), "it cannot be chosen without a key");
-    assert!(shows(&seen, "June needs your key for it."));
-
-    let secret = Secret::parse("synthetic-key").unwrap();
-    key::save(host.secrets.as_ref(), "openai", &secret).unwrap();
-    desk.frame(vec![Event::WindowFocused(true)]);
-    let needs = |seen: &[Seen]| {
-        seen.iter()
-            .filter(|seen| seen.words.contains("your key"))
-            .count()
-    };
-    let before = needs(&seen);
-    let seen = desk.until(|seen| needs(seen) < before);
-    desk.press(find(&seen, astra).at.center());
-    let seen = desk.frame(Vec::new());
-    let words = "June · AI · outside this computer, at OpenAI · gpt-6.3-astra";
-    assert_eq!(mark(&seen), words);
 }
 
 #[test]
