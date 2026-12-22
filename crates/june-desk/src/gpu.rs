@@ -1,9 +1,9 @@
 //! The eye on the GPU, in the reference renderer's three steps: `layers`
 //! draws the glass and the halo's source into two textures at the eye's
-//! sample size, box passes blur them for the focus and the halo, and the
-//! composite draws the eye from them inside egui's render pass or any
-//! other. The textures only grow, so a gliding eye keeps them. One eye a
-//! frame: its uniforms and textures are shared.
+//! sample size, one pass along each axis blurs both for the focus and the
+//! halo, and the composite draws the eye from them inside egui's render
+//! pass or any other. The textures only grow, so a gliding eye keeps them.
+//! One eye a frame: its uniforms and textures are shared.
 
 use crate::look::{BLOCK, GLOW, bytes};
 use eframe::egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor};
@@ -22,23 +22,22 @@ const GROWTH: u32 = 256;
 /// callback resources.
 pub struct EyePipeline {
     layers: wgpu::RenderPipeline,
-    /// By layer, the glass then the halo, then by axis, x then y.
-    blurs: [[wgpu::RenderPipeline; 2]; 2],
+    /// By axis, x then y.
+    blurs: [wgpu::RenderPipeline; 2],
     composite: wgpu::RenderPipeline,
     uniforms: wgpu::Buffer,
     frame: wgpu::BindGroup,
-    source: wgpu::BindGroupLayout,
-    finals: wgpu::BindGroupLayout,
+    pair: wgpu::BindGroupLayout,
     targets: Option<Targets>,
 }
 
-/// The two layers, each with a second texture its blur passes alternate
-/// with, and the bind groups that read them.
+/// The glass and the halo twice over, as the blur along x reads the first
+/// pair and writes the second and the blur along y writes back; and the
+/// bind groups that read each pair.
 struct Targets {
     side: u32,
     views: [[wgpu::TextureView; 2]; 2],
-    reads: [[wgpu::BindGroup; 2]; 2],
-    finals: wgpu::BindGroup,
+    reads: [wgpu::BindGroup; 2],
 }
 
 impl EyePipeline {
@@ -68,13 +67,9 @@ impl EyePipeline {
                 count: None,
             }],
         });
-        let source = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("eye blur"),
-            entries: &[texture(0)],
-        });
-        let finals = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+        let pair = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("eye layers"),
-            entries: &[texture(1), texture(2)],
+            entries: &[texture(0), texture(1)],
         });
         let uniforms = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("eye"),
@@ -134,25 +129,21 @@ impl EyePipeline {
                 cache: None,
             })
         };
-        let blur = |layer: f64, axis: f64| {
+        let blur = |axis: f64| {
             build(
                 "blur",
-                &[&uniform, &source],
-                &[LAYER],
-                &[("LAYER", layer), ("AXIS", axis)],
+                &[&uniform, &pair],
+                &[LAYER, LAYER],
+                &[("AXIS", axis)],
             )
         };
         EyePipeline {
             layers: build("layers", &[&uniform], &[LAYER, LAYER], &[]),
-            blurs: [
-                [blur(0.0, 0.0), blur(0.0, 1.0)],
-                [blur(1.0, 0.0), blur(1.0, 1.0)],
-            ],
-            composite: build("composite", &[&uniform, &finals], &[format], &[]),
+            blurs: [blur(0.0), blur(1.0)],
+            composite: build("composite", &[&uniform, &pair], &[format], &[]),
             uniforms,
             frame,
-            source,
-            finals,
+            pair,
             targets: None,
         }
     }
@@ -176,31 +167,24 @@ impl EyePipeline {
         let Some(targets) = &self.targets else {
             return;
         };
-        let [glass, halo] = &targets.views;
-        pass(
-            encoder,
-            &[&glass[0], &halo[0]],
-            side,
-            &self.layers,
-            &[&self.frame],
-        );
-        for (layer, &radius) in block[GLOW][..2].iter().enumerate() {
-            if radius < 1.0 {
-                continue;
-            }
-            // Three passes along x, then three along y, as box blurs on
-            // the two axes commute; the last lands back in the first.
-            let mut from = 0;
-            for axis in [0, 0, 0, 1, 1, 1] {
-                pass(
-                    encoder,
-                    &[&targets.views[layer][1 - from]],
-                    side,
-                    &self.blurs[layer][axis],
-                    &[&self.frame, &targets.reads[layer][from]],
-                );
-                from = 1 - from;
-            }
+        let [first, second] = &targets.views;
+        let [read_first, read_second] = &targets.reads;
+        pass(encoder, first, side, &self.layers, &[&self.frame]);
+        if block[GLOW][0] >= 1.0 || block[GLOW][1] >= 1.0 {
+            pass(
+                encoder,
+                second,
+                side,
+                &self.blurs[0],
+                &[&self.frame, read_first],
+            );
+            pass(
+                encoder,
+                first,
+                side,
+                &self.blurs[1],
+                &[&self.frame, read_second],
+            );
         }
     }
 
@@ -212,7 +196,7 @@ impl EyePipeline {
         };
         pass.set_pipeline(&self.composite);
         pass.set_bind_group(0, &self.frame, &[]);
-        pass.set_bind_group(1, &targets.finals, &[]);
+        pass.set_bind_group(1, &targets.reads[0], &[]);
         pass.draw(0..3, 0..1);
     }
 
@@ -242,37 +226,24 @@ impl EyePipeline {
                     .create_view(&wgpu::TextureViewDescriptor::default())
             };
             let views = [[view(), view()], [view(), view()]];
-            let read = |view: &wgpu::TextureView| {
+            let read = |[glass, halo]: &[wgpu::TextureView; 2]| {
                 device.create_bind_group(&wgpu::BindGroupDescriptor {
-                    label: Some("eye blur"),
-                    layout: &self.source,
-                    entries: &[wgpu::BindGroupEntry {
-                        binding: 0,
-                        resource: wgpu::BindingResource::TextureView(view),
-                    }],
+                    label: Some("eye layers"),
+                    layout: &self.pair,
+                    entries: &[
+                        wgpu::BindGroupEntry {
+                            binding: 0,
+                            resource: wgpu::BindingResource::TextureView(glass),
+                        },
+                        wgpu::BindGroupEntry {
+                            binding: 1,
+                            resource: wgpu::BindingResource::TextureView(halo),
+                        },
+                    ],
                 })
             };
-            let reads = views.each_ref().map(|pair| pair.each_ref().map(read));
-            let finals = device.create_bind_group(&wgpu::BindGroupDescriptor {
-                label: Some("eye layers"),
-                layout: &self.finals,
-                entries: &[
-                    wgpu::BindGroupEntry {
-                        binding: 1,
-                        resource: wgpu::BindingResource::TextureView(&views[0][0]),
-                    },
-                    wgpu::BindGroupEntry {
-                        binding: 2,
-                        resource: wgpu::BindingResource::TextureView(&views[1][0]),
-                    },
-                ],
-            });
-            self.targets = Some(Targets {
-                side,
-                views,
-                reads,
-                finals,
-            });
+            let reads = views.each_ref().map(read);
+            self.targets = Some(Targets { side, views, reads });
         }
     }
 }
@@ -294,7 +265,7 @@ fn texture(binding: u32) -> wgpu::BindGroupLayoutEntry {
 /// One full-square pass over the first `side` × `side` texels of `views`.
 fn pass(
     encoder: &mut wgpu::CommandEncoder,
-    views: &[&wgpu::TextureView],
+    views: &[wgpu::TextureView],
     side: u32,
     pipeline: &wgpu::RenderPipeline,
     groups: &[&wgpu::BindGroup],

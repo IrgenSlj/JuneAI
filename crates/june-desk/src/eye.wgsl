@@ -2,8 +2,9 @@
 // merge mode. `look.rs` computes the per-frame values. Lengths are in half
 // the eye's box, origin at its centre, +y down. Three steps, as there:
 // `layers` draws the glass and the halo's source at ss x ss samples a
-// pixel into two textures; `blur` spreads them, three box passes along
-// each axis, for the focus and the halo; `composite` adds the glass's
+// pixel into two textures; `blur` spreads both, one pass along each axis
+// of three box blurs stacked into one kernel, for the focus and the halo;
+// `composite` adds the glass's
 // highlights, the ghosts and the housing, averages each pixel's samples,
 // then scales down, never toward white, if a channel passes 1.
 
@@ -31,15 +32,13 @@ struct Eye {
 }
 
 @group(0) @binding(0) var<uniform> eye: Eye;
-// What one blur pass reads.
-@group(1) @binding(0) var source: texture_2d<f32>;
-// What the composite reads: the glass with the iris's coverage, and the halo.
-@group(1) @binding(1) var glass_layer: texture_2d<f32>;
-@group(1) @binding(2) var halo_layer: texture_2d<f32>;
+// What a blur pass and the composite read: the glass with the iris's
+// coverage, and the halo.
+@group(1) @binding(0) var glass_layer: texture_2d<f32>;
+@group(1) @binding(1) var halo_layer: texture_2d<f32>;
 
-// Which way a blur pass runs, 0 along x, and what it blurs, 0 the glass.
+// Which way a blur pass runs, 0 along x.
 override AXIS: u32 = 0u;
-override LAYER: u32 = 0u;
 
 const PI: f32 = 3.14159265358979;
 const GLASS: f32 = 0.88;
@@ -183,19 +182,41 @@ fn layers(@builtin(position) pos: vec4<f32>) -> Layers {
     return Layers(vec4<f32>(a, ia), vec4<f32>(ic * ia * eye.glow.z, 0.0));
 }
 
-// One box pass along AXIS over LAYER, its edges clamped; the glass keeps
-// its coverage unblurred.
+// One pass along AXIS over both layers, the focus's blur over the glass
+// and the halo's over its source; the glass keeps its coverage unblurred.
 @fragment
-fn blur(@builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let last = vec2<i32>(i32(eye.geo.x * eye.geo.y) - 1);
-    let r = i32(eye.glow[LAYER]);
+fn blur(@builtin(position) pos: vec4<f32>) -> Layers {
     let at = vec2<i32>(pos.xy);
+    let glass = spread(glass_layer, at, i32(eye.glow.x));
+    let halo = spread(halo_layer, at, i32(eye.glow.y));
+    return Layers(vec4<f32>(glass, textureLoad(glass_layer, at, 0).a), vec4<f32>(halo, 0.0));
+}
+
+// Three box blurs of radius r along AXIS in one kernel, its edges clamped;
+// radius 0 leaves the layer as it is.
+fn spread(layer: texture_2d<f32>, at: vec2<i32>, r: i32) -> vec3<f32> {
+    let last = vec2<i32>(i32(eye.geo.x * eye.geo.y) - 1);
     let step = select(vec2<i32>(1, 0), vec2<i32>(0, 1), AXIS == 1u);
     var sum = vec3<f32>(0.0);
-    for (var i = -r; i <= r; i++) {
-        sum += textureLoad(source, clamp(at + step * i, vec2<i32>(0), last), 0).rgb;
+    for (var k = -3 * r; k <= 3 * r; k++) {
+        sum += boxes(k, r) * textureLoad(layer, clamp(at + step * k, vec2<i32>(0), last), 0).rgb;
     }
-    return vec4<f32>(sum / f32(2 * r + 1), textureLoad(source, at, 0).a);
+    return sum;
+}
+
+// The weight at offset k of three box blurs of radius r: of the ways to
+// pick three offsets in [-r, r], the share that sum to k. Counted by
+// inclusion and exclusion over the offsets past 2r once shifted to [0, 2r].
+fn boxes(k: i32, r: i32) -> f32 {
+    let w = 2 * r + 1;
+    let s = k + 3 * r + 2;
+    let ways = pairs(s) - 3 * pairs(s - w) + 3 * pairs(s - 2 * w) - pairs(s - 3 * w);
+    return f32(ways) / f32(w * w * w);
+}
+
+// n choose 2, 0 below 2.
+fn pairs(n: i32) -> i32 {
+    return select(0, n * (n - 1) / 2, n >= 2);
 }
 
 // One pixel of the eye from its samples of the blurred layers.

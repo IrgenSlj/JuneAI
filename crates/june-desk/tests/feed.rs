@@ -1,7 +1,7 @@
 //! The desk's feed and pacing, without a window: a recording moves the eye
 //! cue by cue, and an idle desk stops drawing.
 
-use june_desk::pace::{self, Pace, QUIET, Repaint};
+use june_desk::pace::{self, BREATHING_HZ, Motion, Pace, QUIET, Repaint};
 use june_desk::replay::{BEAT, LATE, Replay};
 use june_protocol::{Cue, Event, EventBody};
 use june_screen::{Eye, State, state_for};
@@ -91,24 +91,40 @@ fn an_idle_desk_stills_after_the_quiet_and_then_draws_nothing() {
     let mut pace = Pace::new(0.0);
     let mut now = 0.0;
     let mut still_at = None;
+    let mut breaths = 0;
     while now < QUIET + 30.0 {
         now += FRAME;
         let frame = eye.tick(FRAME);
-        let repaint = pace.after_frame(now, pace::at_rest(&eye, &frame), None);
+        let motion = pace::motion(&eye, &frame);
+        let repaint = pace.after_frame(now, motion, None);
         if pace.is_still() {
             assert_eq!(repaint, Repaint::Never);
             still_at = Some(now);
             break;
         }
-        assert_eq!(repaint, Repaint::Now);
+        if motion == Motion::Moving {
+            assert_eq!(repaint, Repaint::Now);
+        } else {
+            breaths += 1;
+            assert_eq!(repaint, Repaint::After(1.0 / BREATHING_HZ));
+        }
     }
+    assert!(breaths > 0, "the idle eye breathes below the display rate");
     let still_at = still_at.expect("the idle eye comes to rest within 30 s of the quiet");
     assert!(still_at >= QUIET);
     assert_eq!(
-        pace.after_frame(still_at + 60.0, true, Some(still_at + 90.0)),
+        pace.after_frame(still_at + 60.0, Motion::Resting, Some(still_at + 90.0)),
         Repaint::After(30.0)
     );
     pace.wake(still_at + 60.0);
     assert!(!pace.is_still());
-    assert_eq!(pace.after_frame(still_at + 60.0, false, None), Repaint::Now);
+    assert_eq!(
+        pace.after_frame(still_at + 60.0, Motion::Moving, None),
+        Repaint::Now
+    );
+    let soon = pace.after_frame(still_at + 60.0, Motion::Breathing, Some(still_at + 60.01));
+    assert!(
+        matches!(soon, Repaint::After(s) if (s - 0.01).abs() < 1e-9),
+        "a due event comes before the next breath: {soon:?}"
+    );
 }

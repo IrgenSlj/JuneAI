@@ -4,7 +4,7 @@
 
 use crate::gpu::{EyePaint, EyePipeline};
 use crate::look::{self, Target};
-use crate::pace::{self, MAX_STEP, Pace, Repaint};
+use crate::pace::{self, MAX_STEP, Motion, Pace, Repaint};
 use crate::replay::Replay;
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Vec2};
 use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb};
@@ -137,10 +137,12 @@ impl Desk {
         }
     }
 
-    fn at_rest(&self) -> bool {
-        pace::at_rest(&self.eye, &self.frame)
-            && self.ground.is_settled()
-            && self.glide.as_ref().is_none_or(Spring3::is_settled)
+    fn motion(&self) -> Motion {
+        if self.ground.is_settled() && self.glide.as_ref().is_none_or(Spring3::is_settled) {
+            pace::motion(&self.eye, &self.frame)
+        } else {
+            Motion::Moving
+        }
     }
 
     fn pace_next(&mut self, ctx: &egui::Context) {
@@ -150,7 +152,7 @@ impl Desk {
         let now = self.last;
         let repaint = self
             .pace
-            .after_frame(now, self.at_rest(), self.replay.next_at());
+            .after_frame(now, self.motion(), self.replay.next_at());
         match repaint {
             Repaint::Now => ctx.request_repaint(),
             Repaint::After(s) => ctx.request_repaint_after(Duration::from_secs_f64(s)),
