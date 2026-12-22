@@ -89,6 +89,8 @@ pub struct Talk {
     asked: Option<Choice>,
     phase: Phase,
     thread: Option<String>,
+    /// A task has begun in the conversation, so it can be followed.
+    begun: bool,
     link: Option<Link>,
     attached: Option<Instant>,
     conversation: Conversation,
@@ -123,6 +125,7 @@ impl Talk {
             asked,
             phase: Phase::Opening,
             thread: None,
+            begun: false,
             link: None,
             attached: None,
             conversation: Conversation::default(),
@@ -184,6 +187,7 @@ impl Talk {
         if self.can_begin() {
             self.link = None;
             self.thread = None;
+            self.begun = false;
             self.conversation = Conversation::default();
             self.note = None;
             self.lost = None;
@@ -314,6 +318,7 @@ impl Talk {
                         .unwrap_or_default();
                 }
                 self.note = left_out(withheld);
+                self.begun = true;
                 if self.link.is_none() {
                     self.listen(thread);
                 }
@@ -352,15 +357,19 @@ impl Talk {
             Update::Event(event) => self.take(&event, eye, shown),
             Update::Restarted => self.conversation = Conversation::default(),
             Update::Lost(why) => self.lost = Some(why),
-            // The next message begins it.
             Update::Unbegun => {
                 self.link = None;
                 self.lost = None;
+                // The next message begins it, or has since the link looked.
+                if let Some(thread) = self.thread.clone().filter(|_| self.begun) {
+                    self.listen(thread);
+                }
             }
             Update::Ended(why) => {
                 // The next message begins a new conversation.
                 self.link = None;
                 self.thread = None;
+                self.begun = false;
                 self.lost = None;
                 self.note = Some(why);
             }

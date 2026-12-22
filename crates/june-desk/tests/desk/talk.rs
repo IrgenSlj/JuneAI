@@ -204,6 +204,29 @@ fn a_refused_message_stays_in_the_window_with_the_reason() {
 }
 
 #[test]
+fn a_message_sent_before_the_link_found_nothing_is_shown() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let model = scripted(vec![says(&["Hello."])]);
+    let host = Host::new(&root, Some(model), host::calendar());
+    let made = http::call(&host.endpoint, "/api/threads", Some(&json!({}))).unwrap();
+    let journal = root.journal(made["id"].as_str().unwrap());
+
+    let mut talk = talk(&root);
+    // The window hears of the conversation and its model at once, so the
+    // message leaves while the link still looks for a journal.
+    std::thread::sleep(Duration::from_millis(200));
+    until(&mut talk, is_ready);
+    say(&mut talk, "Hello.");
+    let began = Instant::now();
+    while !std::fs::read_to_string(&journal).is_ok_and(|text| text.contains("complete")) {
+        assert!(began.elapsed() < LIMIT, "{talk:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    until(&mut talk, |talk| messages(talk).len() == 2 && is_idle(talk));
+}
+
+#[test]
 fn a_check_that_passed_before_the_window_opened_is_not_shown_as_news() {
     let root = TempDir::new();
     let host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
