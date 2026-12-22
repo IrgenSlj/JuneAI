@@ -24,22 +24,36 @@ impl TimeZone {
     /// Loads a named zone from the operating system's zoneinfo directory.
     #[cfg(unix)]
     pub fn load_system(name: &str) -> io::Result<Self> {
-        use std::fs::File;
-        use std::io::Read;
-        use std::path::Path;
-
         if !valid_name(name) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "invalid time zone name",
             ));
         }
-        let path = Path::new("/usr/share/zoneinfo").join(name);
+        Self::read(&std::path::Path::new("/usr/share/zoneinfo").join(name))
+    }
+
+    /// Loads the zone this computer is set to.
+    #[cfg(unix)]
+    pub fn load_local() -> io::Result<Self> {
+        Self::read("/etc/localtime".as_ref())
+    }
+
+    #[cfg(unix)]
+    fn read(path: &std::path::Path) -> io::Result<Self> {
+        use std::fs::File;
+        use std::io::Read;
+
         let mut bytes = Vec::new();
         File::open(path)?
             .take(MAX_FILE as u64 + 1)
             .read_to_end(&mut bytes)?;
         Self::from_tzif(&bytes)
+    }
+
+    #[cfg(not(unix))]
+    pub fn load_local() -> io::Result<Self> {
+        Self::load_system("")
     }
 
     #[cfg(not(unix))]

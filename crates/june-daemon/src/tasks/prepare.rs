@@ -1,5 +1,5 @@
 //! Resolve both chat and explicit tasks from the same vault library.
-use super::{HttpError, transcript};
+use super::{HttpError, facts, transcript};
 use crate::catalog::{Catalog, Routine};
 use crate::chat::Limits;
 use crate::providers::Route;
@@ -150,7 +150,9 @@ impl Start {
     /// where the route sends, when the route leaves this device for a model
     /// without a known price, whose spend no money limit can hold, or when
     /// a routine would start a target that asks the person first; one route
-    /// serves every request of the task, summaries included.
+    /// serves every request of the task, summaries included. The facts of
+    /// now follow the instructions and hold for the whole task; the prompt
+    /// ID names the instructions alone, so a new day does not change it.
     pub(super) async fn compile(
         &self,
         root: Option<&Path>,
@@ -158,7 +160,7 @@ impl Start {
         limits: Limits,
         catalog: &Catalog,
     ) -> Result<RunSpec, HttpError> {
-        let spec = self.resolve(root, limits, catalog).await?;
+        let mut spec = self.resolve(root, limits, catalog).await?;
         let (destination, place) = if route.leaves_device {
             (Egress::Remote, "leaves this device")
         } else {
@@ -191,6 +193,15 @@ impl Start {
                 ),
             ));
         }
+        let tools = !spec.config.tools.is_empty();
+        let facts = tokio::task::spawn_blocking(move || facts::now(tools))
+            .await
+            .map_err(HttpError::internal)?;
+        let system = spec.config.system.get_or_insert_default();
+        if !system.is_empty() {
+            system.push_str("\n\n");
+        }
+        system.push_str(&facts);
         Ok(spec)
     }
 

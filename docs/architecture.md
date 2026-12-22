@@ -267,7 +267,9 @@ the host. Keep schedule events outside the loop.
   checks. Filter history by current permissions before compaction.
 - Compile stable identity, rules, selected procedures and ordered tool
   specs before a run. A prompt ID identifies that projection. Time,
-  observations and current targets go in the dynamic context. A skills
+  observations and current targets go in the dynamic context: June's own
+  code writes the date, what June can and cannot do and where the words go
+  after the instructions, once per task. A skills
   catalog or memory index can be added when a task needs discovery.
 - Freeze the compiled plan for a task. Recompile changes at the next task
   boundary. Recheck live grants before each effect.

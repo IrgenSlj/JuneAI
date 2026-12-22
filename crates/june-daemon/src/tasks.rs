@@ -112,6 +112,7 @@ impl Running {
 
 const NOTHING_RUNS: &str = "no task is running in this conversation";
 
+mod facts;
 mod outbox;
 mod prepare;
 mod turn;

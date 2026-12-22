@@ -53,21 +53,29 @@ closes, its evidence goes in the commit message, one line goes in
 [landed.md](docs/landed.md) and its row leaves this file. Speed is measured
 then, once, with the machine's load under 4.
 
-1. **F1** True facts. June's own code writes today's date and what June cannot
-   do into every request. *Done when* the first-day trial finds no false claim
-   in 20 answers.
+1. **F1** True facts. June's own code now writes today's date and what June
+   cannot do into every request, and the first-day trial finds no false claim
+   in 20 answers (16 before). Left: 11 of the 20 still end by offering a
+   reminder or a note June cannot make. One more sentence brings that to 0; it
+   waits for the founder's yes. On Windows June says it does not know the date.
 2. **F2** Habits, the first real tool. The person says what they did; June
    saves it in a file of the vault and reads the count back. *Done when* a
    count survives a restart, and the person can read and correct the file.
-3. **F3** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
+3. **F3** June knows itself ([below](#june-knows-itself)). *Done when* June
+   answers "what can you do?", "which model are you?" and "why did you refuse
+   that?" from its live configuration, with no false claim in 20 answers.
+4. **F4** June adjusts itself, within the three classes below. *Done when*
+   "answer shorter from now on" works and can be undone, and a request inside
+   an untrusted document changes nothing.
+5. **F5** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
    dropped into the vault works in the next message, and a broken one is named
    in the window while chat goes on.
-4. **F4** The back panel ([U5](#desk)), once its design is back.
-5. **F5** Own tools: a local MCP server the person adds. *Done when* a sample
+6. **F6** The back panel ([U5](#desk)), once its design is back.
+7. **F7** Own tools: a local MCP server the person adds. *Done when* a sample
    server is added, reviewed, used and removed without editing a file of June's.
-6. **U3** The local model fetched from the window (U3c).
-7. **U2** Memory, skills and the usage meter in the window.
-8. The rest of daily life, planned with the founder first: the day page, food,
+8. **U3** The local model fetched from the window (U3c).
+9. **U2** Memory, skills and the usage meter in the window.
+10. The rest of daily life, planned with the founder first: the day page, food,
    a calendar as the first outside connection, health, recall, consolidation
    and a model router.
 
@@ -90,6 +98,26 @@ skill can ask for a tool; it can never grant one.
 - **Own tools start confined:** no network, only the folders named, macOS only.
   A server that needs the network waits for a reviewed egress path.
 - **No store.** Skills and tools come from files the person placed.
+
+### June knows itself
+
+The facts in every request stay short. For more, June has one read-only tool
+about itself (founder, 2026-12-22). June's code answers from the running
+configuration, so the answer cannot go out of date: the model and its limits,
+the tools and what each may do, skills, routines, settings, where files are,
+the rule behind a refusal, and short chapters on how June works. It never
+returns keys, tokens, account ids or other conversations.
+
+June may also change its own settings, on the person's word or to suit a task:
+
+| Class (proposed) | Examples | How |
+| --- | --- | --- |
+| Free | Reply length, look, layout, thinking on or off, a local model already in use | June does it, says so, and one key undoes it. A change made for a task ends with the task |
+| Asks first | A cloud model, a new tool or folder, more money or time, quiet hours, a routine | Held for the person, with the old and the new value |
+| Never | Keys, receipts, the safety rules, June's own permissions | June says where the person can change it |
+
+Only the person's own words can ask for a change: never a web page, a mail, a
+file or a tool's result.
 
 ## Tracks
 

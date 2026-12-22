@@ -82,7 +82,7 @@ async fn a_branch_uses_its_own_corrections_and_the_vault_chat_skill() {
         messages[0]["content"]
             .as_str()
             .unwrap()
-            .ends_with("Use short sentences.")
+            .contains("Use short sentences.\n\nWhat is true now:")
     );
     let text: Vec<_> = messages[1..]
         .iter()
