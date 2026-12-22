@@ -22,11 +22,12 @@ pub(super) struct Desk {
 }
 
 impl Talk {
-    /// What June has told and the person has not opened, newest first.
+    /// What June has told and the person has not opened, newest first. What
+    /// they have seen is gone at once, before June's next list says so.
     pub fn news(&self) -> impl Iterator<Item = &News> {
-        let open = self.thread.as_deref();
+        let gone = [self.thread.as_deref(), self.news.seen.as_deref()];
         let told = self.news.told.iter();
-        told.filter(move |news| Some(&news.thread[..]) != open)
+        told.filter(move |news| !gone.contains(&Some(&news.thread[..])))
     }
 
     /// Whether the person can turn to another conversation: nothing they
