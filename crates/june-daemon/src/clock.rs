@@ -31,6 +31,19 @@ pub fn local_ms() -> Option<i64> {
     Some(zone.clock(now_ms())?.local_ms)
 }
 
+/// The name of the day `days` after 1970-01-01, which was a Thursday.
+pub(crate) fn weekday(days: i64) -> &'static str {
+    match days.rem_euclid(7) {
+        0 => "Thursday",
+        1 => "Friday",
+        2 => "Saturday",
+        3 => "Sunday",
+        4 => "Monday",
+        5 => "Tuesday",
+        _ => "Wednesday",
+    }
+}
+
 /// The wall clock and the sleep of the routine wake loop. The wall clock
 /// decides when a slot is due; a sleep only decides when to look again, and
 /// a suspended machine may stretch it.

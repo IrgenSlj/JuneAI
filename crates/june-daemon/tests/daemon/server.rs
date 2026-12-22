@@ -18,6 +18,7 @@ mod lock;
 mod news;
 mod outbox;
 mod outside;
+mod own;
 mod profiles;
 mod provider;
 mod readiness;

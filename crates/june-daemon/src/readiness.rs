@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use crate::chat::Chat;
 use crate::web::HttpError;
-use crate::{clock, config, prices, providers, tasks, vault};
+use crate::{clock, config, own, prices, providers, tasks, vault};
 
 /// What June can do with a need as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -51,7 +51,7 @@ pub struct Need {
 }
 
 impl Need {
-    fn met(id: &'static str) -> Self {
+    pub(crate) fn met(id: &'static str) -> Self {
         Self {
             id,
             level: Level::Ready,
@@ -61,7 +61,7 @@ impl Need {
         }
     }
 
-    fn unmet(id: &'static str, level: Level, wrong: String, repair: &str) -> Self {
+    pub(crate) fn unmet(id: &'static str, level: Level, wrong: String, repair: &str) -> Self {
         Self {
             id,
             level,
@@ -116,14 +116,17 @@ pub(crate) async fn needs(
         self::skills(skills),
         model(route, infos.first(), choice["model"].as_str()),
     ];
-    needs.extend(limits());
+    needs.extend(limits(Some(&root)));
     Ok(needs)
 }
 
 /// The needs without which June still answers. Looking at these asks no
 /// other program, so each task does it as it starts, to tell the model.
-pub(crate) fn limits() -> Vec<Need> {
-    vec![date(clock::local_ms().is_some())]
+/// The vault at `root` is looked at for what June's own tools need.
+pub(crate) fn limits(root: Option<&Path>) -> Vec<Need> {
+    let mut needs = vec![date(clock::local_ms().is_some())];
+    needs.extend(root.map(own::habits::need));
+    needs
 }
 
 fn no_folder(remembered: Option<&Path>) -> Need {

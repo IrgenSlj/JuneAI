@@ -7,9 +7,10 @@ use eframe::egui::{Event, Key, Modifiers};
 use june_daemon::catalog::Catalog;
 use june_desk::talk::{Choice, Models, Phase};
 use june_screen::State;
+use serde_json::json;
 
 use crate::composer::{Desk, shows};
-use crate::link::host::{Host, TempDir, provider_at, says};
+use crate::link::host::{Host, TempDir, provider, provider_at, says};
 use crate::talk::{is_idle, messages};
 use crate::window::find;
 
@@ -130,4 +131,49 @@ fn a_missing_key_is_asked_for_at_its_provider() {
         .models()
         .and_then(|models: &Models| models.change.as_ref());
     assert_eq!(change.unwrap().0, "openai");
+}
+
+#[test]
+fn june_says_once_what_it_cannot_do_and_answers_all_the_same() {
+    let root = TempDir::new();
+    // A folder where this year's file belongs, so June cannot save a habit.
+    let days = june_daemon::clock::local_ms()
+        .unwrap()
+        .div_euclid(86_400_000);
+    let year = format!("vault/habits/{:04}.md", june_core::civil_date(days).0);
+    std::fs::create_dir_all(root.0.join(year)).unwrap();
+    let model = provider(&["qwen3:8b"], vec![says(&["Good evening."])]);
+    let _host = Host::new(&root, Some(model), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    assert!(shows(&seen, "I cannot save your habits") && shows(&seen, "Message June"));
+    assert_ne!(desk.eye().state(), State::Error);
+    ask(&mut desk, "Hi");
+    let seen = desk.until(|seen| shows(seen, "Good evening."));
+    assert!(!shows(&seen, "I cannot save your habits"));
+}
+
+#[test]
+fn the_window_shows_what_june_saved_in_junes_own_words() {
+    let root = TempDir::new();
+    let walk = json!({"habit": "walk", "amount": 30, "unit": "minutes", "day": "2026-12-21"});
+    let function = json!({"name": "save_habit", "arguments": walk.to_string()});
+    let call = json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+        "function": function}]});
+    let replies = vec![(vec![call], "tool_calls"), says(&["Well done."])];
+    let model = provider(&["qwen3:8b"], replies);
+    let _host = Host::new(&root, Some(model), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    ask(&mut desk, "I walked 30 minutes yesterday.");
+    let seen = desk.until(|seen| shows(seen, "Well done."));
+    assert!(
+        shows(&seen, "saved 2026-12-21 walk: 30 minutes"),
+        "{seen:?}"
+    );
+    let file = std::fs::read_to_string(root.0.join("vault/habits/2026.md")).unwrap();
+    assert!(
+        file.ends_with("\n- 2026-12-21 walk: 30 minutes\n"),
+        "{file}"
+    );
 }

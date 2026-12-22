@@ -46,7 +46,8 @@ pub struct ServerOptions {
     pub http: HttpClient,
     /// Tests and the sandbox replace the preset table; the CLI never sets it.
     pub presets: Option<Vec<Preset>>,
-    /// Tests and the sandbox supply tools and checks; the CLI's is empty.
+    /// The tools and checks: June's own from the CLI; tests and the sandbox
+    /// supply others.
     pub catalog: Arc<Catalog>,
     /// The clock the routine wake loop reads and sleeps on.
     pub clock: Arc<dyn Clock>,
@@ -113,6 +114,17 @@ struct App {
     log_requests: bool,
 }
 
+/// Brings a core that is still June's own up to date. A vault that refuses it
+/// opens all the same, with the tools it had.
+async fn renew(root: &Path) {
+    if let Err(error) = crate::console::renew(root).await {
+        crate::note!(
+            "june: the core in {} stays as it was: {error}",
+            root.display()
+        );
+    }
+}
+
 pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
     let home = paths::absolute(&options.home);
     let config_dir = paths::absolute(&options.config_dir);
@@ -132,6 +144,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         match VaultLock::acquire(&root) {
             Ok(lock) => {
                 crate::erasure::recover(&root).await;
+                renew(&root).await;
                 vault.set(root, lock);
             }
             Err(busy @ LockError::Busy(_)) => busy_vault = Some(busy),
@@ -701,6 +714,7 @@ impl App {
         if let Some(lock) = lock {
             // Not when reopening the vault already served: its writes are in flight.
             crate::erasure::recover(&target).await;
+            renew(&target).await;
             self.vault.set(target, lock);
             self.news.send_replace(());
         }

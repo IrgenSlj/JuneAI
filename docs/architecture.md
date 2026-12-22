@@ -322,7 +322,25 @@ the host. Keep schedule events outside the loop.
 
 ## Skills, routines and extensions
 
-First-party Rust adapters supply core tools. Local Agent Skills provide
+First-party Rust adapters supply core tools: `own.rs` in the daemon lists
+what June ships, and `own/` holds one file for each family.
+
+- **Who allows a tool.** The catalog grants what June ships; the vault's core
+  names what a task may use; a skill can only ask for less. A new vault's core
+  names June's own tools, one by one. No wildcard: a tool from a later source
+  must never become allowed by an old file.
+- **Older vaults.** When a vault opens, a `core/node.json` that equals, byte
+  for byte, one June wrote earlier is replaced by today's, because nobody chose
+  it. An edited one is the person's and stays; they add a tool's name to its
+  `tools.allow`, and its effect to `caveats.effects`, to use it.
+- **What a tool says.** The result tells the model; a short line from the same
+  code tells the person in the window, so neither relies on the model's word.
+- **Habits** are lines such as `- 2026-12-22 walk: 30 minutes` in
+  `habits/2026.md`. June appends, never rewrites, and reads the files anew for
+  each question. Code does what a small model gets wrong: it adds up, finds the
+  date of "Sunday", and refuses a day still to come.
+
+Local Agent Skills provide
 selected `SKILL.md` procedures with `node.json` metadata. A later skill
 catalog can disclose names and brief descriptions before loading supporting
 resources on demand. New file revisions apply at the next task boundary.

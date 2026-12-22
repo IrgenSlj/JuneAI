@@ -194,9 +194,12 @@ impl Start {
             ));
         }
         let tools = !spec.config.tools.is_empty();
-        let facts = tokio::task::spawn_blocking(move || facts::now(tools, &readiness::limits()))
-            .await
-            .map_err(HttpError::internal)?;
+        let root = root.map(Path::to_owned);
+        let facts = tokio::task::spawn_blocking(move || {
+            facts::now(tools, &readiness::limits(root.as_deref()))
+        })
+        .await
+        .map_err(HttpError::internal)?;
         let system = spec.config.system.get_or_insert_default();
         if !system.is_empty() {
             system.push_str("\n\n");

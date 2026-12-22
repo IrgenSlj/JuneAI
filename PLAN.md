@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F3** in [Next, in order](#next-in-order). Try the desk with
+**Start with F10** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -32,8 +32,10 @@ decides which earlier work a model may see.
 
 **Gaps today.**
 
-- The shipped catalog has no tool and no routine; tests supply synthetic ones.
-  The outbox commits through fake writers only.
+- The shipped catalog has habits alone and no routine; tests supply synthetic
+  ones. The outbox commits through fake writers only.
+- The local model can still save a number nobody said. The window shows each
+  saved line, and the person can correct the file.
 - Prices are an indicative table checked by hand, and a remote model outside
   it is refused. A model in neither the listing nor the table has no context
   limit.
@@ -56,15 +58,16 @@ then, once, with the machine's load under 4.
 Engineering first: steps that need the founder's eyes wait until they have
 time (founder, 2026-12-22).
 
-1. **F3** Habits, the first real tool ([below](#junes-own-tools)). The person
-   says what they did; June saves it in a file of the vault and reads the
-   count back. *Done when* a count survives a restart, the person can read and
-   correct the file, and June never says it saved what it did not.
-2. **F10** Notes. *Done when* "note that…" leaves a Markdown file the person
+1. **F10** Notes. *Done when* "note that…" leaves a Markdown file the person
    can open in any editor, and June finds it again by a word in it.
-3. **F11** Reminders. *Done when* a reminder set for a time of day reaches the
+2. **F11** Reminders. *Done when* a reminder set for a time of day reaches the
    person with the window closed, survives a restart, and one missed while the
-   computer slept is told once, late, and says so.
+   computer slept is told once, late, and says so. June must run in the
+   background for this: at the first reminder it says so and shows one button,
+   and the person can switch it off again (founder, 2026-12-22).
+3. **F12** Open Ollama. *Done when* June, stopped because Ollama is closed,
+   shows one button that starts it and then answers the message it kept, and
+   nothing but the person's press ever starts it.
 4. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
    answers "what can you do?", "which model are you?" and "why did you refuse
    that?" from its live configuration, with no false claim in 20 answers.
@@ -330,7 +333,12 @@ These hold in every slice and are tested where they live.
 - **Mail is read on the device** (founder, 2026-12-22). June may ask to send
   a named message to a cloud model, and shows exactly what would leave.
 - **June speaks first at most three times a day**, and never between 22:00
-  and 08:00 (founder, 2026-12-22). The person can change both.
+  and 08:00 (founder, 2026-12-22). The person can change both. A reminder the
+  person set for a time rings at that time, also at night, and does not count
+  among the three (founder, 2026-12-22).
+- **June may open Ollama** (founder, 2026-12-22), only when the person presses
+  "Open Ollama", never by itself. It is the one program June starts that it does
+  not own.
 - **Habits come first in daily life** (founder, 2026-12-22): the person
   types them in, June keeps count and reminds. No connector is needed. Notes
   and reminders follow, before connections (founder, 2026-12-22).
@@ -347,10 +355,7 @@ These hold in every slice and are tested where they live.
    five tasks you actually repeat in life and work, each with how often,
    which apps or data it touches, and what "done" means. Real data stays
    in `lab/private/`; tests use synthetic copies.
-3. May June open Ollama for the person, with one press on "Open Ollama"? It
-   would be the first program June starts that it does not own. Today June asks
-   the person to open it.
-4. The core voice: approve or edit the draft in `lab/017-node-library/`,
+3. The core voice: approve or edit the draft in `lab/017-node-library/`,
    with the wording for curiosity within "western behaviour borders". The
    agent drafts every node that ships, with its tests; the founder approves
    it (2026-12-22).

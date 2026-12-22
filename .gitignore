@@ -10,6 +10,7 @@ out/
 
 # Local work.
 lab/
+/bench/
 
 # Local data from the legacy Python June.
 .june_memory/

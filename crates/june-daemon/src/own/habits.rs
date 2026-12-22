@@ -1,0 +1,581 @@
+//! Habits: what the person did, counted for them. Each year is one file,
+//! `habits/2026.md`, with a line for each entry:
+//!
+//! ```text
+//! - 2026-12-22 walk: 30 minutes, in the park
+//! ```
+//!
+//! The person may correct, add or delete any line; June reads the files
+//! anew for each question and adds up in code. A repeated save adds a second
+//! line, and deleting a line undoes it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
+use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::path::Path;
+
+use june_agent::{ToolDef, ToolEffect, ToolResult};
+use june_core::{civil_date, parse_date};
+use serde_json::{Value, json};
+
+use super::{Run, done, past_day, tool};
+use crate::clock::weekday;
+use crate::readiness::{Level, Need};
+use crate::{clock, vault};
+
+const FOLDER: &str = "habits";
+/// The most entries one answer lists; the sums cover them all.
+const LISTED: usize = 40;
+/// The most letters of a name or a unit, and of a detail.
+const SHORT: usize = 40;
+const LONG: usize = 200;
+
+pub(super) fn tools() -> [(ToolDef, Run); 2] {
+    let save = tool(
+        "save_habit",
+        "Save one thing the person did, on today or another day: how long they slept, a walk or \
+         workout, focused work, a meal, water, or a habit with their own name. A plain statement \
+         is enough, such as \"slept six hours\" or \"had soup\": save it without asking. Not for \
+         plans, wishes, questions or other people.",
+        ToolEffect::Write,
+        json!({
+            "habit": {"type": "string", "description": "One lower-case word or two, such as walk, sleep, water, focused work"},
+            "amount": {"type": "number", "description": "The number they said. Leave out if they said none"},
+            "unit": {"type": "string", "description": "The unit they used, such as minutes, hours, ml, km"},
+            "detail": {"type": "string", "description": "What else they said of it, such as salad for a meal. Leave out if nothing"},
+            "day": {"type": "string", "description": "The day in their own word, such as yesterday or Sunday, or an ISO date. Leave out for today"},
+        }),
+        &["habit"],
+    );
+    let read = tool(
+        "read_habits",
+        "Read what the person has saved about their habits: sleep, workouts, meals, water and \
+         others. The only way to know what they did, how much, how often or when last. Call it \
+         first for any question about their own days.",
+        ToolEffect::Read,
+        json!({
+            "habit": {"type": "string", "description": "The habit's name. Leave out for all habits"},
+            "from": {"type": "string", "description": "First day: an ISO date, or their own word, such as yesterday or Sunday. Leave out to find when they last did it"},
+            "to": {"type": "string", "description": "Last day, written the same way. Leave out for today"},
+        }),
+        &[],
+    );
+    [
+        (save, |root, call| {
+            save_habit(root, &call.arguments, today())
+        }),
+        (read, |root, call| {
+            read_habits(root, &call.arguments, today())
+        }),
+    ]
+}
+
+/// Whether June can write in this year's file, if there is one.
+pub(crate) fn need(root: &Path) -> Need {
+    let Some(today) = today() else {
+        // The date is a need of its own.
+        return Need::met("habits");
+    };
+    let path = root.join(file(today));
+    match std::fs::OpenOptions::new().append(true).open(&path) {
+        Ok(_) => Need::met("habits"),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Need::met("habits"),
+        Err(error) => Need::unmet(
+            "habits",
+            Level::Limited,
+            format!(
+                "I cannot save your habits: I cannot write in {}: {error}. I can still answer.",
+                path.display()
+            ),
+            "Can you allow yourself to write in that file?",
+        ),
+    }
+}
+
+/// The local day, in days from 1970-01-01.
+fn today() -> Option<i64> {
+    Some(clock::local_ms()?.div_euclid(86_400_000))
+}
+
+fn save_habit(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
+    let entry = match entry(asked, today) {
+        Ok(entry) => entry,
+        Err(why) => return ToolResult::error(&format!("Nothing was saved. {why}")),
+    };
+    match append(root, &entry) {
+        Ok(()) => done(
+            &format!(
+                "Saved in the habits file, for {}: {entry}",
+                weekday(entry.day)
+            ),
+            format!("saved {entry}"),
+        ),
+        Err(error) => ToolResult::error(&format!(
+            "Nothing was saved: June cannot write in {}: {error}. Tell the person.",
+            file(entry.day)
+        )),
+    }
+}
+
+/// The entry that `asked` describes, or what is wrong with it.
+fn entry(asked: &Value, today: Option<i64>) -> Result<Entry, String> {
+    let text = |key: &str, most| words(asked[key].as_str().unwrap_or_default(), most);
+    // The line's own signs would make the file read back otherwise.
+    let habit = words(
+        &text("habit", SHORT)?.to_lowercase().replace(':', " "),
+        SHORT,
+    )?;
+    if habit.is_empty() {
+        return Err("Name the habit.".into());
+    }
+    let day = past_day(asked["day"].as_str().unwrap_or("today"), today)?;
+    if today.is_some_and(|today| day > today) {
+        return Err(format!(
+            "{} is still to come. Habits are what the person has done.",
+            iso(day)
+        ));
+    }
+    let mut amount = asked["amount"].as_f64();
+    if amount.is_some_and(|amount| amount < 0.0) {
+        return Err("The amount is below zero.".into());
+    }
+    let unit = text("unit", SHORT)?.replace(',', " ");
+    let mut detail = text("detail", LONG)?;
+    if is_time(&unit)
+        && let Some(hour) = amount.take()
+    {
+        detail = format!("{hour} {unit} {detail}").trim_end().to_owned();
+    }
+    if detail == unit {
+        detail.clear();
+    }
+    Ok(Entry {
+        day,
+        habit,
+        amount,
+        unit,
+        detail,
+    })
+}
+
+/// `text` on one line, or an error once it has more than `most` letters.
+fn words(text: &str, most: usize) -> Result<String, String> {
+    let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if line.chars().count() > most {
+        return Err(format!("`{line}` is too long; use at most {most} letters."));
+    }
+    Ok(line)
+}
+
+/// Adds `entry` at the end of its year's file, which stays as the person
+/// left it, and returns once it is on the disk.
+fn append(root: &Path, entry: &Entry) -> io::Result<()> {
+    let path = root.join(file(entry.day));
+    let folder = root.join(FOLDER);
+    std::fs::create_dir_all(&folder)?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(&path)?;
+    let mut text = String::new();
+    if file.seek(SeekFrom::End(0))? == 0 {
+        text = format!(
+            "# Habits {}\n\nOne line for each entry. Correct, add or delete any line: June reads \
+             this file each time.\n\n",
+            civil_date(entry.day).0
+        );
+    } else {
+        file.seek(SeekFrom::End(-1))?;
+        let mut last = [0];
+        file.read_exact(&mut last)?;
+        if last != *b"\n" {
+            text.push('\n');
+        }
+    }
+    text.push_str(&format!("- {entry}\n"));
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    vault::sync_dir_now(&folder);
+    Ok(())
+}
+
+fn read_habits(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
+    let day = |key: &str| match asked[key].as_str() {
+        None => Ok(None),
+        Some(text) => past_day(text, today).map(Some),
+    };
+    let (from, to) = match (day("from"), day("to")) {
+        (Ok(from), Ok(to)) => (from.unwrap_or(i64::MIN), to.or(today).unwrap_or(i64::MAX)),
+        (Err(why), _) | (_, Err(why)) => return ToolResult::error(&why),
+    };
+    let (mut entries, unread) = match saved(root) {
+        Ok(saved) => saved,
+        Err(error) => {
+            return ToolResult::error(&format!(
+                "June cannot read the habits: {error}. Tell the person."
+            ));
+        }
+    };
+    let names: BTreeSet<String> = entries.iter().map(|entry| entry.habit.clone()).collect();
+    let habit = asked["habit"].as_str().unwrap_or_default().trim();
+    let habit = habit.to_lowercase();
+    entries.retain(|entry| entry.day <= to && is_named(&entry.habit, &habit));
+    entries.sort_by_key(|entry| entry.day);
+    let earlier = entries.partition_point(|entry| entry.day < from);
+    let last = entries.drain(..earlier).next_back();
+    let mut told = if names.is_empty() {
+        "No habit is saved yet.".to_owned()
+    } else if let Some(last) = last.filter(|_| entries.is_empty()) {
+        let day = weekday(last.day);
+        format!("Nothing is saved for this in those days. The last before them, on {day}: {last}")
+    } else if entries.is_empty() {
+        let names = Vec::from_iter(names).join(", ");
+        format!("Nothing is saved for this in those days. Habits with entries: {names}.")
+    } else {
+        told(&entries)
+    };
+    if unread > 0 {
+        told.push_str(&format!(
+            "\n{unread} lines in the habits files are not in June's form and are not counted. Tell the person."
+        ));
+    }
+    let count = entries.len();
+    let noun = if count == 1 { "entry" } else { "entries" };
+    done(&told, format!("read {count} {noun}"))
+}
+
+/// Whether a question about `asked` means `habit`: walk and walking are one,
+/// and no name means all.
+fn is_named(habit: &str, asked: &str) -> bool {
+    habit.starts_with(asked) || asked.starts_with(habit)
+}
+
+/// The sums of `entries`, then the newest of them.
+fn told(entries: &[Entry]) -> String {
+    let mut habits: BTreeMap<&str, Vec<&Entry>> = BTreeMap::new();
+    for entry in entries {
+        habits.entry(&entry.habit).or_default().push(entry);
+    }
+    let mut told = "Sums:".to_owned();
+    for (habit, entries) in habits {
+        let days: BTreeSet<i64> = entries.iter().map(|entry| entry.day).collect();
+        let mut totals: BTreeMap<String, f64> = BTreeMap::new();
+        for entry in &entries {
+            if let Some(amount) = entry.amount {
+                *totals.entry(same_unit(&entry.unit)).or_default() += amount;
+            }
+        }
+        told.push_str(&format!(
+            "\n- {habit}: entries {}, days {}",
+            entries.len(),
+            days.len()
+        ));
+        for (unit, amount) in totals {
+            told.push_str(&format!(", total {}", measure(amount, &unit)));
+        }
+    }
+    let newest = &entries[entries.len().saturating_sub(LISTED)..];
+    told.push_str(&match entries.len() - newest.len() {
+        0 => "\nEntries:".to_owned(),
+        _ => format!("\nThe newest {LISTED} entries:"),
+    });
+    for entry in newest {
+        told.push_str(&format!("\n- {entry}"));
+    }
+    told
+}
+
+/// Whether `unit` makes its number a time of day, which does not add up.
+fn is_time(unit: &str) -> bool {
+    ["am", "pm", "a.m.", "p.m."].contains(&unit.to_lowercase().as_str())
+}
+
+/// One name for the ways to write a unit of time, so that they add up.
+fn same_unit(unit: &str) -> String {
+    match unit.to_lowercase().as_str() {
+        "min" | "mins" | "minute" | "minutes" => "minutes".into(),
+        "h" | "hr" | "hrs" | "hour" | "hours" => "hours".into(),
+        other => other.into(),
+    }
+}
+
+/// `amount` to three decimals at most, with its unit.
+fn measure(amount: f64, unit: &str) -> String {
+    let amount = (amount * 1000.0).round() / 1000.0;
+    format!("{amount} {unit}").trim_end().to_owned()
+}
+
+/// Every entry in the vault, and how many list lines are none.
+fn saved(root: &Path) -> io::Result<(Vec<Entry>, usize)> {
+    let files = match std::fs::read_dir(root.join(FOLDER)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
+        files => files?,
+    };
+    let (mut entries, mut unread) = (Vec::new(), 0);
+    for file in files {
+        let path = file?.path();
+        if path.extension().is_none_or(|extension| extension != "md") {
+            continue;
+        }
+        for line in std::fs::read_to_string(&path)?.lines() {
+            let Some(line) = line.trim().strip_prefix(['-', '*']) else {
+                continue;
+            };
+            match Entry::parse(line.trim()) {
+                Some(entry) => entries.push(entry),
+                None => unread += 1,
+            }
+        }
+    }
+    Ok((entries, unread))
+}
+
+/// The file of `day`'s year, from the vault's folder.
+fn file(day: i64) -> String {
+    format!("{FOLDER}/{:04}.md", civil_date(day).0)
+}
+
+fn iso(day: i64) -> String {
+    let (year, month, day) = civil_date(day);
+    format!("{year:04}-{month:02}-{day:02}")
+}
+
+/// One thing the person did.
+#[derive(Clone, Debug, PartialEq)]
+struct Entry {
+    day: i64,
+    habit: String,
+    amount: Option<f64>,
+    unit: String,
+    detail: String,
+}
+
+impl Entry {
+    /// Reads `2026-12-22 walk: 30 minutes, in the park`, as the person may
+    /// write it too.
+    fn parse(line: &str) -> Option<Self> {
+        let (day, rest) = line.split_once(' ')?;
+        let (habit, rest) = rest.split_once(':').unwrap_or((rest, ""));
+        let (habit, rest) = (habit.trim().to_lowercase(), rest.trim());
+        if habit.is_empty() {
+            return None;
+        }
+        let (amount, unit, detail) = amount(rest).unwrap_or((None, "", rest));
+        Some(Self {
+            day: parse_date(day)?,
+            habit,
+            amount,
+            unit: unit.to_owned(),
+            detail: detail.to_owned(),
+        })
+    }
+}
+
+/// The number that `text` begins with, its unit and what follows; none when
+/// it begins with something else, such as a time of day. A comma inside a
+/// number marks thousands before three digits, else the decimals.
+fn amount(text: &str) -> Option<(Option<f64>, &str, &str)> {
+    let digits = |text: &str| text.bytes().take_while(u8::is_ascii_digit).count();
+    let (mut number, mut rest) = (String::new(), text);
+    loop {
+        let (part, after) = rest.split_at(digits(rest));
+        number.push_str(part);
+        rest = after;
+        match (rest.as_bytes().first(), digits(rest.get(1..).unwrap_or(""))) {
+            (Some(b','), 3) => {}
+            (Some(b',' | b'.'), 1..) => number.push('.'),
+            _ => break,
+        }
+        rest = &rest[1..];
+    }
+    let number = number.parse().ok()?;
+    if !rest.is_empty() && !rest.starts_with([' ', ',']) && !rest.starts_with(char::is_alphabetic) {
+        return None;
+    }
+    let (unit, detail) = rest.split_once(',').unwrap_or((rest, ""));
+    let first = unit.split_whitespace().next().unwrap_or("");
+    (!is_time(first)).then(|| (Some(number), unit.trim(), detail.trim()))
+}
+
+impl fmt::Display for Entry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{} {}", iso(self.day), self.habit)?;
+        let amount = self.amount.map(|amount| measure(amount, &self.unit));
+        let told = [amount.as_deref(), Some(self.detail.as_str())];
+        let told: Vec<&str> = told
+            .into_iter()
+            .flatten()
+            .filter(|t| !t.is_empty())
+            .collect();
+        if !told.is_empty() {
+            write!(f, ": {}", told.join(", "))?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Vault(std::path::PathBuf);
+
+    impl Vault {
+        fn new() -> Self {
+            let name = format!("june-habits-{}", crate::random::hex::<8>());
+            let root = std::env::temp_dir().join(name);
+            std::fs::create_dir(&root).unwrap();
+            Self(root)
+        }
+
+        fn save(&self, asked: Value) -> ToolResult {
+            save_habit(&self.0, &asked, parse_date("2026-12-22"))
+        }
+
+        fn read(&self, asked: Value) -> String {
+            let result = read_habits(&self.0, &asked, parse_date("2026-12-22"));
+            assert!(!result.is_error, "{}", result.content);
+            result.content
+        }
+
+        fn year(&self) -> std::path::PathBuf {
+            self.0.join("habits/2026.md")
+        }
+    }
+
+    impl Drop for Vault {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn what_is_saved_is_one_line_of_markdown_and_is_added_up() {
+        let vault = Vault::new();
+        assert_eq!(vault.read(json!({})), "No habit is saved yet.");
+        let saved = vault.save(json!({"habit": "Walk", "amount": 30, "unit": "minutes"}));
+        assert_eq!(
+            saved.content,
+            "Saved in the habits file, for Tuesday: 2026-12-22 walk: 30 minutes"
+        );
+        assert_eq!(
+            saved.details,
+            Some(json!({"said": "saved 2026-12-22 walk: 30 minutes"}))
+        );
+        for asked in [
+            json!({"habit": "walk", "amount": 12.5, "unit": "min", "detail": "min", "day": "2026-12-20"}),
+            json!({"habit": "meal", "detail": "salad,\nwith bread"}),
+            json!({"habit": "sleep: deep", "amount": 7, "unit": "hours", "day": "2025-12-31"}),
+            json!({"habit": "bed", "amount": 1, "unit": "am", "day": "Sunday"}),
+        ] {
+            assert!(!vault.save(asked).is_error);
+        }
+        let file = std::fs::read_to_string(vault.year()).unwrap();
+        let (_, lines) = file.split_once("each time.\n\n").unwrap();
+        assert!(file.starts_with("# Habits 2026\n\n"), "{file}");
+        assert_eq!(
+            lines,
+            "- 2026-12-22 walk: 30 minutes\n- 2026-12-20 walk: 12.5 min\n\
+             - 2026-12-22 meal: salad, with bread\n- 2026-12-20 bed: 1 am\n"
+        );
+        assert_eq!(
+            vault.read(json!({"from": "2025-12-01"})),
+            "Sums:\n- bed: entries 1, days 1\n- meal: entries 1, days 1\n- sleep deep: entries 1, days 1, total 7 hours\n\
+             - walk: entries 2, days 2, total 42.5 minutes\nEntries:\n\
+             - 2025-12-31 sleep deep: 7 hours\n- 2026-12-20 walk: 12.5 min\n\
+             - 2026-12-20 bed: 1 am\n- 2026-12-22 walk: 30 minutes\n\
+             - 2026-12-22 meal: salad, with bread"
+        );
+    }
+
+    #[test]
+    fn the_person_can_correct_the_file_in_any_editor() {
+        let vault = Vault::new();
+        std::fs::create_dir(vault.0.join("habits")).unwrap();
+        let theirs = "My own words.\n* 2026-12-21 Sleep: 7,5 hours\n- 2026-12-21 steps: 9,500\n\
+                      - 2026-12-20 sleep: 23:30 to 7:00\n- 2026-12-19 run: 5km, by the sea\n\
+                      - buy new shoes\n- 2026-12-18 stretch";
+        std::fs::write(vault.year(), theirs).unwrap();
+        assert!(!vault.save(json!({"habit": "nap"})).is_error);
+        let file = std::fs::read_to_string(vault.year()).unwrap();
+        assert_eq!(file, format!("{theirs}\n- 2026-12-22 nap\n"));
+        let read = vault.read(json!({}));
+        for told in [
+            "- sleep: entries 2, days 2, total 7.5 hours\n",
+            "- steps: entries 1, days 1, total 9500\n",
+            "- run: entries 1, days 1, total 5 km\n",
+            "- 2026-12-20 sleep: 23:30 to 7:00\n",
+            "- 2026-12-19 run: 5 km, by the sea\n",
+            "\n1 lines in the habits files are not in June's form",
+        ] {
+            assert!(read.contains(told), "{told} in {read}");
+        }
+    }
+
+    #[test]
+    fn a_question_finds_the_habit_by_its_name_and_days() {
+        let vault = Vault::new();
+        for (habit, day) in [("walking", 20), ("sleep", 20), ("walk", 22)] {
+            let day = format!("2026-12-{day}");
+            assert!(!vault.save(json!({"habit": habit, "day": day})).is_error);
+        }
+        let read = vault.read(json!({"habit": "Walk", "from": "2026-12-01"}));
+        assert!(
+            read.contains("walking") && !read.contains("sleep"),
+            "{read}"
+        );
+        let read = vault.read(json!({"from": "2026-12-20", "to": "2026-12-21"}));
+        assert!(!read.contains("2026-12-22"), "{read}");
+        let last = vault.read(json!({"habit": "sleep", "from": "today"}));
+        assert!(last.ends_with("The last before them, on Sunday: 2026-12-20 sleep"));
+        let none = vault.read(json!({"habit": "swim", "from": "2026-12-01"}));
+        assert!(none.ends_with("Habits with entries: sleep, walk, walking."));
+        for _ in 0..LISTED {
+            assert!(
+                !vault
+                    .save(json!({"habit": "water", "amount": 0.1}))
+                    .is_error
+            );
+        }
+        let many = vault.read(json!({}));
+        assert!(
+            many.contains("water: entries 40, days 1, total 4\n"),
+            "{many}"
+        );
+        assert!(many.contains("The newest 40 entries:") && !many.contains("- 2026-12-20"));
+    }
+
+    #[test]
+    fn june_never_says_it_saved_what_it_did_not() {
+        let vault = Vault::new();
+        let long = "a".repeat(SHORT + 1);
+        for asked in [
+            json!({"habit": "swim", "day": "2026-12-23"}),
+            json!({"habit": "swim", "day": "someday"}),
+            json!({"habit": "swim", "amount": -1}),
+            json!({"habit": " : "}),
+            json!({"habit": long}),
+        ] {
+            let result = vault.save(asked.clone());
+            assert!(result.is_error && result.details.is_none(), "{asked}");
+            assert!(result.content.starts_with("Nothing was saved."), "{asked}");
+        }
+        assert!(save_habit(&vault.0, &json!({"habit": "swim"}), None).is_error);
+        assert!(!vault.0.join("habits").exists());
+
+        // A folder where the file belongs: June cannot write, and says so.
+        assert_eq!(need(&vault.0).level, Level::Ready);
+        let year = format!("habits/{:04}.md", civil_date(today().unwrap()).0);
+        std::fs::create_dir_all(vault.0.join(year)).unwrap();
+        let lacks = need(&vault.0);
+        assert_eq!(lacks.level, Level::Limited);
+        assert!(lacks.words().unwrap().contains("I can still answer"));
+        let refused = save_habit(&vault.0, &json!({"habit": "swim"}), today());
+        assert!(
+            refused
+                .content
+                .starts_with("Nothing was saved: June cannot write")
+        );
+    }
+}

@@ -23,7 +23,7 @@ use crate::net::{HttpClient, HttpResponse};
 
 mod decide;
 mod start;
-pub(crate) use start::{CHAT, CORE};
+pub(crate) use start::{CHAT, CORE, renew};
 pub use start::{last_conversation, last_seq, seed};
 
 /// The node each message runs.

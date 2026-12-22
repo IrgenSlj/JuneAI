@@ -229,10 +229,14 @@ fn one_line(arguments: &Value) -> String {
     }
 }
 
-/// The server a result came from, or the tools a script used.
+/// The server a result came from, what June's own tool did, or the tools a
+/// script used.
 fn about(details: &Value) -> Option<String> {
     if let Some(server) = details["server"].as_str() {
         return Some(format!("from {server}"));
+    }
+    if let Some(said) = details["said"].as_str() {
+        return Some(said.to_owned());
     }
     let calls = details["calls"].as_array()?;
     let names: Vec<&str> = calls

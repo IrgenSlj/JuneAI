@@ -11,9 +11,32 @@ use super::NODE;
 use crate::owner::journal_path;
 use crate::vault;
 
-/// A core that bounds every run, for a vault with no skills yet. Money is
-/// estimated from the indicative price table, so a remote model without a
-/// listed price is refused.
+/// The core's `node.json` as June writes it: the tools and effects it allows
+/// and the money of one run.
+macro_rules! core_node {
+    ($allow:literal, $effects:literal, $usd_micros:literal) => {
+        concat!(
+            "{\n  \"schema\": 1,\n  \"kind\": \"core\",\n  \"tools\": {\"allow\": [",
+            $allow,
+            "]},\n  \"caveats\": {\"effects\": [",
+            $effects,
+            "], \"data\": [], \"autonomy\": \"ask\", \"egress\": [\"local\", \"remote\"]},\n  \
+             \"budget\": {\"turns\": 8, \"tokens\": 100000, \"usd_micros\": ",
+            $usd_micros,
+            ", \"wall_s\": 300}\n}\n"
+        )
+    };
+}
+
+/// Every `core/node.json` June wrote before this one.
+const EARLIER: [&str; 2] = [
+    core_node!("", "\"read\"", 250000),
+    core_node!("", "\"read\"", 1000000),
+];
+
+/// A core that bounds every run, for a vault with no skills yet. It allows
+/// June's own tools by name. Money is estimated from the indicative price
+/// table, so a remote model without a listed price is refused.
 pub(crate) const CORE: [(&str, &str); 2] = [
     (
         "core/SKILL.md",
@@ -23,14 +46,11 @@ pub(crate) const CORE: [(&str, &str); 2] = [
     ),
     (
         "core/node.json",
-        r#"{
-  "schema": 1,
-  "kind": "core",
-  "tools": {"allow": []},
-  "caveats": {"effects": ["read"], "data": [], "autonomy": "ask", "egress": ["local", "remote"]},
-  "budget": {"turns": 8, "tokens": 100000, "usd_micros": 1000000, "wall_s": 300}
-}
-"#,
+        core_node!(
+            "\"read_habits\", \"save_habit\"",
+            "\"read\", \"write\"",
+            1000000
+        ),
     ),
 ];
 
@@ -61,6 +81,20 @@ pub async fn seed(root: &Path) -> io::Result<Vec<&'static str>> {
         written.push(NODE);
     }
     Ok(written)
+}
+
+/// Writes the core's `node.json` of today over one that June wrote earlier
+/// and nobody has changed since, so the vault gets June's new tools. A file
+/// the person has edited is theirs and stays.
+pub(crate) async fn renew(root: &Path) -> io::Result<()> {
+    let (path, text) = CORE[1];
+    let path = format!("skills/{path}");
+    match vault::read_bytes(root, &path).await? {
+        Some(found) if EARLIER.iter().any(|earlier| earlier.as_bytes() == found) => {
+            vault::write_file(root, &path, text).await
+        }
+        _ => Ok(()),
+    }
 }
 
 async fn has_folders(dir: &Path) -> io::Result<bool> {

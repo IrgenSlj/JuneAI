@@ -298,7 +298,7 @@ fn the_receipts_open_in_place_of_the_conversation() {
     let proof = find(&seen, "June's whole record holds together");
     let to = |seen: &&Seen| seen.words == "this computer · qwen3:8b";
     let line = seen.iter().find(to).unwrap();
-    let (when, size) = (find(&seen, "just now"), find(&seen, " bytes"));
+    let (when, size) = (find(&seen, "just now"), find(&seen, " kB"));
     assert!(sum.at.max.y < proof.at.min.y && proof.at.max.y < line.at.min.y);
     assert!(when.at.max.x < line.at.min.x && line.at.max.x < size.at.min.x);
     assert!([when, line, size].iter().all(|seen| seen.is_whole()));

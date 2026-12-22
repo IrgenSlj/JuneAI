@@ -146,17 +146,27 @@ async fn a_brief_cites_both_events_and_an_empty_agenda_reaches_no_model() {
 /// request arrives and answers it with a call to the calendar; it answers
 /// the next with text. It hands back both requests.
 async fn revoking_provider(catalog: Arc<Catalog>) -> (String, tokio::task::JoinHandle<Vec<Value>>) {
+    let call = json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
+        "function": {"name": "calendar.list", "arguments": "{}"}}]});
+    let text = json!({"content": "I cannot read the calendar now."});
+    let turns = vec![(call, "tool_calls"), (text, "stop")];
+    scripted(turns, move || catalog.revoke("calendar.list")).await
+}
+
+/// A provider that answers each request with the next of `turns`, a delta and
+/// why it stops, once `asked` has run. Returns the requests.
+pub(super) async fn scripted(
+    turns: Vec<(Value, &'static str)>,
+    asked: impl Fn() + Send + 'static,
+) -> (String, tokio::task::JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = tokio::spawn(async move {
-        let call = json!({"tool_calls": [{"index": 0, "id": "c1", "type": "function",
-            "function": {"name": "calendar.list", "arguments": "{}"}}]});
-        let text = json!({"content": "I cannot read the calendar now."});
         let mut seen = Vec::new();
-        for (delta, stop) in [(call, "tool_calls"), (text, "stop")] {
+        for (delta, stop) in turns {
             let (mut socket, _) = listener.accept().await.unwrap();
             seen.push(read_http_request(&mut socket).await);
-            catalog.revoke("calendar.list");
+            asked();
             let end = json!({"choices": [{"delta": {}, "finish_reason": stop}],
                 "usage": {"prompt_tokens": 3, "completion_tokens": 2}});
             let sse = format!(
@@ -175,7 +185,7 @@ async fn revoking_provider(catalog: Arc<Catalog>) -> (String, tokio::task::JoinH
 }
 
 /// The names of the tools a request offers.
-fn offered(request: &Value) -> Vec<&str> {
+pub(super) fn offered(request: &Value) -> Vec<&str> {
     let tools = request["tools"].as_array().into_iter().flatten();
     tools
         .filter_map(|tool| tool["function"]["name"].as_str())

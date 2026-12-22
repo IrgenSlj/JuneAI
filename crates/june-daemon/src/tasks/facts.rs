@@ -4,20 +4,10 @@
 
 use june_core::civil_date;
 
-use crate::clock;
+use crate::clock::{self, weekday};
 use crate::readiness::Need;
 
 const DAY_MS: i64 = 86_400_000;
-/// From 1970-01-01, which was a Thursday.
-const DAYS: [&str; 7] = [
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-];
 const MONTHS: [&str; 12] = [
     "January",
     "February",
@@ -48,7 +38,11 @@ fn text(local_ms: Option<i64>, tools: bool, limits: &[Need]) -> String {
     );
     let able = if tools {
         "You can act only through the tools listed here. When the person asks for something \
-         they do not do, say first that you cannot do it yet, then offer what you can do in words."
+         they do not do, say first that you cannot do it yet, then offer what you can do in \
+         words.\n- When a tool here fits, call it in this same reply, before any words. Never write \
+         that you saved, noted, set or checked something, or that you will, unless you call the \
+         tool: words alone do nothing. Do not call a tool for something the person only plans, \
+         wishes or asks about in general."
     } else {
         "You have no tools here. You cannot set reminders, keep count or lists, send messages, \
          open files or look things up. When the person asks for such a thing, say first that you \
@@ -72,9 +66,8 @@ fn text(local_ms: Option<i64>, tools: bool, limits: &[Need]) -> String {
 /// `days` after 1970-01-01, as `Tuesday, 22 December 2026`.
 fn date(days: i64) -> String {
     let (year, month, day) = civil_date(days);
-    let index = |n: i64| usize::try_from(n).expect("a calendar index");
-    let weekday = DAYS[index(days.rem_euclid(7))];
-    format!("{weekday}, {day} {} {year}", MONTHS[index(month - 1)])
+    let month = usize::try_from(month - 1).expect("a month has a number");
+    format!("{}, {day} {} {year}", weekday(days), MONTHS[month])
 }
 
 #[cfg(test)]
@@ -99,7 +92,9 @@ mod tests {
         let bare = text(None, false, &[]);
         assert!(bare.contains("You do not know today's date."));
         assert!(bare.contains("You have no tools here."));
-        assert!(!text(None, true, &[]).contains("You have no tools here."));
+        let able = text(Some(20_809 * DAY_MS), true, &[]);
+        assert!(!able.contains("You have no tools here."));
+        assert!(able.contains("words alone do nothing"));
         assert!(!bare.contains("does not work"));
     }
 

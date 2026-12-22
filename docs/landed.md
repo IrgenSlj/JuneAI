@@ -58,6 +58,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F9** June asks for help itself: what it lacks, in the first person, as its
   own turn in the conversation; a message it could not answer is answered after
   the repair without being typed again, and a model reads it once.
+- **F3** Habits: `save_habit` and `read_habits`, over one Markdown file a year
+  that the person may correct. The window shows what June's code saved; a new
+  vault's core allows June's own tools, and an older core nobody edited follows.
 
 ## Journal, daemon and receipts
 

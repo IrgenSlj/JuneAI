@@ -8,11 +8,12 @@
 //! with its task's sources and serves no other. What a tool would do outside
 //! June has no handler, only a writer that acts once the person approves.
 //! The routines it holds wake
-//! on their slots, some only after a source has changed. The daemon's own
-//! catalog is empty, so a vault gets no tool from it and nothing wakes.
+//! on their slots, some only after a source has changed. The daemon serves
+//! [`Catalog::shipped`]: June's own tools, and no routine.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
+use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use june_agent::{Call, ToolDef};
@@ -20,13 +21,15 @@ use june_harness::node::Host;
 use june_harness::profile::Profile;
 use june_harness::schedule::{Attention, Cron, Schedule, Slot, Spent};
 use june_harness::task::{Approval, Checks, Commit};
-use june_runtime::{Found, Tool, Tools, Writer};
+use june_runtime::{Answer, Found, Tool, Tools, Writer};
 use serde_json::Value;
 use tokio::sync::Notify;
 
 use crate::clock::TimeZone;
+use crate::own;
 
-type Factory = Box<dyn Fn(&BTreeSet<String>) -> Box<dyn Tool> + Send + Sync>;
+/// Makes a handler for the sources a task may read and the vault it runs in.
+type Factory = Box<dyn Fn(&BTreeSet<String>, &Path) -> Box<dyn Tool> + Send + Sync>;
 type Check = Box<dyn Fn(&Checks) -> bool + Send + Sync>;
 
 /// The code of a commit refused because its tool's grant was withdrawn.
@@ -114,6 +117,22 @@ impl fmt::Display for Duplicate {
 impl std::error::Error for Duplicate {}
 
 impl Catalog {
+    /// June's own tools, all granted. A vault's core still says which of
+    /// them a task may use.
+    pub fn shipped() -> Self {
+        let mut catalog = Self::default();
+        for (def, run) in own::tools() {
+            let factory: Factory = Box::new(move |_, root| {
+                let root = root.to_owned();
+                Box::new(move |call: &Call| Answer::Done(run(&root, call)))
+            });
+            catalog
+                .define(def, Some(factory))
+                .expect("June's own tools have names of their own");
+        }
+        catalog
+    }
+
     /// Adds `def`, granted, with the factory that makes its handler for
     /// each task offered it, given the sources that task may read. The
     /// handler of a tool that acts outside June never runs: use
@@ -125,7 +144,7 @@ impl Catalog {
     ) -> Result<(), Duplicate> {
         self.define(
             def,
-            Some(Box::new(move |sources| Box::new(factory(sources)))),
+            Some(Box::new(move |sources, _| Box::new(factory(sources)))),
         )
     }
 
@@ -294,15 +313,20 @@ impl Catalog {
     }
 
     /// A router for one task with a new handler for each tool it was
-    /// offered, made with the task's `sources`; calls to one that acts
-    /// outside June are held. Each call asks the live grants first.
-    pub(crate) fn router(&self, offered: &[ToolDef], sources: &BTreeSet<String>) -> Tools {
+    /// offered, made with the task's `sources` and the vault at `root`; calls
+    /// to one that acts outside June are held. Each call asks the live grants first.
+    pub(crate) fn router(
+        &self,
+        offered: &[ToolDef],
+        sources: &BTreeSet<String>,
+        root: &Path,
+    ) -> Tools {
         let mut tools = Tools::new();
         for def in offered {
             let name = &def.spec().name;
             match self.tools.get(name) {
                 Some((_, Some(factory))) if !def.acts_outside() => {
-                    let mut handler = factory(sources);
+                    let mut handler = factory(sources, root);
                     tools.add(name, move |call: &Call| handler.call(call));
                 }
                 Some(_) => tools.hold(name),
@@ -333,7 +357,6 @@ fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
 mod tests {
     use june_agent::{ToolEffect, ToolResult};
     use june_llm::ToolSpec;
-    use june_runtime::Answer;
     use serde_json::json;
 
     use super::*;

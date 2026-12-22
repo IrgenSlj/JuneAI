@@ -165,6 +165,10 @@ fn details_say_where_a_result_came_from_and_what_a_script_used() {
         }
     };
     assert_eq!(
+        detailed(json!({"said": "saved 2026-12-22 walk"})),
+        Some("saved 2026-12-22 walk".to_owned())
+    );
+    assert_eq!(
         detailed(json!({"source": "mcp", "server": "home", "tool": "lights"})),
         Some("from home".to_owned())
     );

@@ -28,6 +28,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use june_core::{IdKind, format_id};
+use june_daemon::catalog::Catalog;
 use june_daemon::console::{self, Console};
 use june_daemon::endpoint::Place;
 use june_daemon::lock::LockError;
@@ -211,7 +212,7 @@ async fn run() -> Result<(), String> {
         secrets: key_store(memory_secrets),
         http: HttpClient::new(),
         presets: None,
-        catalog: Default::default(),
+        catalog: Arc::new(Catalog::shipped()),
         clock: Arc::new(clock::System),
     })
     .await
@@ -389,7 +390,7 @@ async fn start_here(
         secrets: key_store(memory_secrets),
         http: HttpClient::new(),
         presets: None,
-        catalog: Default::default(),
+        catalog: Arc::new(Catalog::shipped()),
         clock: Arc::new(clock::System),
     })
     .await
