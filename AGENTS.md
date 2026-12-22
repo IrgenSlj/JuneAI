@@ -1,9 +1,8 @@
 # Working on June
 
-Read the [status and next step in PLAN.md](PLAN.md#status) before editing.
-`PLAN.md` is the order of work; [docs/](docs/architecture.md) holds the
-architecture, Rust patterns, features and the alignment register. Check
-`git status --short` so you can preserve work from the previous session.
+Read the [status and next step in PLAN.md](PLAN.md#status) before editing;
+[docs/](docs/architecture.md) holds the design. Check `git status --short` so
+you can preserve work from the previous session.
 
 ## Engineering boundaries
 
@@ -29,13 +28,12 @@ architecture, Rust patterns, features and the alignment register. Check
   present, otherwise `research/INDEX.md` in this checkout). Study public
   behaviour and documents, never leaked source. Follow the
   [experiment and adoption process](docs/harness-development.md#lab-to-engineering).
-- Follow the lab workflow in `lab/README.md` for experiments. Bring changes to
-  product direction to the founder. List every new crate in
-  [docs/rust.md](docs/rust.md).
+- Follow the lab workflow in `lab/README.md` for experiments; nothing from
+  `lab/` goes into tracked files. Bring changes to product direction to the
+  founder. List every new crate in [docs/rust.md](docs/rust.md).
 - Use official provider routes and record the clause, URL, and date in
   `lab/` before shipping a subscription route. Keep keys out of files,
   prompts, receipts, process arguments, and logs.
-- Nothing from `lab/` goes into tracked files.
 - Name other companies' products only where a fact needs it.
 - New features plug into an existing contract and cost nothing until used.
   Keep useful deferred options and their triggers in
@@ -43,17 +41,16 @@ architecture, Rust patterns, features and the alignment register. Check
 
 ## Checks and handoff
 
-- Measure, then change: prove each claim with a command or call it unproven.
+- Prove each claim with a command or call it unproven.
 - Lean: no dead code or duplicate docs.
-- Run the [gate](#gate) before committing.
 - Once per clone, run `git config core.hooksPath tools/hooks` so the
   pre-commit hook runs `node tools/privacy-check.mjs` on staged files.
 - Use synthetic or redacted fixtures and temporary test vaults. Keep real
   exports in `lab/private/` and real vaults outside the repo. Keep fixture
   output to counts and shapes when working with actual exports.
-- Update the plan with what landed, its evidence, the next unfinished slice,
-  and any decision that still needs a founder answer. Use short commit
-  messages about the engineering change.
+- When a slice closes: the evidence in the commit message, one line in
+  [landed.md](docs/landed.md), and the plan's next slice and open founder
+  questions brought up to date.
 
 ## Gate
 
@@ -66,16 +63,14 @@ node --test tools/
 node tools/privacy-check.mjs
 ```
 
-Locally, `cargo nextest run --workspace --locked --no-fail-fast` may stand in
-for the test line: the same tests in parallel across binaries, 16 s against
-57 s (2026-12-21). CI runs `cargo test`. Doc tests are off, and so are unit
-tests in the crates whose `Cargo.toml` says `test = false`: put those in
-`tests/`. A crate has one test program there; add a module, not a file beside
+Run it before committing. Locally, `cargo nextest run --workspace --locked
+--no-fail-fast` may stand in for the test line (16 s against 57 s). Doc tests
+are off, and so are unit tests in the crates whose `Cargo.toml` says
+`test = false`: put those in `tests/`. A crate has one test program there; add a module, not a file beside
 it. `june-runtime`'s `child` program has its own runner, so name a new test in
 its `tests!` list.
 
-CI runs on the toolchain pinned in `rust-toolchain.toml`, so local and CI
-lints match. A toolchain bump is its own commit. A push runs Linux; pull
+A toolchain bump is its own commit. A push runs Linux; pull
 requests, the weekly run and `gh workflow run check` add macOS and Windows.
 Trigger the three-platform workflow after changes to file I/O, locks or
 processes: Windows locks are mandatory and stop readers too.

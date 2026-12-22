@@ -13,7 +13,7 @@ The Rust daemon serves a local vault and runs the tool loop inside tasks.
 `june chat --vault DIR` uses Ollama's `qwen3:8b` by default. Add
 `--resume` to continue the last conversation. Visible turns go to Markdown
 and model requests have verifiable receipts. The native desk
-(`june-desk`) goes on with the last conversation. Agent profiles and scoped history are planned.
+(`june-desk`) goes on with the last conversation.
 
 Start with the [handoff](PLAN.md#handoff) and [next step](PLAN.md#next-in-order).
 The [architecture](docs/architecture.md) describes the nine crates.

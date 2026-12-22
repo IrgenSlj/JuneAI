@@ -3,9 +3,9 @@
 June is a personal AI agentic system built on five pillars: privacy,
 alignment, efficiency, performance and customisation
 ([features](docs/features.md)). This file is the order of work. The design
-lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
-[Rust patterns](docs/rust.md), [features](docs/features.md) and the
-[alignment register](docs/alignment.md). Evidence lives in `lab/`.
+is in [architecture](docs/architecture.md), the finished work in
+[landed.md](docs/landed.md), the safety checks in the
+[alignment register](docs/alignment.md), experiments in `lab/`.
 
 ## Status
 
@@ -18,91 +18,69 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with U3** in [Next, in order](#next-in-order).
-The morning brief is the job every next slice carries end to end. The console and
-both HTTP adapters run through one conversation owner. Local chat can
-continue Markdown-only threads, branches and corrected exchanges. A task
-reuses only exchanges made under its own route, key and agent profile, and
-says how many it left out. A profile narrows a task's tools, sources and
-budget and adds one style line.
-Routines wake in the daemon on their slots through the same owner; a
-proposed change waits in the outbox.
-Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
-`target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last conversation or
-`--thinking default` for the provider setting. [Landed slices and
-evidence](docs/landed.md).
+**Start with U3** in [Next, in order](#next-in-order). Try the desk with
+`cargo build --release -p june-daemon -p june-desk`, then
+`target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
+the last conversation.
 
-**Approved direction, 2026-12-18.** One June, one conversation owner and
-one reusable Rust engine. [Agent profiles](docs/harness-development.md#agent-profiles)
-are ways to work with June. Keep the requested procedure as the target.
-[Context selection](docs/harness-development.md#continuation-and-recovery)
-decides which earlier work a model may see. The same task path must serve
-chat, routines and specialist requests. Keep the nine crates.
+One June, one conversation owner, one reusable engine, nine crates (founder,
+2026-12-18). Chat, routines and specialist requests share
+[one task path](docs/harness-development.md#starting-a-task);
+[agent profiles](docs/harness-development.md#agent-profiles) are ways to work
+with June, and [scope](docs/harness-development.md#continuation-and-recovery)
+decides which earlier work a model may see.
 
-**Current gaps.** Task start's tool catalog and routines are empty outside tests.
-Prices are an indicative table checked by hand, and a remote model
-outside it is refused. A model neither listed in this run nor in the
-table has no context limit. History
-matches the target and scope; a withdrawn source is not rechecked yet.
-The outbox commits through fake writers only. See the [integration
-contract](docs/harness-development.md#starting-a-task).
+**Gaps today.**
 
-Chat comes first, with optional tasks on a thread. Test with synthetic
-routines. Ludwig and Confustudio retain their own writers and work with AI
-off. Ask before pushing to either repository.
+- The shipped catalog has no tool and no routine; tests supply synthetic ones.
+  The outbox commits through fake writers only.
+- Prices are an indicative table checked by hand, and a remote model outside
+  it is refused. A model in neither the listing nor the table has no context
+  limit.
+- A source withdrawn later is not rechecked, and compaction between runs is
+  not on the task path yet; its summaries must carry scope.
+- Only macOS confines a program June did not write.
+- The desk lacks Markdown in replies, a list of conversations, times of day
+  (they need the system's time zone) and screen readers (they need more
+  `eframe` packages).
+- `june chat` cannot steer, and is refused while another June serves its vault.
 
 ### Next, in order
 
 Each slice is one step under the shared rules in [AGENTS.md](AGENTS.md):
-types and test first, `cargo test -p <crate> <name> -q` while building,
-the [gate](AGENTS.md#gate) once at the end. When a slice closes, its
-evidence moves to [landed.md](docs/landed.md) and its row leaves this
-file. Speed is measured then, once, with the machine's load under 4.
-
-In order ([tracks](#engine) hold each slice's work):
+types and test first, the [gate](AGENTS.md#gate) once at the end. When a slice
+closes, its evidence goes in the commit message, one line goes in
+[landed.md](docs/landed.md) and its row leaves this file. Speed is measured
+then, once, with the machine's load under 4.
 
 1. U3, setup in the window: a new user reaches a first answer without a
    terminal.
 2. U2, memory, skills and the usage meter in the window.
-3. The daily-life phase, which begins with habits the person types in. The
-   founder plans it with the agent first.
-
-Keep the [later options](#when-to-revisit) available.
-
-Before tracking a specialist node, add a host document class to the
-closed `data` caveat (X1b). Keep calls serial until measured latency
-justifies parallel reads. Measure warm and cold first-token latency in
-the lab.
+3. The daily-life phase, which begins with habits the person types in; the
+   founder plans it with the agent first. Then the day page, food, calendar and
+   health connectors, recall, consolidation and a model router.
 
 ## Tracks
 
-Engine first; the desk is built in parallel against the same protocol.
-
 ### Engine
 
-| Slice | Work | Done when |
-| --- | --- | --- |
-| **E1** `june-llm` | Landed (E1a-b): codecs for OpenAI-compatible chat and Anthropic Messages, HTTPS with rustls and ring, Keychain keys. | A real Anthropic turn leaves a verified receipt, once the founder adds the key. |
-| **E2** `june-agent` loop | Landed 2026-12-12 (E2a-b): the loop and argument validation; its property tests hold the contract. | Done. |
-| **E3** `june-runtime` | Landed: R0-R3 and E3a-E3i, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
-| **E4** Capability wiring | E4a-E4g landed; the cost comparison keeps the brief as one procedure (2026-12-21). | Done. |
-| **C1–C2, P2** Context and profiles | Landed (C1, C2, P2a-b) on the task path: continuation by route, key and profile; profiles compile after the target and bind sources at the adapter. Summaries must carry scope once compaction joins the path. | The person can see a single thread while each request contains only authorised evidence. |
-| **E6** Routines | Landed (E6a1-a3): the scheduler on a simulated clock (at, every, cron in the user's time zone through June's own TZif reader; jitter, expiry, no catch-up), the deterministic pre-check, typed outcomes and the daemon's wake loop; a previewed change parks. An approved procedure runs unattended up to the outbox, where the person releases it (X2). A source's change wakes a routine, and what it ends with waits until June may speak (E6b). `june background on` keeps the daemon and its wake loop running with the window closed (E6c). | Done; a real routine waits for the catalog. |
-| **E7** Sandbox v0 | Landed: on macOS a program June did not write runs confined, with its pipes as the only way out (E7a). What a tool would do outside June waits for the person, held by the kernel (E7b); three of the four [first sandbox targets](docs/alignment.md#first-sandbox-targets) pass with fakes. | Done; the stranger on Telegram waits for the bot, and a VM with a recording proxy for the first connector that uses the network. |
+Every slice so far has landed. Still open from them:
 
-After E7, the daily-life phase: day page, habits, food, calendar and health
-connectors, outbox, recall, consolidation, model router. Planned from
-sandbox evidence.
+- E1 closes when a real Anthropic turn leaves a verified receipt, once the
+  founder adds the key.
+- A real routine waits for the catalog.
+- The first connector that uses the network needs a VM with a recording proxy;
+  the stranger on Telegram, the last of the
+  [first sandbox targets](docs/alignment.md#first-sandbox-targets), needs the bot.
 
 ### Desk
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 030); round 5's design file holds every value, with a reference renderer. Slices: U0a, U0b, U0e1, U0d, U0e2, U0g, U0c1, U0c2 and U0h landed; U0f brings the moments. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo. |
-| **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
-| **U1** Conversation | Landed: U1a, the link to the daemon; U1b1, the conversation on the stage; U1b2, talking in it, with a notice and a mark that June is an AI (Art. 50(1)); U1c1, steering; U1c2, the receipts drawer; U1d, the news and the way back from it. The design round decides the final look. | Done. |
+| **U0** Screen and eye | Landed but for U0f. | The founder approves the look on a real screen. |
+| **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
-| **U3** Setup | Landed: the models drawer, where the person chooses what answers (U3a). Next: a provider's key typed in the window (U3b), then the local model fetched from there (U3c). The routines list and budgets wait for the first real routine; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
+| **U3** Setup | A provider's key typed in the window (U3b), then the local model fetched from there (U3c). The routines list and budgets wait for the first real routine; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
 
 ### Last
 
@@ -110,8 +88,8 @@ Telegram and the desk scene come after everything above (founder, 2026-12-16).
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token, which comes later. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
-| **U4** Desk scene (parked) | Parked by the founder on 2026-12-13, kept for later: the lab 014 scene around the screen (a room relit by the real sun, the monitor casing, the residents), drawn by `june-desk`. | The founder reopens it; no code before then. |
+| **E5** Telegram | Bot API long polling through the egress gate; owner pairing with a one-time code; text in and out; the pairing message says June is an AI and that bot chats are not end-to-end encrypted; reply routing to the origin chat. Needs the bot token. | A paired owner talks to June from the phone; a stranger gets nothing and is logged; every message is a receipt labelled not end-to-end encrypted. |
+| **U4** Desk scene (parked) | The lab 014 scene around the screen (a room relit by the real sun, the monitor casing, the residents), drawn by `june-desk`. | The founder reopens it; no code before then. |
 
 ## When to revisit
 
@@ -164,10 +142,8 @@ These hold in every slice and are tested where they live.
   conversation. A profile can change style and narrow the scope of a
   procedure. The person controls memory and outside actions. See the
   [harness contract](docs/harness-development.md#agent-profiles).
-- **One spine job** (owner, 2026-12-22). The synthetic morning brief is
-  carried end to end by each next slice: X2 releases its outbox send, U1
-  shows it, E6b wakes it on an event, E6c runs it with the window closed.
-  This is a test of the engine, not a release.
+- **One spine job** (owner, 2026-12-22). Each next slice carries the synthetic
+  morning brief end to end. It tests the engine; it is not a release.
 - **Local first.** June runs on the user's Mac without a June account,
   hosted June inference or telemetry. External channels are opt-in.
 - **Bring your own models.** A local model or the user's API keys. Official
@@ -187,37 +163,25 @@ These hold in every slice and are tested where they live.
   the work. Ludwig and Confustudio supply their own tools, approvals,
   document authority and deterministic workflows. Qualify reuse of the
   pure crates in the lab and keep the client protocol available as a
-  separate integration path.
+  separate integration path. Ask before pushing to either repository.
 - **Native desk.** The desk is a Rust program, not a web page (2026-12-12),
   drawn with egui and egui-wgpu, as in the sister apps (2026-12-16).
-- **Colour by default, black for moments** (founder, 2026-12-16). The
-  eye, in many colours, is the central element, and the logo's sun is its
-  iris. Every screen shares one look in lively palette colour, with some
-  terminal or ASCII touches. Night (the black eye), the console for
-  debugging June, the split stage and the period screens as share filters
-  or a chosen look are moments with a trigger.
-- **The eye merges, the iris speaks** (founder, 2026-12-16). The whole eye
-  takes the colour of its ground and keeps its texture, shadow and
-  realism; housing, blades and rail take any palette colour. Only the
-  iris carries colour and state. Period screens and basic
-  terminal displays keep their own colours.
-  The merge changes colour, never mechanism: the controls, motion,
-  housing, seven blades and heptagonal aperture stay and keep working
-  down to the rail's 54 px; only below it does the eye become the
-  logo's sun (founder, 2026-12-16).
-- **A warm iris by default** (founder, 2026-12-17). The iris keeps to
-  orange, yellow and a cream-white, and the states differ by their
-  expressions; the design file's green, teal and blue for listening,
-  working and error are a look June may choose.
-- **June arranges the screen** (founder, 2026-12-16). June places the rail
-  on any edge to suit the screen and its content, and changes a layout
-  without asking, with a visible cue; one key or tap puts it back.
+- **The look** (founder, 2026-12-16 and 17; values in
+  [the desk](docs/architecture.md#the-desk)). Lively colour every day, black and
+  terminal looks as moments. The whole eye takes the colour of its ground and
+  only the iris carries colour and state, warm by default. The merge changes
+  colour, never mechanism: controls, housing, seven blades and heptagonal
+  aperture keep working down to 54 px, and below that the eye becomes the logo's
+  sun. Period screens and basic terminal displays keep their own colours. The
+  dawn and dusk sun stays a dark iris, and daytime irises stay dark rings, since
+  a glowing one fails 3:1 there. Text keeps WCAG 4.5:1, large text and graphics
+  3:1, checked by a test.
+- **June arranges the screen** (founder, 2026-12-16). It places the rail and
+  changes a layout without asking, with a visible cue; one key or tap puts it
+  back.
 - **Platform defaults for small UI choices** (founder, 2026-12-16): keys,
-  timings, default sides and themes follow common practice until the
-  founder's UI studies. Round 5's dawn and dusk sun stays a dark iris, and
-  the daytime irises stay dark rings, since a glowing one fails 3:1 there.
-- **An accessible palette.** Text keeps WCAG 2.x 4.5:1 against its surface,
-  large text and graphics 3:1, in every family, checked by a test (U0d).
+  timings, default sides and themes follow common practice until the founder's
+  UI studies.
 - **HTTPS with rustls and ring** (2026-12-12).
 - **Development models.** Use `qwen3:8b` for the local baseline (M1).
   Keep other models as comparison and failure cases when they fit the
