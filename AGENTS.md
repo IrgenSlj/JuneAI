@@ -24,7 +24,7 @@ architecture, Rust patterns, features and the alignment register. Check
   Preserve existing ids, vault edits and receipt hashes. One writable daemon
   per vault. Keep the [invariants](PLAN.md#invariants).
 - When work touches a seam in [docs/alignment.md](docs/alignment.md), update
-  its entry and add a log line in the same commit.
+  its entry in the same commit and name the seam's ID in the message.
 - For clean-room work, read local notes first (`lab/research/` where
   present, otherwise `research/INDEX.md` in this checkout). Study public
   behaviour and documents, never leaked source. Follow the

@@ -218,7 +218,7 @@ planner's threshold is an experiment variable.
 
 A node is a directory with `SKILL.md` and `node.json`. The manifest is
 closed (unknown fields fail) and carries `schema: 1`, a kind (core,
-domain, specialist, skill, procedure, task), parents, uses, rules, tools
+domain, procedure, task), parents, uses, rules, tools
 (allow and deny), caveats (effects, data classes, autonomy, egress), a
 budget (turns, tokens, money, wall time), defaults, data steps and named
 tests. The front-matter name is the node ID; a hash of both files is its

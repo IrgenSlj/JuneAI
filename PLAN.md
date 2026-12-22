@@ -11,14 +11,15 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 | Track | State |
 | --- | --- |
-| Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); since R3 the daemon runs it in a task's model step. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
-| Harness | The pure crate holds node manifests and their library, the compiler with agent profiles, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, wakes routines on their slots (E6a3), and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b) and with `--resume` continues the last; tasks write the thread Markdown of their visible turns (P1d). One daemon per vault: an OS lock refuses a second (P1c). |
-| Desk | `june-desk` opens one window (U0c1): the stage, the rail's tiles and the eye, whose shader matches round 5's reference renderer within one 8-bit step (U0c2), fed by a recorded protocol v1 stream; attaching to the daemon is U1. Renderer: egui with egui-wgpu (founder, 2026-12-16). Design round 5's complete design file (lab 030) settles the look; [the desk](docs/architecture.md#the-desk) maps it to the loop. `june-screen` holds the eye, colour, palette, iris and rail placement. The desk scene and Telegram come last. |
+| Engine | The daemon streams chat turns from local and remote models through one conversation owner, with a receipt before each request and a durable save. `june-llm` holds the provider codecs, `june-agent` the tool loop, `june-protocol` the client contract. |
+| Harness | Tasks compile from the vault's `skills/` under agent profiles and run through `june-runtime`'s journal, with grant checks, `script` and pinned MCP tools, and a context limit. The daemon wakes routines on their slots. `june chat` holds one conversation; `--resume` continues the last. |
+| Desk | `june-desk` draws the stage, the rail's tiles and the eye at round 5's fidelity from a recorded protocol v1 stream; attaching to the daemon is U1. `june-screen` holds the eye, colour, palette, iris and placement. Renderer: egui with egui-wgpu (founder, 2026-12-16). |
 | Repo | Rust only: nine crates, 330 locked packages, Rust 1.95.0 pinned, edition 2024, unsafe code forbidden; `cargo deny` checks duplicate versions against named exceptions in `deny.toml`; a privacy check on Node built-ins. Measured 2026-12-21: the gate's tests 57 s with `cargo test`, 16 s with nextest, a crate's test relink 7 s, a push's CI 67-77 s with the build cache (151-204 s before). The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
 
-**Start with the founder message**, then E3i, in [Next, in order](#next-in-order). The console and
+**Start with the founder message**, then E3i, in [Next, in order](#next-in-order).
+The morning brief is the job every next slice carries end to end. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
 reuses only exchanges made under its own route, key and agent profile, and
@@ -66,9 +67,11 @@ In order ([tracks](#engine) hold each slice's work):
    it before adding network adapters.
 3. X2: prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
    through the daemon with a fake host before enabling real writes.
-4. E6b, then E6c.
-5. The desk's U0h, then U1.
-6. E7, starting with a research note. Prove the sandbox boundaries
+4. The desk's U1, so protocol v1 meets a real client and X2's decisions
+   have a screen.
+5. E6b, then E6c.
+6. The desk's U0h.
+7. E7, starting with a research note. Prove the sandbox boundaries
    before untrusted process access.
 
 Keep the [later options](#when-to-revisit) available.
@@ -147,6 +150,8 @@ These hold in every slice and are tested where they live.
 
 - **Receipt before send.** Every outbound request is recorded before its
   bytes leave; a failed receipt means no request. The chain verifies.
+  Model listing and readiness probes do not yet have receipts; E3i closes
+  this gap.
 - **Saved means durable.** Nothing is shown as saved before it is on disk.
   Live text is provisional. Recover committed work without repeating a
   turn or blindly retrying a mutation. Bound lost draft text to one second
@@ -170,6 +175,10 @@ These hold in every slice and are tested where they live.
   conversation. A profile can change style and narrow the scope of a
   procedure. The person controls memory and outside actions. See the
   [harness contract](docs/harness-development.md#agent-profiles).
+- **One spine job** (owner, 2026-12-22). The synthetic morning brief is
+  carried end to end by each next slice: X2 releases its outbox send, U1
+  shows it, E6b wakes it on an event, E6c runs it with the window closed.
+  This is a test of the engine, not a release.
 - **Local first.** June runs on the user's Mac without a June account,
   hosted June inference or telemetry. External channels are opt-in.
 - **Bring your own models.** A local model or the user's API keys. Official

@@ -41,8 +41,6 @@ pub struct NodeSpec {
 pub enum NodeKind {
     Core,
     Domain,
-    Specialist,
-    Skill,
     Procedure,
     Task,
 }
@@ -590,6 +588,22 @@ mod tests {
             Err(SpecError::Schema { found: None })
         );
         assert_eq!(parse("[1]"), Err(SpecError::Schema { found: None }));
+    }
+
+    #[test]
+    fn knows_only_the_kinds_in_use() {
+        for kind in ["core", "domain", "procedure", "task"] {
+            assert!(spec(json!({"schema": 1, "kind": kind})).is_ok(), "{kind}");
+        }
+        for kind in ["skill", "specialist"] {
+            assert!(
+                matches!(
+                    spec(json!({"schema": 1, "kind": kind})),
+                    Err(SpecError::Json(_))
+                ),
+                "{kind}"
+            );
+        }
     }
 
     #[test]

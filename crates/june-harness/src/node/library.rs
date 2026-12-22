@@ -353,7 +353,7 @@ mod tests {
             .node("zeta", &child("domain", &["core"], &[]))
             .node("alpha", &child("domain", &["core"], &[]))
             .node("task", &child("task", &["zeta", "alpha"], &[]))
-            .node("extra", &child("skill", &["core"], &["task"]));
+            .node("extra", &child("domain", &["core"], &["task"]));
         let library = files.load().unwrap();
         let ids: Vec<&str> = library
             .lineage("task")
@@ -478,7 +478,7 @@ mod tests {
         let mut parent = "core".to_owned();
         for i in 0..20_000 {
             let id = format!("n{i}");
-            files = files.node(&id, &child("skill", &[&parent], &[]));
+            files = files.node(&id, &child("domain", &[&parent], &[]));
             parent = id;
         }
         let library = files.load().unwrap();
