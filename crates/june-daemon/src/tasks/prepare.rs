@@ -1,12 +1,13 @@
 //! Resolve both chat and explicit tasks from the same vault library.
 use super::{HttpError, transcript};
-use crate::catalog::Catalog;
+use crate::catalog::{Catalog, Routine};
 use crate::chat::Limits;
 use crate::providers::Route;
 use crate::{console, prices};
 use june_core::Thread;
-use june_harness::node::spec::Egress;
+use june_harness::node::spec::{Autonomy, Egress};
 use june_harness::node::{Library, Model, RunSpec, compile};
+use june_harness::schedule::Slot;
 use june_harness::task::{Meter, Pricing, Remote, Scope, Task};
 use june_llm::Protocol;
 use serde_json::Value;
@@ -26,6 +27,9 @@ pub(super) struct Start {
     /// The task carries the earlier turns of the conversation on its node.
     continues: bool,
     disable_thinking: bool,
+    /// The routine slot whose claim opens the conversation; none opens it
+    /// for the person.
+    pub(super) slot: Option<Slot>,
 }
 
 impl Start {
@@ -66,6 +70,7 @@ impl Start {
             profile: profile(body)?,
             continues,
             disable_thinking,
+            slot: None,
         })
     }
 
@@ -89,14 +94,31 @@ impl Start {
             profile: profile(body)?,
             continues: true,
             disable_thinking: false,
+            slot: None,
         })
+    }
+
+    /// The task `routine` starts in `slot`.
+    pub(super) fn routine(routine: &Routine, slot: Slot) -> Self {
+        Self {
+            route: routine.route.clone(),
+            model: routine.model.clone(),
+            target: routine.target.clone(),
+            request: None,
+            variables: routine.variables.clone(),
+            profile: routine.profile.clone(),
+            continues: false,
+            disable_thinking: false,
+            slot: Some(slot),
+        }
     }
 
     /// The target compiled for `route` under the named profile, refused
     /// when the catalog has no such profile, when its egress does not allow
-    /// where the route sends, or when the route leaves this device for a
-    /// model without a known price, whose spend no money limit can hold;
-    /// one route serves every request of the task, summaries included.
+    /// where the route sends, when the route leaves this device for a model
+    /// without a known price, whose spend no money limit can hold, or when
+    /// a routine would start a target that asks the person first; one route
+    /// serves every request of the task, summaries included.
     pub(super) async fn compile(
         &self,
         root: Option<&Path>,
@@ -156,6 +178,15 @@ impl Start {
                 format!(
                     "node `{}` does not allow route `{}`, which {place}",
                     self.target, route.id
+                ),
+            ));
+        }
+        if self.slot.is_some() && spec.bounds.autonomy == Autonomy::Ask {
+            return Err(HttpError::new(
+                403,
+                format!(
+                    "node `{}` asks the person before it acts, so no routine may start it",
+                    self.target
                 ),
             ));
         }

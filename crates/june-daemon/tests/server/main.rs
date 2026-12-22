@@ -14,6 +14,7 @@ mod http;
 mod lock;
 mod profiles;
 mod provider;
+mod routines;
 mod tasks;
 mod turns;
 
@@ -104,6 +105,7 @@ impl Fixture {
             http: HttpClient::new(),
             presets: None,
             catalog: Default::default(),
+            clock: Arc::new(june_daemon::clock::System),
         })
         .await
         .unwrap();
@@ -137,6 +139,7 @@ impl Fixture {
                 http: HttpClient::new(),
                 presets: None,
                 catalog: Default::default(),
+                clock: Arc::new(june_daemon::clock::System),
             })
             .await
             .unwrap(),
@@ -454,6 +457,7 @@ async fn turn_streams_and_persists_only_after_saved() {
         http: HttpClient::new(),
         presets: None,
         catalog: Default::default(),
+        clock: Arc::new(june_daemon::clock::System),
     })
     .await
     .unwrap();
@@ -571,6 +575,7 @@ async fn receipt_write_failure_makes_zero_provider_calls() {
         http: HttpClient::new(),
         presets: None,
         catalog: Default::default(),
+        clock: Arc::new(june_daemon::clock::System),
     })
     .await
     .unwrap();
@@ -653,6 +658,7 @@ async fn user_turn_write_failure_makes_zero_provider_calls() {
         http: HttpClient::new(),
         presets: None,
         catalog: Default::default(),
+        clock: Arc::new(june_daemon::clock::System),
     })
     .await
     .unwrap();
@@ -851,6 +857,7 @@ async fn interrupted_stream_keeps_user_turn_and_no_saved_reply() {
         http: HttpClient::new(),
         presets: None,
         catalog: Default::default(),
+        clock: Arc::new(june_daemon::clock::System),
     })
     .await
     .unwrap();

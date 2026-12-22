@@ -20,7 +20,7 @@ use super::*;
 
 /// A catalog with the brief's read tools and checks. The calendar answers
 /// with `agenda` and counts its calls in `calls`.
-fn catalog(agenda: Arc<Mutex<Value>>, calls: Arc<AtomicUsize>) -> Catalog {
+pub(super) fn catalog(agenda: Arc<Mutex<Value>>, calls: Arc<AtomicUsize>) -> Catalog {
     let answer = |value: Value| {
         Answer::Done(ToolResult {
             structured: Some(value.clone()),
@@ -65,7 +65,7 @@ fn catalog(agenda: Arc<Mutex<Value>>, calls: Arc<AtomicUsize>) -> Catalog {
 }
 
 /// The conversation's journal once its task has ended.
-async fn ended(vault: &std::path::Path, id: &str) -> Vec<Record> {
+pub(super) async fn ended(vault: &std::path::Path, id: &str) -> Vec<Record> {
     let path = vault.join("journals").join(format!("{id}.jsonl"));
     let path = &path;
     let what = format!("the task in {id} never ended");
@@ -76,7 +76,7 @@ async fn ended(vault: &std::path::Path, id: &str) -> Vec<Record> {
     .await
 }
 
-async fn receipts(port: u16) -> u64 {
+pub(super) async fn receipts(port: u16) -> u64 {
     let verified = json(&post(port, "/api/receipts/verify", "{}").await);
     assert_eq!(verified["ok"].as_bool(), Some(true), "{verified}");
     verified["count"].as_u64().unwrap()

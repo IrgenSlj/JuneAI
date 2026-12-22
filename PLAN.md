@@ -12,19 +12,20 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 | Track | State |
 | --- | --- |
 | Engine | The daemon serves the vault, streams a local-model chat turn with label, preflight receipt and durable save, and verifies receipts (R0, R1). Provider streams go through `june-llm`, with HTTPS, Keychain keys, model listing and refusals (E1a-b); a real Ollama turn leaves a verified receipt. `june-agent` holds the tool loop and argument validation (E2, 2026-12-12); since R3 the daemon runs it in a task's model step. Since 2026-12-14 `june-protocol` holds the client contract (items, events, cues, method names) and `june-harness` the skill front matter, model profiles and tool loading plan. |
-| Harness | The pure crate holds node manifests and their library, the compiler with agent profiles, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b) and with `--resume` continues the last; tasks write the thread Markdown of their visible turns (P1d). One daemon per vault: an OS lock refuses a second (P1c). |
+| Harness | The pure crate holds node manifests and their library, the compiler with agent profiles, the task reducer, scoped tool selection, prompt identity, compaction with source references, an MCP wire codec and a bounded tool scripting VM. `june-runtime` drives tasks with group commit into a JSONL journal, gates each model request on a receipt bound under its conversation's salt, parks a task on a host preview, routes tool calls through a grant check, runs `script` programs and pinned MCP tools, and fits each request to its context limit. The daemon starts, streams (items, live text, cues over SSE) and interrupts tasks compiled from the vault's `skills/`, wakes routines on their slots (E6a3), and persists provider-reported cache counters; `june chat` holds one conversation in the terminal (P1b) and with `--resume` continues the last; tasks write the thread Markdown of their visible turns (P1d). One daemon per vault: an OS lock refuses a second (P1c). |
 | Desk | `june-desk` opens one window (U0c1): the stage, the rail's tiles and the eye in a first shader, fed by a recorded protocol v1 stream; attaching to the daemon is U1. Renderer: egui with egui-wgpu (founder, 2026-12-16). Design round 5's complete design file (lab 030) settles the look; [the desk](docs/architecture.md#the-desk) maps it to the loop. `june-screen` holds the eye, colour, palette, iris and rail placement. The desk scene and Telegram come last. |
 | Repo | Rust only: nine crates, 330 locked packages, Rust 1.95.0 pinned, edition 2024, unsafe code forbidden; `cargo deny` checks duplicate versions against named exceptions in `deny.toml`; a privacy check on Node built-ins. Measured 2026-12-21: the gate's tests 57 s with `cargo test`, 16 s with nextest, a crate's test relink 7 s, a push's CI 67-77 s with the build cache (151-204 s before). The last TypeScript and Tauri build is tag `workspace-final`. |
 
 ### Handoff
 
-**Start with E6a3**, the routine start, in [Next, in order](#next-in-order). The console and
+**Start with U0c2**, the eye's fidelity, in [Next, in order](#next-in-order). The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
 reuses only exchanges made under its own route, key and agent profile, and
 says how many it left out. A profile narrows a task's tools, sources and
 budget and adds one style line.
-Scheduled tasks share the owner and read named system time zones.
+Routines wake in the daemon on their slots through the same owner; a
+proposed change waits in the outbox.
 Try `june chat --vault DIR`, with `--resume` for the last conversation or
 `--thinking default` for the provider setting. [Landed slices and
 evidence](docs/landed.md).
@@ -36,7 +37,7 @@ are ways to work with June. Keep the requested procedure as the target.
 decides which earlier work a model may see. The same task path must serve
 chat, routines and specialist requests. Keep the nine crates.
 
-**Current gaps.** Task start's tool catalog is empty outside tests.
+**Current gaps.** Task start's tool catalog and routines are empty outside tests.
 Prices are an indicative table checked by hand, and a remote model
 outside it is refused. A model neither listed in this run nor in the
 table has no context limit. History
@@ -56,9 +57,9 @@ the [gate](AGENTS.md#gate) once at the end.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **E6a3** Routine start | Add the daemon's wake loop. Wake approved routines through shared task preparation using the system clock adapter and the scheduled slot's owner. Keep grants and budgets current, and fence slot claims against erasure. | A quiet week makes zero model calls through the daemon. A restart cannot start the same slot again. An unattended action stops at the outbox. |
+| **U0c2** Eye fidelity | The shader gains round 5's focus and halo blurs and the ghosts. The breathing idle eye draws below the display rate while only tremor, churn and pulse move. The tiles get text once OFL fonts are approved. | At 54 and 512 px on two grounds the shader is within one 8-bit step of the reference renderer, measured in lab; breathing costs half of U0c1's 19% of a core or less; the first frame is under 150 ms in release; hidden, the desk draws no frame over 60 s; the founder sees it on a real screen. |
 
-After E6a, resume U0c2, measured against the design hues with `--spectrum`. The remaining engine work includes E6 and E7.
+Measure U0c2 against the design hues with `--spectrum`. The remaining engine work includes E6 and E7.
 Before enabling real writes, prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
 through the daemon with a fake host (X2). Close discovery and readiness
 coverage (E3i) before adding network adapters. Before untrusted process access, prove
@@ -100,7 +101,6 @@ sandbox evidence.
 | Slice | Work | Done when |
 | --- | --- | --- |
 | **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 030); round 5's design file holds every value, with a reference renderer. Slices: U0a, U0b, U0e1, U0d, U0e2, U0g and U0c1 landed; U0c2 brings the eye to the reference renderer after the loop slices, U0h the pane solver (the design file's split rules and pane minimums), U0f the moments. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo. |
-| **U0c2** Eye fidelity | The shader gains round 5's focus and halo blurs and the ghosts. The breathing idle eye draws below the display rate while only tremor, churn and pulse move. The tiles get text once OFL fonts are approved. | At 54 and 512 px on two grounds the shader is within one 8-bit step of the reference renderer, measured in lab; breathing costs half of U0c1's 19% of a core or less; the first frame is under 150 ms in release; hidden, the desk draws no frame over 60 s; the founder sees it on a real screen. |
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Until then the desk plays recorded streams (U0c1). A daemon the desk starts must outlive its parent closing stdout: today a print to a closed pipe panics it (exit 101, found in P1c). | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
@@ -129,6 +129,7 @@ until a real use case and its acceptance test justify a change.
 | Tool discovery, richer extensions and transports | A larger catalog or named integration demonstrates a gap. Compare with fixed scoped tools, first-party Rust adapters and pinned MCP. |
 | Model handoff during long jobs | A task boundary cannot serve the use case. Try a checkpoint and a fresh scoped task with compatible evidence. Keep one route per task. |
 | Adaptive approval prompts | Repeated safe previews show a usability problem. Compare prompting rules by person, resource and operation. Preserve mandatory releases and denials. |
+| Routine file | A person approves a routine outside tests. Name a reviewed procedure, its trigger and zone, route and profile; read the system zone. Variables such as `today` must follow the slot: today they are fixed when the routine is registered. |
 | Token estimate per route | Runs end `oversized` well before a provider's window. Measure bytes per token on each route and replace the three-byte estimate. |
 | More crates or services | A second consumer needs an independent dependency graph, or a measured isolation or deployment need warrants a process boundary. |
 | Encrypted replication or remote coordination | A second device requires it and ownership, conflicts and erasure have a tested design. Keep the local vault usable offline. |

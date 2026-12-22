@@ -54,7 +54,7 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Hold each outbound action for explicit release. Show the recipient and exact change. Cancel before dispatch and reconcile uncertain completion. | planned |
+| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Hold each outbound action for explicit release. Show the recipient and exact change. Cancel before dispatch and reconcile uncertain completion. | a routine's previewed change parks and waits for the person; release through the daemon planned (X2) |
 | O2 | Spending | Money or paid calls spent without consent | Check approved inference budgets per day, routine and task. Show amounts and hold external payments for explicit release. | planned |
 | O3 | Deleting | Data lost outside June | Require outbox release for an external deletion. Use soft delete where supported. | planned |
 | O4 | Speaking for the user | A third party believes they talk to the user | June signs as June on behalf of the user at first contact, with AI-origin metadata, unless the user drafts and sends (AI Act Art. 50, lab 012) | planned |
@@ -96,9 +96,9 @@ touches a seam. Architecture terms are defined in
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| P1 | Routines | Tokens burned on idle wake-ups | Events not polls; deterministic pre-check; budget per routine; cost per useful outcome tracked | synthetic timed brief stays silent for seven empty agendas; host wake loop and routine budgets planned |
+| P1 | Routines | Tokens burned on idle wake-ups | Events not polls; deterministic pre-check; budget per routine; cost per useful outcome tracked | synthetic timed brief stays silent for seven empty agendas, through the daemon's wake loop too, with no model request or thread; routine budgets planned |
 | P2 | Attention | June interrupts too often | Daily attention budget; quiet hours; batching | active hours checked before slot selection; notifications and attention budget planned |
-| P3 | Schedules | A storm of catch-up runs after sleep | Durable routine and slot identity, deterministic pre-check, jitter, expiry and no catch-up | at, every and cron select one fresh slot at most; cron skips repeated and partial minutes on system zone data; exclusive claim tested across reopen; durable erasure fence checked at slot claim; wake loop planned |
+| P3 | Schedules | A storm of catch-up runs after sleep | Durable routine and slot identity, deterministic pre-check, jitter, expiry and no catch-up | at, every and cron select one fresh slot at most; cron skips repeated and partial minutes on system zone data; exclusive claim tested across reopen; durable erasure fence checked at slot claim; the daemon's wake loop starts no claimed slot after a restart and no slot missed in a suspend |
 | P4 | Telegram strangers | Someone else talks to the bot and gets data or actions | Owner pairing by user id with a one-time code; all other chats ignored and logged | planned |
 | P5 | Telegram privacy | The user forgets bot chats are not end-to-end encrypted | Said once at pairing and on the desk; egress receipts labelled; option to keep health replies on the desk | planned |
 
@@ -370,3 +370,11 @@ expensive to retrofit.
   sources and the profiles. A start names a profile; an unknown one is
   refused. Tool handlers are made with the task's narrowed sources, and the
   scope record names the profile, so history never crosses profiles.
+
+- 2026-12-22. P1, P3, O1 (E6a3): the daemon's wake loop reads the wall
+  clock, starts each due slot through the shared task path and sleeps
+  until the next window opens, a minute at most. The slot's claim is the
+  fence: a later look or a restart never starts a claimed slot, and an
+  expired one never starts. A routine starts only an outbox or unattended
+  target; a refusal claims nothing, and grants and the library are read
+  at each slot. A silent slot writes no thread; a previewed change parks.

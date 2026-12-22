@@ -19,6 +19,7 @@ use tokio::sync::Notify;
 use tokio::task::{JoinHandle, JoinSet};
 
 use crate::catalog::Catalog;
+use crate::clock::Clock;
 use crate::lock::{LockError, VaultLock};
 use crate::net::{HttpClient, Io};
 use crate::providers::Preset;
@@ -46,7 +47,11 @@ pub struct ServerOptions {
     pub presets: Option<Vec<Preset>>,
     /// Tests and the sandbox supply tools and checks; the CLI's is empty.
     pub catalog: Arc<Catalog>,
+    /// The clock the routine wake loop reads and sleeps on.
+    pub clock: Arc<dyn Clock>,
 }
+
+mod wake;
 
 pub struct RunningServer {
     pub port: u16,
@@ -55,6 +60,7 @@ pub struct RunningServer {
     pub busy_vault: Option<LockError>,
     shutdown: Arc<Notify>,
     task: Option<JoinHandle<()>>,
+    wake: Option<wake::WakeLoop>,
     vault: Arc<vault::VaultState>,
     running: Arc<tasks::Running>,
 }
@@ -69,6 +75,9 @@ impl RunningServer {
         if let Some(task) = self.task.take() {
             let _ = task.await;
         }
+        if let Some(wake) = self.wake.take() {
+            wake.stop().await;
+        }
         self.running.stop_all().await;
         self.vault.close();
     }
@@ -78,6 +87,9 @@ impl Drop for RunningServer {
     fn drop(&mut self) {
         if let Some(task) = self.task.take() {
             task.abort();
+        }
+        if let Some(wake) = &self.wake {
+            wake.abort();
         }
     }
 }
@@ -155,6 +167,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         statics: Mutex::new(HashMap::new()),
         log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),
     });
+    let wake = wake::WakeLoop::spawn(Arc::clone(&app), options.clock);
 
     let shutdown = Arc::new(Notify::new());
     let stop = shutdown.clone();
@@ -186,6 +199,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         busy_vault,
         shutdown,
         task: Some(task),
+        wake,
         vault,
         running,
     })

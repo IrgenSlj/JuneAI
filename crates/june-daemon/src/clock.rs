@@ -1,7 +1,9 @@
 //! Timestamps in the reference's shape: UTC, millisecond precision, `Z`.
 //! `Date.toISOString()` always writes exactly three fractional digits.
 
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::future::Future;
+use std::pin::Pin;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use june_core::civil_date;
 
@@ -20,6 +22,28 @@ pub fn now_ms() -> i64 {
     match SystemTime::now().duration_since(UNIX_EPOCH) {
         Ok(after) => millis(after).unwrap_or(i64::MAX),
         Err(before) => millis(before.duration()).map_or(i64::MIN, |ms| -ms),
+    }
+}
+
+/// The wall clock and the sleep of the routine wake loop. The wall clock
+/// decides when a slot is due; a sleep only decides when to look again, and
+/// a suspended machine may stretch it.
+pub trait Clock: Send + Sync {
+    /// Milliseconds since the Unix epoch.
+    fn now_ms(&self) -> i64;
+    fn sleep(&self, ms: u64) -> Pin<Box<dyn Future<Output = ()> + Send + '_>>;
+}
+
+/// The operating system's clock.
+pub struct System;
+
+impl Clock for System {
+    fn now_ms(&self) -> i64 {
+        now_ms()
+    }
+
+    fn sleep(&self, ms: u64) -> Pin<Box<dyn Future<Output = ()> + Send + '_>> {
+        Box::pin(tokio::time::sleep(Duration::from_millis(ms)))
     }
 }
 

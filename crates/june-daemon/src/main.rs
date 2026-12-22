@@ -174,6 +174,7 @@ async fn run() -> Result<(), String> {
         http: HttpClient::new(),
         presets: None,
         catalog: Default::default(),
+        clock: Arc::new(clock::System),
     })
     .await
     .map_err(|error| format!("could not start June: {error}"))?;
@@ -247,6 +248,7 @@ async fn run_chat(
         http: HttpClient::new(),
         presets: None,
         catalog: Default::default(),
+        clock: Arc::new(clock::System),
     })
     .await
     .map_err(|error| format!("could not start June: {error}"))?;

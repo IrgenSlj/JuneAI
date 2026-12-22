@@ -107,6 +107,26 @@ impl Schedule {
         let age = self.period_ms.map_or(elapsed, |period| elapsed % period);
         self.window.select(routine, now_ms - age, age, local_minute)
     }
+
+    /// When a host should look again after `now_ms`: the next opening of a
+    /// launch window, so a window shorter than the host's sleep is never
+    /// stepped over; none once no slot follows. Active hours are judged at
+    /// the wake.
+    pub fn next(&self, routine: &str, now_ms: i64) -> Option<i64> {
+        let nominal = match now_ms.checked_sub(self.first_ms) {
+            Some(elapsed) if elapsed >= 0 => {
+                now_ms - self.period_ms.map_or(elapsed, |period| elapsed % period)
+            }
+            _ => self.first_ms,
+        };
+        let opening = |at_ms: i64| at_ms + self.window.jitter(routine, at_ms).1;
+        let current = opening(nominal);
+        if current > now_ms {
+            return (nominal <= MAX_SLOT_MS).then_some(current);
+        }
+        let following = nominal.checked_add(self.period_ms?)?;
+        (following <= MAX_SLOT_MS).then(|| opening(following))
+    }
 }
 
 impl Window {
@@ -129,6 +149,16 @@ impl Window {
         {
             return None;
         }
+        let (entropy, delay) = self.jitter(routine, at_ms);
+        (age >= delay).then(|| Slot {
+            at_ms,
+            conversation: format_id(IdKind::Thread, at_ms, entropy),
+        })
+    }
+
+    /// The slot's entropy and how long after nominal `at_ms` its launch
+    /// window opens.
+    fn jitter(&self, routine: &str, at_ms: i64) -> (u128, i64) {
         let hash = sha256_hex(&canonical_json(&json!([
             "june.routine.slot.v1",
             routine,
@@ -136,10 +166,7 @@ impl Window {
         ])));
         let entropy = u128::from_str_radix(&hash[..20], 16).expect("SHA-256 uses hexadecimal");
         let delay = entropy % (u128::from(self.jitter_ms) + 1);
-        (u128::from(age as u64) >= delay).then(|| Slot {
-            at_ms,
-            conversation: format_id(IdKind::Thread, at_ms, entropy),
-        })
+        (entropy, i64::try_from(delay).expect("jitter fits u32"))
     }
 }
 
@@ -177,6 +204,26 @@ mod tests {
         assert_eq!(current.at_ms(), 6_100);
         assert_ne!(current, schedule.due("brief", 5_120, 0).unwrap());
         assert!(Schedule::every(100, 49, 50, 0, None).is_none());
+    }
+
+    #[test]
+    fn the_next_look_lands_on_the_next_window_opening() {
+        // The jittered window is shorter than a minute's sleep, so a host
+        // must wake at its opening rather than after a fixed chunk.
+        let schedule = Schedule::every(1_000, 100_000, 30_000, 20_000, None).unwrap();
+        let opening = schedule.next("brief", 0).unwrap();
+        assert!((1_000..=21_000).contains(&opening));
+        assert!(schedule.due("brief", opening - 1, 0).is_none());
+        assert!(schedule.due("brief", opening, 0).is_some());
+        let following = schedule.next("brief", opening).unwrap();
+        assert!((101_000..=121_000).contains(&following));
+        assert_eq!(schedule.next("brief", following - 1), Some(following));
+        assert!(schedule.due("brief", following, 0).is_some());
+
+        let once = Schedule::at(1_000, 30_000, 20_000, None).unwrap();
+        let opening = once.next("brief", -5).unwrap();
+        assert!(once.due("brief", opening, 0).is_some());
+        assert!(once.next("brief", opening).is_none());
     }
 
     #[test]

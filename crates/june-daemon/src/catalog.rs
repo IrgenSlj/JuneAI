@@ -4,8 +4,9 @@
 //! task's router from this one catalog, and runs the task's checks through
 //! it. Every tool starts granted; a revoke leaves later compilations and
 //! refuses the next call of a task already running. Each handler is made
-//! with its task's sources and serves no other. The daemon's own catalog is
-//! empty, so a vault gets no tool from it.
+//! with its task's sources and serves no other. The routines it holds wake
+//! on their slots. The daemon's own catalog is empty, so a vault gets no
+//! tool from it and nothing wakes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -14,8 +15,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use june_agent::{Call, ToolDef};
 use june_harness::node::Host;
 use june_harness::profile::Profile;
+use june_harness::schedule::{Cron, Schedule, Slot};
 use june_harness::task::Checks;
 use june_runtime::{Tool, Tools};
+use serde_json::Value;
+
+use crate::clock::TimeZone;
 
 type Factory = Box<dyn Fn(&BTreeSet<String>) -> Box<dyn Tool> + Send + Sync>;
 type Check = Box<dyn Fn(&Checks) -> bool + Send + Sync>;
@@ -26,7 +31,52 @@ pub struct Catalog {
     checks: BTreeMap<String, Check>,
     sources: BTreeSet<String>,
     profiles: BTreeMap<String, Profile>,
+    routines: BTreeMap<String, Routine>,
     granted: Arc<Mutex<BTreeSet<String>>>,
+}
+
+/// A routine the person approved: when it wakes and the task each of its
+/// slots starts.
+pub struct Routine {
+    pub id: String,
+    pub when: When,
+    /// Where its local minutes are read.
+    pub zone: TimeZone,
+    pub route: String,
+    pub model: String,
+    pub target: String,
+    pub profile: Option<String>,
+    pub variables: BTreeMap<String, Value>,
+}
+
+/// What wakes a routine.
+pub enum When {
+    Schedule(Schedule),
+    Cron(Cron),
+}
+
+impl Routine {
+    /// The slot open at `now_ms`; none while the zone has no local time
+    /// for that instant.
+    pub(crate) fn due(&self, now_ms: i64) -> Option<Slot> {
+        let clock = self.zone.clock(now_ms)?;
+        match &self.when {
+            When::Schedule(schedule) => {
+                let minute = clock.local_ms.rem_euclid(86_400_000) / 60_000;
+                let minute = u16::try_from(minute).expect("a day has 1,440 minutes");
+                schedule.due(&self.id, now_ms, minute)
+            }
+            When::Cron(cron) => cron.due(&self.id, clock),
+        }
+    }
+
+    /// When the wake loop should look again after `now_ms`.
+    pub(crate) fn next(&self, now_ms: i64) -> Option<i64> {
+        match &self.when {
+            When::Schedule(schedule) => schedule.next(&self.id, now_ms),
+            When::Cron(cron) => cron.next(&self.id, self.zone.clock(now_ms)?),
+        }
+    }
 }
 
 /// A name the catalog already holds.
@@ -92,6 +142,19 @@ impl Catalog {
 
     pub(crate) fn find_profile(&self, id: &str) -> Option<&Profile> {
         self.profiles.get(id)
+    }
+
+    /// Adds `routine`, which then wakes on its slots.
+    pub fn routine(&mut self, routine: Routine) -> Result<(), Duplicate> {
+        if self.routines.contains_key(&routine.id) {
+            return Err(Duplicate(routine.id));
+        }
+        self.routines.insert(routine.id.clone(), routine);
+        Ok(())
+    }
+
+    pub(crate) fn routines(&self) -> impl Iterator<Item = &Routine> {
+        self.routines.values()
     }
 
     /// Withdraws the grant of tool `name`.

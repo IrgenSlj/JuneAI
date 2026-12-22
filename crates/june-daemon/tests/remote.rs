@@ -318,6 +318,7 @@ async fn serve(
         http: http.clone(),
         presets: Some(table.to_vec()),
         catalog: Default::default(),
+        clock: Arc::new(june_daemon::clock::System),
     })
     .await
     .unwrap()

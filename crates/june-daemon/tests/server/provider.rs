@@ -136,6 +136,7 @@ impl ProviderFixture {
             http: HttpClient::new(),
             presets: None,
             catalog,
+            clock: Arc::new(june_daemon::clock::System),
         })
         .await
         .unwrap();

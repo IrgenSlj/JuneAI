@@ -365,7 +365,12 @@ current local minute and uses the first occurrence of a repeated minute.
 The daemon's clock adapter reads named zones from the Unix system TZif
 database and evaluates footer rules beyond stored transitions. It
 withholds unspecified time and minutes without a valid local start.
-The daemon wake loop and attention budget are planned.
+The daemon's wake loop reads the wall clock, starts each due slot through
+the shared task path, and sleeps until the next window opens, a minute at
+most. A routine runs a procedure: a target without steps has no prompt
+and ends open. It may start only a target whose autonomy is outbox or
+unattended; a refusal claims nothing. A silent slot writes no thread. The
+attention budget is planned.
 
 ## Policy seam
 

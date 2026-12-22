@@ -4,7 +4,8 @@
 //! its gate. One task runs per conversation; its items reach clients on the
 //! conversation's event stream. With `"continue": true` the task carries
 //! the conversation's earlier turns on the same node. An interrupt turns
-//! the task's switch on.
+//! the task's switch on. A routine's slot starts the same way, through the
+//! slot's claim, with no person to answer it.
 
 use std::collections::HashMap;
 use std::io;
@@ -12,11 +13,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use june_agent::Outcome as RunOutcome;
+use june_harness::schedule::Slot;
 use june_harness::task::{Open, Outcome};
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, watch};
 
+use crate::catalog::Routine;
 use crate::chat::Chat;
 use crate::live::Hub;
 use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog, Stopped};
@@ -118,13 +121,32 @@ pub async fn send_turn(
     Ok(receiver)
 }
 
+/// Starts `routine`'s task in `slot`'s conversation, compiled against the
+/// grants and budgets of now. A slot already claimed, or erased, starts
+/// nothing; a refusal claims nothing, so a later wake in the window may
+/// start it.
+pub async fn wake(
+    chat: &Arc<Chat>,
+    running: Arc<Running>,
+    hub: Arc<Hub>,
+    root: PathBuf,
+    routine: &Routine,
+    slot: Slot,
+) -> Result<(), HttpError> {
+    let id = slot.conversation().to_owned();
+    let start = Start::routine(routine, slot);
+    launch(chat, running, hub, root, id, start, None)
+        .await
+        .map(drop)
+}
+
 async fn launch(
     chat: &Arc<Chat>,
     running: Arc<Running>,
     hub: Arc<Hub>,
     root: PathBuf,
     id: String,
-    start: Start,
+    mut start: Start,
     frames: Option<Frames>,
 ) -> Result<usize, HttpError> {
     let reservation = chat.reserve_turn(&id)?;
@@ -147,17 +169,22 @@ async fn launch(
             "Continue this imported conversation as a new branch.",
         ));
     }
-    let (held, path) = (root.clone(), id.clone());
-    let conversation = tokio::task::spawn_blocking(move || Conversation::open(&held, &path))
-        .await
-        .map_err(HttpError::internal)?
-        .map_err(|error| match error.kind() {
-            io::ErrorKind::WouldBlock => {
-                HttpError::new(409, "a task is running in this conversation")
-            }
-            io::ErrorKind::InvalidInput => HttpError::new(400, error.to_string()),
-            _ => HttpError::internal(error),
-        })?;
+    let (held, path, slot) = (root.clone(), id.clone(), start.slot.take());
+    let routine = slot.is_some();
+    let opened = tokio::task::spawn_blocking(move || match slot {
+        None => Conversation::open(&held, &path).map(Some),
+        Some(slot) => Conversation::claim_slot(&held, &slot),
+    })
+    .await
+    .map_err(HttpError::internal)?
+    .map_err(|error| match error.kind() {
+        io::ErrorKind::WouldBlock => HttpError::new(409, "a task is running in this conversation"),
+        io::ErrorKind::InvalidInput => HttpError::new(400, error.to_string()),
+        _ => HttpError::internal(error),
+    })?;
+    let Some(conversation) = opened else {
+        return Ok(0);
+    };
 
     let existing = file.is_some();
     let (task, withheld) = start.task(
@@ -225,18 +252,22 @@ async fn launch(
             fields.insert("notes".into(), serde_json::json!([]));
             (hash, fields)
         });
-        // Write the thread while the owner still holds the journal.
+        // Write the thread while the owner still holds the journal. A
+        // routine's silent slot keeps only its journal.
         let saved = match result {
             Err(error) => Err(error),
-            Ok(_) => handle.block_on(transcript::write(
-                &root,
-                &id,
-                conversation.records(),
-                conversation.sent(),
-                &name,
-                existing,
-                delivery,
-            )),
+            Ok(Stopped::Done(Outcome::Silent)) if routine => Ok(None),
+            Ok(_) => handle
+                .block_on(transcript::write(
+                    &root,
+                    &id,
+                    conversation.records(),
+                    conversation.sent(),
+                    &name,
+                    existing,
+                    delivery,
+                ))
+                .map(Some),
         };
         running.end(&id);
         drop(conversation);
@@ -246,7 +277,7 @@ async fn launch(
                 "context",
                 "the conversation no longer fits the model's context window; the next request was not sent",
             )),
-            (Some(turn), Some(frames), Ok(thread)) => {
+            (Some(turn), Some(frames), Ok(Some(thread))) => {
                 handle.block_on(turn.finish(frames, &thread, &route, &name, gate.log.seq))
             }
             (Some(turn), _, Err(error)) => {

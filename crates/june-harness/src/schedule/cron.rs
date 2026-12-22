@@ -110,6 +110,20 @@ impl Cron {
         self.window
             .select(routine, clock.utc_ms.checked_sub(age)?, age, local_minute)
     }
+
+    /// When a host should look again after `clock`: this minute's launch
+    /// opening while it is ahead, otherwise the next minute's, matching or
+    /// not. A host so looks about once a minute for cron.
+    pub fn next(&self, routine: &str, clock: LocalClock) -> Option<i64> {
+        let minute_ms = i64::from(MINUTE_MS);
+        let start = clock
+            .utc_ms
+            .checked_sub(clock.local_ms.rem_euclid(minute_ms))?;
+        [start, start.checked_add(minute_ms)?]
+            .into_iter()
+            .map(|at_ms| at_ms + self.window.jitter(routine, at_ms).1)
+            .find(|&opening| opening > clock.utc_ms)
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -227,6 +241,25 @@ mod tests {
             Cron::parse("* * * * *", MINUTE_MS + 1, 0, None),
             Err(CronError::InvalidWindow)
         ));
+    }
+
+    #[test]
+    fn the_next_look_is_this_or_the_next_minutes_opening() {
+        let cron = Cron::parse("* * * * *", 10_000, 5_000, None).unwrap();
+        // Local time runs an hour ahead; minutes still start together.
+        let clock = |utc_ms: i64| LocalClock {
+            utc_ms,
+            local_ms: utc_ms + 3_600_000,
+            repeated: false,
+        };
+        let minute = i64::from(MINUTE_MS);
+        let opening = cron.next("test", clock(120 * minute)).unwrap();
+        assert!((120 * minute..=121 * minute + 5_000).contains(&opening));
+        assert!(cron.due("test", clock(opening - 1)).is_none());
+        assert!(cron.due("test", clock(opening)).is_some());
+        let following = cron.next("test", clock(opening)).unwrap();
+        assert_eq!(following.div_euclid(minute), opening.div_euclid(minute) + 1);
+        assert!(cron.due("test", clock(following)).is_some());
     }
 
     #[test]
