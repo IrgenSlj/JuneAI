@@ -12,11 +12,12 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
+use std::ops::Range;
 use std::path::Path;
 
 use june_agent::Entry;
 use june_core::{Role, Thread, Turn, next_turn_id, serialize_thread, thread_path};
-use june_harness::task::{Open, Outcome, Record, Scope, history, text_history};
+use june_harness::task::{Open, Outcome, Record, Scope, decision, history, text_history};
 use june_protocol::{EventBody, ItemKind, ItemStatus, ThreadId};
 use june_runtime::Projection;
 use serde_json::{Map, Value, json};
@@ -104,29 +105,33 @@ pub(crate) fn opening_turns(thread: &Thread) -> &[Turn] {
 /// The driver commits a prompt before admission. An unfinished exchange
 /// with only an unpublished draft could have failed its receipt or save.
 /// Keep the execution record, but never publish or send that draft later.
-/// A decision on an earlier preview is its own part, with nothing to say.
+/// A decision on an earlier preview is an exchange of its own, in which
+/// nobody speaks. Each comes with the numbers of its records.
 fn exchanges<'a>(
     id: &str,
     records: &'a [Record],
     published: impl Fn(&str) -> bool,
-) -> impl Iterator<Item = (&'a [Record], Vec<Said>)> {
+) -> impl Iterator<Item = (Range<u64>, &'a [Record], Vec<Said>)> {
     let mut projection = Projection::new(ThreadId(id.to_owned()));
     records
         .chunk_by(|_, next| !matches!(next, Record::Started { .. } | Record::Reopened { .. }))
         .filter_map(move |exchange| {
+            let first = projection.records() + 1;
             let items = project(&mut projection, exchange);
+            let decides = matches!(exchange.first(), Some(Record::Reopened { .. }));
             let unfinished = match exchange.last() {
                 Some(Record::End(outcome)) => matches!(outcome, Outcome::Open(Open::Interrupted)),
                 _ => true,
             };
             if unfinished
+                && !decides
                 && items
                     .iter()
                     .all(|i| i.role == Role::User && !published(&i.item))
             {
                 return None;
             }
-            Some((exchange, items))
+            Some((first..projection.records() + 1, exchange, items))
         })
 }
 
@@ -180,7 +185,18 @@ pub(crate) fn select(
     let id = thread.map_or("", |t| t.id.as_str());
     let written = thread.map_or(0, |t| projected(t, records));
     let mut withheld = 0;
-    for (exchange, items) in exchanges(id, records, |item| links.contains_key(item)) {
+    let mut whole: Vec<Range<u64>> = Vec::new();
+    for (numbers, exchange, items) in exchanges(id, records, |item| links.contains_key(item)) {
+        // A decision goes with the exchange that made the preview.
+        if let Some(Record::Reopened { preview }) = exchange.first() {
+            let index = usize::try_from(preview.saturating_sub(1)).ok();
+            if whole.iter().any(|numbers| numbers.contains(preview))
+                && let Some(Record::Parked(approval)) = index.and_then(|i| records.get(i))
+            {
+                entries.push(decision(approval, exchange));
+            }
+            continue;
+        }
         if !matches!(exchange.first(), Some(Record::Started { target: node, .. }) if node == target)
         {
             continue;
@@ -191,7 +207,10 @@ pub(crate) fn select(
             continue;
         }
         match corrections(&items, &links, written) {
-            Revision::Original => entries.extend(history(exchange, target)),
+            Revision::Original => {
+                entries.extend(history(exchange, target));
+                whole.push(numbers);
+            }
             Revision::Edited(turns) if local && thread.is_some_and(|t| t.source == "june") => {
                 entries.extend(text_history(turns))
             }
@@ -280,7 +299,7 @@ pub(crate) async fn write(
         .collect();
     let written = projected(&thread, records);
     let before = thread.turns.len();
-    for said in exchanges(id, records, |item| held.contains(item)).flat_map(|(_, items)| items) {
+    for said in exchanges(id, records, |item| held.contains(item)).flat_map(|(_, _, items)| items) {
         if held.contains(&said.item) || record_of(&said.item).is_some_and(|n| n <= written) {
             continue;
         }
@@ -329,7 +348,7 @@ fn record_of(item: &str) -> Option<u64> {
 mod tests {
     use june_agent::Origin;
     use june_harness::prompt::PromptId;
-    use june_harness::task::Remote;
+    use june_harness::task::{Approval, Commit, Remote};
     use june_llm::{Part, StopReason, Usage};
 
     use super::*;
@@ -392,7 +411,7 @@ mod tests {
             projected: Some(records.len() as u64),
             turns: Vec::new(),
         };
-        for said in exchanges("th", records, |_| true).flat_map(|(_, items)| items) {
+        for said in exchanges("th", records, |_| true).flat_map(|(_, _, items)| items) {
             let meta = [("item".to_owned(), Value::String(said.item))];
             thread.turns.push(Turn {
                 id: next_turn_id(&thread),
@@ -443,6 +462,72 @@ mod tests {
         // A replaced key, or a preview with no settled key, shares nothing.
         assert_eq!(seen(Some(scope("key-a2")), false), (String::new(), 4));
         assert_eq!(seen(None, false), (String::new(), 4));
+    }
+
+    #[test]
+    fn a_later_task_reads_what_became_of_a_preview_it_may_see() {
+        let approval = Approval {
+            call_id: "c1".into(),
+            proposal: "p1".into(),
+            target: "note:</decision>".into(),
+            revision: 4,
+        };
+        let mut records = exchange("Move it.", "Previewed.", Some(scope("key-a")));
+        let end = records.len() - 1;
+        records[end] = Record::Parked(approval.clone());
+        let preview = records.len() as u64;
+        records.push(Record::End(Outcome::Open(Open::Awaiting(approval))));
+        records.extend(exchange("What is it?", "One line.", Some(scope("key-a"))));
+        let decided = |decision: &[Record]| {
+            let mut records = records.clone();
+            records.push(Record::Reopened { preview });
+            records.extend_from_slice(decision);
+            let thread = thread_of(&records);
+            let seen = |scope: &Scope| {
+                let (entries, _) = select(Some(&thread), &records, NODE, Some(scope), false);
+                texts(&entries)
+                    .into_iter()
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>()
+            };
+            assert!(seen(&scope("key-b")).is_empty(), "another account");
+            let mut seen = seen(&scope("key-a"));
+            assert_eq!(seen.len(), 5, "{seen:?}");
+            seen.pop().unwrap()
+        };
+        let approved = Record::Decided { approved: true };
+        let interrupted = Record::End(Outcome::Open(Open::Interrupted));
+        let applied = Record::Committed(Commit::Done { revision: 5 });
+        let note = decided(&[approved.clone(), applied, interrupted.clone()]);
+        let facts = r#"{"current_revision":5,"outcome":"applied","previewed_revision":4,"target":"note:\u003c/decision>"}"#;
+        assert!(
+            note.starts_with(&format!("<decision>\n{facts}\n</decision>\n\n")),
+            "{note}"
+        );
+        for (decision, outcome) in [
+            (vec![Record::Decided { approved: false }], "declined"),
+            (vec![approved.clone()], "unknown"),
+            (
+                vec![
+                    approved.clone(),
+                    Record::Committed(Commit::Stale { revision: 9 }),
+                ],
+                "outdated",
+            ),
+            (
+                vec![
+                    approved,
+                    Record::Committed(Commit::Refused { code: "x".into() }),
+                ],
+                "refused",
+            ),
+        ] {
+            let note = decided(&decision);
+            assert!(
+                note.contains(&format!(r#""outcome":"{outcome}""#)),
+                "{note}"
+            );
+        }
     }
 
     #[test]

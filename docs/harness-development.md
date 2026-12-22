@@ -406,7 +406,9 @@ stays `unsettled` and nothing is applied again. A writer binds an approval
 to its host session as well as the revision, and keeps the request ID
 beside the change. A model reply or send receipt cannot prove a write.
 Only fake writers exist; each real one must pass the same crash tests.
-The next turn's history does not yet say how a decision ended.
+A task that continues the conversation reads what each decision came to,
+as data after the turns before it, when it may see the task that made the
+preview.
 
 - The run is a short execution unit. A durable task records its goal,
   completed checks, evidence references, approved and pending work,

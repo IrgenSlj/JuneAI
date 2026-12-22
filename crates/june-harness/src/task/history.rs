@@ -2,7 +2,10 @@ use june_agent::{Entry, Origin};
 use june_core::{Role, Turn};
 use june_llm::{Part, StopReason, Usage};
 
-use super::Record;
+use serde_json::json;
+
+use super::run::data;
+use super::{Approval, Commit, Record};
 
 /// The run entries of the earlier tasks on node `target`, in journal order:
 /// what a task that continues the conversation starts from. `records` must
@@ -20,6 +23,38 @@ pub fn history(records: &[Record], target: &str) -> Vec<Entry> {
         }
     }
     entries
+}
+
+/// What the model reads after a decision on one of its previews.
+const DECIDED: &str = "The person decided on a change you previewed earlier. Only `applied` \
+means that it is in place. After `unknown`, June cannot tell; otherwise nothing was changed.";
+
+/// What became of the preview `approval`, for the tasks that continue the
+/// conversation: its own result still says that it waits. `records` are the
+/// decision's, from its `Reopened`. The host's names in it are data.
+pub fn decision(approval: &Approval, records: &[Record]) -> Entry {
+    let host = records.iter().find_map(|record| match record {
+        Record::Committed(commit) => Some(commit),
+        _ => None,
+    });
+    let declined = records.contains(&Record::Decided { approved: false });
+    let (outcome, revision) = match host {
+        Some(Commit::Done { revision }) => ("applied", *revision),
+        Some(Commit::Stale { revision }) => ("outdated", *revision),
+        Some(Commit::Refused { .. }) => ("refused", approval.revision),
+        None if declined => ("declined", approval.revision),
+        None => ("unknown", approval.revision),
+    };
+    let facts = json!({
+        "target": approval.target,
+        "previewed_revision": approval.revision,
+        "current_revision": revision,
+        "outcome": outcome,
+    });
+    Entry::User {
+        text: format!("{}\n\n{DECIDED}", data("decision", &facts)),
+        origin: Origin::Prompt,
+    }
 }
 
 /// Reuse plain conversation text from a caller-selected Markdown turns.

@@ -124,11 +124,8 @@ impl Task {
                     "previewed_revision": approval.revision,
                     "current_revision": revision,
                 });
-                let stale = stale.to_string().replace('<', "\\u003c");
-                let prompt = format!(
-                    "{}\n\n<stale>\n{stale}\n</stale>\n\n{STALE}",
-                    self.first_prompt
-                );
+                let stale = data("stale", &stale);
+                let prompt = format!("{}\n\n{stale}\n\n{STALE}", self.first_prompt);
                 self.run(prompt, out);
             }
             Commit::Stale { revision } => self.finish(Outcome::Open(Open::Stale { revision }), out),
@@ -273,6 +270,12 @@ impl Task {
 /// Follows the stale facts in a re-inspection prompt.
 pub(super) const STALE: &str = "The target changed after your preview, so nothing was applied. \
 Inspect it again and preview the change on the current target.";
+
+/// `facts` in a block named `tag`, which no text inside can close.
+pub(super) fn data(tag: &str, facts: &Value) -> String {
+    let facts = facts.to_string().replace('<', "\\u003c");
+    format!("<{tag}>\n{facts}\n</{tag}>")
+}
 
 /// The text of the last model reply.
 pub(super) fn answer(entries: &[Entry]) -> String {

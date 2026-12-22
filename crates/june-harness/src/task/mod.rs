@@ -72,7 +72,7 @@ mod run;
 
 pub use budget::{Charge, Limit, Meter, Pricing, Spent};
 pub use held::{Held, held};
-pub use history::{history, text_history};
+pub use history::{decision, history, text_history};
 pub use resume::resume;
 
 /// What the host tells a task.
