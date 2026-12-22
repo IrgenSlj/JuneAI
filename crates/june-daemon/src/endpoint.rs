@@ -34,6 +34,8 @@ impl Published {
             .open(dir.join(Endpoint::LOCK))?;
         hold(&lock)?;
         let file = dir.join(Endpoint::FILE);
+        // From here the lock vouches for the file, so a killed daemon's goes.
+        remove(&file)?;
         write_private(&file, &serde_json::to_vec(endpoint)?)?;
         Ok(Self { file, _lock: lock })
     }
@@ -60,14 +62,19 @@ fn hold(lock: &File) -> io::Result<()> {
     ))
 }
 
+/// Removes `path` if it is there.
+fn remove(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
+    }
+}
+
 /// Replaces `path` whole with `bytes`, in a file only its owner can read.
 fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let new = path.with_extension("tmp");
     // A file left by a daemon that was killed may have other permissions.
-    match std::fs::remove_file(&new) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-        _ => {}
-    }
+    remove(&new)?;
     let mut options = OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

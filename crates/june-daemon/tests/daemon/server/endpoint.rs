@@ -7,6 +7,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
+use june_daemon::endpoint::Published;
 use june_protocol::Endpoint;
 
 use super::*;
@@ -87,6 +88,23 @@ async fn a_running_daemon_is_found_and_a_stopped_or_killed_one_is_not() {
     drop(second.stdin.take());
     assert!(exit(&mut second).await.success());
     assert!(!file.exists() && !held(&config));
+}
+
+/// Between the lock and the new file a client would otherwise read where the
+/// killed daemon was. A start that cannot write its file stops in between.
+#[test]
+fn a_start_takes_the_stale_file_away_before_it_writes_its_own() {
+    let root = TempDir::new();
+    let stale = root.path.join(Endpoint::FILE);
+    std::fs::write(&stale, "{}").unwrap();
+    std::fs::create_dir(stale.with_extension("tmp")).unwrap();
+    let endpoint = Endpoint {
+        version: june_protocol::VERSION,
+        port: 1,
+        token: "synthetic".to_owned(),
+    };
+    Published::new(&root.path, &endpoint).unwrap_err();
+    assert!(!stale.exists());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
