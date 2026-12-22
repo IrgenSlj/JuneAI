@@ -15,4 +15,5 @@ pub mod pace;
 pub mod replay;
 pub mod shot;
 pub mod stage;
+pub mod system;
 pub mod talk;

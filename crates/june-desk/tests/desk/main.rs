@@ -6,5 +6,6 @@ mod link;
 mod look;
 mod news;
 mod stage;
+mod system;
 mod talk;
 mod window;

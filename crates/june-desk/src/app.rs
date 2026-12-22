@@ -11,6 +11,7 @@ use crate::pace::{self, MAX_STEP, Motion, Pace, Repaint};
 use crate::replay::Replay;
 use crate::shot::Shot;
 use crate::stage::Stage;
+use crate::system::System;
 use crate::talk::{Choice, Talk};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Vec2};
 use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb};
@@ -84,6 +85,7 @@ pub struct Desk {
     hidden: bool,
     stats: Option<Stats>,
     shot: Option<Shot>,
+    system: System,
 }
 
 struct Stats {
@@ -137,6 +139,7 @@ impl Desk {
                 still: false,
             }),
             shot: options.shot,
+            system: System::new(),
         }
     }
 
@@ -331,6 +334,14 @@ impl Desk {
 }
 
 impl eframe::App for Desk {
+    fn raw_input_hook(&mut self, _ctx: &egui::Context, input: &mut egui::RawInput) {
+        self.system.before(&mut input.events);
+    }
+
+    fn output_hook(&mut self, _ctx: &egui::Context, output: &mut egui::FullOutput) {
+        self.system.after(&mut output.platform_output.commands);
+    }
+
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
         self.advance(ctx);
     }
