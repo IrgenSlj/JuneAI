@@ -1,11 +1,13 @@
-//! The window: the stage in one family, the rail as a row of tiles and the
-//! eye, driven by a feed of protocol v1 events. Item events wait for the
-//! panes; only cues move the eye for now.
+//! The window: the conversation on the stage in one family, the rail as a
+//! row of tiles and the eye, driven by a feed of protocol v1 events.
 
+use crate::fonts;
 use crate::gpu::{EyePaint, EyePipeline};
 use crate::look::{self, Target};
 use crate::pace::{self, MAX_STEP, Motion, Pace, Repaint};
 use crate::replay::Replay;
+use crate::shot::Shot;
+use crate::stage::{Stage, colour};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Vec2};
 use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb};
 use june_screen::iris::Hues;
@@ -17,8 +19,11 @@ use june_screen::relief::{HOUSING_OCCLUSION, HOUSING_RIM, merge};
 use june_screen::{Eye, Frame, Placement};
 use std::time::{Duration, Instant};
 
+/// The ground around the stage's tile, in points.
+const GUTTER: f32 = 5.0;
+
 /// How the desk starts.
-#[derive(Clone, Copy, Debug)]
+#[derive(Debug)]
 pub struct Options {
     pub family: Family,
     pub hues: Hues,
@@ -27,12 +32,14 @@ pub struct Options {
     /// Print the first frame's time, every change between drawing and
     /// still with the frames drawn so far, and any frame drawn while still.
     pub stats: Option<Instant>,
+    pub shot: Option<Shot>,
 }
 
 pub struct Desk {
     eye: Eye,
     frame: Frame,
     replay: Replay,
+    stage: Stage,
     pace: Pace,
     placer: Placer,
     at: Placement,
@@ -46,6 +53,7 @@ pub struct Desk {
     churn: f64,
     hidden: bool,
     stats: Option<Stats>,
+    shot: Option<Shot>,
 }
 
 struct Stats {
@@ -62,6 +70,7 @@ impl Desk {
             EyePipeline::install(state);
             !state.target_format.is_srgb()
         });
+        fonts::install(&cc.egui_ctx);
         let mut eye = Eye::new(options.seed, options.reduce_motion)
             .with_look(options.family.into(), options.hues);
         let frame = eye.tick(0.0);
@@ -70,6 +79,7 @@ impl Desk {
             eye,
             frame,
             replay,
+            stage: Stage::new(options.family),
             pace: Pace::new(0.0),
             placer: Placer::new(frame.placement),
             at: frame.placement,
@@ -86,6 +96,7 @@ impl Desk {
                 frames: 0,
                 still: false,
             }),
+            shot: options.shot,
         }
     }
 
@@ -125,10 +136,14 @@ impl Desk {
         let phase = self.frame.churn_phase;
         self.frame = self.eye.tick(dt);
         self.churn += (self.frame.churn_phase - phase).rem_euclid(1.0);
-        self.at = self.placer.place(self.frame.placement, now);
+        let mut want = self.frame.placement;
+        if !self.replay.conversation().items().is_empty() {
+            want = want.beside_words();
+        }
+        self.at = self.placer.place(want, now);
         let under = match self.at {
             Placement::Rail => Surface::Rail,
-            Placement::Corner | Placement::Centre => Surface::Ground,
+            Placement::Corner | Placement::Centre => Surface::Conversation,
         };
         self.ground.set_target(self.surface(under).oklab());
         self.ground.step(dt);
@@ -197,6 +212,8 @@ impl Desk {
                 tile(painter, points(grid, at), rail_colour);
             }
         }
+        let stage = points(grid, arrangement.stage).shrink(GUTTER);
+        self.stage.show(ui, stage, self.replay.conversation());
         self.draw_eye(ui, grid, &arrangement);
     }
 
@@ -250,6 +267,9 @@ impl eframe::App for Desk {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.draw(ui);
         self.pace_next(ui.ctx());
+        if let Some(shot) = &mut self.shot {
+            shot.step(ui.ctx(), self.last);
+        }
     }
 }
 
@@ -303,11 +323,6 @@ fn tile(painter: &egui::Painter, at: egui::Rect, rail: Rgb) {
         lab(merge(rail, HOUSING_RIM)),
     );
     painter.rect_filled(body, radius, colour(rail));
-}
-
-fn colour(c: Rgb) -> Color32 {
-    let [r, g, b] = c.0;
-    Color32::from_rgb(r, g, b)
 }
 
 fn lab(c: Oklab) -> Color32 {

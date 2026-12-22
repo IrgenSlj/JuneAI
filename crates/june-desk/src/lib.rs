@@ -5,8 +5,11 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+pub mod fonts;
 pub mod gpu;
 pub mod link;
 pub mod look;
 pub mod pace;
 pub mod replay;
+pub mod shot;
+pub mod stage;

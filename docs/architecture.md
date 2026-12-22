@@ -91,10 +91,10 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 | `june-agent` | Exists: entries, the loop, request building, fitting requests to the context, resume, argument schemas; the daemon runs it through a task |
 | `june-harness` | Skill front matter, model profiles, tool scope, prompt identity, compaction planner, MCP message codec, tool scripting VM, node manifests and compiler, agent profiles, and the task reducer |
 | `june-protocol` | Exists: thread items, events, cues, method names, and the file by which a client finds the daemon; JSON-RPC framing remains an option for new clients |
-| `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement with its guard and undo history, the eye's boxes, the placer's dwell and key hold, and a conversation's items built from its events; gains the pane solver in U0 |
+| `june-screen` | Exists: the eye's model (controls, springs, gaze servo, pulse, blinks, focus hunt, states keyed by protocol cues), OKLab colour, WCAG contrast, the lens colour spring, the palette with its families' role colours, the merge's relief and size ladder, the iris's bands and colour sets, the rail's placement with its guard and undo history, the eye's boxes, the placer's dwell and key hold, a conversation's items built from its events, and the blocks that show them (messages, thoughts, tool calls with their results, held changes, what June is doing); gains the pane solver in U0 |
 | `june-runtime` | Exists: the effect driver with group commit over a journal port and a receipt gate port, in-memory journal and receipts, the JSONL journal file with its record codec, a tool router that rechecks grants at dispatch, the `script` tool, whose subcalls go through that router, and the `Env` process port, which starts a child from an argv with no shell and only the environment it is given and reads its lines with a byte bound and a timeout, and MCP servers over stdio through that port, each tool bound to a reviewed pin and granted into the router. A projection turns a conversation's committed records into protocol items and cues, and the reply streaming after them into one live item. The daemon's task owner (`june-daemon/src/owner.rs`) drives one conversation's tasks with its journal in the vault and the vault's receipt log behind the gate. |
 | `june-daemon` | Exists: server, vault, receipts, chat, tasks started over HTTP from the vault's skill library and interrupted mid-reply, each writing its visible turns to the thread Markdown, and a conversation's events over SSE with the reply's text as it streams; composes the engine and product adapters |
-| `june-desk` | Exists: one window with the stage, the rail's tiles and the eye in our WGSL port of round 5's renderer, fed by a recorded protocol v1 stream, and pacing that stops drawing when hidden or settled; a link that finds or starts the daemon and follows a conversation, which the window shows next (U1) |
+| `june-desk` | Exists: one window with the conversation on the stage, the rail's tiles and the eye in our WGSL port of round 5's renderer, fed by a recorded protocol v1 stream, and pacing that stops drawing when hidden or settled; a link that finds or starts the daemon and follows a conversation, which the window opens next (U1b); `--shot FILE` saves a picture of the window |
 
 ## Model layer (`june-llm`)
 
@@ -427,6 +427,13 @@ the last event. `june-screen`'s `Conversation` turns the events into items.
 The desk never calls a model or touches the vault: what it shows comes from protocol
 v1, and what it changes goes back as a protocol call. `june-screen` holds
 everything it decides (the eye, colour, layout); `june-desk` only draws.
+
+The conversation is one column on the stage, at most 640 points wide, that
+stays at its foot while words arrive. Only the blocks in view are laid out;
+the rest are known by their height. It opens on the last 200 blocks, and a
+step back adds 200 without moving the words in view. A tool call is one line
+with its state, and its result under it folds to three rows. Until the fonts
+are chosen, the desk reads the platform's own: PT Sans and PT Mono on macOS.
 
 The screen is a stage and a rail. The stage shows what the task needs:
 mostly one clean view, split only while several outputs run. The rail is a

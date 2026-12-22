@@ -1,4 +1,4 @@
-use june_screen::Placement::{Corner, Rail};
+use june_screen::Placement::{self, Corner, Rail};
 use june_screen::motion::Spring3;
 use june_screen::placement::{DWELL, KEY_HOLD, Placer, SETTLE};
 
@@ -31,4 +31,14 @@ fn the_box_eases_on_the_placement_spring_and_reduce_motion_cuts() {
     let mut cut = Spring3::new([0.0, 0.0, 54.0], SETTLE, true);
     cut.set_target([100.0, 50.0, 144.0]);
     assert_eq!(cut.value(), [100.0, 50.0, 144.0]);
+}
+
+#[test]
+fn no_state_puts_the_eye_over_the_words() {
+    let wants = [Placement::Rail, Placement::Corner, Placement::Centre];
+    let beside = wants.map(Placement::beside_words);
+    assert_eq!(
+        beside,
+        [Placement::Rail, Placement::Corner, Placement::Rail]
+    );
 }

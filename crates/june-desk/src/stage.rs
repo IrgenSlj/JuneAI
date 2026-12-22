@@ -1,0 +1,525 @@
+//! The conversation on the stage: one tile that holds a column of blocks,
+//! the newest at the bottom, with the line that says what June is doing.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::time::Duration;
+
+use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
+use eframe::egui::{
+    self, Color32, Context, FontFamily, FontId, Galley, Label, Pos2, Rect, ScrollArea, Sense,
+    Shadow, Stroke, StrokeKind, Ui, UiBuilder, Vec2,
+};
+use june_protocol::{ItemId, ItemStatus};
+use june_screen::Conversation;
+use june_screen::colour::Rgb;
+use june_screen::page::{self, Block, Shows, Tool, ToolState};
+use june_screen::palette::{Family, Kind, Meaning, Surface};
+
+/// The widest a line of text runs, in points: about 75 letters.
+const MEASURE: f32 = 640.0;
+/// The tile's corner, from the design file.
+const TILE_RADIUS: u8 = 14;
+const CARD_RADIUS: u8 = 12;
+/// Inside a card, and between a card and the tile's edge.
+const PAD: Vec2 = Vec2::new(16.0, 12.0);
+const GAP: f32 = 12.0;
+/// The space a tool's or a thought's mark takes before its words.
+const MARK: f32 = 16.0;
+/// The rows of a folded result or thought.
+const FOLDED: usize = 3;
+/// The blocks shown at first, and added by each step back.
+const STEP: usize = 200;
+/// Seconds after which the line for what June is doing counts them.
+const COUNT_FROM: f64 = 3.0;
+
+const BODY: f32 = 16.0;
+const BODY_LINE: f32 = 24.0;
+const ASIDE: f32 = 14.0;
+const ASIDE_LINE: f32 = 21.0;
+const SMALL: f32 = 13.0;
+const SMALL_LINE: f32 = 19.0;
+const LABEL: f32 = 11.0;
+const TRACKING: f32 = 1.6;
+
+/// A family's colours for the conversation, worked out once.
+#[derive(Clone, Debug)]
+pub struct Look {
+    tile: Rgb,
+    you: Rgb,
+    june: Rgb,
+    held: Rgb,
+    family: Family,
+    ink: [Color32; 4],
+    faint: [Color32; 4],
+    now: Color32,
+    done: Color32,
+    failed: Color32,
+    held_edge: Color32,
+}
+
+/// The surface a text sits on, as a place in [`Look`]'s inks.
+#[derive(Clone, Copy)]
+enum On {
+    Tile,
+    You,
+    June,
+    Held,
+}
+
+impl Look {
+    pub fn new(family: Family) -> Self {
+        let tile = family.surface(Surface::Conversation).rgb;
+        let you = family.surface(Surface::You).rgb;
+        let june = family.surface(Surface::June).rgb;
+        let held = family.held_card_on(tile);
+        let on = [tile, you, june, held];
+        let mark = |meaning| colour(family.meaning_on(meaning, tile, Kind::Graphic));
+        Self {
+            tile,
+            you,
+            june,
+            held,
+            family,
+            ink: on.map(|on| colour(family.ink_on(on))),
+            faint: on.map(|on| colour(family.ink2_on(on))),
+            now: mark(Meaning::Now),
+            done: mark(Meaning::Cool),
+            failed: mark(Meaning::Accent2),
+            held_edge: mark(Meaning::Held),
+        }
+    }
+
+    fn body(&self, on: On) -> TextFormat {
+        format(
+            FontFamily::Proportional,
+            BODY,
+            BODY_LINE,
+            self.ink[on as usize],
+        )
+    }
+
+    fn small(&self, on: On) -> TextFormat {
+        format(
+            FontFamily::Monospace,
+            SMALL,
+            SMALL_LINE,
+            self.faint[on as usize],
+        )
+    }
+
+    /// What June thought: words to read, but not said to the person.
+    fn aside(&self) -> TextFormat {
+        format(FontFamily::Proportional, ASIDE, ASIDE_LINE, self.faint[0])
+    }
+
+    fn label(&self, on: On) -> TextFormat {
+        TextFormat {
+            extra_letter_spacing: TRACKING,
+            ..format(
+                FontFamily::Monospace,
+                LABEL,
+                SMALL_LINE,
+                self.faint[on as usize],
+            )
+        }
+    }
+}
+
+/// How one conversation is shown: what is unfolded and how far back it goes.
+#[derive(Debug)]
+pub struct Stage {
+    look: Look,
+    open: HashSet<ItemId>,
+    heights: HashMap<ItemId, Height>,
+    shown: usize,
+    /// How far down the column the tile begins, in points, and how much is
+    /// about to be added above that.
+    offset: f32,
+    added: f32,
+    /// The line for what June is doing, and since when.
+    doing: Option<(String, f64)>,
+}
+
+/// A block's height, and what it was measured for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Height {
+    of: Print,
+    points: f32,
+}
+
+/// What a block's height depends on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Print {
+    width: f32,
+    text: usize,
+    more: usize,
+    open: bool,
+}
+
+/// A block laid out in its column.
+struct Laid {
+    card: Rect,
+    fill: Option<Rgb>,
+    edge: Option<Color32>,
+    mark: Option<(Pos2, Color32)>,
+    texts: Vec<(Pos2, Arc<Galley>)>,
+    /// A press here unfolds the block or folds it again.
+    folds: bool,
+}
+
+impl Stage {
+    pub fn new(family: Family) -> Self {
+        Self {
+            look: Look::new(family),
+            open: HashSet::new(),
+            heights: HashMap::new(),
+            shown: STEP,
+            offset: 0.0,
+            added: 0.0,
+            doing: None,
+        }
+    }
+
+    /// Draws `conversation` in the tile that fills `at`.
+    pub fn show(&mut self, ui: &mut Ui, at: Rect, conversation: &Conversation) {
+        self.tile(ui, at);
+        let inside = at.shrink2(Vec2::new(0.0, 1.0));
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(inside));
+        ui.set_clip_rect(inside.intersect(ui.clip_rect()));
+        let blocks = page::blocks(conversation);
+        let doing = self.doing(ui.ctx(), conversation);
+        let mut area = ScrollArea::vertical()
+            .id_salt("conversation")
+            .auto_shrink(false)
+            .stick_to_bottom(true);
+        if self.added > 0.0 {
+            // The words the person was reading stay where they are.
+            area = area.vertical_scroll_offset(self.offset + self.added);
+            self.added = 0.0;
+        }
+        let shown = area.show_viewport(&mut ui, |ui, viewport| {
+            self.column(ui, viewport, &blocks, doing.as_deref());
+        });
+        self.offset = shown.state.clamped_offset().y;
+    }
+
+    fn tile(&self, ui: &Ui, at: Rect) {
+        let shadow = Shadow {
+            offset: [0, 3],
+            blur: 10,
+            spread: 0,
+            color: Color32::from_black_alpha(match self.look.family {
+                Family::Ceramic => 33,
+                Family::SmokedAmber | Family::Observatory => 115,
+            }),
+        };
+        let painter = ui.painter();
+        painter.add(shadow.as_shape(at, TILE_RADIUS));
+        painter.rect_filled(at, TILE_RADIUS, colour(self.look.tile));
+    }
+
+    /// The blocks the viewport shows, and the height of them all.
+    fn column(&mut self, ui: &mut Ui, viewport: Rect, blocks: &[Block<'_>], doing: Option<&str>) {
+        let origin = ui.min_rect().min;
+        let width = (ui.available_width() - 2.0 * PAD.x).min(MEASURE);
+        let left = origin.x + (ui.available_width() - width) / 2.0;
+        let earlier = blocks.len().saturating_sub(self.shown);
+        let mut y = PAD.y + GAP;
+        if earlier > 0 {
+            y += self.earlier(ui, Pos2::new(left, origin.y + y), width, &blocks[..earlier]) + GAP;
+        }
+        for block in &blocks[earlier..] {
+            let height = self.height(ui, block, width);
+            if y <= viewport.max.y && y + height >= viewport.min.y {
+                let laid = self.lay(ui, &block.shows, width, self.open.contains(block.id));
+                self.paint(ui, block.id, laid, Vec2::new(left, origin.y + y));
+            }
+            y += height + GAP;
+        }
+        if let Some(doing) = doing {
+            let galley = lay_out(ui, doing, self.look.small(On::Tile), width, usize::MAX);
+            let at = Pos2::new(left + MARK, origin.y + y);
+            ui.painter().circle_filled(mark_at(at), 3.5, self.look.now);
+            y += galley.size().y + GAP;
+            ui.painter().galley(at, galley, self.look.faint[0]);
+        }
+        // From the top: the blocks painted have moved the cursor already.
+        ui.expand_to_include_y(origin.y + y + PAD.y);
+    }
+
+    /// The line for what June is doing, with its seconds once it lasts.
+    fn doing(&mut self, ctx: &Context, conversation: &Conversation) -> Option<String> {
+        let now = ctx.input(|i| i.time);
+        let Some(line) = page::doing(conversation) else {
+            self.doing = None;
+            return None;
+        };
+        let since = match &self.doing {
+            Some((before, since)) if *before == line => *since,
+            _ => now,
+        };
+        self.doing = Some((line.clone(), since));
+        let lasted = now - since;
+        if !page::is_running(conversation) {
+            return Some(line);
+        }
+        if lasted >= COUNT_FROM {
+            // The eye may rest meanwhile, and then no other frame comes.
+            ctx.request_repaint_after(Duration::from_secs_f64(1.0 - lasted.fract()));
+            return Some(format!("{line} · {} s", lasted as u64));
+        }
+        ctx.request_repaint_after(Duration::from_secs_f64(COUNT_FROM - lasted));
+        Some(line)
+    }
+
+    /// The step back to the earlier blocks. Returns its height.
+    fn earlier(&mut self, ui: &mut Ui, at: Pos2, width: f32, before: &[Block<'_>]) -> f32 {
+        let words = format!("{} earlier", before.len());
+        let galley = lay_out(ui, &words, self.look.small(On::Tile), width, 1);
+        let rect = Rect::from_min_size(at, galley.size());
+        ui.painter().galley(at, galley, self.look.faint[0]);
+        let press = ui.interact(rect, ui.scope_id().with("earlier"), Sense::click());
+        if press
+            .on_hover_cursor(egui::CursorIcon::PointingHand)
+            .clicked()
+        {
+            self.shown += STEP;
+            let left = before.len().saturating_sub(STEP);
+            self.added = before[left..]
+                .iter()
+                .map(|block| self.height(ui, block, width) + GAP)
+                .sum();
+            if left == 0 {
+                self.added -= rect.height() + GAP;
+            }
+            ui.ctx().request_repaint();
+        }
+        rect.height()
+    }
+
+    /// A block's height, laid out only when it is not known.
+    fn height(&mut self, ui: &Ui, block: &Block<'_>, width: f32) -> f32 {
+        let print = self.print(block, width);
+        if let Some(height) = self.heights.get(block.id).filter(|h| h.of == print) {
+            return height.points;
+        }
+        let points = self.lay(ui, &block.shows, width, print.open).card.height();
+        self.heights
+            .insert(block.id.clone(), Height { of: print, points });
+        points
+    }
+
+    fn print(&self, block: &Block<'_>, width: f32) -> Print {
+        let (text, more) = match &block.shows {
+            Shows::You(text) | Shows::Thought(text) | Shows::Note(text) => (text.len(), 0),
+            Shows::June { text, status } => (text.len(), usize::from(cut(*status).is_some())),
+            Shows::Tool(tool) => (
+                tool.answer.map_or(0, str::len),
+                usize::from(tool.answer.is_some()),
+            ),
+            Shows::Held { summary, .. } => (summary.len(), 0),
+        };
+        Print {
+            width,
+            text,
+            more,
+            open: self.open.contains(block.id),
+        }
+    }
+
+    /// Lays a block out in a column `width` wide, from its top left corner.
+    fn lay(&self, ui: &Ui, shows: &Shows<'_>, width: f32, open: bool) -> Laid {
+        let look = &self.look;
+        let rows = if open { usize::MAX } else { FOLDED };
+        match shows {
+            Shows::You(text) => {
+                let wrap = width * 0.85 - 2.0 * PAD.x;
+                let galley = lay_out(ui, text, look.body(On::You), wrap, usize::MAX);
+                let size = galley.size() + 2.0 * PAD;
+                let card = Rect::from_min_size(Pos2::new(width - size.x, 0.0), size);
+                Laid {
+                    fill: Some(look.you),
+                    ..Laid::new(card, vec![(card.min + PAD, galley)])
+                }
+            }
+            Shows::June { text, status } => {
+                let wrap = width - 2.0 * PAD.x;
+                let galley = lay_out(ui, text, look.body(On::June), wrap, usize::MAX);
+                let mut below = PAD.y + galley.size().y;
+                let mut texts = vec![(PAD.to_pos2(), galley)];
+                if let Some(cut) = cut(*status) {
+                    let galley = lay_out(ui, cut, look.small(On::June), wrap, 1);
+                    let at = Pos2::new(PAD.x, below + 4.0);
+                    below = at.y + galley.size().y;
+                    texts.push((at, galley));
+                }
+                let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, below + PAD.y));
+                Laid {
+                    fill: Some(look.june),
+                    ..Laid::new(card, texts)
+                }
+            }
+            Shows::Thought(text) => {
+                let head = lay_out(ui, "THOUGHT", look.label(On::Tile), width - MARK, 1);
+                let below = head.size().y;
+                let galley = lay_out(ui, text, look.aside(), width - MARK, rows);
+                let height = below + galley.size().y;
+                let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+                let texts = vec![
+                    (Pos2::new(MARK, 0.0), head),
+                    (Pos2::new(MARK, below), galley),
+                ];
+                Laid {
+                    folds: true,
+                    ..Laid::new(card, texts)
+                }
+            }
+            Shows::Tool(tool) => self.lay_tool(ui, tool, width, rows),
+            Shows::Held { summary, .. } => {
+                let wrap = width - 2.0 * PAD.x;
+                let head = lay_out(ui, "HELD FOR YOU", look.label(On::Held), wrap, 1);
+                let below = PAD.y + head.size().y + 2.0;
+                let galley = lay_out(ui, summary, look.body(On::Held), wrap, usize::MAX);
+                let height = below + galley.size().y + PAD.y;
+                let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
+                let texts = vec![(PAD.to_pos2(), head), (Pos2::new(PAD.x, below), galley)];
+                Laid {
+                    fill: Some(look.held),
+                    edge: Some(look.held_edge),
+                    ..Laid::new(card, texts)
+                }
+            }
+            Shows::Note(text) => {
+                let galley = lay_out(ui, text, look.small(On::Tile), width - MARK, rows);
+                let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, galley.size().y));
+                Laid {
+                    folds: true,
+                    ..Laid::new(card, vec![(Pos2::new(MARK, 0.0), galley)])
+                }
+            }
+        }
+    }
+
+    /// A call on one line, its state at the end, and its result under it.
+    fn lay_tool(&self, ui: &Ui, tool: &Tool<'_>, width: f32, rows: usize) -> Laid {
+        let look = &self.look;
+        let (word, mark) = match tool.state {
+            ToolState::Running => ("running", look.now),
+            ToolState::Unanswered => ("no result", look.failed),
+            ToolState::Done => ("done", look.done),
+            ToolState::Failed => ("failed", look.failed),
+            ToolState::Stopped => ("stopped", look.failed),
+        };
+        let end = match &tool.about {
+            Some(about) => format!("{about} · {word}"),
+            None => word.to_owned(),
+        };
+        let small = look.small(On::Tile);
+        let end = lay_out(ui, &end, small.clone(), width / 2.0, 1);
+        let name = TextFormat {
+            color: look.ink[0],
+            ..small.clone()
+        };
+        let mut job = LayoutJob::default();
+        job.append(tool.name, 0.0, name);
+        job.append(&tool.asked, 10.0, small.clone());
+        job.wrap = TextWrapping::truncate_at_width(width - MARK - end.size().x - GAP);
+        let head = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
+        let mut below = head.size().y;
+        let mut texts = vec![
+            (Pos2::new(width - end.size().x, 0.0), end),
+            (Pos2::new(MARK, 0.0), head),
+        ];
+        if let Some(answer) = tool.answer.filter(|answer| !answer.is_empty()) {
+            let galley = lay_out(ui, answer, small, width - MARK, rows);
+            texts.push((Pos2::new(MARK, below), Arc::clone(&galley)));
+            below += galley.size().y;
+        }
+        let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, below));
+        Laid {
+            mark: Some((mark_at(Pos2::new(MARK, 0.0)), mark)),
+            folds: true,
+            ..Laid::new(card, texts)
+        }
+    }
+
+    fn paint(&mut self, ui: &mut Ui, id: &ItemId, laid: Laid, to: Vec2) {
+        let card = laid.card.translate(to);
+        if laid.folds {
+            let press = ui.interact(card, ui.scope_id().with(&id.0), Sense::click());
+            if press
+                .on_hover_cursor(egui::CursorIcon::PointingHand)
+                .clicked()
+                && !self.open.remove(id)
+            {
+                self.open.insert(id.clone());
+            }
+        }
+        if let Some(fill) = laid.fill {
+            let edge = laid
+                .edge
+                .map_or(Stroke::NONE, |edge| Stroke::new(1.5, edge));
+            ui.painter()
+                .rect(card, CARD_RADIUS, colour(fill), edge, StrokeKind::Inside);
+        }
+        if let Some((at, mark)) = laid.mark {
+            ui.painter().circle_filled(at + to, 3.5, mark);
+        }
+        for (at, galley) in laid.texts {
+            let rect = Rect::from_min_size(at + to, galley.size());
+            ui.put(rect, Label::new(galley).selectable(!laid.folds));
+        }
+    }
+}
+
+impl Laid {
+    fn new(card: Rect, texts: Vec<(Pos2, Arc<Galley>)>) -> Self {
+        Self {
+            card,
+            fill: None,
+            edge: None,
+            mark: None,
+            texts,
+            folds: false,
+        }
+    }
+}
+
+/// What to say under words that did not come whole.
+fn cut(status: ItemStatus) -> Option<&'static str> {
+    match status {
+        ItemStatus::Interrupted => Some("stopped here"),
+        ItemStatus::Failed => Some("the model failed here"),
+        ItemStatus::Streaming | ItemStatus::Done | ItemStatus::Unknown => None,
+    }
+}
+
+/// The centre of the mark before a small line whose words start at `at`.
+fn mark_at(at: Pos2) -> Pos2 {
+    at + Vec2::new(-MARK + 4.0, SMALL_LINE / 2.0)
+}
+
+fn lay_out(ui: &Ui, text: &str, format: TextFormat, width: f32, rows: usize) -> Arc<Galley> {
+    let mut job = LayoutJob::single_section(text.to_owned(), format);
+    job.wrap = TextWrapping {
+        max_width: width,
+        max_rows: rows,
+        ..Default::default()
+    };
+    ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+fn format(family: FontFamily, size: f32, line: f32, color: Color32) -> TextFormat {
+    TextFormat {
+        font_id: FontId::new(size, family),
+        line_height: Some(line),
+        color,
+        ..Default::default()
+    }
+}
+
+pub fn colour(c: Rgb) -> Color32 {
+    let [r, g, b] = c.0;
+    Color32::from_rgb(r, g, b)
+}

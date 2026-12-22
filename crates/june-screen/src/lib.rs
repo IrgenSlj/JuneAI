@@ -12,8 +12,8 @@
 //! and [`iris`] holds the one part that carries colour. [`rail`] picks the
 //! rail's edge and lays out its cells and the stage; [`layout`] guards
 //! June's moves of it and keeps the history that undoes them.
-//! [`Conversation`] holds the items a stream of events has built. Pure: time
-//! comes from the caller, the random source is seeded, and nothing here
+//! [`Conversation`] holds the items a stream of events has built, and
+//! [`page`] the blocks that show them. Pure: time comes from the caller, the random source is seeded, and nothing here
 //! does I/O.
 
 #![forbid(unsafe_code)]
@@ -24,6 +24,7 @@ mod eye;
 pub mod iris;
 pub mod layout;
 pub mod motion;
+pub mod page;
 pub mod palette;
 pub mod placement;
 pub mod rail;

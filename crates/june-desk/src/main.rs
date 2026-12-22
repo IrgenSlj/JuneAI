@@ -1,10 +1,13 @@
 //! `june-desk [RECORDING] [--family day|evening|night] [--spectrum]
-//! [--reduce-motion] [--stats]`: opens the desk and plays a protocol v1
-//! recording, one cue a beat. With no recording the eye idles. The iris is
-//! warm unless `--spectrum` gives it the design file's hues.
+//! [--reduce-motion] [--stats] [--shot FILE] [--at SECONDS]`: opens the desk
+//! and plays a protocol v1 recording, one cue a beat. With no recording the
+//! eye idles. The iris is warm unless `--spectrum` gives it the design
+//! file's hues. `--shot` saves a picture of the desk after `--at` seconds,
+//! by default one, and closes it.
 
 use june_desk::app::{Desk, Options};
 use june_desk::replay::Replay;
+use june_desk::shot::Shot;
 use june_screen::iris::Hues;
 use june_screen::palette::Family;
 use std::process::ExitCode;
@@ -29,13 +32,20 @@ fn run(started: Instant) -> Result<(), String> {
         reduce_motion: false,
         seed: 1,
         stats: None,
+        shot: None,
     };
+    let (mut shot, mut at) = (None, 1.0);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--stats" => options.stats = Some(started),
             "--reduce-motion" => options.reduce_motion = true,
             "--spectrum" => options.hues = Hues::Spectrum,
+            "--shot" => shot = Some(args.next().ok_or("--shot needs a file")?),
+            "--at" => {
+                let seconds = args.next().and_then(|s| s.parse().ok());
+                at = seconds.ok_or("--at needs a number of seconds")?;
+            }
             "--family" => {
                 options.family = match args.next().as_deref() {
                     Some("day") => Family::Ceramic,
@@ -48,6 +58,7 @@ fn run(started: Instant) -> Result<(), String> {
             _ => recording = Some(arg),
         }
     }
+    options.shot = shot.map(|file| Shot::new(file.into(), at));
     let text = match &recording {
         Some(path) => std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
         None => String::new(),

@@ -3,3 +3,4 @@
 mod feed;
 mod link;
 mod look;
+mod stage;

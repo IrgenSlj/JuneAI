@@ -13,6 +13,17 @@ pub const KEY_HOLD: f64 = 1.5;
 /// between placements on a `motion::Spring3` this slow.
 pub const SETTLE: f64 = 0.45;
 
+impl Placement {
+    /// Where a state that wants this placement puts the eye once the stage
+    /// holds words: asleep in the centre it would lie over them.
+    pub fn beside_words(self) -> Placement {
+        match self {
+            Placement::Centre => Placement::Rail,
+            Placement::Rail | Placement::Corner => self,
+        }
+    }
+}
+
 /// The eye's current placement and when it last moved.
 #[derive(Clone, Copy, Debug)]
 pub struct Placer {

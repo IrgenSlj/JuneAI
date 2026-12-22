@@ -1,0 +1,221 @@
+//! What a conversation shows on a page: a block for each message, tool call
+//! with its result, held change and notice, and one line for what June is
+//! doing. Any client lays these out in its own way.
+
+use std::collections::HashMap;
+
+use june_protocol::{Cue, ItemId, ItemKind, ItemStatus, OutboxId, WaitingOn};
+use serde_json::Value;
+
+use crate::Conversation;
+
+/// One block, named by the item that opened it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block<'a> {
+    pub id: &'a ItemId,
+    pub shows: Shows<'a>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Shows<'a> {
+    /// The person's words.
+    You(&'a str),
+    /// June's words, and whether they are still coming, whole or cut short.
+    June {
+        text: &'a str,
+        status: ItemStatus,
+    },
+    /// The model's reasoning, where the provider gives its text.
+    Thought(&'a str),
+    Tool(Tool<'a>),
+    /// A change that waits for the person's word.
+    Held {
+        outbox: &'a OutboxId,
+        summary: &'a str,
+    },
+    Note(&'a str),
+}
+
+/// A tool call and what came of it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tool<'a> {
+    pub name: &'a str,
+    /// The arguments on one line.
+    pub asked: String,
+    pub state: ToolState,
+    /// What the model saw of the result.
+    pub answer: Option<&'a str>,
+    /// What the result's details add for the person.
+    pub about: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ToolState {
+    Running,
+    /// No result came, and June works on nothing now.
+    Unanswered,
+    Done,
+    Failed,
+    Stopped,
+}
+
+/// The blocks of `conversation`, in order. A result joins its call.
+pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
+    let open = match conversation.cue() {
+        Some(Cue::Working { .. }) => ToolState::Running,
+        _ => ToolState::Unanswered,
+    };
+    let mut blocks: Vec<Block<'_>> = Vec::with_capacity(conversation.items().len());
+    let mut calls = HashMap::new();
+    for item in conversation.items() {
+        let shows = match &item.kind {
+            ItemKind::UserText { text } => Shows::You(text),
+            ItemKind::AssistantText { text } if text.is_empty() => continue,
+            ItemKind::AssistantText { text } => Shows::June {
+                text,
+                status: item.status,
+            },
+            ItemKind::Thinking { text: Some(text) } => Shows::Thought(text),
+            ItemKind::ToolCall {
+                call,
+                name,
+                arguments,
+            } => {
+                calls.insert(call, blocks.len());
+                Shows::Tool(Tool {
+                    name,
+                    asked: one_line(arguments),
+                    state: open,
+                    answer: None,
+                    about: None,
+                })
+            }
+            ItemKind::ToolResult {
+                call,
+                text,
+                is_error,
+                details,
+            } => {
+                if let Some(&at) = calls.get(call)
+                    && let Shows::Tool(tool) = &mut blocks[at].shows
+                {
+                    tool.answer = Some(text);
+                    tool.about = details.as_ref().and_then(about);
+                    tool.state = match item.status {
+                        ItemStatus::Interrupted => ToolState::Stopped,
+                        ItemStatus::Failed => ToolState::Failed,
+                        _ if *is_error => ToolState::Failed,
+                        _ => ToolState::Done,
+                    };
+                }
+                continue;
+            }
+            ItemKind::Held {
+                outbox, summary, ..
+            } => Shows::Held { outbox, summary },
+            ItemKind::Notice { text, .. } => Shows::Note(text),
+            ItemKind::Thinking { text: None }
+            | ItemKind::Receipt { .. }
+            | ItemKind::RunSpec { .. }
+            | ItemKind::Layout { .. }
+            | ItemKind::Unknown => continue,
+        };
+        blocks.push(Block {
+            id: &item.id,
+            shows,
+        });
+    }
+    blocks
+}
+
+/// Whether a task runs now, so that it can be stopped.
+pub fn is_running(conversation: &Conversation) -> bool {
+    match conversation.cue() {
+        Some(Cue::Thinking | Cue::Working { .. }) => true,
+        // June lets go of a task whose change waits for the person.
+        Some(Cue::Waiting { on }) => *on != WaitingOn::Person,
+        _ => false,
+    }
+}
+
+/// What June is doing, or how her last task ended, when no block shows it.
+pub fn doing(conversation: &Conversation) -> Option<String> {
+    let line = match conversation.cue()? {
+        Cue::Thinking if is_speaking(conversation) => return None,
+        Cue::Thinking => "Thinking",
+        Cue::Working { tools: 0 | 1 } => "Using a tool",
+        Cue::Working { tools } => return Some(format!("Using {tools} tools")),
+        Cue::Waiting { on } => match on {
+            WaitingOn::Person => return None,
+            WaitingOn::Model => "Waiting for the model",
+            WaitingOn::Tool => "Waiting for a tool",
+            WaitingOn::Time | WaitingOn::Unknown => "Waiting",
+        },
+        Cue::Error { code } => return Some(ended(code)),
+        Cue::Idle | Cue::Listening | Cue::Held { .. } | Cue::Quiet | Cue::Passed | Cue::Unknown => {
+            return None;
+        }
+    };
+    Some(line.to_owned())
+}
+
+/// Whether June's words are coming in now.
+fn is_speaking(conversation: &Conversation) -> bool {
+    conversation.items().last().is_some_and(|item| {
+        item.status == ItemStatus::Streaming
+            && matches!(&item.kind, ItemKind::AssistantText { text } if !text.is_empty())
+    })
+}
+
+/// How a task ended, in words, from the engine's outcome code.
+fn ended(code: &str) -> String {
+    let words = match code {
+        "budget" => "Stopped: this task's limit is used up",
+        "unmetered" => "Stopped: the model did not say how much it used",
+        "oversized" => "Stopped: the conversation is too long for this model",
+        "interrupted" => "Stopped before the end",
+        "cut" => "The reply is cut: it reached the model's length limit",
+        "model_failed" => "The model failed",
+        "model_refused" => "The model refused",
+        "tool_failed" => "A tool the task needs failed",
+        "checks" => "A check did not pass",
+        "missing" | "not_array" | "invalid" => "A result did not have the form the task needs",
+        "empty_prompt" => "There was nothing to ask the model",
+        "stale" => "Nothing was applied: it changed since June looked",
+        "commit_refused" => "Refused: nothing was applied",
+        "unsettled" => "June cannot tell whether this was applied: look before you ask again",
+        _ => return format!("Ended: {code}"),
+    };
+    words.to_owned()
+}
+
+/// A call's arguments as `name value` pairs on one line.
+fn one_line(arguments: &Value) -> String {
+    let word = |value: &Value| match value {
+        Value::String(text) => text.split_whitespace().collect::<Vec<_>>().join(" "),
+        other => other.to_string(),
+    };
+    match arguments {
+        Value::Null => String::new(),
+        Value::Object(map) => {
+            let pairs = map
+                .iter()
+                .map(|(key, value)| format!("{key} {}", word(value)));
+            pairs.collect::<Vec<_>>().join(" · ")
+        }
+        other => word(other),
+    }
+}
+
+/// The server a result came from, or the tools a script used.
+fn about(details: &Value) -> Option<String> {
+    if let Some(server) = details["server"].as_str() {
+        return Some(format!("from {server}"));
+    }
+    let calls = details["calls"].as_array()?;
+    let names: Vec<&str> = calls
+        .iter()
+        .filter_map(|c| c["call"]["name"].as_str())
+        .collect();
+    (!names.is_empty()).then(|| format!("used {}", names.join(", ")))
+}

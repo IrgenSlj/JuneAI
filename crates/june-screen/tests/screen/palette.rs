@@ -112,3 +112,16 @@ fn fitting_moves_lightness_only_and_leaves_a_passing_colour_alone() {
         }
     }
 }
+
+#[test]
+fn a_held_card_reads_and_stands_out_in_every_family() {
+    for family in Family::ALL {
+        let tile = family.surface(Surface::Conversation).rgb;
+        let card = family.held_card_on(tile);
+        assert!(contrast(family.ink_on(card), card) >= 4.5, "{family:?}");
+        assert!(contrast(family.ink2_on(card), card) >= 4.5, "{family:?}");
+        let edge = family.meaning_on(Meaning::Held, tile, Kind::Graphic);
+        assert!(contrast(edge, tile) >= 3.0, "{family:?}");
+        assert_ne!(card, tile);
+    }
+}

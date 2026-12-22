@@ -89,6 +89,7 @@ cargo test -p june-daemon --test daemon agent_live:: -- --ignored   # live loop;
 cargo test -p june-daemon --test daemon owner:: -- --ignored --nocapture   # the morning brief through the owner, same model
 cargo run -p june-daemon -- serve --memory-secrets          # daemon on loopback, keys in memory only
 cargo run -p june-desk --release -- tests/fixtures/journal/v1.events.jsonl --stats   # the desk on a recording
+cargo run -p june-desk --release -- tests/fixtures/desk/day.events.jsonl --at 15 --shot FILE.bmp   # a picture of it
 ```
 
 Never run `--ignored` workspace-wide: a `secrets.rs` test writes to the real

@@ -1,11 +1,9 @@
-//! A recorded protocol v1 stream played back as if live. The desk reads
-//! the daemon's events the same way once it attaches (U1); until then a
-//! JSON Lines recording stands in. Recordings carry no times, so each cue
-//! comes one beat after the last and other events arrive with the cue
-//! before them.
+//! A recorded protocol v1 stream played back as if live, from JSON Lines.
+//! Recordings carry no times, so each cue comes one beat after the last and
+//! other events arrive with the cue before them.
 
 use june_protocol::{Event, EventBody};
-use june_screen::Eye;
+use june_screen::{Conversation, Eye};
 
 /// Seconds between two recorded cues.
 pub const BEAT: f64 = 2.0;
@@ -18,6 +16,7 @@ pub const LATE: f64 = 0.5;
 pub struct Replay {
     events: Vec<(f64, Event)>,
     next: usize,
+    conversation: Conversation,
 }
 
 /// A line that is not a protocol v1 event.
@@ -53,12 +52,16 @@ impl Replay {
             }
             events.push((at, event));
         }
-        Ok(Replay { events, next: 0 })
+        Ok(Replay {
+            events,
+            ..Default::default()
+        })
     }
 
-    /// Hands the cues due by `now` to the eye: as live if due less than
-    /// `LATE` seconds ago and the window shows, else as a catch-up. True
-    /// when any cue arrived. Other events wait for the panes.
+    /// Adds the events due by `now` to the conversation and hands their cues
+    /// to the eye: as live if due less than `LATE` seconds ago and the
+    /// window shows, else as a catch-up. True when any cue arrived, and
+    /// other events arrive only with one.
     pub fn feed(&mut self, eye: &mut Eye, now: f64, shown: bool) -> bool {
         let mut fed = false;
         while let Some((at, event)) = self.events.get(self.next).filter(|(at, _)| *at <= now) {
@@ -70,9 +73,15 @@ impl Replay {
                 }
                 fed = true;
             }
+            self.conversation.apply(event);
             self.next += 1;
         }
         fed
+    }
+
+    /// What has played so far.
+    pub fn conversation(&self) -> &Conversation {
+        &self.conversation
     }
 
     /// When the next event falls due, if any is left.

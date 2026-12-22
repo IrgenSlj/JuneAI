@@ -246,6 +246,17 @@ impl Family {
         at(lo)
     }
 
+    /// The card of a held change on `tile`: the held colour, most of the way
+    /// to the tile.
+    pub fn held_card_on(self, tile: Rgb) -> Rgb {
+        let held = self.spec().meaning[Meaning::Held as usize].rgb.oklab();
+        let toward = match self {
+            Family::Ceramic => 0.72,
+            Family::SmokedAmber | Family::Observatory => 0.82,
+        };
+        held.mix(tile.oklab(), toward).rgb()
+    }
+
     /// A meaning colour as drawn on `tile`, fitted by lightness to the
     /// ratio its kind needs.
     pub fn meaning_on(self, meaning: Meaning, tile: Rgb, kind: Kind) -> Rgb {
