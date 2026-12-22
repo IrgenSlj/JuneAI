@@ -7,6 +7,7 @@ use june_daemon::catalog::Catalog;
 use june_desk::link::daemon::{Daemon, serve};
 use june_desk::link::http;
 use june_desk::talk::{Choice, Phase, Talk};
+use june_desk::turn::Act;
 use june_protocol::{Cue, ItemStatus, OutboxId};
 use june_screen::page::{Shows, blocks, is_running};
 use june_screen::{Eye, State};
@@ -257,7 +258,7 @@ fn a_held_change_waits_for_the_word_and_says_what_came_of_it() {
 }
 
 #[test]
-fn a_refused_message_stays_in_the_window_with_the_reason() {
+fn a_refused_message_is_kept_with_the_reason_and_sent_after_the_repair() {
     let root = TempDir::new();
     root.skills("calendar.list");
     let model = scripted(vec![says(&["Hello."])]);
@@ -281,20 +282,22 @@ fn a_refused_message_stays_in_the_window_with_the_reason() {
     std::fs::create_dir_all(&broken).unwrap();
     std::fs::write(broken.join("SKILL.md"), "---\nname: broken\n---\n").unwrap();
     say(&mut talk, "Hello.");
-    until(&mut talk, |talk| talk.note().is_some());
-    assert!(!talk.is_sending() && talk.can_send());
-    assert_eq!(talk.draft, "Hello.");
+    until(&mut talk, |talk| matches!(talk.phase(), Phase::Stuck(_)));
+    let words = talk.turn().unwrap().words;
+    assert!(words.contains("I cannot read my skills"), "{words}");
+    assert!(!talk.is_sending() && talk.draft.is_empty());
+    assert_eq!(talk.kept(), Some("Hello."));
     assert!(messages(&talk).is_empty());
 
-    // The conversation it made has not begun. The next window goes on in it.
+    // It goes by itself, into the conversation it made before.
     std::fs::remove_dir_all(&broken).unwrap();
-    let mut next = self::talk(&root);
-    until(&mut next, is_ready);
-    say(&mut next, "Hello.");
-    next.draft.push_str("And one more thing");
-    until(&mut next, |talk| messages(talk).len() == 2 && is_idle(talk));
-    assert_eq!(next.draft, "And one more thing", "written meanwhile");
-    assert_eq!(next.note(), None);
+    talk.draft.push_str("And one more thing");
+    talk.act(Act::LookAgain);
+    talk.act(Act::LookAgain);
+    until(&mut talk, |talk| messages(talk).len() == 2 && is_idle(talk));
+    assert_eq!(messages(&talk), ["> Hello.", "Hello."]);
+    assert_eq!(talk.draft, "And one more thing", "written meanwhile");
+    assert_eq!((talk.kept(), talk.note()), (None, None));
     let threads = http::call(&host.endpoint, "/api/threads", None).unwrap();
     assert_eq!(threads.as_array().map(Vec::len), Some(1));
 }

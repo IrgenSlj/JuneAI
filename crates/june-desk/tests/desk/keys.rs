@@ -170,7 +170,7 @@ fn a_key_goes_after_a_second_word_and_its_model_no_longer_answers() {
     let seen = desk.until(|seen| shows(seen, "Removed the OpenAI key"));
     assert_eq!(kept(&host, "openai"), None);
     assert_eq!(*desk.talk.phase(), Phase::NeedsModel);
-    find(&seen, "June needs a model to answer you");
+    find(&seen, "I need a model to answer you");
 
     // Nor does it come back when the window looks for a model once more.
     desk.talk.open();

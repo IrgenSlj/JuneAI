@@ -14,6 +14,7 @@ use crate::ink::{
 };
 use crate::link::News;
 use crate::talk::{Drawer, Model, Phase, Sent, Talk};
+use crate::turn::Card;
 
 /// The most rows the field grows to; more scroll inside it. A sent message
 /// shows as many.
@@ -26,7 +27,6 @@ const NOTICE: &str =
     "June is an AI program, not a person. What it says can be wrong: check what matters.";
 /// Said under a message for the task that runs.
 const WAITS: &str = "June reads this after its current step";
-const NEEDS_MODEL: &str = "June needs a model to answer you: one that runs on this computer, or one at a provider where you have a key.";
 /// Said at all times.
 const MARK: &str = "June · AI";
 
@@ -58,41 +58,27 @@ impl Composer {
         self.mark(ui, Pos2::new(left, foot), width, talk);
         foot -= NEAR;
         self.typing = false;
-        foot = match talk.phase().clone() {
-            Phase::NeedsFolder(folder) => {
-                let words = format!(
-                    "June keeps your conversations and notes in one folder on this computer: {folder}"
-                );
-                let at = Pos2::new(left, foot);
-                let (top, pressed) = self.ask(ui, at, width, &words, "Use this folder");
-                if pressed {
-                    talk.use_folder(&folder);
-                }
-                top
+        let mut gap = 0.0;
+        if matches!(talk.phase(), Phase::Opening | Phase::Ready(_)) {
+            foot = self.field(ui, Pos2::new(left, foot), width, talk);
+            gap = GAP;
+        } else if talk.looks_on_return() {
+            // The person may have repaired it elsewhere.
+            let back = |event: &Event| matches!(event, Event::WindowFocused(true));
+            if ui.input(|input| input.events.iter().any(back)) {
+                talk.open();
             }
-            Phase::Stuck(why) | Phase::Waits(_, why) => {
-                let (top, pressed) = self.ask(ui, Pos2::new(left, foot), width, &why, "Try again");
-                // The person may have repaired it elsewhere.
-                let back = |event: &Event| matches!(event, Event::WindowFocused(true));
-                if pressed || ui.input(|input| input.events.iter().any(back)) {
-                    talk.open();
-                }
-                top
+        }
+        if let Some(turn) = talk.turn().filter(|_| !talk.turn_joins()) {
+            let card = Card::new(ui, &self.look, &turn, width);
+            foot -= card.height() + gap;
+            if let Some(act) = card.show(ui, &self.look, Pos2::new(left, foot)) {
+                talk.act(act);
             }
-            Phase::NeedsModel => {
-                let open = talk.models().is_some();
-                let answer = if open { "Look again" } else { "Choose a model" };
-                let at = Pos2::new(left, foot);
-                let (top, pressed) = self.ask(ui, at, width, NEEDS_MODEL, answer);
-                if pressed && open {
-                    talk.look_again();
-                } else if pressed {
-                    talk.open_models();
-                }
-                top
+            if let Some(kept) = talk.kept() {
+                foot = self.bubble(ui, kept, Pos2::new(left, foot - GAP), width);
             }
-            Phase::Opening | Phase::Ready(_) => self.field(ui, Pos2::new(left, foot), width, talk),
-        };
+        }
         if let Some(note) = talk.note() {
             let small = self.look.small(On::Tile);
             foot = self.say(ui, &note, small, Pos2::new(left, foot - NEAR), width);
@@ -222,28 +208,18 @@ impl Composer {
             ui.painter().galley(at, words, faint);
             foot.y -= NEAR;
         }
-        let words = ink::yours(ui, &self.look, &sent.text, width, ROWS);
+        self.bubble(ui, &sent.text, foot, width)
+    }
+
+    /// The person's words in a card that ends at `foot`. Returns its top.
+    fn bubble(&self, ui: &Ui, text: &str, foot: Pos2, width: f32) -> f32 {
+        let words = ink::yours(ui, &self.look, text, width, ROWS);
         let size = words.size() + 2.0 * PAD;
         let card = above(foot, size).translate(Vec2::new(width - size.x, 0.0));
         let painter = ui.painter();
         painter.rect_filled(card, CARD_RADIUS, colour(self.look.you));
         painter.galley(card.min + PAD, words, self.look.ink[On::You as usize]);
         card.min.y
-    }
-
-    /// A question from June in a card that ends at `foot`, with one answer
-    /// under it. Returns the card's top, and whether the answer was pressed.
-    fn ask(&self, ui: &Ui, foot: Pos2, width: f32, words: &str, answer: &str) -> (f32, bool) {
-        let wrap = width - 2.0 * PAD.x;
-        let galley = lay_out(ui, words, self.look.body(On::June), wrap, usize::MAX);
-        let button = Button::new(ui, &self.look, On::June, Weight::Filled, answer);
-        let height = galley.size().y + GAP + Button::HEIGHT + 2.0 * PAD.y;
-        let card = above(foot, Vec2::new(width, height));
-        let painter = ui.painter();
-        painter.rect_filled(card, CARD_RADIUS, colour(self.look.june));
-        painter.galley(card.min + PAD, galley, self.look.ink[On::June as usize]);
-        let at = card.left_bottom() + Vec2::new(PAD.x, -PAD.y - Button::HEIGHT);
-        (card.min.y, button.show(ui, Id::unique(answer), at))
     }
 
     /// The field with its buttons, in an outline that ends at `foot`. Returns

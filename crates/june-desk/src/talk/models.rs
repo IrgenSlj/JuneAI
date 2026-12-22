@@ -154,6 +154,7 @@ impl Talk {
             self.phase = Phase::Ready(model);
             self.drawer = None;
             self.note = None;
+            self.answer_kept();
         }
     }
 }

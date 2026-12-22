@@ -67,11 +67,17 @@ async fn june_has_what_it_needs_or_names_what_is_missing_and_the_repair() {
     let gone = needs(port, r#"{"route":"ollama","model":"b-model"}"#).await;
     let (level, words) = need(&gone, "model");
     assert_eq!(level, "stopped");
-    assert!(words.contains("b-model") && words.contains("Choose another"));
+    assert!(words.contains("b-model") && words.contains("choose another"));
+    let offer = |needs: &[Value]| {
+        let model = needs.iter().find(|need| need["id"] == "model").unwrap();
+        model["offer"].clone()
+    };
+    assert_eq!(offer(&gone), "model", "the window can repair it");
     let keyless = needs(port, r#"{"route":"anthropic","model":"any"}"#).await;
     let (level, words) = need(&keyless, "model");
     assert_eq!(level, "stopped");
     assert!(words.contains("no key for Anthropic"), "{words}");
+    assert_eq!(offer(&keyless), "key");
 
     // One folder that June cannot read stops every message.
     let broken = june.vault.join("skills/broken");
@@ -96,11 +102,11 @@ async fn a_runtime_that_is_off_and_no_model_at_all_are_told_apart() {
     let port = june.open_vault().await;
     let (level, words) = need(&needs(port, CHOSEN).await, "model");
     assert_eq!(level, "stopped");
-    assert!(words.starts_with("Ollama does not answer"), "{words}");
-    assert!(words.contains("Open Ollama"), "{words}");
+    assert!(words.starts_with("I cannot answer: Ollama"), "{words}");
+    assert!(words.contains("open Ollama"), "{words}");
     let (level, words) = need(&needs(port, "{}").await, "model");
     assert_eq!(level, "stopped");
-    assert!(words.starts_with("June has no model"), "{words}");
+    assert!(words.contains("I have no model"), "{words}");
 }
 
 #[cfg(unix)]

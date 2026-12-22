@@ -199,6 +199,35 @@ fn what_the_person_need_not_see_shows_nothing() {
 }
 
 #[test]
+fn a_message_a_later_task_asks_again_shows_once_if_nothing_came_between() {
+    let shown = |said: &[(&str, &str)]| {
+        let mut conversation = Conversation::default();
+        for (n, (turn, words)) in (1..).zip(said) {
+            let kind = match words.strip_prefix("> ") {
+                Some(text) => ItemKind::UserText { text: text.into() },
+                None => ItemKind::AssistantText {
+                    text: (*words).into(),
+                },
+            };
+            let item = Item {
+                id: n.to_string().as_str().into(),
+                thread: "t".into(),
+                turn: Some((*turn).into()),
+                status: ItemStatus::Done,
+                kind,
+            };
+            assert!(conversation.apply(&event(n, EventBody::Upsert { item })));
+        }
+        blocks(&conversation).len()
+    };
+    let again = [("1", "> When?"), ("2", "> When?"), ("3", "> When?")];
+    assert_eq!(shown(&again), 1);
+    assert_eq!(shown(&[("1", "> When?"), ("1", "> When?")]), 2, "one task");
+    let between = [("1", "> Yes"), ("1", "Sure"), ("2", "> Yes"), ("3", "> No")];
+    assert_eq!(shown(&between), 4);
+}
+
+#[test]
 fn the_line_says_what_june_does_until_her_words_come() {
     let reply = |status, text: &str| (status, ItemKind::AssistantText { text: text.into() });
     let thinking = conversation(vec![], Some(Cue::Thinking));

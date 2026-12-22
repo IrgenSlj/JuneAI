@@ -55,6 +55,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   each with what is wrong and the repair. The window shows it before the first
   message and after a failed answer, and goes on by itself once repaired;
   `june doctor` prints it.
+- **F9** June asks for help itself: what it lacks, in the first person, as its
+  own turn in the conversation; a message it could not answer is answered after
+  the repair without being typed again, and a model reads it once.
 
 ## Journal, daemon and receipts
 
@@ -118,7 +121,7 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **U1a** Link: finds or starts the daemon, and resumes after a cut stream or a
   restart on another port.
 - **U1b1**, **U1b2** Conversation: a frame's layout takes 0.05 ms with 5,000
-  blocks; a refused message stays in the field with the reason.
+  blocks; a refused message stays in the window with the reason.
 - **U1c1** Steering: words sent while June works join the running task, or come
   back to the field.
 - **U1c2** Receipts drawer: opens in 0.45 s on 36,000 receipts.

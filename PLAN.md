@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F9** in [Next, in order](#next-in-order). Try the desk with
+**Start with F3** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -56,34 +56,30 @@ then, once, with the machine's load under 4.
 Engineering first: steps that need the founder's eyes wait until they have
 time (founder, 2026-12-22).
 
-1. **F9** June asks for help itself ([below](#readiness)). *Done when* each
-   unmet need reaches the person as June's own words in the conversation, a
-   message June could not answer is answered after the repair without being
-   typed again, and a model that can still answer knows what is missing.
-2. **F3** Habits, the first real tool ([below](#junes-own-tools)). The person
+1. **F3** Habits, the first real tool ([below](#junes-own-tools)). The person
    says what they did; June saves it in a file of the vault and reads the
    count back. *Done when* a count survives a restart, the person can read and
    correct the file, and June never says it saved what it did not.
-3. **F10** Notes. *Done when* "note that…" leaves a Markdown file the person
+2. **F10** Notes. *Done when* "note that…" leaves a Markdown file the person
    can open in any editor, and June finds it again by a word in it.
-4. **F11** Reminders. *Done when* a reminder set for a time of day reaches the
+3. **F11** Reminders. *Done when* a reminder set for a time of day reaches the
    person with the window closed, survives a restart, and one missed while the
    computer slept is told once, late, and says so.
-5. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
+4. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
    answers "what can you do?", "which model are you?" and "why did you refuse
    that?" from its live configuration, with no false claim in 20 answers.
-6. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
+5. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a
    quoted, translated or invented text, and Forget leaves no trace in `me/`.
-7. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
+6. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
    dropped into the vault works in the next message, and a broken one is named
    in the window while chat goes on.
-8. **F7** June adjusts itself, within the three classes below. *Done when*
+7. **F7** June adjusts itself, within the three classes below. *Done when*
    "answer shorter from now on" works and can be undone, and a request inside
    an untrusted document changes nothing.
-9. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
+8. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
    server is added, reviewed, used and removed without editing a file of June's.
-10. **U3** The local model fetched from the window (U3c).
+9. **U3** The local model fetched from the window (U3c).
 
 Waiting for the founder's time: the test of the window, the back panel
 ([U5](#desk)), the eye's path (U6), and the look of U2. Then the rest of daily
@@ -351,7 +347,10 @@ These hold in every slice and are tested where they live.
    five tasks you actually repeat in life and work, each with how often,
    which apps or data it touches, and what "done" means. Real data stays
    in `lab/private/`; tests use synthetic copies.
-3. The core voice: approve or edit the draft in `lab/017-node-library/`,
+3. May June open Ollama for the person, with one press on "Open Ollama"? It
+   would be the first program June starts that it does not own. Today June asks
+   the person to open it.
+4. The core voice: approve or edit the draft in `lab/017-node-library/`,
    with the wording for curiosity within "western behaviour borders". The
    agent drafts every node that ships, with its tests; the founder approves
    it (2026-12-22).

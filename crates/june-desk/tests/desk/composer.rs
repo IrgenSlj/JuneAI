@@ -44,7 +44,7 @@ impl Desk {
     }
 
     /// The desk with the model asked for on its command line.
-    fn asking(root: &TempDir, model: Option<Choice>) -> Self {
+    pub fn asking(root: &TempDir, model: Option<Choice>) -> Self {
         let ctx = Context::default();
         fonts::install(&ctx);
         let june = serve(&root.june(), &root.config());
@@ -58,6 +58,10 @@ impl Desk {
             rest: 0.0,
             gave: Vec::new(),
         }
+    }
+
+    pub fn eye(&self) -> &Eye {
+        &self.eye
     }
 
     /// One frame, as the window draws it.

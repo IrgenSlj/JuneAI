@@ -63,7 +63,9 @@ pub enum ToolState {
     Dropped,
 }
 
-/// The blocks of `conversation`, in order. A result joins its call.
+/// The blocks of `conversation`, in order. A result joins its call. A
+/// message that a later task asks again, after one that brought nothing,
+/// shows once.
 pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
     let open = match conversation.cue() {
         Some(Cue::Working { .. }) => ToolState::Running,
@@ -71,9 +73,21 @@ pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
     };
     let mut blocks: Vec<Block<'_>> = Vec::with_capacity(conversation.items().len());
     let mut calls = HashMap::new();
+    // The task that the person's last words began or joined.
+    let mut said = None;
     for item in conversation.items() {
         let shows = match &item.kind {
-            ItemKind::UserText { text } => Shows::You(text),
+            ItemKind::UserText { text } => {
+                let before = said.replace(&item.turn);
+                if before.is_some_and(|turn| *turn != item.turn)
+                    && blocks
+                        .last()
+                        .is_some_and(|last| last.shows == Shows::You(text))
+                {
+                    continue;
+                }
+                Shows::You(text)
+            }
             ItemKind::AssistantText { text } if text.is_empty() => continue,
             ItemKind::AssistantText { text } => Shows::June {
                 text,

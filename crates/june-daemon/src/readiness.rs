@@ -1,6 +1,7 @@
 //! What June needs to do its work, and whether it has it: one list for every
-//! reader, so the window and `june doctor` never say two things. A need that
-//! is not met says what is wrong in one sentence and which step repairs it.
+//! reader, so the window, `june doctor` and the model never say two things. A
+//! need that is not met speaks as June: what is wrong, and the one thing June
+//! asks of the person.
 //!
 //! A feature adds its own minimum here. Looking spends no model request; it
 //! asks a local runtime for its models, which leaves a receipt.
@@ -25,16 +26,28 @@ pub enum Level {
     Stopped,
 }
 
+/// The place in June's window where the person can repair a need.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Offer {
+    /// Choose another model.
+    Model,
+    /// Add the provider's key.
+    Key,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Need {
     pub id: &'static str,
     pub level: Level,
-    /// What is wrong, in one sentence.
+    /// What is wrong, and what still works if June can answer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wrong: Option<String>,
-    /// The step that repairs it, in one sentence.
+    /// The step that repairs it, asked of the person in one sentence.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repair: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub offer: Option<Offer>,
 }
 
 impl Need {
@@ -44,6 +57,7 @@ impl Need {
             level: Level::Ready,
             wrong: None,
             repair: None,
+            offer: None,
         }
     }
 
@@ -53,7 +67,17 @@ impl Need {
             level,
             wrong: Some(wrong),
             repair: Some(repair.to_owned()),
+            offer: None,
         }
+    }
+
+    /// All that June says of it; none when it is met.
+    pub fn words(&self) -> Option<String> {
+        Some(format!(
+            "{} {}",
+            self.wrong.as_ref()?,
+            self.repair.as_ref()?
+        ))
     }
 }
 
@@ -87,23 +111,33 @@ pub(crate) async fn needs(
     });
     let route = choice["route"].as_str().unwrap_or(providers::OLLAMA);
     let infos = chat.provider_infos(Some(route)).await;
-    Ok(vec![
+    let mut needs = vec![
         folder,
         self::skills(skills),
         model(route, infos.first(), choice["model"].as_str()),
-        date(clock::local_ms().is_some()),
-    ])
+    ];
+    needs.extend(limits());
+    Ok(needs)
+}
+
+/// The needs without which June still answers. Looking at these asks no
+/// other program, so each task does it as it starts, to tell the model.
+pub(crate) fn limits() -> Vec<Need> {
+    vec![date(clock::local_ms().is_some())]
 }
 
 fn no_folder(remembered: Option<&Path>) -> Need {
     let (wrong, repair) = match remembered {
         None => (
-            "June has no folder for your conversations yet.".to_owned(),
-            "Open June's window and choose one.",
+            "I cannot answer yet: I have no folder to keep our conversations in.".to_owned(),
+            "Can you open my window and choose one?",
         ),
         Some(root) => (
-            format!("June cannot open its folder, {}.", root.display()),
-            "Put it back where it was, or choose another in June's window.",
+            format!(
+                "I cannot answer: I keep our conversations in {}, and I cannot open it.",
+                root.display()
+            ),
+            "Can you put that folder back, or choose another in my window?",
         ),
     };
     Need::unmet("vault", Level::Stopped, wrong, repair)
@@ -121,10 +155,10 @@ async fn folder(root: &Path) -> Need {
             "vault",
             Level::Stopped,
             format!(
-                "June cannot write in its folder, {}: {error}.",
+                "I cannot answer: I cannot write in my folder, {}: {error}.",
                 root.display()
             ),
-            "Make room on the disk, or allow yourself to write there.",
+            "Can you make room on the disk, or allow yourself to write there?",
         ),
     }
 }
@@ -135,8 +169,8 @@ fn skills(read: Result<(), String>) -> Need {
         Err(why) => Need::unmet(
             "skills",
             Level::Stopped,
-            format!("June cannot read its skills: {why}."),
-            "Correct that folder in `skills`, inside June's folder, or take it out.",
+            format!("I cannot answer: I cannot read my skills: {why}."),
+            "Can you correct that folder in `skills`, inside my folder, or take it out?",
         ),
     }
 }
@@ -145,9 +179,14 @@ fn skills(read: Result<(), String>) -> Need {
 /// one, whether any on this computer can.
 fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
     let stopped = |wrong: String, repair| Need::unmet("model", Level::Stopped, wrong, repair);
+    let offers = |offer, need| Need {
+        offer: Some(offer),
+        ..need
+    };
+    let other = |wrong, repair| offers(Offer::Model, stopped(wrong, repair));
     let Some(info) = info else {
-        let wrong = format!("June knows no provider called {route}.");
-        return stopped(wrong, "Choose another model.");
+        let wrong = format!("I cannot answer: I know no provider called {route}.");
+        return other(wrong, "Can you choose another model?");
     };
     let name = info["route"]["name"].as_str().unwrap_or(route);
     // Without the place it adds: "Ollama (this Mac)".
@@ -155,11 +194,13 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
     if info["route"]["kind"] != "local" {
         let priced = model.is_none_or(|id| prices::find(route, id).is_some());
         return if info["needsKey"] == true && info["ready"] == false {
-            let wrong = format!("June has no key for {name}.");
-            stopped(wrong, "Add it where you choose a model.")
+            let wrong = format!(
+                "I cannot answer: I think with a model at {name}, and I have no key for {name}."
+            );
+            offers(Offer::Key, stopped(wrong, "Can you add your key?"))
         } else if !priced {
-            let wrong = "June does not know what this model costs, so it does not ask it.";
-            stopped(wrong.to_owned(), "Choose another model.")
+            let wrong = "I cannot answer: I do not know what this model costs, so I do not ask it.";
+            other(wrong.to_owned(), "Can you choose another model?")
         } else {
             Need::met("model")
         };
@@ -172,38 +213,40 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
     };
     match (info["running"].as_bool(), model) {
         (None, _) => stopped(
-            "June could not write a receipt, so it looked for no model.".to_owned(),
-            "Allow yourself to write in `receipts`, inside June's folder.",
+            "I cannot answer: I could not write a receipt, so I looked for no model.".to_owned(),
+            "Can you allow yourself to write in `receipts`, inside my folder?",
         ),
-        (Some(false), Some(_)) => stopped(
-            format!("{name} does not answer, so June cannot either."),
+        (Some(false), Some(_)) => other(
+            format!("I cannot answer: {name} does not answer me, and I think with it."),
             if route == providers::OLLAMA {
-                "Open Ollama, or choose another model."
+                "Can you open Ollama, or choose another model?"
             } else {
-                "Open it, or choose another model."
+                "Can you open it, or choose another model?"
             },
         ),
-        (Some(true), Some(asked)) if !has(asked) => stopped(
-            format!("The model {asked} is not in {name} any more."),
-            "Choose another model, or get this one again.",
+        (Some(true), Some(asked)) if !has(asked) => other(
+            format!("I cannot answer: I think with {asked}, and it is not in {name} any more."),
+            "Can you choose another model, or get this one again?",
         ),
-        (_, None) if models().next().is_none() => stopped(
-            "June has no model to answer with.".to_owned(),
-            "Get one that runs on this computer, or add a provider's key.",
+        (_, None) if models().next().is_none() => other(
+            "I cannot answer: I have no model to think with.".to_owned(),
+            "Can you get one that runs on this computer, or add a provider's key?",
         ),
         _ => Need::met("model"),
     }
 }
 
-fn date(known: bool) -> Need {
+pub(crate) fn date(known: bool) -> Need {
     if known {
         return Need::met("date");
     }
     Need::unmet(
         "date",
         Level::Limited,
-        "June does not know today's date: it cannot read this computer's time zone.".to_owned(),
-        "Set the time zone in the computer's settings.",
+        "I do not know today's date, because I cannot read this computer's time zone. I can still \
+         answer."
+            .to_owned(),
+        "Can you set the time zone in the computer's settings?",
     )
 }
 
@@ -229,7 +272,11 @@ mod tests {
         assert_eq!(told(json!(true), Some("qwen3:8b")).level, Level::Stopped);
         let unwritten = told(Value::Null, Some("qwen3")).wrong.unwrap();
         assert!(unwritten.contains("receipt"), "{unwritten}");
-        assert_eq!(model("gone", None, Some("any")).level, Level::Stopped);
+        let gone = model("gone", None, Some("any"));
+        assert_eq!(
+            (gone.level, gone.offer),
+            (Level::Stopped, Some(Offer::Model))
+        );
     }
 
     #[test]
@@ -244,7 +291,11 @@ mod tests {
         let priced = prices::of("anthropic").next().unwrap().id();
         let told = |ready, asked| model("anthropic", Some(&info(ready)), Some(asked));
         assert_eq!(told(true, priced).level, Level::Ready);
-        assert_eq!(told(false, priced).level, Level::Stopped);
+        let keyless = told(false, priced);
+        assert_eq!(
+            (keyless.level, keyless.offer),
+            (Level::Stopped, Some(Offer::Key))
+        );
         let unknown = told(true, "no-such-model").wrong.unwrap();
         assert!(unknown.contains("costs"), "{unknown}");
     }
@@ -260,9 +311,17 @@ mod tests {
         ];
         for need in unmet {
             assert_ne!(need.level, Level::Ready);
-            for words in [need.wrong.unwrap(), need.repair.unwrap()] {
-                assert!(words.ends_with('.') && !words.contains(".."), "{words}");
-            }
+            let stops = need.level == Level::Stopped;
+            let (wrong, repair) = (need.wrong.unwrap(), need.repair.unwrap());
+            assert!(wrong.ends_with('.') && !wrong.contains(".."), "{wrong}");
+            assert!(
+                repair.starts_with("Can you ") && repair.ends_with('?'),
+                "{repair}"
+            );
+            // June speaks of itself, and says at once whether it can answer.
+            assert_eq!(wrong.starts_with("I cannot answer"), stops, "{wrong}");
+            assert!(stops || wrong.contains("I can still answer"), "{wrong}");
+            assert!(!wrong.contains("June") && !repair.contains("June"));
         }
     }
 }

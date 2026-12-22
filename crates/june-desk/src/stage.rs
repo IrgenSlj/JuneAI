@@ -21,6 +21,7 @@ use crate::ink::{
     self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
 use crate::talk::{Drawer, Phase, Talk};
+use crate::turn::{Act, Card, Turn};
 
 mod keys;
 mod models;
@@ -65,6 +66,15 @@ pub struct Decision {
     pub outbox: OutboxId,
     pub approved: bool,
 }
+
+/// What the person pressed in the conversation.
+enum Pressed {
+    Decision(Decision),
+    Act(Act),
+}
+
+/// The message June keeps, if it is not in the conversation, and June's turn.
+type Last<'a> = Option<(Option<&'a str>, &'a Turn)>;
 
 /// A block's height, and what it was measured for.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -125,9 +135,16 @@ impl Stage {
             },
             Some(Drawer::Receipts(receipts)) => self.receipts(ui, at, receipts),
             None => {
-                let decision = self.talk(ui, at, talk.conversation(), talk.deciding());
-                if let Some(decision) = decision {
-                    talk.decide(&decision.outbox, decision.approved);
+                self.asks = true;
+                let turn = talk.turn().filter(|_| talk.turn_joins());
+                let last = turn.as_ref().map(|turn| (talk.kept(), turn));
+                let pressed = self.words(ui, at, talk.conversation(), talk.deciding(), last);
+                match pressed {
+                    Some(Pressed::Decision(decision)) => {
+                        talk.decide(&decision.outbox, decision.approved);
+                    }
+                    Some(Pressed::Act(act)) => talk.act(act),
+                    None => {}
                 }
             }
         }
@@ -136,7 +153,7 @@ impl Stage {
     /// Draws `conversation` in the tile that fills `at`, to look at.
     pub fn show(&mut self, ui: &mut Ui, at: Rect, conversation: &Conversation) {
         self.tile(ui, at);
-        self.words(ui, at, conversation, &BTreeSet::new());
+        self.words(ui, at, conversation, &BTreeSet::new(), None);
     }
 
     /// Draws `conversation` in `at`, a part of the tile, with buttons on the
@@ -150,16 +167,21 @@ impl Stage {
         deciding: &BTreeSet<OutboxId>,
     ) -> Option<Decision> {
         self.asks = true;
-        self.words(ui, at, conversation, deciding)
+        match self.words(ui, at, conversation, deciding, None) {
+            Some(Pressed::Decision(decision)) => Some(decision),
+            _ => None,
+        }
     }
 
+    /// `last` is June's own turn, after the message it keeps if any.
     fn words(
         &mut self,
         ui: &mut Ui,
         at: Rect,
         conversation: &Conversation,
         deciding: &BTreeSet<OutboxId>,
-    ) -> Option<Decision> {
+        last: Last<'_>,
+    ) -> Option<Pressed> {
         let inside = at.shrink2(Vec2::new(0.0, 1.0));
         let mut ui = ui.new_child(UiBuilder::new().max_rect(inside));
         ui.set_clip_rect(inside.intersect(ui.clip_rect()));
@@ -175,7 +197,7 @@ impl Stage {
             self.added = 0.0;
         }
         let shown = area.show_viewport(&mut ui, |ui, viewport| {
-            self.column(ui, viewport, &blocks, deciding, doing.as_deref())
+            self.column(ui, viewport, &blocks, deciding, doing.as_deref(), last)
         });
         self.offset = shown.state.clamped_offset().y;
         shown.inner
@@ -205,7 +227,8 @@ impl Stage {
         blocks: &[Block<'_>],
         deciding: &BTreeSet<OutboxId>,
         doing: Option<&str>,
-    ) -> Option<Decision> {
+        last: Last<'_>,
+    ) -> Option<Pressed> {
         let origin = ui.min_rect().min;
         let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
         let mut decision = None;
@@ -237,9 +260,28 @@ impl Stage {
             y += galley.size().y + GAP;
             ui.painter().galley(at, galley, self.look.faint[0]);
         }
+        let mut pressed = decision.map(Pressed::Decision);
+        if let Some((kept, turn)) = last {
+            if let Some(kept) = kept {
+                let laid = self.lay(ui, &Shows::You(kept), width, false);
+                let height = laid.card.height();
+                self.paint(
+                    ui,
+                    &ItemId("kept".into()),
+                    laid,
+                    Vec2::new(left, origin.y + y),
+                );
+                y += height + GAP;
+            }
+            let card = Card::new(ui, &self.look, turn, width);
+            let height = card.height();
+            let act = card.show(ui, &self.look, Pos2::new(left, origin.y + y));
+            pressed = act.map(Pressed::Act).or(pressed);
+            y += height + GAP;
+        }
         // From the top: the blocks painted have moved the cursor already.
         ui.expand_to_include_y(origin.y + y + PAD.y);
-        decision
+        pressed
     }
 
     /// The two answers to a held change, at the foot of its `card`.

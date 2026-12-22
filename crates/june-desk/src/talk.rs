@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 use crate::link::daemon::Daemon;
 use crate::link::http::{self, CallError};
 use crate::link::{Link, Update};
+use crate::turn::Act;
 
+mod asks;
 mod models;
 mod news;
 mod receipts;
@@ -83,14 +85,16 @@ pub struct Sent {
     pub waits: bool,
     /// June has it.
     taken: bool,
+    /// The conversation shows it from the try before.
+    again: bool,
 }
 
 /// What a call brought back.
 enum Told {
     Phase(Phase),
-    /// June can answer with this model, or why not, and what else it cannot
-    /// do now.
-    Checked(Phase, Option<String>),
+    Checked(Checked),
+    /// June refused the message to this model for want of something.
+    Kept(Choice, Checked),
     /// A vault is open.
     Vault,
     /// The conversation to go on with.
@@ -117,6 +121,15 @@ enum Told {
     /// The receipts of a conversation, or why they could not be read.
     Receipts(String, Result<Record, String>),
     Failed(String),
+}
+
+/// Whether June can answer with this model, or why not.
+struct Checked {
+    phase: Phase,
+    /// What June cannot do now though it answers.
+    limits: Option<String>,
+    /// What one press can do about the need that stops June.
+    offer: Option<Act>,
 }
 
 type Wake = Arc<dyn Fn() + Send + Sync>;
@@ -151,6 +164,12 @@ pub struct Talk {
     note: Option<String>,
     /// What June cannot do now though it answers, with the repair.
     limits: Option<String>,
+    /// June has said so, and the person has gone on.
+    told_limits: bool,
+    offer: Option<Act>,
+    kept: Option<asks::Kept>,
+    /// June looks for what it needs once more.
+    looking: bool,
     /// Why the daemon does not answer now.
     lost: Option<String>,
 }
@@ -186,6 +205,10 @@ impl Talk {
             news: news::Desk::default(),
             note: None,
             limits: None,
+            told_limits: false,
+            offer: None,
+            kept: None,
+            looking: false,
             lost: None,
         };
         talk.open();
@@ -220,7 +243,7 @@ impl Talk {
 
     /// The message the conversation does not show yet.
     pub fn sent(&self) -> Option<&Sent> {
-        self.sent.as_ref()
+        self.sent.as_ref().filter(|sent| !sent.again)
     }
 
     /// Whether a message is on its way, so that it may yet come back.
@@ -233,7 +256,6 @@ impl Talk {
         let lost = self.lost.as_ref();
         lost.map(|why| format!("{why}. Trying again."))
             .or_else(|| self.note.clone())
-            .or_else(|| self.limits.clone())
     }
 
     /// Whether the draft can go to June now.
@@ -269,22 +291,33 @@ impl Talk {
         self.drawer = None;
         self.note = None;
         self.lost = None;
+        if let Some(kept) = self.kept.take() {
+            self.give_back(kept.text);
+        }
     }
 
-    /// Looks for the vault, the model and the last conversation once more.
+    /// Looks for the vault, the model and the last conversation once more,
+    /// one look at a time. What June said it needs stays until it knows.
     pub fn open(&mut self) {
-        self.phase = Phase::Opening;
+        if std::mem::replace(&mut self.looking, true) {
+            return;
+        }
+        if !self.is_stopped() {
+            self.phase = Phase::Opening;
+        }
         let (asked, thread) = (self.asked.clone(), self.thread.clone());
         self.line.run(stuck, move |at, tell| {
             open(at, asked, thread.is_none(), tell)
         });
     }
 
-    /// Looks whether June can still answer, after an answer that failed.
+    /// Looks whether June can still answer.
     fn check(&self) {
         if let Phase::Ready(model) = self.phase.clone() {
-            self.line
-                .run(Told::Failed, move |at, tell| check(at, model, tell));
+            self.line.run(Told::Failed, move |at, tell| {
+                tell(Told::Checked(check(at, model)?));
+                Ok(())
+            });
         }
     }
 
@@ -300,24 +333,31 @@ impl Talk {
 
     /// Sends the draft: to the task that runs, or as the start of the next.
     pub fn send(&mut self) {
-        let Phase::Ready(model) = &self.phase else {
+        if self.can_send() {
+            let message = std::mem::take(&mut self.draft);
+            self.hand_over(message.trim().to_owned(), false);
+        }
+    }
+
+    /// Hands `message` to June, `again` if the conversation shows it from a
+    /// try that brought nothing. One that June refuses for want of something
+    /// is kept.
+    fn hand_over(&mut self, message: String, again: bool) {
+        let Phase::Ready(model) = self.phase.clone() else {
             return;
         };
-        if !self.can_send() {
-            return;
-        }
-        let message = self.draft.trim().to_owned();
-        let (choice, thread) = (model.choice.clone(), self.thread.clone());
+        let thread = self.thread.clone();
         let waits = page::is_running(&self.conversation);
-        self.draft.clear();
         self.sent = Some(Sent {
             text: message.clone(),
             waits,
             taken: false,
+            again,
         });
         self.drawer = None;
         self.note = None;
-        self.line.run(Told::NotSent, move |at, tell| {
+        self.told_limits = true;
+        let deliver = move |at: &Endpoint, model: &Model, tell: &dyn Fn(Told)| {
             if let Some(thread) = thread.as_ref().filter(|_| waits)
                 && let Some(read) = steer(at, thread, &message)?
             {
@@ -337,6 +377,7 @@ impl Talk {
                     made
                 }
             };
+            let choice = &model.choice;
             let body = json!({
                 "route": choice.route,
                 "model": choice.model,
@@ -349,6 +390,19 @@ impl Talk {
             let withheld = started["withheld"].as_u64().unwrap_or(0);
             tell(Told::Started { thread, withheld });
             Ok(())
+        };
+        self.line.run(Told::NotSent, move |at, tell| {
+            let refused = match deliver(at, &model, tell) {
+                Err(refused @ CallError::Refused(..)) => refused,
+                done => return done,
+            };
+            match check(at, model.clone()) {
+                Ok(checked) if !matches!(checked.phase, Phase::Ready(_)) => {
+                    tell(Told::Kept(model.choice, checked));
+                    Ok(())
+                }
+                _ => Err(refused),
+            }
         });
     }
 
@@ -399,27 +453,33 @@ impl Talk {
         if news {
             self.see();
         }
+        eye.desk(june_screen::Desk::Stopped, self.is_stopped());
         news
     }
 
     fn hear(&mut self, told: Told) {
         match told {
             Told::Phase(phase) => {
+                self.looking = false;
+                // The person may have chosen a model meanwhile.
+                if phase == Phase::NeedsModel && self.asked.is_some() {
+                    return;
+                }
                 self.phase = phase;
+                self.offer = None;
                 self.note = None;
                 if self.phase == Phase::NeedsModel {
                     self.open_models();
                 }
             }
-            Told::Checked(phase, limits) => {
-                self.limits = limits;
-                // The person may have chosen another model meanwhile.
-                let other = matches!((&self.phase, &phase),
-                    (Phase::Ready(now), Phase::Waits(then, _)) if now != then);
-                if !other && self.phase != phase {
-                    self.phase = phase;
-                    self.note = None;
-                }
+            Told::Checked(checked) => self.checked(checked),
+            Told::Kept(choice, checked) => {
+                self.kept = self.sent.take().map(|sent| asks::Kept {
+                    text: sent.text,
+                    choice,
+                    shown: sent.again,
+                });
+                self.checked(checked);
             }
             Told::Models(read) => self.offered(read),
             Told::Key { route, said, gone } => self.keyed(route, said, gone),
@@ -441,12 +501,8 @@ impl Talk {
             }
             Told::Read => self.taken(),
             Told::NotSent(why) => {
-                // The message comes back before what was written since.
                 if let Some(sent) = self.sent.take() {
-                    let since = std::mem::replace(&mut self.draft, sent.text);
-                    if !since.trim().is_empty() {
-                        self.draft = format!("{}\n{since}", self.draft);
-                    }
+                    self.give_back(sent.text);
                 }
                 self.note = Some(why);
             }
@@ -456,6 +512,38 @@ impl Talk {
             }
             Told::Receipts(thread, read) => self.read(&thread, read),
             Told::Failed(why) => self.note = Some(why),
+        }
+    }
+
+    fn checked(&mut self, checked: Checked) {
+        self.looking = false;
+        let Checked {
+            phase,
+            limits,
+            offer,
+        } = checked;
+        if self.limits != limits {
+            self.limits = limits;
+            self.told_limits = false;
+        }
+        // The person may have chosen another model meanwhile.
+        if let Phase::Ready(then) | Phase::Waits(then, _) = &phase
+            && let Phase::Ready(now) = &self.phase
+            && now.choice != then.choice
+        {
+            return;
+        }
+        let ready = matches!(phase, Phase::Ready(_));
+        if !ready {
+            self.keep_unanswered();
+        }
+        self.offer = offer;
+        if self.phase != phase {
+            self.phase = phase;
+            self.note = None;
+        }
+        if ready {
+            self.answer_kept();
         }
     }
 
@@ -616,7 +704,10 @@ fn open(
         }
     }
     let phase = match choose(at, asked) {
-        Ok(Some(model)) => return check(at, model, tell),
+        Ok(Some(model)) => {
+            tell(Told::Checked(check(at, model)?));
+            return Ok(());
+        }
         Ok(None) => Phase::NeedsModel,
         Err(CallError::Refused(_, why)) => Phase::Stuck(why),
         Err(lost) => return Err(lost),
@@ -627,7 +718,7 @@ fn open(
 
 /// Asks June whether it has all it needs to answer with `model`. The first
 /// need that stops it decides what the window shows.
-fn check(at: &Endpoint, model: Model, tell: &dyn Fn(Told)) -> Result<(), CallError> {
+fn check(at: &Endpoint, model: Model) -> Result<Checked, CallError> {
     let choice = json!({ "route": model.choice.route, "model": model.choice.model });
     let needs = http::call(at, "/api/readiness", Some(&choice))?;
     let mut limits = Vec::new();
@@ -642,14 +733,23 @@ fn check(at: &Endpoint, model: Model, tell: &dyn Fn(Told)) -> Result<(), CallErr
                 } else {
                     Phase::Stuck(words)
                 };
-                tell(Told::Checked(phase, None));
-                return Ok(());
+                return Ok(Checked {
+                    phase,
+                    limits: None,
+                    offer: match need["offer"].as_str() {
+                        Some("model") => Some(Act::ChooseModel),
+                        Some("key") => Some(Act::AddKey),
+                        _ => None,
+                    },
+                });
             }
         }
     }
-    let limits = (!limits.is_empty()).then(|| limits.join(" "));
-    tell(Told::Checked(Phase::Ready(model), limits));
-    Ok(())
+    Ok(Checked {
+        phase: Phase::Ready(model),
+        limits: (!limits.is_empty()).then(|| limits.join(" ")),
+        offer: None,
+    })
 }
 
 /// The model asked for, the one the settings remember while June has its key,

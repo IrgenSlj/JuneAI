@@ -76,7 +76,7 @@ fn without_a_model_june_says_so_and_looks_again_when_the_person_returns() {
     let _host = Host::new(&root, Some(nobody), Catalog::default());
     let mut desk = Desk::new(&root);
     let seen = desk.until(|seen| shows(seen, "Get Ollama"));
-    find(&seen, "June needs a model to answer you");
+    find(&seen, "I need a model to answer you");
     assert!(!shows(&seen, "Message June"));
 
     // The person gets it, and comes back to the window.
@@ -110,7 +110,7 @@ fn a_remembered_model_that_is_off_is_said_and_june_goes_on_when_it_is_back() {
     let _host = Host::new(&root, Some(off), Catalog::default());
     let mut desk = Desk::new(&root);
     let seen = desk.until(|seen| shows(seen, "Ollama does not answer"));
-    find(&seen, "Try again");
+    find(&seen, "Look again");
     assert!(!shows(&seen, "Message June") && !shows(&seen, INTRO));
     // Another may answer meanwhile.
     desk.press(find(&seen, "June · AI").at.center());
@@ -119,8 +119,8 @@ fn a_remembered_model_that_is_off_is_said_and_june_goes_on_when_it_is_back() {
 
     provider_at(port, &["qwen3:8b"], vec![]);
     desk.frame(vec![Event::WindowFocused(true)]);
-    let seen = desk.ready();
-    assert!(shows(&seen, "Message June") && !shows(&seen, "does not answer"));
+    let seen = desk.until(|seen| shows(seen, "Message June"));
+    assert!(matches!(desk.talk.phase(), Phase::Ready(_)) && !shows(&seen, "does not answer"));
 
     // It ends while the window is open: its first message finds it gone.
     desk.write("Hello");

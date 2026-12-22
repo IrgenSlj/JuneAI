@@ -15,7 +15,7 @@ use std::io;
 use std::ops::Range;
 use std::path::Path;
 
-use june_agent::Entry;
+use june_agent::{Entry, Origin};
 use june_core::{Role, Thread, Turn, next_turn_id, serialize_thread, thread_path};
 use june_harness::task::{Open, Outcome, Record, Scope, decision, history, text_history};
 use june_protocol::{EventBody, ItemKind, ItemStatus, ThreadId};
@@ -156,13 +156,16 @@ fn scope_of(exchange: &[Record]) -> Option<&Scope> {
 /// account shares none. Reuse an
 /// edited exchange as visible text only. Its generated prompts, reasoning,
 /// tool results and summaries may still contain the original. A local edit
-/// does not authorise sending fresh text off the device.
+/// does not authorise sending fresh text off the device. An earlier try of
+/// the message `again` that got no answer is left out, and not counted: the
+/// model reads the message once.
 pub(crate) fn select(
     thread: Option<&Thread>,
     records: &[Record],
     target: &str,
     scope: Option<&Scope>,
     local: bool,
+    again: Option<&str>,
 ) -> (Vec<Entry>, usize) {
     let mut entries = if local && target == console::NODE {
         text_history(thread.map_or(&[][..], opening_turns))
@@ -201,6 +204,9 @@ pub(crate) fn select(
         {
             continue;
         }
+        if again.is_some_and(|words| is_unanswered(exchange, words)) {
+            continue;
+        }
         let settled = scope.is_some_and(|scope| scope.remote.is_some());
         if scope_of(exchange) != scope || (!local && !settled) {
             withheld += 1;
@@ -218,6 +224,19 @@ pub(crate) fn select(
         }
     }
     (entries, withheld)
+}
+
+/// Whether `exchange` holds the person's message `words` and nothing else:
+/// no word of a reply and no call.
+fn is_unanswered(exchange: &[Record], words: &str) -> bool {
+    let asks = matches!(exchange.first(),
+        Some(Record::Started { request: Some(request), .. }) if request == words);
+    asks && exchange[1..].iter().all(|record| match record {
+        Record::Run(Entry::Assistant { parts, .. }) => parts.is_empty(),
+        Record::Run(Entry::User { origin, .. }) => *origin == Origin::Prompt,
+        Record::Run(Entry::End(_)) | Record::Scope(_) | Record::End(_) => true,
+        _ => false,
+    })
 }
 
 enum Revision<'a> {
@@ -347,7 +366,6 @@ fn record_of(item: &str) -> Option<u64> {
 
 #[cfg(test)]
 mod tests {
-    use june_agent::Origin;
     use june_harness::prompt::PromptId;
     use june_harness::task::{Approval, Commit, Remote};
     use june_llm::{Part, StopReason, Usage};
@@ -451,7 +469,8 @@ mod tests {
         .concat();
         let thread = thread_of(&records);
         let seen = |scope: Option<Scope>, local| {
-            let (entries, withheld) = select(Some(&thread), &records, NODE, scope.as_ref(), local);
+            let (entries, withheld) =
+                select(Some(&thread), &records, NODE, scope.as_ref(), local, None);
             (texts(&entries).join(" "), withheld)
         };
         assert_eq!(
@@ -463,6 +482,44 @@ mod tests {
         // A replaced key, or a preview with no settled key, shares nothing.
         assert_eq!(seen(Some(scope("key-a2")), false), (String::new(), 4));
         assert_eq!(seen(None, false), (String::new(), 4));
+    }
+
+    #[test]
+    fn a_message_asked_again_after_no_answer_is_read_once() {
+        let failed = |parts: Vec<Part>, scope: Option<Scope>| {
+            let mut records = exchange("Until when?", "", scope);
+            let end = records.len() - 1;
+            records[end] = Record::End(Outcome::Open(Open::Interrupted));
+            records[end - 1] = Record::Run(Entry::Assistant {
+                parts,
+                stop: StopReason::Error,
+                usage: Usage::default(),
+            });
+            records
+        };
+        let seen = |tries: Vec<Vec<Record>>, again: Option<&str>| {
+            let records = [vec![exchange("one", "r1", None)], tries].concat().concat();
+            let thread = thread_of(&records);
+            let (entries, withheld) = select(Some(&thread), &records, NODE, None, true, again);
+            let mut said = Vec::new();
+            for entry in &entries {
+                match entry {
+                    Entry::User { text, .. } => said.push(&text[..]),
+                    Entry::Assistant { parts, .. } if parts.is_empty() => {}
+                    reply => said.extend(texts(std::slice::from_ref(reply))),
+                }
+            }
+            (said.join(" "), withheld)
+        };
+        let twice = || vec![failed(vec![], None), failed(vec![], Some(scope("key-a")))];
+        let again = Some("Until when?");
+        assert_eq!(seen(twice(), again), ("one r1".into(), 0));
+        // Another message leaves it where it was.
+        assert_eq!(seen(twice(), Some("Hm?")).1, 1);
+        assert!(seen(twice(), None).0.contains("Until when?"));
+        // A reply that broke off is part of the conversation.
+        let broken = vec![failed(vec![Part::Text("Until".into())], None)];
+        assert_eq!(seen(broken, again).0, "one r1 Until when? Until");
     }
 
     #[test]
@@ -485,7 +542,7 @@ mod tests {
             records.extend_from_slice(decision);
             let thread = thread_of(&records);
             let seen = |scope: &Scope| {
-                let (entries, _) = select(Some(&thread), &records, NODE, Some(scope), false);
+                let (entries, _) = select(Some(&thread), &records, NODE, Some(scope), false, None);
                 texts(&entries)
                     .into_iter()
                     .map(str::to_owned)
@@ -543,7 +600,8 @@ mod tests {
         .concat();
         let thread = thread_of(&records);
         let seen = |scope: Option<Scope>, local| {
-            let (entries, withheld) = select(Some(&thread), &records, NODE, scope.as_ref(), local);
+            let (entries, withheld) =
+                select(Some(&thread), &records, NODE, scope.as_ref(), local, None);
             (texts(&entries).join(" "), withheld)
         };
         assert_eq!(
@@ -569,7 +627,7 @@ mod tests {
         let first = exchange("one", "r1", None);
         let records = [first.clone(), exchange("two", "r2", None)].concat();
         let seen = |thread: &Thread| {
-            let (entries, withheld) = select(Some(thread), &records, NODE, None, true);
+            let (entries, withheld) = select(Some(thread), &records, NODE, None, true, None);
             assert_eq!(withheld, 0);
             texts(&entries).join(" ")
         };

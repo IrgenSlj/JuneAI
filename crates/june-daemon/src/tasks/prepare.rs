@@ -3,7 +3,7 @@ use super::{HttpError, facts, transcript};
 use crate::catalog::{Catalog, Routine};
 use crate::chat::Limits;
 use crate::providers::Route;
-use crate::{console, prices, vault};
+use crate::{console, prices, readiness, vault};
 use june_core::Thread;
 use june_harness::node::spec::{Autonomy, Egress};
 use june_harness::node::{Library, LibraryError, Model, RunSpec, compile};
@@ -194,7 +194,7 @@ impl Start {
             ));
         }
         let tools = !spec.config.tools.is_empty();
-        let facts = tokio::task::spawn_blocking(move || facts::now(tools))
+        let facts = tokio::task::spawn_blocking(move || facts::now(tools, &readiness::limits()))
             .await
             .map_err(HttpError::internal)?;
         let system = spec.config.system.get_or_insert_default();
@@ -264,8 +264,14 @@ impl Start {
         let mut withheld = 0;
         if self.continues {
             let history;
-            (history, withheld) =
-                transcript::select(thread, records, &self.target, scope.as_ref(), local);
+            (history, withheld) = transcript::select(
+                thread,
+                records,
+                &self.target,
+                scope.as_ref(),
+                local,
+                self.request.as_deref(),
+            );
             task = task.continuing(history);
         }
         if let Some(scope) = scope {

@@ -567,6 +567,31 @@ fn desk_inputs_win_in_order_and_give_back_the_latest_cue() {
 }
 
 #[test]
+fn a_stopped_june_shows_an_error_until_it_is_repaired() {
+    let mut eye = Eye::new(1, true);
+    eye.cue(&Cue::Error {
+        code: "model_failed".into(),
+    });
+    eye.desk(Desk::Stopped, true);
+    eye.cue(&Cue::Idle);
+    assert_eq!(eye.state(), State::Error, "whatever the loop does");
+    eye.desk(Desk::Typing, true);
+    assert_eq!(eye.state(), State::Listening);
+    eye.desk(Desk::Typing, false);
+    eye.cue(&Cue::Error {
+        code: "model_failed".into(),
+    });
+    eye.desk(Desk::Stopped, false);
+    assert_eq!(eye.state(), State::Idle, "the failed task is past");
+    // An error that nothing repaired stays.
+    eye.cue(&Cue::Error {
+        code: "checks".into(),
+    });
+    eye.desk(Desk::Stopped, false);
+    assert_eq!(eye.state(), State::Error);
+}
+
+#[test]
 fn working_counts_up_to_four_tools() {
     let settled = |tools: u16| {
         let mut eye = Eye::new(1, true);

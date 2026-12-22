@@ -404,6 +404,16 @@ allowance. Nothing is dropped, and approvals wait like the rest.
 the body names or the one last used: one list, read by the window and by
 `june doctor`. A feature adds its own minimum to `readiness.rs`.
 
+Each unmet need speaks as June: what is wrong, and one thing asked of the
+person. The window shows these words after the conversation as June's own turn,
+which is never saved and never sent to a model; a need that leaves June able to
+answer is told once, and it is among the facts of each request, so the model can
+say it when it matters. A message that brought nothing because June was stopped
+is kept in the window. After the repair it goes by itself, but only to the model
+the person sent it to; for another model it returns to the field. A task that
+asks it again leaves the failed try out of its history, so a model reads the
+message once. If a word or a tool call came of it, June does not ask again.
+
 `GET /api/news` lists what the person has not seen and whether June has
 told it; `GET /api/news/events` streams what June has told, the whole list
 each time it changes; `POST /api/threads/{id}/seen` takes one off.

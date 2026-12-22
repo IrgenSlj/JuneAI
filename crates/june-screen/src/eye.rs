@@ -38,6 +38,8 @@ pub enum Desk {
     Privacy,
     /// The machine sleeps, or the person put June to sleep.
     Sleep,
+    /// June lacks something without which it cannot answer.
+    Stopped,
 }
 
 /// What a renderer draws for one tick. `blink` is the shutter factor already
@@ -76,6 +78,7 @@ pub struct Eye {
     typing: bool,
     privacy: bool,
     sleep: bool,
+    stopped: bool,
     confident_left: f64,
     setting: Setting,
     hues: Hues,
@@ -121,6 +124,7 @@ impl Eye {
             typing: false,
             privacy: false,
             sleep: false,
+            stopped: false,
             confident_left: 0.0,
             setting: Setting::Ceramic,
             hues: Hues::Warm,
@@ -186,12 +190,20 @@ impl Eye {
     }
 
     /// Sets one of the desk's own inputs. Sleep wins over privacy, privacy
-    /// over typing, and typing over confident and the loop's state.
+    /// over typing, typing over stopped, and stopped over confident and the
+    /// loop's state. Once June is stopped no more, the error of the task it
+    /// failed is past too.
     pub fn desk(&mut self, input: Desk, on: bool) {
         match input {
             Desk::Typing => self.typing = on,
             Desk::Privacy => self.privacy = on,
             Desk::Sleep => self.sleep = on,
+            Desk::Stopped => {
+                if self.stopped && !on && self.cue_state == State::Error {
+                    self.cue_state = State::Idle;
+                }
+                self.stopped = on;
+            }
         }
         self.show();
     }
@@ -289,7 +301,7 @@ impl Eye {
     /// Enters the state the inputs call for now. A desk input hides a
     /// confident moment, and a hidden moment is lost.
     fn show(&mut self) {
-        if self.sleep || self.privacy || self.typing {
+        if self.sleep || self.privacy || self.typing || self.stopped {
             self.confident_left = 0.0;
         }
         let next = if self.sleep {
@@ -298,6 +310,8 @@ impl Eye {
             State::Privacy
         } else if self.typing {
             State::Listening
+        } else if self.stopped {
+            State::Error
         } else if self.confident_left > 0.0 {
             State::Confident
         } else {
