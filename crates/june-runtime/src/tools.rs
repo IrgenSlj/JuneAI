@@ -7,8 +7,14 @@
 //! the task was compiled gets a refusal and its tool never sees it. Calls run
 //! one at a time, each within its tool's own time bound. The
 //! [`script`](crate::script) tool dispatches its subcalls back through here.
+//!
+//! What acts outside June does not run on the model's word: a call to a tool
+//! that [`hold`](Tools::hold) granted runs nothing and waits for the person,
+//! who sees its arguments. Once they approve, the tool's
+//! [`Writer`](crate::Writer) acts on those arguments and no others.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 
 use june_agent::{Call, ToolResult};
 use june_harness::task::{Approval, Input};
@@ -40,12 +46,17 @@ impl<F: FnMut(&Call) -> Answer + Send> Tool for F {
     }
 }
 
-/// Each granted tool by name. A tool is granted from [`add`](Self::add)
-/// until [`revoke`](Self::revoke), and while the host's live grants, if
+/// Each tool of one task granted by name. A tool is granted from
+/// [`add`](Self::add) or [`hold`](Self::hold) until
+/// [`revoke`](Self::revoke), and while the host's live grants, if
 /// [`follow`](Self::follow) set them, still hold it.
 #[derive(Default)]
 pub struct Tools {
-    granted: BTreeMap<String, Box<dyn Tool>>,
+    /// The code behind each tool; none when its calls are held.
+    granted: BTreeMap<String, Option<Box<dyn Tool>>>,
+    /// Whether what waits for the person is a held call; none while nothing
+    /// waits.
+    waits: Option<bool>,
     script: Option<Script>,
     live: Option<Live>,
 }
@@ -60,7 +71,13 @@ impl Tools {
 
     /// Grants `name` and routes its calls to `tool`.
     pub fn add(&mut self, name: &str, tool: impl Tool + 'static) {
-        self.granted.insert(name.into(), Box::new(tool));
+        self.granted.insert(name.into(), Some(Box::new(tool)));
+    }
+
+    /// Grants `name` and holds its calls for the person: each one's
+    /// arguments, as JSON, are the proposal.
+    pub fn hold(&mut self, name: &str) {
+        self.granted.insert(name.into(), None);
     }
 
     /// Grants the [`script`](crate::script) tool.
@@ -96,7 +113,16 @@ impl Tools {
                 self.answer(&call)
             }
         };
+        let held = matches!(self.granted.get(&call.name), Some(None));
         match answer {
+            // A task keeps its last proposal alone. A preview may replace
+            // another, but no action may vanish that June said waits.
+            Answer::Proposed { .. } if self.waits.is_some_and(|other| held || other) => {
+                Input::ToolDone {
+                    call_id: call.id,
+                    result: ToolResult::error(ONE_WAITS),
+                }
+            }
             Answer::Done(result) => Input::ToolDone {
                 call_id: call.id,
                 result,
@@ -106,15 +132,18 @@ impl Tools {
                 proposal,
                 target,
                 revision,
-            } => Input::Proposed {
-                result,
-                approval: Approval {
-                    call_id: call.id,
-                    proposal,
-                    target,
-                    revision,
-                },
-            },
+            } => {
+                self.waits = Some(held);
+                Input::Proposed {
+                    result,
+                    approval: Approval {
+                        call_id: call.id,
+                        proposal,
+                        target,
+                        revision,
+                    },
+                }
+            }
         }
     }
 
@@ -122,11 +151,49 @@ impl Tools {
     pub(crate) fn answer(&mut self, call: &Call) -> Answer {
         let live = self.live.as_ref().is_none_or(|live| live(&call.name));
         match self.granted.get_mut(&call.name).filter(|_| live) {
-            Some(tool) => tool.call(call),
+            Some(Some(tool)) => tool.call(call),
+            Some(None) => held(call),
             None => Answer::Done(ToolResult::error(&format!(
                 "June refused: `{}` is not granted now.",
                 call.name
             ))),
         }
     }
+}
+
+const ONE_WAITS: &str = "June did not do or keep this: something from this task already waits \
+for the person, and only one thing can. Say so, and offer to go on once they have decided.";
+
+/// The answer to a call that acts outside June: nothing ran, the run ends,
+/// and the person reads each argument as it would be used.
+fn held(call: &Call) -> Answer {
+    let mut content = format!("`{}` waits for approval; nothing was done yet.", call.name);
+    for (name, value) in call.arguments.as_object().into_iter().flatten() {
+        let (name, value) = (plain(name), plain(&value.to_string()));
+        write!(content, "\n{name}: {value}").expect("a string takes text");
+    }
+    Answer::Proposed {
+        result: ToolResult {
+            terminate: true,
+            ..ToolResult::ok(&content)
+        },
+        proposal: call.arguments.to_string(),
+        target: call.name.clone(),
+        revision: 0,
+    }
+}
+
+/// JSON text with every character spelled out that would hide or reorder
+/// what a person reads: controls and marks of writing direction.
+fn plain(json: &str) -> String {
+    let mut text = String::with_capacity(json.len());
+    for c in json.chars() {
+        let turns = matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        if c.is_control() || turns {
+            write!(text, "\\u{:04x}", u32::from(c)).expect("a string takes text");
+        } else {
+            text.push(c);
+        }
+    }
+    text
 }

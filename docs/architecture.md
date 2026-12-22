@@ -295,6 +295,12 @@ the host. Keep schedule events outside the loop.
   output schema, card schema. Effects decide concurrency: only read-only
   tools are eligible to run together. An MCP server's read-only hint counts only for a
   server the user trusts.
+- Effects also decide what waits. A tool that sends, spends, deletes or
+  declares nothing, and any MCP tool that is not read-only, never runs on
+  the model's word: the router holds the call, the person reads its exact
+  arguments, and only their approval has the tool's writer act. No node,
+  profile or autonomy level lifts this. A task holds one such call; a data
+  step that would need one fails.
 - Arguments are checked against our own compiled JSON Schema subset before
   every call, whatever the provider promised (`june_agent::schema`). June's
   own tool schemas are closed objects and an unknown keyword fails the

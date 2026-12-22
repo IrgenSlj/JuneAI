@@ -204,12 +204,16 @@ fn a_revoked_grant_is_refused_before_the_server_sees_the_call() {
         refused.content,
         "June refused: `agenda_list` is not granted now."
     );
-    let added = run(&mut tools, "agenda_add", json!({"title": "Lunch"}));
-    assert!(!added.is_error, "the other grant stands");
-    assert_eq!(
-        requests(&dir),
-        ["tools/list", "tools/list", "tools/call add_event"]
-    );
+    let added = tools.run(Call {
+        id: "c2".into(),
+        name: "agenda_add".into(),
+        arguments: json!({"title": "Lunch"}),
+    });
+    let Input::Proposed { approval, .. } = added else {
+        panic!("the other grant stands, and what it changes waits: {added:?}");
+    };
+    assert_eq!(approval.proposal, r#"{"title":"Lunch"}"#);
+    assert_eq!(requests(&dir), ["tools/list", "tools/list"]);
 }
 
 fn a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn() {

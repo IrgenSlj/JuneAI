@@ -224,6 +224,32 @@ fn a_data_step_cannot_propose() {
 }
 
 #[test]
+fn an_action_that_would_wait_fails_its_data_step() {
+    let steps = json!([
+        {"id": "one", "tool": "a", "bind": "found"},
+        {"id": "two", "model": true, "inputs": ["found"]},
+    ]);
+    let mut task = new_task(json!({ "steps": steps }));
+    start(&mut task, None);
+    let waits = ToolResult {
+        terminate: true,
+        ..ToolResult::ok("It waits.")
+    };
+    let out = feed(
+        &mut task,
+        Input::Proposed {
+            result: waits,
+            approval: approval("one", 0),
+        },
+    );
+    let failed = Outcome::Open(Open::Failed {
+        step: "one".into(),
+        call_id: "one".into(),
+    });
+    assert_eq!(out.last(), Some(&Effect::Done(failed)), "{out:?}");
+}
+
+#[test]
 fn a_later_preview_replaces_an_earlier_one_and_only_a_running_call_can_propose() {
     let mut task = new_task(json!({"kind": "task"}));
     start(&mut task, Some("Shorten both lines."));

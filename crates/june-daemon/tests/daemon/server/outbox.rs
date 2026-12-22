@@ -199,7 +199,7 @@ async fn restarted(home: &Home, note: &Note) -> (RunningServer, Arc<Catalog>) {
 }
 
 /// The outbox id of the change that waits in `id`.
-fn waiting(home: &Home, id: &str) -> usize {
+pub(super) fn waiting(home: &Home, id: &str) -> usize {
     let records = home.journal(id).unwrap();
     let parked = records
         .iter()
@@ -207,7 +207,7 @@ fn waiting(home: &Home, id: &str) -> usize {
     parked.unwrap() + 1
 }
 
-async fn decide(port: u16, id: &str, outbox: usize, approved: bool) -> HttpResponse {
+pub(super) async fn decide(port: u16, id: &str, outbox: usize, approved: bool) -> HttpResponse {
     let path = format!("/api/threads/{id}/outbox/{outbox}");
     let body = json!({ "approved": approved }).to_string();
     // The daemon may still be letting go of the task that parked.

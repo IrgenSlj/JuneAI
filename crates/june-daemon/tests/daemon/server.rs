@@ -17,6 +17,7 @@ mod http;
 mod lock;
 mod news;
 mod outbox;
+mod outside;
 mod profiles;
 mod provider;
 mod routines;

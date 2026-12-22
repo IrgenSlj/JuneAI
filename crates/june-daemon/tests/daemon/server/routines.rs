@@ -331,10 +331,18 @@ const WEEK_REVIEW: &str = r#"{
 
 /// A model upstream that answers its one request with a call to `tool`.
 pub(super) async fn calling(tool: &str) -> (String, tokio::task::JoinHandle<Value>) {
+    calling_with(tool, &json!({})).await
+}
+
+/// The same with `arguments`.
+pub(super) async fn calling_with(
+    tool: &str,
+    arguments: &Value,
+) -> (String, tokio::task::JoinHandle<Value>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let call = json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1",
-        "type": "function", "function": {"name": tool, "arguments": "{}"}}]}}]});
+        "type": "function", "function": {"name": tool, "arguments": arguments.to_string()}}]}}]});
     let handle = tokio::spawn(async move {
         let (mut socket, _) = listener.accept().await.unwrap();
         let request = read_http_request(&mut socket).await;

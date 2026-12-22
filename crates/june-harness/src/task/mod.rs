@@ -79,6 +79,9 @@ pub use held::{Held, held};
 pub use history::{decision, history, text_history};
 pub use resume::resume;
 
+/// The result of a data step whose call would have to wait.
+const NO_WAIT: &str = "June did not do this: it needs approval, and a data step cannot wait.";
+
 /// What the host tells a task.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Input {
@@ -104,7 +107,8 @@ pub enum Input {
     Expired,
     /// The result of the model's call `approval.call_id`: a dry preview
     /// that waits for the person. A data-step call cannot propose; there
-    /// this counts as `ToolDone`.
+    /// this counts as `ToolDone`, and one whose result ends the run, as an
+    /// action that waits does, fails the step.
     Proposed {
         result: ToolResult,
         approval: Approval,
@@ -445,7 +449,13 @@ impl Task {
                 _ => self.drive(RunInput::GraceOver, out),
             },
             Input::Proposed { result, approval } => match self.state {
-                State::Steps(_) => self.step_done(approval.call_id, result, out),
+                State::Steps(_) => {
+                    let result = match result.terminate {
+                        true => ToolResult::error(NO_WAIT),
+                        false => result,
+                    };
+                    self.step_done(approval.call_id, result, out);
+                }
                 _ => self.proposed(result, approval, out),
             },
             Input::Decided(approved) => self.decided(approved, out),

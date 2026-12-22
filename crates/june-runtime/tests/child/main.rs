@@ -28,10 +28,15 @@ pub type Test = (&'static str, fn());
 const TESTS: &[Test] = tests![the_runner_lists_every_test_and_runs_one_by_name];
 
 fn all() -> Vec<Test> {
-    let mut all = [TESTS, env::TESTS, mcp::TESTS, mcp::router::TESTS].concat();
-    #[cfg(target_os = "macos")]
-    all.extend(confined::TESTS);
-    all
+    [
+        TESTS,
+        #[cfg(target_os = "macos")]
+        confined::TESTS,
+        env::TESTS,
+        mcp::TESTS,
+        mcp::router::TESTS,
+    ]
+    .concat()
 }
 
 fn main() {

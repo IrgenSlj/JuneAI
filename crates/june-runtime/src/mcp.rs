@@ -7,8 +7,10 @@
 //! next request starts a new one, which is listed again.
 //!
 //! [`Server::grant`] puts each offered tool into [`Tools`], so its calls go
-//! through the router's grant check first. A reply reaches the model marked
-//! as the server's external data, with its source in the result's details.
+//! through the router's grant check first. A server is outside June: a call
+//! that may change anything there is held for the person. A reply reaches the
+//! model marked as the server's external data, with its source in the
+//! result's details.
 
 use std::collections::BTreeSet;
 use std::fmt;
@@ -266,15 +268,19 @@ where
     E::Process: Send,
 {
     /// Grants each tool the server offers now into `tools`, all sharing
-    /// this server, and returns the offer to compile against.
+    /// this server, and returns the offer to compile against. Calls to all
+    /// but the read-only ones are held.
     pub fn grant(mut self, tools: &mut Tools) -> Result<Offer, Failure> {
         let offer = self.offer()?;
-        let remotes: Vec<(String, String)> = self
-            .pins
-            .iter()
-            .filter(|pin| offer.tools.iter().any(|tool| tool.spec().name == pin.alias))
-            .map(|pin| (pin.alias.clone(), pin.remote.clone()))
-            .collect();
+        let mut remotes = Vec::new();
+        for tool in &offer.tools {
+            let alias = &tool.spec().name;
+            let pin = self.pins.iter().find(|pin| pin.alias == *alias);
+            match pin.filter(|_| tool.read_only()) {
+                Some(pin) => remotes.push((alias.clone(), pin.remote.clone())),
+                None => tools.hold(alias),
+            }
+        }
         let server = Arc::new(Mutex::new(self));
         for (alias, remote) in remotes {
             let tool = Remote {

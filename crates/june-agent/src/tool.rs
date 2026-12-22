@@ -8,9 +8,13 @@ use crate::schema::{Schema, SchemaError};
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ToolEffect {
     Read,
+    /// Changes what June keeps, or prepares a change for the person to
+    /// approve.
     Write,
+    /// Puts something outside June: a message, a post, an event.
     Send,
     Spend,
+    /// Removes something outside June.
     Delete,
 }
 
@@ -47,6 +51,16 @@ impl ToolDef {
     /// The compiled argument schema.
     pub fn schema(&self) -> &Schema {
         &self.schema
+    }
+
+    /// True when a call may do something outside June: it sends, spends,
+    /// deletes, or does not say what it does.
+    pub fn acts_outside(&self) -> bool {
+        self.effects.is_empty()
+            || self
+                .effects
+                .iter()
+                .any(|effect| !matches!(effect, ToolEffect::Read | ToolEffect::Write))
     }
 
     /// True when the tool declares effects and every one is `Read`.

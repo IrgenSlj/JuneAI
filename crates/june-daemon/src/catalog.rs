@@ -5,7 +5,9 @@
 //! it. Every tool starts granted; a revoke leaves later compilations and
 //! refuses the next call of a task already running and the commit of a
 //! preview the tool made. Each handler is made
-//! with its task's sources and serves no other. The routines it holds wake
+//! with its task's sources and serves no other. What a tool would do outside
+//! June has no handler, only a writer that acts once the person approves.
+//! The routines it holds wake
 //! on their slots, some only after a source has changed. The daemon's own
 //! catalog is empty, so a vault gets no tool from it and nothing wakes.
 
@@ -34,7 +36,8 @@ const NO_WRITER: &str = "no_writer";
 
 #[derive(Default)]
 pub struct Catalog {
-    tools: BTreeMap<String, (ToolDef, Factory)>,
+    /// Each tool with what makes its handler; none when its calls are held.
+    tools: BTreeMap<String, (ToolDef, Option<Factory>)>,
     writers: BTreeMap<String, Box<dyn Writer>>,
     checks: BTreeMap<String, Check>,
     sources: BTreeSet<String>,
@@ -112,17 +115,34 @@ impl std::error::Error for Duplicate {}
 
 impl Catalog {
     /// Adds `def`, granted, with the factory that makes its handler for
-    /// each task offered it, given the sources that task may read.
+    /// each task offered it, given the sources that task may read. The
+    /// handler of a tool that acts outside June never runs: use
+    /// [`action`](Self::action).
     pub fn tool<T: Tool + 'static>(
         &mut self,
         def: ToolDef,
         factory: impl Fn(&BTreeSet<String>) -> T + Send + Sync + 'static,
     ) -> Result<(), Duplicate> {
+        self.define(
+            def,
+            Some(Box::new(move |sources| Box::new(factory(sources)))),
+        )
+    }
+
+    /// Adds `def`, granted, for something done outside June. A call to it
+    /// waits for the person; once they approve, `writer` acts on the call's
+    /// arguments, which are the approval's proposal as JSON.
+    pub fn action(&mut self, def: ToolDef, writer: impl Writer + 'static) -> Result<(), Duplicate> {
+        let name = def.spec().name.clone();
+        self.define(def, None)?;
+        self.writer(&name, writer)
+    }
+
+    fn define(&mut self, def: ToolDef, factory: Option<Factory>) -> Result<(), Duplicate> {
         let name = def.spec().name.clone();
         if self.tools.contains_key(&name) {
             return Err(Duplicate(name));
         }
-        let factory: Factory = Box::new(move |sources| Box::new(factory(sources)));
         locked(&self.granted).insert(name.clone());
         self.tools.insert(name, (def, factory));
         Ok(())
@@ -274,15 +294,19 @@ impl Catalog {
     }
 
     /// A router for one task with a new handler for each tool it was
-    /// offered, made with the task's `sources`. Each call asks the live
-    /// grants first.
+    /// offered, made with the task's `sources`; calls to one that acts
+    /// outside June are held. Each call asks the live grants first.
     pub(crate) fn router(&self, offered: &[ToolDef], sources: &BTreeSet<String>) -> Tools {
         let mut tools = Tools::new();
         for def in offered {
             let name = &def.spec().name;
-            if let Some((_, factory)) = self.tools.get(name) {
-                let mut handler = factory(sources);
-                tools.add(name, move |call: &Call| handler.call(call));
+            match self.tools.get(name) {
+                Some((_, Some(factory))) if !def.acts_outside() => {
+                    let mut handler = factory(sources);
+                    tools.add(name, move |call: &Call| handler.call(call));
+                }
+                Some(_) => tools.hold(name),
+                None => {}
             }
         }
         let granted = Arc::clone(&self.granted);

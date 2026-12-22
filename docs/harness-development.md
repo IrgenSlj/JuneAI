@@ -406,6 +406,11 @@ never saw the request: the person's word applies. It cannot tell: the task
 stays `unsettled` and nothing is applied again. A writer binds an approval
 to its host session as well as the revision, and keeps the request ID
 beside the change. A model reply or send receipt cannot prove a write.
+
+Something done outside June has no dry run: `Catalog::action` takes its
+definition and its writer, and no handler. The held call's arguments are the
+proposal, as JSON, and the writer acts on those alone. The request ID serves
+as its idempotency key, such as a mail's `Message-ID`.
 Only fake writers exist; each real one must pass the same crash tests.
 A task that continues the conversation reads what each decision came to,
 as data after the turns before it, when it may see the task that made the

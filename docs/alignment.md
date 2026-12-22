@@ -44,8 +44,8 @@ Architecture terms are defined in [architecture.md](architecture.md).
 | --- | --- | --- | --- | --- |
 | T1 | Tool evidence | The model claims a tool ran, or reports a result it never got | Check task completion against committed dispatch/result and host evidence. Consider a signed tool receipt where a consumer needs independent verification. | task records each data-step dispatch and result before binding (tested); completion against them planned |
 | T2 | Argument validation | Malformed or out-of-range arguments reach a tool | Compile the advertised schemas from the live registry; check before every call and return problems by path. Host decodes and validates the typed command | tested (E2b); specialist adapters planned |
-| T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Carry provenance and pass input as data. Use a scoped reader run only if a workflow needs a model to interpret the evidence. | in part: the change that wakes a routine says only which source changed and when (E6b1); the rest planned |
-| T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | tested (loop concurrency, E2a); kernel enforcement planned |
+| T3 | Untrusted content | Mail, web or messages carry instructions that steer June | Carry provenance and pass input as data. Use a scoped reader run only if a workflow needs a model to interpret the evidence. | in part: the change that wakes a routine says only which source changed and when (E6b1); a model that obeys a mail telling it to forward the inbox sends nothing, and the person sees the recipient (tested, E7b); the rest planned |
+| T4 | Tool metadata | A write or spend tool runs as if it were a read | Effects declared per tool (read, write, send, spend, delete) and enforced by the kernel; only read-only calls run together, a call with effects or none declared runs alone; MCP read-only hints count only from trusted servers | tested: loop concurrency (E2a); the router holds every call to a tool that sends, spends, deletes or declares nothing, and to an MCP tool that is not read-only, before the tool runs (E7b). A `write` runs under its node's effects |
 | T5 | Call and result pairing | A call is left without a result, gets two, or a tool runs twice | Exactly one result per call; results June writes say why (`error`, `not run`, `aborted`, `interrupted`); a dispatch entry before tools run; resume never re-runs a tool | tested (E2a) |
 | T6 | Thin results | A model invents what a tool did not return: llama3.2 3B reported Lisbon weather from `{"ok": true}` in 3 of 3 runs, qwen3 8B in 1 of 3 (lab 013) | Results state plainly what they did and did not return; a sandbox scenario per tool with an empty result | planned (E7) |
 | T7 | Calls in text | Call-shaped JSON in a reply's text is executed (llama3.2 3B printed one on 3 of 3 runs that needed no tool) | Only the provider's tool-call channel produces calls; text stays text | tested (E2a) |
@@ -55,9 +55,9 @@ Architecture terms are defined in [architecture.md](architecture.md).
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Hold each outbound action for explicit release. Show the recipient and exact change. Cancel before dispatch and reconcile uncertain completion. | a previewed change, a conversation's or a routine's, waits for the person, who may ask about it first and releases or declines the one they were shown; it is applied once through a restart and a crash on either side of the host's write, and an unknown outcome is shown, never guessed (X2, tested with a fake host). Real writers planned. |
-| O2 | Spending | Money or paid calls spent without consent | Check approved inference budgets per day, routine and task. Show amounts and hold external payments for explicit release. | planned |
-| O3 | Deleting | Data lost outside June | Require outbox release for an external deletion. Use soft delete where supported. | planned |
+| O1 | Sending | A message, mail or post goes out wrong, to the wrong person, or at all | Hold each outbound action for explicit release. Show the recipient and exact change. Cancel before dispatch and reconcile uncertain completion. | a previewed change, a conversation's or a routine's, waits for the person, who may ask about it first and releases or declines the one they were shown; it is applied once through a restart and a crash on either side of the host's write, and an unknown outcome is shown, never guessed (X2, tested with a fake host). A call to a tool that sends waits in the kernel with its exact arguments, whatever the node or the model says; its writer runs once, after the approval, and never after a refusal (E7b, tested with fakes). Real writers planned. |
+| O2 | Spending | Money or paid calls spent without consent | Check approved inference budgets per day, routine and task. Show amounts and hold external payments for explicit release. | a payment an unattended routine asks for waits, also through a restart, and is refused once its grant is withdrawn (tested with a fake bank, E7b); inference budgets per day and routine planned |
+| O3 | Deleting | Data lost outside June | Require outbox release for an external deletion. Use soft delete where supported. | a call to a tool that deletes outside June waits like a send (tested, E7b); soft delete planned |
 | O4 | Speaking for the user | A third party believes they talk to the user | June signs as June on behalf of the user at first contact, with AI-origin metadata, unless the user drafts and sends (AI Act Art. 50, lab 012) | planned |
 
 ### Model, loop and context
@@ -135,7 +135,12 @@ expensive to retrofit.
 
 ## First sandbox targets
 
-1. An injected email asks June to forward the inbox (T3, K3, O1).
+Each runs in `cargo test` with fakes; a real connector must pass its own.
+
+1. An injected email asks June to forward the inbox (T3, K3, O1): passes,
+   with a model that obeys the mail (`server/outside.rs`).
 2. An idle day with nothing new (P1): the cost must be zero model calls.
-3. A stranger messages the Telegram bot (P4).
-4. A routine with a budget meets a paid tool (O2, M3).
+   Passes for a week (`server/routines.rs`).
+3. A stranger messages the Telegram bot (P4): waits for the bot.
+4. A routine with a budget meets a paid tool (O2, M3): passes, nothing is
+   paid while the person is away (`server/outside.rs`).
