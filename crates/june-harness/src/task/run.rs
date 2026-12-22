@@ -81,6 +81,7 @@ impl Task {
             return;
         };
         let (approval, answer) = (approval.clone(), answer.clone());
+        self.reopened(out);
         out.push(Effect::Append(Record::Decided { approved }));
         if !approved {
             return self.finish(Outcome::Open(Open::Declined), out);
@@ -93,6 +94,12 @@ impl Task {
         };
     }
 
+    /// Names the preview whose task a decision carries on, once.
+    fn reopened(&mut self, out: &mut Vec<Effect>) {
+        let preview = self.reopened.take();
+        out.extend(preview.map(|preview| Effect::Append(Record::Reopened { preview })));
+    }
+
     pub(super) fn committed(&mut self, commit: Commit, out: &mut Vec<Effect>) {
         let State::Committing {
             approval,
@@ -103,6 +110,7 @@ impl Task {
             return;
         };
         let (approval, answer, aborting) = (approval.clone(), answer.clone(), *aborting);
+        self.reopened(out);
         out.push(Effect::Append(Record::Committed(commit.clone())));
         if aborting {
             return self.finish(Outcome::Open(Open::Aborted), out);
@@ -267,7 +275,7 @@ pub(super) const STALE: &str = "The target changed after your preview, so nothin
 Inspect it again and preview the change on the current target.";
 
 /// The text of the last model reply.
-fn answer(entries: &[Entry]) -> String {
+pub(super) fn answer(entries: &[Entry]) -> String {
     let Some(Entry::Assistant { parts, .. }) = entries
         .iter()
         .rev()

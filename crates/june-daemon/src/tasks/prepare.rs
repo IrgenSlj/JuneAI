@@ -8,7 +8,7 @@ use june_core::Thread;
 use june_harness::node::spec::{Autonomy, Egress};
 use june_harness::node::{Library, Model, RunSpec, compile};
 use june_harness::schedule::Slot;
-use june_harness::task::{Meter, Pricing, Remote, Scope, Task};
+use june_harness::task::{Meter, Pricing, Record, Remote, Scope, Task};
 use june_llm::Protocol;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -113,8 +113,34 @@ impl Start {
         }
     }
 
-    /// The target compiled for `route` under the named profile, refused
-    /// when the catalog has no such profile, when its egress does not allow
+    /// The task that `records` begin with, to compile it once more. It
+    /// names no route or model, since a decision asks none.
+    pub(super) fn decided(records: &[Record]) -> Option<Self> {
+        let Some(Record::Started {
+            target, variables, ..
+        }) = records.first()
+        else {
+            return None;
+        };
+        let profile = records.iter().find_map(|record| match record {
+            Record::Scope(scope) => scope.profile.clone(),
+            _ => None,
+        });
+        Some(Self {
+            route: String::new(),
+            model: String::new(),
+            target: target.clone(),
+            request: None,
+            variables: variables.clone(),
+            profile,
+            continues: false,
+            disable_thinking: false,
+            slot: None,
+        })
+    }
+
+    /// The target compiled for `route` as [`resolve`](Self::resolve) does,
+    /// refused when its egress does not allow
     /// where the route sends, when the route leaves this device for a model
     /// without a known price, whose spend no money limit can hold, or when
     /// a routine would start a target that asks the person first; one route
@@ -123,6 +149,50 @@ impl Start {
         &self,
         root: Option<&Path>,
         route: &Route,
+        limits: Limits,
+        catalog: &Catalog,
+    ) -> Result<RunSpec, HttpError> {
+        let spec = self.resolve(root, limits, catalog).await?;
+        let (destination, place) = if route.leaves_device {
+            (Egress::Remote, "leaves this device")
+        } else {
+            (Egress::Local, "stays on this device")
+        };
+        if !spec.bounds.egress.contains(&destination) {
+            return Err(HttpError::new(
+                403,
+                format!(
+                    "node `{}` does not allow route `{}`, which {place}",
+                    self.target, route.id
+                ),
+            ));
+        }
+        if self.slot.is_some() && spec.bounds.autonomy == Autonomy::Ask {
+            return Err(HttpError::new(
+                403,
+                format!(
+                    "node `{}` asks the person before it acts, so no routine may start it",
+                    self.target
+                ),
+            ));
+        }
+        if prices::pricing(route, &self.model) == Pricing::Unknown {
+            return Err(HttpError::new(
+                403,
+                format!(
+                    "model `{}` on route `{}` has no known price, so node `{}` cannot keep its money limit",
+                    self.model, route.id, self.target
+                ),
+            ));
+        }
+        Ok(spec)
+    }
+
+    /// The target compiled from the vault's library under the named profile
+    /// and the grants of now, refused when the catalog has no such profile.
+    pub(super) async fn resolve(
+        &self,
+        root: Option<&Path>,
         limits: Limits,
         catalog: &Catalog,
     ) -> Result<RunSpec, HttpError> {
@@ -162,44 +232,11 @@ impl Start {
             disable_thinking: self.disable_thinking,
             context: limits.context,
         };
-        let spec = catalog
+        catalog
             .compile(&names, |host| {
                 compile(&library, &self.target, profile, model, host)
             })
-            .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))?;
-        let (destination, place) = if route.leaves_device {
-            (Egress::Remote, "leaves this device")
-        } else {
-            (Egress::Local, "stays on this device")
-        };
-        if !spec.bounds.egress.contains(&destination) {
-            return Err(HttpError::new(
-                403,
-                format!(
-                    "node `{}` does not allow route `{}`, which {place}",
-                    self.target, route.id
-                ),
-            ));
-        }
-        if self.slot.is_some() && spec.bounds.autonomy == Autonomy::Ask {
-            return Err(HttpError::new(
-                403,
-                format!(
-                    "node `{}` asks the person before it acts, so no routine may start it",
-                    self.target
-                ),
-            ));
-        }
-        if prices::pricing(route, &self.model) == Pricing::Unknown {
-            return Err(HttpError::new(
-                403,
-                format!(
-                    "model `{}` on route `{}` has no known price, so node `{}` cannot keep its money limit",
-                    self.model, route.id, self.target
-                ),
-            ));
-        }
-        Ok(spec)
+            .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))
     }
 
     /// The task, scoped to `key_id` when its requests leave the device and
@@ -211,7 +248,7 @@ impl Start {
         &self,
         spec: RunSpec,
         protocol: Protocol,
-        records: &[june_harness::task::Record],
+        records: &[Record],
         thread: Option<&Thread>,
         route: &Route,
         key_id: Option<&str>,

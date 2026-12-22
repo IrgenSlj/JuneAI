@@ -1,0 +1,107 @@
+//! The person's decision on a held preview, over HTTP.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use june_harness::task::{Open, Outcome};
+use june_runtime::outcome_code;
+use serde_json::{Value, json};
+use tokio::sync::watch;
+
+use super::prepare::Start;
+use super::{Running, not_opened};
+use crate::chat::{Chat, Limits};
+use crate::owner::{Conversation, Word, journal_path};
+use crate::web::HttpError;
+
+/// Delivers the person's word on the preview `outbox` of conversation `id`
+/// and answers with how its task ended. The client names the preview it
+/// showed, so nobody approves another one unseen. An approval compiles the
+/// task's node again first: when the node, the profile or the grants no
+/// longer offer the tool, nothing is recorded and the preview still waits.
+pub(crate) async fn decide(
+    chat: &Arc<Chat>,
+    running: Arc<Running>,
+    root: PathBuf,
+    id: String,
+    outbox: &str,
+    body: &Value,
+) -> Result<Value, HttpError> {
+    let approved = body
+        .get("approved")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| HttpError::new(400, "approved must be true or false"))?;
+    let gone = || HttpError::new(409, "this change no longer waits for a decision");
+    let reservation = chat.reserve_turn(&id)?;
+    let (held_root, held_id) = (root.clone(), id.clone());
+    let conversation = tokio::task::spawn_blocking(move || {
+        let known = journal_path(&held_root, &held_id).exists();
+        known
+            .then(|| Conversation::open(&held_root, &held_id))
+            .transpose()
+    })
+    .await
+    .map_err(HttpError::internal)?
+    .map_err(not_opened)?
+    .ok_or_else(|| HttpError::new(404, "no such conversation"))?;
+    let held = conversation
+        .held(outbox.parse().map_err(|_| gone())?)
+        .ok_or_else(gone)?;
+
+    let catalog = Arc::clone(&chat.catalog);
+    let (conversation, held, word) = tokio::task::spawn_blocking(move || {
+        let word = conversation.weigh(&held, approved, &catalog);
+        (conversation, held, word)
+    })
+    .await
+    .map_err(HttpError::internal)?;
+    let answered = match word {
+        Word::Unknown => {
+            let outcome = Outcome::Open(Open::Unsettled(held.approval));
+            return Ok(ended(&id, &outcome));
+        }
+        Word::Decline => None,
+        Word::Apply => Some(None),
+        Word::Answered(commit) => Some(Some(commit)),
+    };
+    let release = match answered {
+        None => None,
+        Some(answered) => {
+            let start = Start::decided(held.task(conversation.records())).ok_or_else(gone)?;
+            let spec = start
+                .resolve(Some(&root), Limits::default(), &chat.catalog)
+                .await?;
+            let offered = spec.config.tools.iter().any(|t| t.spec().name == held.tool);
+            if answered.is_none() && !offered {
+                return Err(HttpError::new(
+                    403,
+                    format!("`{}` may not change anything now", held.tool),
+                ));
+            }
+            Some((spec, answered))
+        }
+    };
+
+    // A closing daemon waits for the host's answer to be recorded.
+    let (switch, _) = watch::channel(false);
+    running.switches().insert(id.clone(), switch);
+    let catalog = Arc::clone(&chat.catalog);
+    tokio::task::spawn_blocking(move || {
+        let mut conversation = conversation;
+        let result = match release {
+            None => conversation.decline(&held),
+            Some((spec, answered)) => conversation.release(&held, spec, answered, &catalog),
+        };
+        running.end(&id);
+        drop(conversation);
+        drop(reservation);
+        result.map(|outcome| ended(&id, &outcome))
+    })
+    .await
+    .map_err(HttpError::internal)?
+    .map_err(HttpError::internal)
+}
+
+fn ended(id: &str, outcome: &Outcome) -> Value {
+    json!({ "thread": id, "outcome": outcome_code(outcome) })
+}

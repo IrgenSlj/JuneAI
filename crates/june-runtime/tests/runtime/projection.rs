@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Approval, Open, Outcome, Record, resume};
+use june_harness::task::{Approval, Commit, Open, Outcome, Record, resume};
 use june_llm::{Part, StopReason, Usage};
 use june_protocol::{Cue, Event, EventBody, Item, ItemKind, ItemStatus, ThreadId, WaitingOn};
 use june_runtime::Projection;
@@ -341,6 +341,78 @@ fn a_live_reply_sorts_between_records_and_leaves_only_what_commits() {
         let committed = project(&[request.clone(), next]);
         assert_eq!(client(&events), client(&committed));
     }
+}
+
+/// The outbox ids and summaries a client shows after `records`.
+fn outbox(records: &[Record]) -> Vec<(String, String)> {
+    let held = client(&project(records));
+    let held = held.items.into_values().filter_map(|item| match item.kind {
+        ItemKind::Held {
+            outbox, summary, ..
+        } => Some((outbox.0, summary)),
+        _ => None,
+    });
+    held.collect()
+}
+
+#[test]
+fn a_preview_stays_in_the_outbox_until_it_is_decided() {
+    let approval = Approval {
+        call_id: "c1".into(),
+        proposal: "p1".into(),
+        target: "week".into(),
+        revision: 4,
+    };
+    let result = Record::Run(Entry::Result {
+        call_id: "c1".into(),
+        name: "notes_edit".into(),
+        result: result("Move the review to Friday."),
+        reason: None,
+    });
+    let mut records = vec![
+        started("Plan my week."),
+        result,
+        Record::Parked(approval.clone()),
+    ];
+    let waiting = [("3".to_owned(), "Move the review to Friday.".to_owned())];
+    assert_eq!(outbox(&records), waiting);
+    // A restart keeps it there, and the eye still waits.
+    records.extend(resume(&records));
+    assert_eq!(outbox(&records), waiting);
+    let person = Cue::Waiting {
+        on: WaitingOn::Person,
+    };
+    assert_eq!(client(&project(&records)).cue, Some(person.clone()));
+
+    // So does another question, whether June answers it or not.
+    let mut later = records.clone();
+    later.push(started("What day is it?"));
+    assert_eq!(outbox(&later), waiting);
+    assert_eq!(client(&project(&later)).cue, Some(Cue::Thinking));
+    later.push(Record::End(Outcome::Complete));
+    assert_eq!(client(&project(&later)).cue, Some(person));
+    for decision in [
+        Record::Decided { approved: true },
+        Record::Committed(Commit::Done { revision: 5 }),
+        Record::End(Outcome::Open(Open::Declined)),
+    ] {
+        let mut decided = later.clone();
+        decided.extend([Record::Reopened { preview: 3 }, decision]);
+        assert!(outbox(&decided).is_empty());
+    }
+
+    let reopened = Record::Reopened { preview: 3 };
+    records.extend([reopened.clone(), Record::Decided { approved: true }]);
+    assert!(outbox(&records).is_empty());
+    // The host's answer was lost: the person must look again.
+    records.extend(resume(&records));
+    assert_eq!(outbox(&records), waiting);
+    let unsettled = Cue::Error {
+        code: "unsettled".into(),
+    };
+    assert_eq!(client(&project(&records)).cue, Some(unsettled));
+    records.extend([reopened, Record::Committed(Commit::Done { revision: 5 })]);
+    assert!(outbox(&records).is_empty());
 }
 
 #[test]

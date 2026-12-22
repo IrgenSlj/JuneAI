@@ -45,6 +45,11 @@
 //! - A task made [`Task::continuing`] starts each model run with the
 //!   conversation's earlier entries; only its own entries are journaled,
 //!   and its answer and previews come from its own run.
+//! - A parked task may outlive the host's hold on it, and other tasks may
+//!   run meanwhile. [`held`] finds the previews that wait in the closed
+//!   journal and [`Task::reopen`] carries one's task on: `Reopened` names
+//!   the preview, and the records of the decision follow, up to a second
+//!   `End`.
 //! - `Append(Record::End)` precedes `Done`. Inputs that do not fit the
 //!   state are ignored and produce no effects.
 
@@ -60,11 +65,13 @@ use crate::prompt::PromptId;
 
 mod budget;
 mod data;
+mod held;
 mod history;
 mod resume;
 mod run;
 
 pub use budget::{Charge, Limit, Meter, Pricing, Spent};
+pub use held::{Held, held};
 pub use history::{history, text_history};
 pub use resume::resume;
 
@@ -184,6 +191,11 @@ pub enum Record {
     },
     /// The model step ended with a preview that waits for a decision.
     Parked(Approval),
+    /// A decision carries on the task whose preview is this record, counted
+    /// from 1. The records of the decision follow, up to their own `End`.
+    Reopened {
+        preview: u64,
+    },
     /// Written before an approved preview goes to the host.
     Decided {
         approved: bool,
@@ -275,8 +287,11 @@ pub enum Open {
     Refused {
         code: String,
     },
-    /// June stopped while this preview waited for a decision.
+    /// June let go of the task while this preview waited for a decision.
     Awaiting(Approval),
+    /// The person approved this preview, and June stopped before the host's
+    /// answer was recorded: it may have been applied.
+    Unsettled(Approval),
 }
 
 /// One task: a compiled node from its start to its outcome.
@@ -296,6 +311,8 @@ pub struct Task {
     /// A preview made in the running model step.
     pending: Option<Approval>,
     reinspected: bool,
+    /// The preview a decision reopened the task for, until it is recorded.
+    reopened: Option<u64>,
     /// Every answered model request, across runs.
     charges: Vec<Charge>,
     /// The last request sent, for the prefix comparison.
@@ -355,6 +372,7 @@ impl Task {
             first_prompt: String::new(),
             pending: None,
             reinspected: false,
+            reopened: None,
             charges: Vec::new(),
             previous: None,
             in_flight: None,

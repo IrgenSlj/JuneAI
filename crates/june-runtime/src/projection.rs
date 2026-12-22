@@ -24,15 +24,23 @@
 //! the end. Its seq has the low half `2^31 - 1`, after any item the record
 //! may give and before the live reply that follows it.
 //!
+//! A preview that waits is a held item, whose outbox id is the number of
+//! its record: the name a decision gives it. It stays through later tasks,
+//! goes when the person decides, and comes back when June lost the host's
+//! answer, since the person must look again. The eye rests only when no
+//! preview waits.
+//!
 //! The person's message comes from the start record. The prompt June
 //! composes for a run from it and the task's inputs is left out.
+
+use std::collections::{BTreeMap, HashMap};
 
 use june_agent::{Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::task::{Open, Outcome, Record};
 use june_llm::{Part, StopReason};
 use june_protocol::{
-    CallId, Cue, Event, EventBody, Item, ItemId, ItemKind, ItemStatus, Seq, ThreadId, TurnId,
-    WaitingOn,
+    CallId, Cue, Event, EventBody, Item, ItemId, ItemKind, ItemStatus, OutboxId, ReleaseMode, Seq,
+    ThreadId, TurnId, WaitingOn,
 };
 
 /// The low half of a record's cue seq.
@@ -48,6 +56,18 @@ pub struct Projection {
     cue: Option<Cue>,
     /// Tool calls sent and not yet answered.
     running: usize,
+    /// The model's last tool results, by call: a preview's is its summary.
+    results: HashMap<String, String>,
+    /// The previews whose tasks may still need the person, by record.
+    held: BTreeMap<u64, Held>,
+    /// The preview of the task that runs or that a decision carries on.
+    current: u64,
+}
+
+struct Held {
+    item: Item,
+    /// Whether clients hold the item now.
+    shown: bool,
 }
 
 impl Projection {
@@ -58,6 +78,9 @@ impl Projection {
             turn: None,
             cue: None,
             running: 0,
+            results: HashMap::new(),
+            held: BTreeMap::new(),
+            current: 0,
         }
     }
 
@@ -126,18 +149,15 @@ impl Projection {
         if matches!(record, Record::Started { .. }) {
             self.turn = Some(TurnId(n.to_string()));
         }
-        for (k, (status, kind)) in (0u64..).zip(items(record)) {
-            let item = Item {
-                id: ItemId(format!("{n}.{k}")),
-                thread: self.thread.clone(),
-                turn: self.turn.clone(),
-                status,
-                kind,
-            };
-            out.push(Event {
-                seq: Seq(n << 32 | k),
-                body: EventBody::Upsert { item },
-            });
+        let mut bodies = Vec::new();
+        for (k, (status, kind)) in items(record).into_iter().enumerate() {
+            let item = self.item(format!("{n}.{k}"), status, kind);
+            bodies.push(EventBody::Upsert { item });
+        }
+        bodies.extend(self.outbox(record));
+        for (k, body) in (0u64..).zip(bodies) {
+            let seq = Seq(n << 32 | k);
+            out.push(Event { seq, body });
         }
         let changed = self.cue_after(record);
         if let Some(cue) = changed.filter(|cue| self.cue.as_ref() != Some(cue)) {
@@ -146,6 +166,76 @@ impl Projection {
                 seq: Seq(n << 32 | CUE),
                 body: EventBody::Cue { cue },
             });
+        }
+    }
+
+    fn item(&self, id: String, status: ItemStatus, kind: ItemKind) -> Item {
+        Item {
+            id: ItemId(id),
+            thread: self.thread.clone(),
+            turn: self.turn.clone(),
+            status,
+            kind,
+        }
+    }
+
+    /// What `record` does to the held items.
+    fn outbox(&mut self, record: &Record) -> Option<EventBody> {
+        match record {
+            Record::Run(Entry::Result {
+                call_id, result, ..
+            }) => {
+                self.results.insert(call_id.clone(), result.content.clone());
+                None
+            }
+            Record::Parked(approval) => {
+                let n = self.records;
+                let summary = self.results.remove(&approval.call_id);
+                let kind = ItemKind::Held {
+                    outbox: OutboxId(n.to_string()),
+                    summary: summary.unwrap_or_else(|| approval.target.clone()),
+                    release: ReleaseMode::Approve,
+                };
+                let item = self.item(format!("{n}.0"), ItemStatus::Done, kind);
+                let held = Held {
+                    item: item.clone(),
+                    shown: true,
+                };
+                self.held.insert(n, held);
+                self.current = n;
+                Some(EventBody::Upsert { item })
+            }
+            Record::Decided { .. } => {
+                let held = self.held.get_mut(&self.current).filter(|held| held.shown)?;
+                held.shown = false;
+                let item = held.item.id.clone();
+                Some(EventBody::Remove { item })
+            }
+            Record::End(Outcome::Open(Open::Unsettled(_))) => {
+                let held = self
+                    .held
+                    .get_mut(&self.current)
+                    .filter(|held| !held.shown)?;
+                held.shown = true;
+                let item = held.item.clone();
+                Some(EventBody::Upsert { item })
+            }
+            Record::End(Outcome::Open(Open::Awaiting(_))) => None,
+            Record::Started { .. } => {
+                self.results.clear();
+                self.current = 0;
+                None
+            }
+            Record::Reopened { preview } => {
+                self.current = *preview;
+                None
+            }
+            // The host answered, or the task ended without its decision.
+            Record::Committed(_) | Record::End(_) => {
+                let held = self.held.remove(&self.current).filter(|held| held.shown)?;
+                Some(EventBody::Remove { item: held.item.id })
+            }
+            _ => None,
         }
     }
 
@@ -185,7 +275,13 @@ impl Projection {
             Record::Checked { passed: true, .. } => Some(Cue::Passed),
             Record::End(outcome) => {
                 self.running = 0;
-                Some(ended(outcome))
+                let waits = self.held.values().any(|held| held.shown);
+                Some(match ended(outcome) {
+                    Cue::Idle if waits => Cue::Waiting {
+                        on: WaitingOn::Person,
+                    },
+                    cue => cue,
+                })
             }
             _ => None,
         }
@@ -193,14 +289,34 @@ impl Projection {
 }
 
 /// The cue a task's outcome leaves. A task the person stopped or declined
-/// is settled; any other open end is an error with the reason's code.
+/// is settled and a preview still waits for them; any other open end is an
+/// error with the reason's code.
 fn ended(outcome: &Outcome) -> Cue {
+    match outcome {
+        Outcome::Complete
+        | Outcome::Silent
+        | Outcome::Open(Open::Aborted | Open::Declined | Open::Run(RunOutcome::Aborted)) => {
+            Cue::Idle
+        }
+        Outcome::Open(Open::Awaiting(_)) => Cue::Waiting {
+            on: WaitingOn::Person,
+        },
+        Outcome::Open(_) => Cue::Error {
+            code: outcome_code(outcome).into(),
+        },
+    }
+}
+
+/// The word clients read for how a task ended.
+pub fn outcome_code(outcome: &Outcome) -> &'static str {
     let open = match outcome {
-        Outcome::Complete | Outcome::Silent => return Cue::Idle,
+        Outcome::Complete => return "complete",
+        Outcome::Silent => return "silent",
         Outcome::Open(open) => open,
     };
-    let code = match open {
-        Open::Aborted | Open::Declined | Open::Run(RunOutcome::Aborted) => return Cue::Idle,
+    match open {
+        Open::Aborted | Open::Run(RunOutcome::Aborted) => "aborted",
+        Open::Declined => "declined",
         Open::Checks(_) => "checks",
         Open::Missing { .. } => "missing",
         Open::NotArray { .. } => "not_array",
@@ -216,10 +332,10 @@ fn ended(outcome: &Outcome) -> Cue {
         Open::Unmetered => "unmetered",
         Open::Run(RunOutcome::Interrupted) | Open::Interrupted => "interrupted",
         Open::Awaiting(_) => "awaiting",
+        Open::Unsettled(_) => "unsettled",
         Open::Stale { .. } => "stale",
         Open::Refused { .. } => "commit_refused",
-    };
-    Cue::Error { code: code.into() }
+    }
 }
 
 fn items(record: &Record) -> Vec<(ItemStatus, ItemKind)> {

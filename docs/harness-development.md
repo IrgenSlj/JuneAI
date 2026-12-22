@@ -316,8 +316,8 @@ as the model's outcome.
 | `CallModel` and `Summarise` | Apply fixture limits and pass the request to the fake. On the real path, obtain a receipt for each attempt before invoking the network adapter. Deliver one terminal `ModelDone`, including after cancellation. Show clients no text from a `Summarise` reply. |
 | `RunTools` | Require the dispatch entry to be committed. Check the current grant and host target. A refused call yields one typed adapter result. A successful call reaches the owning host. Complete each started call once. |
 | `CancelModel` and `CancelTools` | Signal cancellation and retain completed results during the host’s bounded grace window. Drive `GraceOver` if the tool batch is still outstanding. Scope, approval and cancellation are rechecked before a write commits. |
-| `Park` | The `Parked` record is committed. Show the preview to the person, through the host or June, and deliver the decision as `Decided`; reopened while parked, the task ends `awaiting` with the same preview. |
-| `Commit` | The approval is committed. The host applies the preview only at its revision and answers `Committed`: done, stale with the current revision, or refused with its code. A local host action needs no egress receipt. |
+| `Park` | The `Parked` record is committed. Show the preview to the person, through the host or June, and deliver the decision as `Decided`; reopened while parked, the task ends `awaiting` with the same preview, and `Task::reopen` carries it on from the journal, first naming the preview in a `Reopened` record. |
+| `Commit` | The approval is committed. The host applies the preview only at its revision and answers `Committed`: done, stale with the current revision, or refused with its code. A local host action needs no egress receipt. Reopened before the answer is recorded, the task ends `unsettled`: ask the host what became of the request before anything else. |
 | `Done` | The terminal entry is already committed. Publish the outcome and carry forward pending input. The task check can leave the task open while the run ends. |
 
 The driver tests inject a failure at the commit that holds a
@@ -385,13 +385,28 @@ handling can follow interoperability evidence.
 
 ## Persistence and adaptation
 
-The [daemon owner](../crates/june-daemon/src/owner.rs) can return a parked
-preview. Delivering decisions and host commits through it remains open.
-First use a fake writer. Persist the exact proposal, host session, target,
-revision and stable request ID. Revalidate consent, cancellation and live
-scope before commit. Test restart while waiting and loss of the reply
-after a successful mutation. A changed session invalidates approval even
-at the same revision. A model reply or send receipt cannot prove a write.
+The [daemon owner](../crates/june-daemon/src/owner/outbox.rs) lets go of a
+parked task, so every decision carries it on from the journal, restarted or
+not. `POST /api/threads/{id}/outbox/{outbox}` with `approved` names the
+preview by its record number, which the held item shows, so nobody approves
+another one unseen. An approval compiles the node again under the profile
+and grants of now; if the tool is no longer offered, nothing is recorded
+and the preview still waits. The decision is committed, then the tool's
+[`Writer`](../crates/june-runtime/src/writer.rs) applies the change under a
+request ID made of the conversation and that record number, then the checks
+run. A decision asks no model: a stale target ends the task, and the
+person, who is there, may ask again. Later tasks leave a preview waiting, so
+the person can ask about it first, and several can wait at once; a
+`Reopened` record names the one a decision carries on.
+
+When June stops between the decision and the recorded answer, the next
+decision asks the writer first. It answered: that answer is recorded. It
+never saw the request: the person's word applies. It cannot tell: the task
+stays `unsettled` and nothing is applied again. A writer binds an approval
+to its host session as well as the revision, and keeps the request ID
+beside the change. A model reply or send receipt cannot prove a write.
+Only fake writers exist; each real one must pass the same crash tests.
+The next turn's history does not yet say how a decision ended.
 
 - The run is a short execution unit. A durable task records its goal,
   completed checks, evidence references, approved and pending work,

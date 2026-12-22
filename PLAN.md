@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with X2** in [Next, in order](#next-in-order).
+**Start with U1** in [Next, in order](#next-in-order).
 The morning brief is the job every next slice carries end to end. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
@@ -60,13 +60,11 @@ file. Speed is measured then, once, with the machine's load under 4.
 
 In order ([tracks](#engine) hold each slice's work):
 
-1. X2: prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
-   through the daemon with a fake host before enabling real writes.
-2. The desk's U1, so protocol v1 meets a real client and X2's decisions
+1. The desk's U1, so protocol v1 meets a real client and X2's decisions
    have a screen.
-3. E6b, then E6c.
-4. The desk's U0h.
-5. E7, starting with a research note. Prove the sandbox boundaries
+2. E6b, then E6c.
+3. The desk's U0h.
+4. E7, starting with a research note. Prove the sandbox boundaries
    before untrusted process access.
 
 Keep the [later options](#when-to-revisit) available.
@@ -89,8 +87,7 @@ Engine first; the desk is built in parallel against the same protocol.
 | **E3** `june-runtime` | Landed: R0-R3 and E3a-E3i, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4g landed; the cost comparison keeps the brief as one procedure (2026-12-21). | Done. |
 | **C1–C2, P2** Context and profiles | Landed (C1, C2, P2a-b) on the task path: continuation by route, key and profile; profiles compile after the target and bind sources at the adapter. Summaries must carry scope once compaction joins the path. | The person can see a single thread while each request contains only authorised evidence. |
-| **X2** Host decisions | Deliver a decision to a parked task through the owner. Revalidate grants, target, proposal, session and revision. The same path releases a routine's parked send from the outbox (E6). | For a parked chat edit and a parked routine: restart while parked and after host commit. No stale or duplicate write. Surface unknown outcomes for reconciliation. |
-| **E6** Routines | Landed (E6a1-a3): the scheduler on a simulated clock (at, every, cron in the user's time zone through June's own TZif reader; jitter, expiry, no catch-up), the deterministic pre-check, typed outcomes and the daemon's wake loop; a previewed change parks. An approved procedure runs unattended up to the outbox; releasing it is X2. Left: **E6b**, events and the attention budget; **E6c**, the launchd agent. | E6b: an event wakes a routine as a slot does; the daily attention budget and quiet hours hold. E6c: routines run with the window closed; the three-platform run passes. |
+| **E6** Routines | Landed (E6a1-a3): the scheduler on a simulated clock (at, every, cron in the user's time zone through June's own TZif reader; jitter, expiry, no catch-up), the deterministic pre-check, typed outcomes and the daemon's wake loop; a previewed change parks. An approved procedure runs unattended up to the outbox, where the person releases it (X2). Left: **E6b**, events and the attention budget; **E6c**, the launchd agent. | E6b: an event wakes a routine as a slot does; the daily attention budget and quiet hours hold. E6c: routines run with the window closed; the three-platform run passes. |
 | **E7** Sandbox v0 | Use a VM, recording proxy and fake services for the [first sandbox targets](docs/alignment.md#first-sandbox-targets). Exercise file access through `Env`, child network isolation, time and byte limits. | Record scenario counts and update the register. A restricted child cannot send directly or write outside its roots. |
 
 After E7, the daily-life phase: day page, habits, food, calendar and health

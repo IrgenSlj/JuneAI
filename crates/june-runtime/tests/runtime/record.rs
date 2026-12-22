@@ -225,7 +225,7 @@ fn every_shape() -> Vec<Record> {
         Open::Refused {
             code: s("forbidden"),
         },
-        Open::Awaiting(approval),
+        Open::Awaiting(approval.clone()),
     ];
     records.extend(open.map(|why| Record::End(Outcome::Open(why))));
     records.push(Record::Run(Entry::End(RunOutcome::Oversized)));
@@ -247,6 +247,8 @@ fn every_shape() -> Vec<Record> {
         remote: None,
         profile: Some(s("study")),
     }));
+    records.push(Record::End(Outcome::Open(Open::Unsettled(approval))));
+    records.push(Record::Reopened { preview: 51 });
     records
 }
 

@@ -23,7 +23,7 @@ fn cues(text: &str) -> Vec<Cue> {
 #[test]
 fn the_eye_follows_every_cue_of_the_recording_as_it_plays() {
     let cues = cues(V1_EVENTS);
-    assert_eq!(cues.len(), 25);
+    assert_eq!(cues.len(), 26);
     let mut replay = Replay::parse(V1_EVENTS).expect("the v1 recording parses");
     let mut eye = Eye::new(1, false);
     let mut seen = 0;

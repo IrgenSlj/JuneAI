@@ -19,6 +19,7 @@ impl Conversation {
             Err(error) => return Err(error),
         };
         Ok(Some(Self {
+            id: slot.conversation().to_owned(),
             disk,
             records: Vec::new(),
             recovered: None,

@@ -13,10 +13,12 @@ mod projection;
 pub mod record;
 pub mod script;
 mod tools;
+mod writer;
 
 pub use disk::{Disk, Follow, Opened};
 pub use driver::{Command, Driver, Error};
 pub use gate::{Gate, Receipts};
 pub use journal::{Fault, Journal, Memory};
-pub use projection::Projection;
+pub use projection::{Projection, outcome_code};
 pub use tools::{Answer, Tool, Tools};
+pub use writer::{Found, Writer};

@@ -40,10 +40,13 @@
 {"seq":208305913855,"body":{"type":"cue","cue":{"type":"error","code":"unmetered"}}}
 {"seq":212600881151,"body":{"type":"cue","cue":{"type":"idle"}}}
 {"seq":216895848447,"body":{"type":"cue","cue":{"type":"error","code":"interrupted"}}}
+{"seq":219043332096,"body":{"type":"upsert","item":{"id":"51.0","thread":"t1","turn":"2","status":"done","kind":{"type":"held","outbox":"51","summary":"sheet:Studio A","release":"approve"}}}}
 {"seq":221190815743,"body":{"type":"cue","cue":{"type":"waiting","on":"person"}}}
+{"seq":223338299392,"body":{"type":"remove","item":"51.0"}}
 {"seq":225485783039,"body":{"type":"cue","cue":{"type":"thinking"}}}
 {"seq":246960619519,"body":{"type":"cue","cue":{"type":"idle"}}}
 {"seq":251255586815,"body":{"type":"cue","cue":{"type":"error","code":"stale"}}}
 {"seq":255550554111,"body":{"type":"cue","cue":{"type":"error","code":"commit_refused"}}}
-{"seq":259845521407,"body":{"type":"cue","cue":{"type":"error","code":"awaiting"}}}
+{"seq":259845521407,"body":{"type":"cue","cue":{"type":"waiting","on":"person"}}}
 {"seq":268435455999,"body":{"type":"cue","cue":{"type":"error","code":"oversized"}}}
+{"seq":285615325183,"body":{"type":"cue","cue":{"type":"error","code":"unsettled"}}}

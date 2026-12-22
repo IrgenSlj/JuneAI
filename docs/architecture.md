@@ -377,7 +377,8 @@ attention budget is planned.
 
 Apply the intersection of procedure limits, caller permissions, profile
 restrictions and current grants. A decision about a specific preview
-binds the proposal, host session, target and revision. A configuration
+binds the proposal, host session, target and revision; the outbox applies
+it once, or says that it cannot tell. A configuration
 change cannot authorise an outside action. Test policy rules with both
 matching and non-matching examples. Use the [register](alignment.md) to
 track which checks run today.

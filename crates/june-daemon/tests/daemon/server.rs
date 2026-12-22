@@ -11,6 +11,7 @@ mod erasure;
 mod events;
 mod http;
 mod lock;
+mod outbox;
 mod profiles;
 mod provider;
 mod routines;

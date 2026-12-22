@@ -3,8 +3,10 @@
 //! A conversation's tasks run one after another in one journal,
 //! `journals/<id>.jsonl` in the vault. The owner holds the journal's lock
 //! while it lives, so a second owner of the same conversation is refused.
-//! Opening closes a task that a crash left unfinished, as `interrupted` or
-//! awaiting its preview, and calls no model or tool to do it.
+//! Opening closes a task that a crash left unfinished, as `interrupted`,
+//! awaiting its preview or unsettled, and calls no model, tool or host to do
+//! it. The person's decision on a preview carries its task on from the
+//! journal.
 //!
 //! The owner is synchronous, like the driver, and runs on a thread that may
 //! block, never on an async worker. Model requests and receipts reach the
@@ -18,7 +20,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use june_core::ReceiptDraft;
-use june_harness::task::{Approval, Checks, Input, Outcome, Record, Task, resume};
+use june_harness::task::{Approval, Checks, Commit, Input, Outcome, Record, Task, resume};
 use june_llm::{Message, Protocol, Request};
 use june_runtime::{Command, Disk, Driver, Gate, Journal, Opened, Tools};
 use serde_json::{Value, json};
@@ -29,7 +31,10 @@ use crate::live::Hub;
 use crate::providers::{HttpClient, Provider, Route};
 use crate::receipts;
 
+mod outbox;
 mod scheduled;
+
+pub use outbox::Word;
 
 /// How long running tools get after a cancel. The owner's tools return
 /// before it takes the next input, so a cancel finds none running.
@@ -241,6 +246,7 @@ pub fn journal_path(root: &Path, id: &str) -> PathBuf {
 
 /// One conversation's journal, held for as long as the value lives.
 pub struct Conversation {
+    id: String,
     disk: Disk,
     /// Every record the journal holds.
     records: Vec<Record>,
@@ -279,6 +285,7 @@ impl Conversation {
         };
         records.extend(closing);
         Ok(Self {
+            id: id.to_owned(),
             disk,
             records,
             recovered,
@@ -318,6 +325,20 @@ impl Conversation {
                 "the last task is still open; reopen the conversation to close it",
             ));
         }
+        let start = Input::Start { variables, request };
+        let mut nobody = |_: &Approval| Err(io::Error::other("nobody approved a change"));
+        self.drive(task, start, ports, &mut nobody)
+    }
+
+    /// Drives `task` from `first` until it ends or parks; `commit` has the
+    /// host apply an approved preview.
+    fn drive(
+        &mut self,
+        task: Task,
+        first: Input,
+        ports: Ports<'_>,
+        commit: &mut dyn FnMut(&Approval) -> io::Result<Commit>,
+    ) -> io::Result<Stopped> {
         self.open = true;
         let Ports {
             model,
@@ -332,7 +353,7 @@ impl Conversation {
             records: &mut self.records,
         };
         let mut driver = Driver::new(task, journal, gate, GRACE);
-        let mut inbox = VecDeque::from([Input::Start { variables, request }]);
+        let mut inbox = VecDeque::from([first]);
         let mut out = Vec::new();
         // The abort goes in once, after the start.
         let (mut started, mut aborted) = (false, false);
@@ -383,9 +404,9 @@ impl Conversation {
                     // Each call has returned before its cancel is read.
                     Command::CancelModel | Command::CancelTools(_) => {}
                     Command::Park(approval) => return Ok(Stopped::Parked(approval)),
-                    // Only a decision leads here, and no decision reaches
-                    // this owner yet.
-                    Command::Commit(_) => return Err(io::Error::other("no host commits yet")),
+                    Command::Commit(approval) => {
+                        inbox.push_back(Input::Committed(commit(&approval)?))
+                    }
                     Command::Done(outcome) => {
                         self.open = false;
                         return Ok(Stopped::Done(outcome));

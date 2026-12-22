@@ -5,6 +5,7 @@ use serde_json::{Map, Value};
 
 use crate::node::spec::{Arg, ITEM, Piece, Step, Template, ToolStep};
 
+use super::held::bound;
 use super::{Batches, Effect, Open, Outcome, Record, State, Task};
 
 impl Task {
@@ -187,8 +188,7 @@ impl Task {
         self.next_batch(out);
     }
 
-    /// Binds the finished step's results in item order and moves on. A
-    /// result binds its structured value, or else its text.
+    /// Binds the finished step's results and moves on.
     fn bind(&mut self, out: &mut Vec<Effect>) {
         let State::Steps(batches) = &mut self.state else {
             return;
@@ -197,16 +197,8 @@ impl Task {
         if let Step::Tool(tool) = &self.spec.steps[self.next]
             && let Some(name) = &tool.bind
         {
-            let mut values = batches
-                .ids
-                .iter()
-                .filter_map(|id| results.remove(id))
-                .map(|r| r.structured.unwrap_or(Value::String(r.content)));
-            let value = match tool.for_each {
-                Some(_) => Value::Array(values.collect()),
-                None => values.next().unwrap_or(Value::Null),
-            };
-            self.bindings.insert(name.clone(), value);
+            let results = batches.ids.iter().filter_map(|id| results.remove(id));
+            self.bindings.insert(name.clone(), bound(tool, results));
         }
         self.next += 1;
         self.advance(out);

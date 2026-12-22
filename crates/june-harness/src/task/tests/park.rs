@@ -1,6 +1,6 @@
 use super::*;
 
-fn calls(ids: &[(&str, &str)]) -> Input {
+pub(super) fn calls(ids: &[(&str, &str)]) -> Input {
     let parts = ids
         .iter()
         .map(|(id, name)| Part::ToolCall {
@@ -18,7 +18,7 @@ fn calls(ids: &[(&str, &str)]) -> Input {
     })
 }
 
-fn approval(call_id: &str, revision: u64) -> Approval {
+pub(super) fn approval(call_id: &str, revision: u64) -> Approval {
     Approval {
         call_id: call_id.into(),
         proposal: format!("p{revision}"),
@@ -27,7 +27,7 @@ fn approval(call_id: &str, revision: u64) -> Approval {
     }
 }
 
-fn proposed(call_id: &str, revision: u64) -> Input {
+pub(super) fn proposed(call_id: &str, revision: u64) -> Input {
     Input::Proposed {
         result: ToolResult::ok("previewed"),
         approval: approval(call_id, revision),
@@ -259,7 +259,7 @@ fn a_preview_that_lands_after_an_abort_is_not_parked() {
 }
 
 #[test]
-fn resume_keeps_a_parked_preview_and_interrupts_an_unanswered_commit() {
+fn resume_keeps_a_parked_preview_and_leaves_an_unanswered_commit_unsettled() {
     let mut task = new_task(json!({"kind": "task"}));
     let mut effects = start(&mut task, Some("Shorten the line."));
     effects.extend(feed(&mut task, calls(&[("c1", "w")])));
@@ -280,8 +280,16 @@ fn resume_keeps_a_parked_preview_and_interrupts_an_unanswered_commit() {
     records.push(Record::Decided { approved: true });
     assert_eq!(
         resume(&records),
-        [Record::End(Outcome::Open(Open::Interrupted))],
-        "the commit may have applied; the host's revision tells"
+        [Record::End(Outcome::Open(Open::Unsettled(approval(
+            "c1", 3
+        ))))],
+        "the commit may have applied; only the host knows"
+    );
+    records.pop();
+    records.push(Record::Decided { approved: false });
+    assert_eq!(
+        resume(&records),
+        [Record::End(Outcome::Open(Open::Declined))]
     );
 
     let mut task = new_task(json!({"kind": "task"}));

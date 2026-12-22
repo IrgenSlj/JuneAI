@@ -3,7 +3,8 @@
 //! and the agent profiles. Task start derives the compiler's view and each
 //! task's router from this one catalog, and runs the task's checks through
 //! it. Every tool starts granted; a revoke leaves later compilations and
-//! refuses the next call of a task already running. Each handler is made
+//! refuses the next call of a task already running and the commit of a
+//! preview the tool made. Each handler is made
 //! with its task's sources and serves no other. The routines it holds wake
 //! on their slots. The daemon's own catalog is empty, so a vault gets no
 //! tool from it and nothing wakes.
@@ -16,8 +17,8 @@ use june_agent::{Call, ToolDef};
 use june_harness::node::Host;
 use june_harness::profile::Profile;
 use june_harness::schedule::{Cron, Schedule, Slot};
-use june_harness::task::Checks;
-use june_runtime::{Tool, Tools};
+use june_harness::task::{Approval, Checks, Commit};
+use june_runtime::{Found, Tool, Tools, Writer};
 use serde_json::Value;
 
 use crate::clock::TimeZone;
@@ -25,9 +26,15 @@ use crate::clock::TimeZone;
 type Factory = Box<dyn Fn(&BTreeSet<String>) -> Box<dyn Tool> + Send + Sync>;
 type Check = Box<dyn Fn(&Checks) -> bool + Send + Sync>;
 
+/// The code of a commit refused because its tool's grant was withdrawn.
+const NOT_GRANTED: &str = "not_granted";
+/// The code of a commit no host here can perform.
+const NO_WRITER: &str = "no_writer";
+
 #[derive(Default)]
 pub struct Catalog {
     tools: BTreeMap<String, (ToolDef, Factory)>,
+    writers: BTreeMap<String, Box<dyn Writer>>,
     checks: BTreeMap<String, Check>,
     sources: BTreeSet<String>,
     profiles: BTreeMap<String, Profile>,
@@ -107,6 +114,35 @@ impl Catalog {
         grants(&self.granted).insert(name.clone());
         self.tools.insert(name, (def, factory));
         Ok(())
+    }
+
+    /// Adds the writer that applies what `tool`'s previews change, once the
+    /// person approves one.
+    pub fn writer(&mut self, tool: &str, writer: impl Writer + 'static) -> Result<(), Duplicate> {
+        if self.writers.contains_key(tool) {
+            return Err(Duplicate(tool.to_owned()));
+        }
+        self.writers.insert(tool.to_owned(), Box::new(writer));
+        Ok(())
+    }
+
+    /// Has `tool`'s writer apply an approved preview, if the tool is still
+    /// granted now.
+    pub(crate) fn commit(&self, tool: &str, request: &str, approval: &Approval) -> Commit {
+        let refused = |code: &str| Commit::Refused { code: code.into() };
+        if !grants(&self.granted).contains(tool) {
+            return refused(NOT_GRANTED);
+        }
+        match self.writers.get(tool) {
+            Some(writer) => writer.commit(request, approval),
+            None => refused(NO_WRITER),
+        }
+    }
+
+    /// What `tool`'s writer knows of `request`.
+    pub(crate) fn find(&self, tool: &str, request: &str) -> Found {
+        let writer = self.writers.get(tool);
+        writer.map_or(Found::Unknown, |writer| writer.find(request))
     }
 
     /// Adds the check `name`.
@@ -214,4 +250,53 @@ fn grants(granted: &Mutex<BTreeSet<String>>) -> MutexGuard<'_, BTreeSet<String>>
     granted
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+#[cfg(test)]
+mod tests {
+    use june_agent::{ToolEffect, ToolResult};
+    use june_llm::ToolSpec;
+    use june_runtime::Answer;
+    use serde_json::json;
+
+    use super::*;
+
+    struct Always;
+
+    impl Writer for Always {
+        fn commit(&self, _: &str, approval: &Approval) -> Commit {
+            Commit::Done {
+                revision: approval.revision + 1,
+            }
+        }
+    }
+
+    #[test]
+    fn a_commit_needs_its_tools_grant_and_writer_at_that_moment() {
+        let mut catalog = Catalog::default();
+        for name in ["note.edit", "note.view"] {
+            let spec = ToolSpec {
+                name: name.into(),
+                description: String::new(),
+                parameters: json!({"type": "object", "properties": {}, "additionalProperties": false}),
+            };
+            let def = ToolDef::new(spec, vec![ToolEffect::Write]).unwrap();
+            let handler = |_: &BTreeSet<String>| |_: &Call| Answer::Done(ToolResult::ok(""));
+            catalog.tool(def, handler).unwrap();
+        }
+        catalog.writer("note.edit", Always).unwrap();
+        let approval = Approval {
+            call_id: "c1".into(),
+            proposal: "p1".into(),
+            target: "week".into(),
+            revision: 4,
+        };
+        let commit = |tool: &str| catalog.commit(tool, "t:1", &approval);
+        let refused = |code: &str| Commit::Refused { code: code.into() };
+        assert_eq!(commit("note.edit"), Commit::Done { revision: 5 });
+        assert_eq!(commit("note.view"), refused(NO_WRITER));
+        assert_eq!(catalog.find("note.edit", "t:1"), Found::Unknown);
+        catalog.revoke("note.edit");
+        assert_eq!(commit("note.edit"), refused(NOT_GRANTED));
+    }
 }

@@ -5,7 +5,8 @@
 //! conversation's event stream. With `"continue": true` the task carries
 //! the conversation's earlier turns on the same node. An interrupt turns
 //! the task's switch on. A routine's slot starts the same way, through the
-//! slot's claim, with no person to answer it.
+//! slot's claim, with no person to answer it. A preview either leaves
+//! waits in the outbox for the person's decision.
 
 use std::collections::HashMap;
 use std::io;
@@ -80,8 +81,10 @@ impl Running {
     }
 }
 
+mod outbox;
 mod prepare;
 mod turn;
+pub(crate) use outbox::decide;
 use prepare::Start;
 pub(crate) use turn::{Frames, preview};
 /// Starts a task on conversation `id` in the vault at `root`. It returns
@@ -141,6 +144,15 @@ pub async fn wake(
     }
 }
 
+/// Why a conversation could not be taken.
+fn not_opened(error: io::Error) -> HttpError {
+    match error.kind() {
+        io::ErrorKind::WouldBlock => HttpError::new(409, "a task is running in this conversation"),
+        io::ErrorKind::InvalidInput => HttpError::new(400, error.to_string()),
+        _ => HttpError::internal(error),
+    }
+}
+
 async fn launch(
     chat: &Arc<Chat>,
     running: Arc<Running>,
@@ -178,11 +190,7 @@ async fn launch(
     })
     .await
     .map_err(HttpError::internal)?
-    .map_err(|error| match error.kind() {
-        io::ErrorKind::WouldBlock => HttpError::new(409, "a task is running in this conversation"),
-        io::ErrorKind::InvalidInput => HttpError::new(400, error.to_string()),
-        _ => HttpError::internal(error),
-    })?;
+    .map_err(not_opened)?;
     let Some(conversation) = opened else {
         return Ok(0);
     };

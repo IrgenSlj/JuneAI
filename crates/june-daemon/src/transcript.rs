@@ -104,6 +104,7 @@ pub(crate) fn opening_turns(thread: &Thread) -> &[Turn] {
 /// The driver commits a prompt before admission. An unfinished exchange
 /// with only an unpublished draft could have failed its receipt or save.
 /// Keep the execution record, but never publish or send that draft later.
+/// A decision on an earlier preview is its own part, with nothing to say.
 fn exchanges<'a>(
     id: &str,
     records: &'a [Record],
@@ -111,7 +112,7 @@ fn exchanges<'a>(
 ) -> impl Iterator<Item = (&'a [Record], Vec<Said>)> {
     let mut projection = Projection::new(ThreadId(id.to_owned()));
     records
-        .chunk_by(|_, next| !matches!(next, Record::Started { .. }))
+        .chunk_by(|_, next| !matches!(next, Record::Started { .. } | Record::Reopened { .. }))
         .filter_map(move |exchange| {
             let items = project(&mut projection, exchange);
             let unfinished = match exchange.last() {

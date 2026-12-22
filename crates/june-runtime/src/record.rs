@@ -114,6 +114,7 @@ fn record_object(record: &Record) -> Object {
         Record::Parked(approval) => {
             Object::tagged("parked").with("approval", approval_value(approval))
         }
+        Record::Reopened { preview } => Object::tagged("reopened").with("preview", *preview),
         Record::Decided { approved } => Object::tagged("decided").with("approved", *approved),
         Record::Committed(commit) => {
             Object::tagged("committed").with("commit", commit_value(commit))
@@ -294,6 +295,9 @@ fn open_value(open: &Open) -> Value {
         Open::Awaiting(approval) => {
             Object::tagged("awaiting").with("approval", approval_value(approval))
         }
+        Open::Unsettled(approval) => {
+            Object::tagged("unsettled").with("approval", approval_value(approval))
+        }
     }
     .into()
 }
@@ -464,6 +468,9 @@ fn record(fields: &Fields) -> Result<Record, Error> {
             passed: fields.bool("passed")?,
         },
         "parked" => Record::Parked(approval_from(&fields.object("approval", "approval")?)?),
+        "reopened" => Record::Reopened {
+            preview: fields.u64("preview")?,
+        },
         "decided" => Record::Decided {
             approved: fields.bool("approved")?,
         },
@@ -699,6 +706,7 @@ fn open_from(fields: &Fields) -> Result<Open, Error> {
             code: fields.string("code")?,
         },
         "awaiting" => Open::Awaiting(approval_from(&fields.object("approval", "approval")?)?),
+        "unsettled" => Open::Unsettled(approval_from(&fields.object("approval", "approval")?)?),
         other => return Err(fields.unknown("type", other)),
     })
 }

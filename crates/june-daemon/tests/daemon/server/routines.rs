@@ -27,7 +27,7 @@ use super::*;
 
 const DAY_MS: i64 = 86_400_000;
 /// 2026-12-14T07:30:00Z, the first slot.
-const FIRST_MS: i64 = 1_797_233_400_000;
+pub(super) const FIRST_MS: i64 = 1_797_233_400_000;
 const WINDOW_MS: u32 = 1_800_000;
 
 /// The wall clock the test sets, and a sleep that lasts until the test
@@ -50,13 +50,13 @@ impl Clock for Hands {
 }
 
 /// The test's side of the clock.
-struct Wall {
+pub(super) struct Wall {
     hands: Arc<Hands>,
     asked: mpsc::UnboundedReceiver<u64>,
 }
 
 impl Wall {
-    fn at(now: i64) -> Self {
+    pub(super) fn at(now: i64) -> Self {
         let (asked, receiver) = mpsc::unbounded_channel();
         let hands = Hands {
             now: AtomicI64::new(now),
@@ -74,13 +74,13 @@ impl Wall {
     }
 
     /// The sleep the loop asks for once it has looked.
-    async fn slept(&mut self) -> u64 {
+    pub(super) async fn slept(&mut self) -> u64 {
         let asked = tokio::time::timeout(Duration::from_secs(5), self.asked.recv());
         asked.await.expect("the wake loop never slept").unwrap()
     }
 
     /// Ends the loop's sleep at `now` and returns the next sleep it asks for.
-    async fn wake_at(&mut self, now: i64) -> u64 {
+    pub(super) async fn wake_at(&mut self, now: i64) -> u64 {
         self.set(now);
         self.hands.release.add_permits(1);
         self.slept().await
@@ -89,30 +89,49 @@ impl Wall {
 
 /// One vault and config that daemons start on in turn; each opens the
 /// vault as the remembered one.
-struct Home {
-    root: TempDir,
-    vault: PathBuf,
+pub(super) struct Home {
+    root: PathBuf,
+    pub(super) vault: PathBuf,
+    _temp: Option<TempDir>,
 }
 
 impl Home {
     /// A vault holding the brief's library, its core raised to `autonomy`.
-    fn new(autonomy: &str) -> Self {
-        let root = TempDir::new();
-        let vault = root.path.join("vault");
+    pub(super) fn new(autonomy: &str) -> Self {
+        let temp = TempDir::new();
+        let home = Self::at(temp.path.clone(), autonomy);
+        Self {
+            _temp: Some(temp),
+            ..home
+        }
+    }
+
+    /// The same in the folder `root`, which outlives it.
+    pub(super) fn at(root: PathBuf, autonomy: &str) -> Self {
+        let vault = root.join("vault");
         library(&vault, autonomy);
-        let config = root.path.join("config");
+        let config = root.join("config");
         std::fs::create_dir_all(&config).unwrap();
         let remembered = json!({ "vault": vault.to_string_lossy() }).to_string();
         std::fs::write(config.join("config.json"), remembered).unwrap();
-        Self { root, vault }
+        Self {
+            root,
+            vault,
+            _temp: None,
+        }
     }
 
-    async fn start(&self, url: &str, catalog: Arc<Catalog>, wall: &Wall) -> RunningServer {
+    pub(super) async fn start(
+        &self,
+        url: &str,
+        catalog: Arc<Catalog>,
+        wall: &Wall,
+    ) -> RunningServer {
         let server = start(ServerOptions {
             token: TOKEN.to_string(),
             static_dir: None,
-            config_dir: self.root.path.join("config"),
-            home: self.root.path.join("home"),
+            config_dir: self.root.join("config"),
+            home: self.root.join("home"),
             version: "test".to_string(),
             port: 0,
             ollama_url: Some(url.to_owned()),
@@ -128,7 +147,16 @@ impl Home {
         server
     }
 
-    fn journal(&self, id: &str) -> Option<Vec<Record>> {
+    /// Adds the week review to the vault's library.
+    pub(super) fn week_review(&self) {
+        let node = self.vault.join("skills/week-review");
+        std::fs::create_dir_all(&node).unwrap();
+        std::fs::write(node.join("node.json"), WEEK_REVIEW).unwrap();
+        let skill = "---\nname: week-review\ndescription: Note what today's events change in the week.\n---\n";
+        std::fs::write(node.join("SKILL.md"), skill).unwrap();
+    }
+
+    pub(super) fn journal(&self, id: &str) -> Option<Vec<Record>> {
         let path = journal_path(&self.vault, id);
         path.exists()
             .then(|| Follow::open(&path).unwrap().read().unwrap())
@@ -162,7 +190,7 @@ fn utc() -> TimeZone {
     TimeZone::from_tzif(&bytes).unwrap()
 }
 
-fn routine(id: &str, target: &str, when: When) -> Routine {
+pub(super) fn routine(id: &str, target: &str, when: When) -> Routine {
     let variables = [("home_city", "Lisbon"), ("today", "2026-12-14")];
     Routine {
         id: id.into(),
@@ -295,7 +323,7 @@ const WEEK_REVIEW: &str = r#"{
 }"#;
 
 /// A model upstream that answers its one request with a call to `tool`.
-async fn calling(tool: &str) -> (String, tokio::task::JoinHandle<Value>) {
+pub(super) async fn calling(tool: &str) -> (String, tokio::task::JoinHandle<Value>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let call = json!({"choices": [{"delta": {"tool_calls": [{"index": 0, "id": "c1",
@@ -336,12 +364,7 @@ async fn an_unattended_proposal_waits_in_the_outbox() {
     catalog.routine(plan).unwrap();
 
     let home = Home::new("outbox");
-    let node = home.vault.join("skills/week-review");
-    std::fs::create_dir_all(&node).unwrap();
-    std::fs::write(node.join("node.json"), WEEK_REVIEW).unwrap();
-    let skill =
-        "---\nname: week-review\ndescription: Note what today's events change in the week.\n---\n";
-    std::fs::write(node.join("SKILL.md"), skill).unwrap();
+    home.week_review();
     let mut wall = Wall::at(FIRST_MS - 10_000);
     let server = home.start(&url, Arc::new(catalog), &wall).await;
     wall.slept().await;

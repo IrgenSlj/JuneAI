@@ -477,6 +477,14 @@ impl App {
                 "trashing threads is not available in the Rust daemon yet",
             ));
         }
+        if method.as_str() == "POST" && parts.len() == 3 && parts[1] == "outbox" {
+            let root = self.root()?;
+            let request = web::read_json(body, web::MAX_BODY).await?;
+            let running = Arc::clone(&self.running);
+            let decided =
+                tasks::decide(&self.chat, running, root, id.clone(), &parts[2], &request).await?;
+            return Ok(web::json_response(StatusCode::OK, &decided));
+        }
         if parts.len() == 2 {
             let action = parts[1].as_str();
             if method.as_str() == "GET" && action == "erasure" {
