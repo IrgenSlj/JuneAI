@@ -1,7 +1,8 @@
 //! How a client on this machine finds the running daemon: a file with its
-//! port and token, readable by its owner alone, beside a lock held for as
-//! long as the daemon serves. The OS frees the lock however the daemon ends,
-//! so a client that finds it free ignores the file.
+//! port and token, readable by its owner alone, beside a lock held from
+//! before the daemon opens the vault until after it has closed it. The OS
+//! frees the lock however the daemon ends, so a client that finds it free
+//! ignores the file; one that finds it held with no file waits a moment.
 
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::{self, Write};
@@ -15,17 +16,29 @@ use june_protocol::Endpoint;
 const TRIES: u32 = 20;
 const PAUSE: Duration = Duration::from_millis(10);
 
-/// Held while clients can find this daemon; dropping it takes the file away.
+/// The one place to serve from a folder. Take it before the vault opens and
+/// drop it after the vault has closed: a daemon that waits for it then finds
+/// the vault free.
 #[derive(Debug)]
-pub struct Published {
+pub struct Place {
     file: PathBuf,
     _lock: File,
 }
 
-impl Published {
-    /// Writes `endpoint` in `dir`, which is made if missing. Refused while
-    /// another daemon has published there.
-    pub fn new(dir: &Path, endpoint: &Endpoint) -> io::Result<Self> {
+impl Place {
+    /// Takes the place in `dir`, which is made if missing. Refused with
+    /// [`io::ErrorKind::WouldBlock`] while another daemon has it.
+    pub fn take(dir: &Path) -> io::Result<Self> {
+        Self::new(dir, hold)
+    }
+
+    /// Takes the place once no other daemon has it, however long that is.
+    /// The OS wakes this thread then; it costs nothing until.
+    pub fn wait(dir: &Path) -> io::Result<Self> {
+        Self::new(dir, File::lock)
+    }
+
+    fn new(dir: &Path, hold: fn(&File) -> io::Result<()>) -> io::Result<Self> {
         std::fs::create_dir_all(dir)?;
         let lock = OpenOptions::new()
             .create(true)
@@ -36,15 +49,24 @@ impl Published {
         let file = dir.join(Endpoint::FILE);
         // From here the lock vouches for the file, so a killed daemon's goes.
         remove(&file)?;
-        write_private(&file, &serde_json::to_vec(endpoint)?)?;
         Ok(Self { file, _lock: lock })
+    }
+
+    /// Lets clients find this daemon at `endpoint`.
+    pub fn publish(&self, endpoint: &Endpoint) -> io::Result<()> {
+        write_private(&self.file, &serde_json::to_vec(endpoint)?)
+    }
+
+    /// Lets no new client find this daemon.
+    pub fn withdraw(&self) {
+        // A file that stays is stale once the lock is free.
+        let _ = std::fs::remove_file(&self.file);
     }
 }
 
-impl Drop for Published {
+impl Drop for Place {
     fn drop(&mut self) {
-        // A file that stays is stale once the lock is free.
-        let _ = std::fs::remove_file(&self.file);
+        self.withdraw();
     }
 }
 

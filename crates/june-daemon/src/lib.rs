@@ -12,6 +12,8 @@ macro_rules! note {
     }};
 }
 
+#[cfg(target_os = "macos")]
+pub mod background;
 pub mod catalog;
 pub mod chat;
 pub mod clock;

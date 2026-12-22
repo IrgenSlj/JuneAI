@@ -3,18 +3,41 @@
 //! reading what it prints.
 
 use std::fs::{File, TryLockError};
+use std::io::Read;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::time::Instant;
 
-use june_daemon::endpoint::Published;
+use june_core::{IdKind, format_id};
+use june_daemon::endpoint::Place;
+use june_daemon::lock::VaultLock;
 use june_protocol::Endpoint;
 
 use super::*;
 
-fn serve(root: &Path) -> Child {
-    Command::new(env!("CARGO_BIN_EXE_june"))
-        .args(Endpoint::SERVE)
+/// A June in its own process, killed if its test ends early.
+struct June(Child);
+
+impl Drop for June {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn serve(root: &Path) -> June {
+    run(&mut june(root, &Endpoint::SERVE))
+}
+
+/// One that waits for its turn, as launchd starts it.
+fn wait_and_serve(root: &Path) -> June {
+    run(&mut june(root, &["serve", "--when-free", "--config-dir"]))
+}
+
+fn june(root: &Path, args: &[&str]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_june"));
+    command
+        .args(args)
         .arg(root.join("config"))
         .arg("--memory-secrets")
         .env("HOME", root.join("home"))
@@ -23,22 +46,25 @@ fn serve(root: &Path) -> Child {
         .env_remove("OLLAMA_HOST")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap()
+        .stderr(Stdio::piped());
+    command
+}
+
+fn run(command: &mut Command) -> June {
+    June(command.spawn().unwrap())
 }
 
 /// Whether a daemon holds the lock beside the endpoint file.
-fn held(config: &Path) -> bool {
+pub fn held(config: &Path) -> bool {
     File::open(config.join(Endpoint::LOCK))
         .is_ok_and(|lock| matches!(lock.try_lock_shared(), Err(TryLockError::WouldBlock)))
 }
 
 /// The endpoint of the daemon serving from `config`, once there is one.
-async fn published(config: &Path) -> Endpoint {
-    // macOS checks a newly built program before its first start, which takes
-    // seconds, more on a busy machine.
-    wait_until("no endpoint", Duration::from_secs(30), || async {
+pub async fn published(config: &Path) -> Endpoint {
+    // A busy Mac that checks new programs may hold every start, a shell
+    // script's too: 34 s measured. The limit only ends a daemon that hangs.
+    wait_until("no endpoint", Duration::from_secs(120), || async {
         let text = held(config).then(|| std::fs::read(config.join(Endpoint::FILE)));
         serde_json::from_slice(&text?.ok()?).ok()
     })
@@ -46,7 +72,7 @@ async fn published(config: &Path) -> Endpoint {
 }
 
 /// Waits for `child` to end by itself.
-async fn exit(child: &mut Child) -> std::process::ExitStatus {
+async fn exit(June(child): &mut June) -> std::process::ExitStatus {
     let began = Instant::now();
     loop {
         if let Some(status) = child.try_wait().unwrap() {
@@ -79,15 +105,15 @@ async fn a_running_daemon_is_found_and_a_stopped_or_killed_one_is_not() {
         let mode = std::fs::metadata(&file).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600, "only its owner reads the token");
     }
-    first.kill().unwrap();
-    first.wait().unwrap();
+    first.0.kill().unwrap();
+    first.0.wait().unwrap();
     assert!(file.exists() && !held(&config), "left behind, and stale");
 
     let mut second = serve(&root.path);
     let after = published(&config).await;
     assert_ne!(after.token, found.token, "a token per start");
     assert_eq!(vault(after).await, 200);
-    drop(second.stdin.take());
+    drop(second.0.stdin.take());
     assert!(exit(&mut second).await.success());
     assert!(!file.exists() && !held(&config));
 }
@@ -105,7 +131,8 @@ fn a_start_takes_the_stale_file_away_before_it_writes_its_own() {
         port: 1,
         token: "synthetic".to_owned(),
     };
-    Published::new(&root.path, &endpoint).unwrap_err();
+    let place = Place::take(&root.path).unwrap();
+    place.publish(&endpoint).unwrap_err();
     assert!(!stale.exists());
 }
 
@@ -113,7 +140,7 @@ fn a_start_takes_the_stale_file_away_before_it_writes_its_own() {
 async fn a_daemon_outlives_a_parent_that_stops_reading_its_output() {
     let root = TempDir::new();
     let mut child = serve(&root.path);
-    drop((child.stdout.take(), child.stderr.take()));
+    drop((child.0.stdout.take(), child.0.stderr.take()));
     let found = published(&root.path.join("config")).await;
     // Each request writes a line to the closed standard error.
     for _ in 0..3 {
@@ -122,7 +149,74 @@ async fn a_daemon_outlives_a_parent_that_stops_reading_its_output() {
             200
         );
     }
-    assert!(child.try_wait().unwrap().is_none(), "still serving");
-    drop(child.stdin.take());
+    assert!(child.0.try_wait().unwrap().is_none(), "still serving");
+    drop(child.0.stdin.take());
     assert!(exit(&mut child).await.success());
+}
+
+/// A window's daemon ends with the window; the one in the background has
+/// waited and goes on with the same vault, which is free by then even where a
+/// task had to be stopped first. A third is told why it cannot serve.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_waiting_daemon_takes_over_with_the_vault_and_a_plain_one_is_refused() {
+    let root = TempDir::new();
+    let (config, vault) = (root.path.join("config"), root.path.join("vault"));
+    let model = tasks::stalled_provider().await;
+    let mut window =
+        run(june(&root.path, &Endpoint::SERVE).env("OLLAMA_HOST", model.trim_end_matches("/v1")));
+    let found = published(&config).await;
+    let (mut refused, mut said) = (serve(&root.path), String::new());
+    drop(refused.0.stdin.take());
+    let mut stderr = refused.0.stderr.take().unwrap();
+    stderr.read_to_string(&mut said).unwrap();
+    assert!(!exit(&mut refused).await.success());
+    assert!(said.contains("another June already serves"), "{said}");
+
+    let post = async |path: &str, body: &str| {
+        let token = Some(&found.token[..]);
+        call(found.port, path, "POST", token, None, Some(body)).await
+    };
+    let open = serde_json::json!({ "path": vault }).to_string();
+    assert_eq!(post("/api/vault/open", &open).await.status, 200);
+    tasks::write_skills(&vault);
+    let id = format_id(IdKind::Thread, 1_765_000_000_000, 42);
+    let started = post(&format!("/api/threads/{id}/tasks"), &tasks::start("reply")).await;
+    assert_eq!(started.status, 202, "{}", started.body);
+
+    let mut waiting = wait_and_serve(&root.path);
+    // What the waiting one does, without the time its program takes to start.
+    let next = std::thread::spawn({
+        let (config, vault) = (config.clone(), vault.clone());
+        move || Place::wait(&config).map(|_place| VaultLock::acquire(&vault).map(drop))
+    });
+    assert_eq!(published(&config).await, found, "the window's still serves");
+    drop(window.0.stdin.take());
+    assert!(exit(&mut window).await.success());
+    let free = next.join().unwrap().unwrap();
+    assert!(free.is_ok(), "{free:?}");
+    let next = published(&config).await;
+    assert_ne!(next.token, found.token);
+    let served = call(
+        next.port,
+        "/api/vault",
+        "GET",
+        Some(&next.token),
+        None,
+        None,
+    )
+    .await;
+    assert!(json(&served)["path"].is_string(), "the vault is open");
+
+    // Told to stop, each ends without a failure, so launchd lets it be: the
+    // one that serves and one that still waits.
+    if cfg!(windows) {
+        return;
+    }
+    let mut third = wait_and_serve(&root.path);
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    for june in [&mut third, &mut waiting] {
+        let told = Command::new("kill").arg(june.0.id().to_string()).status();
+        assert!(told.unwrap().success());
+        assert!(exit(june).await.success());
+    }
 }

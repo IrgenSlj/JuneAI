@@ -6,7 +6,8 @@ use serde::{Deserialize, Serialize};
 /// Where a client on this machine reaches the running daemon. The daemon
 /// keeps it in [`Endpoint::FILE`] and holds an OS lock on
 /// [`Endpoint::LOCK`] for as long as it serves, so a file left by a daemon
-/// that was killed is known to be stale: nothing holds its lock.
+/// that was killed is known to be stale: nothing holds its lock. A held lock
+/// with no file is a daemon that starts or ends.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Endpoint {
     /// The protocol the daemon speaks; see [`crate::VERSION`].

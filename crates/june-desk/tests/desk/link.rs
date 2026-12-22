@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 
 use june_core::{IdKind, format_id};
 use june_daemon::catalog::Catalog;
+use june_daemon::endpoint::Place;
 use june_desk::link::daemon::{Daemon, find, serve};
 use june_desk::link::{Link, Update, http};
 use june_protocol::{Cue, Endpoint, Event, EventBody, ItemKind, ItemStatus};
@@ -221,6 +222,39 @@ fn the_desk_starts_a_daemon_only_when_none_runs() {
     let missing = serve(&root.0.join("nothing"), &root.config());
     let why = Daemon::new(root.config(), missing).attach().unwrap_err();
     assert!(why.starts_with("could not start June"), "{why}");
+}
+
+/// A held place with no address is a daemon that starts or ends: a second one
+/// would be refused, so the desk waits to see which it is.
+#[test]
+fn the_desk_waits_for_a_daemon_that_starts_or_ends() {
+    let root = TempDir::new();
+    let place = Place::take(&root.config()).unwrap();
+    let endpoint = Endpoint {
+        version: june_protocol::VERSION,
+        port: 1,
+        token: "synthetic".to_owned(),
+    };
+    std::thread::scope(|scope| {
+        let missing = serve(&root.0.join("nothing"), &root.config());
+        let desk = scope.spawn(|| Daemon::new(root.config(), missing).attach());
+        std::thread::sleep(Duration::from_millis(200));
+        place.publish(&endpoint).unwrap();
+        assert_eq!(desk.join().unwrap().unwrap(), endpoint, "it started");
+    });
+    place.withdraw();
+    std::thread::scope(|scope| {
+        let desk = scope.spawn(|| {
+            let june = host::child("link::child_daemon", &root.0);
+            Daemon::new(root.config(), june).attach()
+        });
+        // Longer than a daemon tries for the place.
+        std::thread::sleep(Duration::from_millis(1000));
+        assert!(!desk.is_finished(), "it may still answer");
+        drop(place);
+        let own = desk.join().unwrap().unwrap();
+        assert_ne!(own, endpoint, "it ended, and the desk started one");
+    });
 }
 
 #[test]

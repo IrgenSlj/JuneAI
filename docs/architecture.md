@@ -442,7 +442,8 @@ attaches to the running daemon, or starts one as a child and holds its
 stdin open, so that daemon exits with it. `june serve` writes its port,
 token and protocol to `endpoint.json` in June's config folder, readable by
 its owner alone, and holds `endpoint.lock` beside it; a client believes the
-file only while the lock is held. The desk's link is a thread with a
+file only while the lock is held, and waits while the lock is held with no
+file: that daemon starts or ends. The desk's link is a thread with a
 blocking HTTP client of its own: it passes on each event once and in order,
 and when the stream is cut it looks for the daemon again and resumes after
 the last event. `june-screen`'s `Conversation` turns the events into items.
@@ -551,9 +552,14 @@ approval and recovery records must survive deletion of derived state.
 
 ## Infrastructure
 
-- **On the Mac.** E6 plans a launchd agent so routines and
-  Telegram work with the window closed; the desk attaches to it. One
-  writable daemon per vault, held by an OS lock. Keys in the Keychain.
+- **On the Mac.** `june background on` has launchd run June from login to
+  logout, so routines wake with the window closed; `off` ends that. It is
+  the person's choice and off until then. launchd starts June again after a
+  failure, at most once a minute, and leaves it after a clean stop. One
+  writable daemon per vault, held by an OS lock. A daemon takes
+  `endpoint.lock` before it opens the vault and frees it after the vault has
+  closed; the one launchd starts waits for that lock, so it takes over from
+  a window's daemon when the window closes. Keys in the Keychain.
 - **Development.** One Cargo workspace and lockfile. Follow the
   [gate and CI matrix](../AGENTS.md#gate).
 - **Testing.** Unit tests beside the code, shared fixtures in

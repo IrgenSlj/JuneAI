@@ -6,6 +6,10 @@
 //!   JUNE_READY {"port":53121}
 //! then a line for people with the URL to open.
 //!
+//! With `--when-free` it first waits until no other June serves from the same
+//! folder. launchd runs it so once `june background on` has asked for it; see
+//! [`june_daemon::background`].
+//!
 //! `june key set|remove <route>` stores or removes a provider's API key; the
 //! key is read from standard input, never from an argument.
 //!
@@ -16,13 +20,14 @@
 #![forbid(unsafe_code)]
 
 use std::io::{IsTerminal, Read, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use june_core::{IdKind, format_id};
 use june_daemon::console::{self, Console};
-use june_daemon::endpoint::Published;
+use june_daemon::endpoint::Place;
+use june_daemon::lock::LockError;
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::{self, MemorySecrets, Secrets};
 use june_daemon::{ServerOptions, clock, key, note, paths, providers, random, start};
@@ -30,7 +35,7 @@ use june_protocol::Endpoint;
 use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 
-const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--memory-secrets]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june key set <route> | june key remove <route>\n\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
+const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june key set <route> | june key remove <route>\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -48,9 +53,11 @@ async fn run() -> Result<(), String> {
     let mut static_dir: Option<PathBuf> = None;
     let mut config_dir: Option<PathBuf> = None;
     let mut exit_with_stdin = false;
+    let mut when_free = false;
     let mut resume = false;
     let mut disable_thinking = None;
     let mut command: Option<String> = None;
+    let mut turn: Option<String> = None;
     let mut memory_secrets = false;
     let mut key_args: Vec<String> = Vec::new();
     let mut vault: Option<String> = None;
@@ -88,6 +95,7 @@ async fn run() -> Result<(), String> {
                 ));
             }
             "--exit-with-stdin" => exit_with_stdin = true,
+            "--when-free" => when_free = true,
             "--resume" => resume = true,
             "--memory-secrets" => memory_secrets = true,
             "--vault" => vault = Some(args.next().ok_or("--vault needs a value")?),
@@ -108,6 +116,10 @@ async fn run() -> Result<(), String> {
                 return Err(format!("unknown option: {other}\n{USAGE}"));
             }
             other => {
+                if command.as_deref() == Some("background") && turn.is_none() {
+                    turn = Some(other.to_owned());
+                    continue;
+                }
                 if command.is_some() {
                     // Not echoed: it may be a key typed in the wrong place.
                     return Err(format!("unexpected argument\n{USAGE}"));
@@ -120,6 +132,10 @@ async fn run() -> Result<(), String> {
     let command = command.unwrap_or_else(|| "serve".to_string());
     if command == "key" {
         return run_key(&key_args, memory_secrets).await;
+    }
+    if command == "background" {
+        let config_dir = config_dir.map(|directory| paths::absolute(&directory));
+        return run_background(turn.as_deref(), config_dir);
     }
     if command != "serve" && command != "chat" {
         return Err(format!("unknown command\n{USAGE}"));
@@ -160,6 +176,18 @@ async fn run() -> Result<(), String> {
     let ollama_host = std::env::var("OLLAMA_HOST").ok();
     let ollama_url = providers::ollama_from_env(ollama_host.as_deref());
 
+    let stop = Arc::new(tokio::sync::Notify::new());
+    let signal_stop = stop.clone();
+    let signal_task = tokio::spawn(async move {
+        wait_for_signal().await;
+        signal_stop.notify_one();
+    });
+    // Held until the vault has closed.
+    let place = tokio::select! {
+        place = take_place(&config_dir, when_free) => place?,
+        () = stop.notified() => return Ok(()),
+    };
+
     let mut server = start(ServerOptions {
         token: token.clone(),
         static_dir: Some(static_dir),
@@ -190,10 +218,11 @@ async fn run() -> Result<(), String> {
         port: server.port,
         token: token.clone(),
     };
-    // Held until the daemon has stopped. Without it June still serves whoever
-    // has the token; clients that look for June do not find it.
-    let published = Published::new(&config_dir, &endpoint)
-        .inspect_err(|error| note!("june: clients cannot find this daemon: {error}"));
+    if let Some(place) = &place
+        && let Err(error) = place.publish(&endpoint)
+    {
+        note!("june: clients cannot find this daemon: {error}");
+    }
 
     let running = if environment_token.is_none() {
         format!(
@@ -207,7 +236,6 @@ async fn run() -> Result<(), String> {
     // A parent that has stopped reading does not stop June.
     let _ = writeln!(std::io::stdout(), "{}{ready}\n{running}", Endpoint::READY);
 
-    let stop = Arc::new(tokio::sync::Notify::new());
     let stdin_stop = stop.clone();
     let mut stdin_task = None;
     if exit_with_stdin {
@@ -223,20 +251,80 @@ async fn run() -> Result<(), String> {
             stdin_stop.notify_one();
         }));
     }
-    let signal_stop = stop.clone();
-    let signal_task = tokio::spawn(async move {
-        wait_for_signal().await;
-        signal_stop.notify_one();
-    });
 
     stop.notified().await;
-    drop(published);
+    if let Some(place) = &place {
+        place.withdraw();
+    }
     server.close().await;
+    drop(place);
     if let Some(task) = stdin_task {
         task.abort();
     }
     signal_task.abort();
     Ok(())
+}
+
+/// The place to serve from `dir`; with `wait` only once no other June has it.
+/// None where the folder cannot be written: June then serves whoever has the
+/// token, and clients that look for June do not find it.
+async fn take_place(dir: &Path, wait: bool) -> Result<Option<Place>, String> {
+    let taken = if wait {
+        // On a thread of its own, which does not hold up a June told to stop.
+        let (send, taken) = tokio::sync::oneshot::channel();
+        let dir = dir.to_owned();
+        std::thread::spawn(move || send.send(Place::wait(&dir)));
+        taken.await.expect("the thread answers")
+    } else {
+        Place::take(dir)
+    };
+    match taken {
+        Ok(place) => Ok(Some(place)),
+        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+            let busy = match june_daemon::config::read_vault(dir).await {
+                Some(vault) => LockError::Busy(vault).to_string(),
+                None => error.to_string(),
+            };
+            Err(format!("could not start June: {busy}"))
+        }
+        Err(error) => {
+            note!("june: clients cannot find this daemon: {error}");
+            Ok(None)
+        }
+    }
+}
+
+/// Turns June in the background on or off, or says which it is.
+#[cfg(target_os = "macos")]
+fn run_background(turn: Option<&str>, config_dir: Option<PathBuf>) -> Result<(), String> {
+    use june_daemon::background::Agent;
+    let agent = Agent::new(&paths::home_dir(), Agent::LABEL, "/bin/launchctl".as_ref())
+        .map_err(|error| format!("could not read the home folder: {error}"))?;
+    match turn {
+        Some("on") => {
+            let june = std::env::current_exe()
+                .map_err(|error| format!("could not find this program: {error}"))?;
+            agent.on(&june, config_dir.as_deref())?;
+            println!(
+                "June now runs in the background, from login to logout.\nIt is the program {}: run this again if you move it.\nIts notes go to {}.",
+                june.display(),
+                agent.log().display()
+            );
+        }
+        Some("off") => {
+            agent.off()?;
+            println!("June no longer runs in the background.");
+        }
+        None if agent.is_on()? => println!("June runs in the background."),
+        None => println!("June does not run in the background."),
+        Some(_) => return Err(USAGE.to_owned()),
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "macos"))]
+fn run_background(_: Option<&str>, _: Option<PathBuf>) -> Result<(), String> {
+    Err("June runs in the background only on a Mac so far".to_owned())
 }
 
 /// Runs the daemon in this process for one conversation in the terminal.

@@ -12,7 +12,7 @@ use std::time::Duration;
 use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
 use june_daemon::catalog::{Catalog, Routine, When};
 use june_daemon::clock::TimeZone;
-use june_daemon::endpoint::Published;
+use june_daemon::endpoint::Place;
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::MemorySecrets;
 use june_daemon::{RunningServer, ServerOptions, clock, random, start};
@@ -105,7 +105,7 @@ impl Drop for TempDir {
 pub struct Host {
     runtime: Runtime,
     server: Option<RunningServer>,
-    published: Option<Published>,
+    place: Place,
     pub endpoint: Endpoint,
     pub catalog: Arc<Catalog>,
 }
@@ -148,11 +148,12 @@ impl Host {
             port: server.port,
             token,
         };
-        let published = Published::new(&root.config(), &endpoint).unwrap();
+        let place = Place::take(&root.config()).unwrap();
+        place.publish(&endpoint).unwrap();
         Self {
             runtime,
             server: Some(server),
-            published: Some(published),
+            place,
             endpoint,
             catalog,
         }
@@ -161,7 +162,7 @@ impl Host {
 
 impl Drop for Host {
     fn drop(&mut self) {
-        drop(self.published.take());
+        self.place.withdraw();
         if let Some(server) = self.server.take() {
             self.runtime.block_on(server.close());
         }

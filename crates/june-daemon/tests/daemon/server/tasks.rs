@@ -103,14 +103,18 @@ pub(super) async fn stalled_provider() -> String {
 
 /// The vault's skills written, the conversation's id and its task route.
 pub(super) fn library(fixture: &ProviderFixture) -> (String, String) {
-    for (path, text) in SKILLS {
-        let file = fixture.vault.join("skills").join(path);
-        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-        std::fs::write(file, text).unwrap();
-    }
+    write_skills(&fixture.vault);
     let id = format_id(IdKind::Thread, 1_765_000_000_000, 42);
     let route = format!("/api/threads/{id}/tasks");
     (id, route)
+}
+
+pub(super) fn write_skills(vault: &std::path::Path) {
+    for (path, text) in SKILLS {
+        let file = vault.join("skills").join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    }
 }
 
 pub(super) fn start(target: &str) -> String {

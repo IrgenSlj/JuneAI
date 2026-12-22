@@ -48,3 +48,6 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: github.event_name != 'push'
       - run: cargo test --workspace --locked --no-fail-fast
+      # The real launchd: the gate leaves it alone on a person's own Mac.
+      - run: cargo test -p june-daemon --test daemon --locked -- --ignored the_real_launchd
+        if: runner.os == 'macOS'
