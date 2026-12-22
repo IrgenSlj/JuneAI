@@ -1,5 +1,6 @@
 //! The eye on the GPU: one pipeline that draws `eye.wgsl` over the eye's
-//! box, inside egui's own render pass. The uniforms change once a frame.
+//! box, inside egui's own render pass or any other. The uniforms change
+//! once a frame.
 
 use crate::look::{BLOCK, bytes};
 use eframe::egui_wgpu::{CallbackResources, CallbackTrait, RenderState, ScreenDescriptor};
@@ -24,7 +25,8 @@ impl EyePipeline {
         state.renderer.write().callback_resources.insert(pipeline);
     }
 
-    fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> EyePipeline {
+    /// Builds the pipeline for a target of `format`.
+    pub fn new(device: &wgpu::Device, format: wgpu::TextureFormat) -> EyePipeline {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("eye"),
             source: wgpu::ShaderSource::Wgsl(SHADER.into()),
@@ -91,6 +93,18 @@ impl EyePipeline {
             bind_group,
         }
     }
+
+    /// Loads one frame's uniforms, before the pass that draws it.
+    pub fn prepare(&self, queue: &wgpu::Queue, block: &[[f32; 4]; BLOCK]) {
+        queue.write_buffer(&self.uniforms, 0, &bytes(block));
+    }
+
+    /// Draws the eye into `pass`, whose viewport is the eye's square.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, &self.bind_group, &[]);
+        pass.draw(0..3, 0..1);
+    }
 }
 
 /// One frame's eye: its uniforms and its square in physical pixels.
@@ -110,7 +124,7 @@ impl CallbackTrait for EyePaint {
         resources: &mut CallbackResources,
     ) -> Vec<wgpu::CommandBuffer> {
         if let Some(eye) = resources.get::<EyePipeline>() {
-            queue.write_buffer(&eye.uniforms, 0, &bytes(&self.block));
+            eye.prepare(queue, &self.block);
         }
         Vec::new()
     }
@@ -131,8 +145,6 @@ impl CallbackTrait for EyePaint {
         }
         let side = self.side as f32;
         pass.set_viewport(x as f32, y as f32, side, side, 0.0, 1.0);
-        pass.set_pipeline(&eye.pipeline);
-        pass.set_bind_group(0, &eye.bind_group, &[]);
-        pass.draw(0..3, 0..1);
+        eye.draw(pass);
     }
 }
