@@ -2,6 +2,7 @@
 
 mod agent_live;
 mod brief;
+mod faults;
 mod owner;
 mod remote;
 mod server;

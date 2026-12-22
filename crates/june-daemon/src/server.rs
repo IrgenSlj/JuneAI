@@ -333,7 +333,7 @@ impl App {
             return Ok(web::json_response(StatusCode::OK, &label));
         }
         if method.as_str() == "GET" && path == "/api/providers" {
-            let infos = self.chat.provider_infos().await;
+            let infos = self.chat.provider_infos(None).await;
             return Ok(web::json_response(StatusCode::OK, &Value::Array(infos)));
         }
         if path == "/api/threads" {
@@ -425,14 +425,11 @@ impl App {
             return Ok(web::json_response(StatusCode::OK, &models));
         }
         if method.as_str() == "GET" && parts.len() == 1 {
-            let infos = self.chat.provider_infos().await;
-            if let Some(info) = infos
-                .into_iter()
-                .find(|info| info["route"]["id"] == parts[0].as_str())
-            {
-                return Ok(web::json_response(StatusCode::OK, &info));
-            }
-            return Err(web::HttpError::new(404, "no such route"));
+            let infos = self.chat.provider_infos(Some(&parts[0])).await;
+            let info = infos.first();
+            return info
+                .map(|info| web::json_response(StatusCode::OK, info))
+                .ok_or_else(|| web::HttpError::new(404, "no such route"));
         }
         if method.as_str() == "PUT" && parts.len() == 2 {
             if !self.chat.route_exists(&parts[1]) {

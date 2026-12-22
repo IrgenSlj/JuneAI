@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
 use crate::net::HttpClient;
-use crate::providers::{self, Preset, Provider};
+use crate::providers::{self, ListError, Preset, Provider};
 use crate::secrets::Secrets;
 use crate::{clock, key, prices, vault, web};
 
@@ -95,6 +95,13 @@ impl Chat {
             .expect("the current time fits a ULID")
     }
 
+    /// The open vault's folder.
+    fn root(&self) -> Result<PathBuf, web::HttpError> {
+        self.vault
+            .get()
+            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))
+    }
+
     /// The preset table: the override when a test or the sandbox set one.
     fn presets(&self) -> Vec<Preset> {
         match &self.preset_override {
@@ -175,19 +182,29 @@ impl Chat {
             .any(|preset| preset.route.id == route_id)
     }
 
-    pub async fn provider_infos(&self) -> Vec<Value> {
-        providers::provider_infos(&self.http, &self.presets(), &self.secrets).await
+    /// The state of every route, or only of `route_id`, which then is the
+    /// only one probed.
+    pub async fn provider_infos(&self, route_id: Option<&str>) -> Vec<Value> {
+        let mut presets = self.presets();
+        presets.retain(|preset| route_id.is_none_or(|id| preset.route.id == id));
+        let vault = self.vault.get();
+        providers::provider_infos(&self.http, &presets, &self.secrets, vault.as_deref()).await
     }
 
     /// Sorted ids, with names and limits where the provider gave them. Any
-    /// failure to list reads as an empty list; a missing key or a refused
-    /// binding is an error.
+    /// failure to list reads as an empty list; a missing key, a refused
+    /// binding or a receipt that could not be written is an error.
     pub async fn models(&self, route_id: &str) -> Result<Value, web::HttpError> {
         let provider = self.provider(route_id).await?;
-        let models = provider
-            .list_models(&self.http)
-            .await
-            .map_err(|message| web::HttpError::new(504, message))?;
+        let vault = self.root()?;
+        let listed = provider.list_models(&self.http, &vault).await;
+        let models = listed.map_err(|error| match error {
+            ListError::Receipt(error) => web::HttpError::new(
+                503,
+                format!("the receipt could not be written, so nothing was sent: {error}"),
+            ),
+            ListError::Late(message) => web::HttpError::new(504, message),
+        })?;
         {
             let mut listed = self
                 .listed
@@ -251,10 +268,7 @@ impl Chat {
     }
 
     pub async fn create_thread(&self, request: &Value) -> Result<Value, web::HttpError> {
-        let root = self
-            .vault
-            .get()
-            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        let root = self.root()?;
         let raw = request.get("title").and_then(Value::as_str);
         let title = match raw {
             Some(title) if !title.trim().is_empty() => truncate_utf16(title.trim(), 200),
@@ -294,10 +308,7 @@ impl Chat {
         let Some(turn_id) = request.get("turn").and_then(Value::as_str) else {
             return Err(web::HttpError::new(400, "turn is required"));
         };
-        let root = self
-            .vault
-            .get()
-            .ok_or_else(|| web::HttpError::new(409, "open a vault first"))?;
+        let root = self.root()?;
         let Some((_, _, source)) = vault::find_thread_file(&root, thread_id).await else {
             return Err(web::HttpError::new(404, "no such thread"));
         };

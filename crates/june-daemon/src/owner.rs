@@ -186,23 +186,15 @@ impl ReceiptLog {
 impl Gate for ReceiptLog {
     fn admit(&mut self, request: &Request) -> io::Result<()> {
         let wire = june_llm::encode(self.protocol, request);
-        let meta = [
-            ("route", json!(self.route.id)),
-            ("host", json!(self.route.host)),
-            ("model", json!(request.model)),
-            ("leavesDevice", json!(self.route.leaves_device)),
-            ("bytes", json!(wire.body.len())),
-        ];
+        let mut meta = self.route.destination();
+        meta.insert("model".to_owned(), json!(request.model));
+        meta.insert("bytes".to_owned(), json!(wire.body.len()));
         let draft = ReceiptDraft {
             kind: "send".to_owned(),
             actor: "june".to_owned(),
             targets: vec![self.conversation.clone()],
             payload: serde_json::from_slice(&wire.body)?,
-            meta: Some(
-                meta.map(|(key, value)| (key.to_owned(), value))
-                    .into_iter()
-                    .collect(),
-            ),
+            meta: Some(meta),
         };
         let receipt = self.handle.block_on(receipts::append(&self.root, draft))?;
         self.seq = receipt.seq;

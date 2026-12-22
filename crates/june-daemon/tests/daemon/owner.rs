@@ -4,7 +4,6 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -25,9 +24,7 @@ use serde_json::{Value, json};
 mod scheduled;
 
 use crate::brief::{self, FILES, brief_has_no_action_claim, tool};
-
-/// Set in the child process of the kill test: the vault it runs in.
-const CHILD: &str = "JUNE_OWNER_CHILD";
+use crate::faults::{self, receipts};
 
 struct TempDir(PathBuf);
 
@@ -192,16 +189,6 @@ fn wait_until<T>(what: &str, limit: Duration, mut check: impl FnMut() -> Option<
         assert!(began.elapsed() < limit, "{what}");
         std::thread::sleep(Duration::from_millis(10));
     }
-}
-
-/// The receipt lines in the vault, read without the daemon.
-fn receipts(root: &Path) -> Vec<Value> {
-    let mut lines = Vec::new();
-    for file in june_daemon::vault::receipt_files(root) {
-        let text = std::fs::read_to_string(root.join(file)).unwrap();
-        lines.extend(text.lines().map(|line| serde_json::from_str(line).unwrap()));
-    }
-    lines
 }
 
 fn records(root: &Path) -> Vec<Record> {
@@ -420,8 +407,7 @@ fn each_reply_streams_after_the_records_before_it_and_a_summary_streams_nothing(
 /// killed; the parent reopens the conversation after the kill.
 #[test]
 fn a_killed_owner_resumes_interrupted_and_repeats_no_call() {
-    if let Ok(root) = std::env::var(CHILD) {
-        let root = PathBuf::from(root);
+    if let Some(root) = faults::doomed() {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let mut gate = ReceiptLog::new(
             &root,
@@ -430,12 +416,8 @@ fn a_killed_owner_resumes_interrupted_and_repeats_no_call() {
             &ollama(),
         );
         let mut conversation = Conversation::open(&root, &conversation_id()).unwrap();
-        let mut model = |_: &Request, _: Option<Instant>| -> Message {
-            std::fs::write(root.join("in-model"), b"").unwrap();
-            loop {
-                std::thread::sleep(Duration::from_secs(60));
-            }
-        };
+        let mut model =
+            |_: &Request, _: Option<Instant>| -> Message { faults::reach(&root, "in-model") };
         run(
             &mut conversation,
             brief("qwen3:8b", false),
@@ -446,26 +428,11 @@ fn a_killed_owner_resumes_interrupted_and_repeats_no_call() {
     }
     let vault = TempDir::new();
     let root = vault.0.clone();
-    let mut child = Command::new(std::env::current_exe().unwrap())
-        .args([
-            "owner::a_killed_owner_resumes_interrupted_and_repeats_no_call",
-            "--exact",
-        ])
-        .env(CHILD, &root)
-        .stdout(Stdio::null())
-        .spawn()
-        .unwrap();
-    let in_model = root.join("in-model");
-    let limit = Duration::from_secs(60);
-    wait_until("the child never reached the model", limit, || {
-        assert!(
-            child.try_wait().unwrap().is_none(),
-            "the child exited early"
-        );
-        in_model.exists().then_some(())
-    });
-    child.kill().unwrap();
-    child.wait().unwrap();
+    faults::kill_at(
+        "owner::a_killed_owner_resumes_interrupted_and_repeats_no_call",
+        &root,
+        "in-model",
+    );
 
     assert_eq!(receipts(&root).len(), 1);
     // Windows may release a dead process's lock a moment after it exits.

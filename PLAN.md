@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with E3i** in [Next, in order](#next-in-order).
+**Start with X2** in [Next, in order](#next-in-order).
 The morning brief is the job every next slice carries end to end. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
@@ -60,15 +60,13 @@ file. Speed is measured then, once, with the machine's load under 4.
 
 In order ([tracks](#engine) hold each slice's work):
 
-1. E3i, whose first commit is the fault-injection fake X2 reuses. Close
-   it before adding network adapters.
-2. X2: prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
+1. X2: prove [approval recovery](docs/harness-development.md#persistence-and-adaptation)
    through the daemon with a fake host before enabling real writes.
-3. The desk's U1, so protocol v1 meets a real client and X2's decisions
+2. The desk's U1, so protocol v1 meets a real client and X2's decisions
    have a screen.
-4. E6b, then E6c.
-5. The desk's U0h.
-6. E7, starting with a research note. Prove the sandbox boundaries
+3. E6b, then E6c.
+4. The desk's U0h.
+5. E7, starting with a research note. Prove the sandbox boundaries
    before untrusted process access.
 
 Keep the [later options](#when-to-revisit) available.
@@ -88,10 +86,9 @@ Engine first; the desk is built in parallel against the same protocol.
 | --- | --- | --- |
 | **E1** `june-llm` | Landed (E1a-b): codecs for OpenAI-compatible chat and Anthropic Messages, HTTPS with rustls and ring, Keychain keys. | A real Anthropic turn leaves a verified receipt, once the founder adds the key. |
 | **E2** `june-agent` loop | Landed 2026-12-12 (E2a-b): the loop and argument validation; its property tests hold the contract. | Done. |
-| **E3** `june-runtime` | Landed: R0-R3 and E3a-E3h, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
+| **E3** `june-runtime` | Landed: R0-R3 and E3a-E3i, with conversation erasure from preview to confirmed cleanup (E3g). | Failed append stops dispatch. Crash recovery shows committed items, reconciles or surfaces uncertain writes, and repeats no turn. Fake receivers see receipts before requests. Erasing payloads preserves verification, including v1 chains. |
 | **E4** Capability wiring | E4a-E4g landed; the cost comparison keeps the brief as one procedure (2026-12-21). | Done. |
 | **C1–C2, P2** Context and profiles | Landed (C1, C2, P2a-b) on the task path: continuation by route, key and profile; profiles compile after the target and bind sources at the adapter. Summaries must carry scope once compaction joins the path. | The person can see a single thread while each request contains only authorised evidence. |
-| **E3i** Egress coverage | First a fault-injection fake that X2 reuses: a failed append, a crash at a named point, an endpoint that records what it receives. Then extend the receipt gate to discovery and readiness. Support attempts outside conversations without creating a conversation or its salt. | Fake endpoints see one durable receipt per attempt and no request on a failed append. |
 | **X2** Host decisions | Deliver a decision to a parked task through the owner. Revalidate grants, target, proposal, session and revision. The same path releases a routine's parked send from the outbox (E6). | For a parked chat edit and a parked routine: restart while parked and after host commit. No stale or duplicate write. Surface unknown outcomes for reconciliation. |
 | **E6** Routines | Landed (E6a1-a3): the scheduler on a simulated clock (at, every, cron in the user's time zone through June's own TZif reader; jitter, expiry, no catch-up), the deterministic pre-check, typed outcomes and the daemon's wake loop; a previewed change parks. An approved procedure runs unattended up to the outbox; releasing it is X2. Left: **E6b**, events and the attention budget; **E6c**, the launchd agent. | E6b: an event wakes a routine as a slot does; the daily attention budget and quiet hours hold. E6c: routines run with the window closed; the three-platform run passes. |
 | **E7** Sandbox v0 | Use a VM, recording proxy and fake services for the [first sandbox targets](docs/alignment.md#first-sandbox-targets). Exercise file access through `Env`, child network isolation, time and byte limits. | Record scenario counts and update the register. A restricted child cannot send directly or write outside its roots. |
@@ -147,8 +144,6 @@ These hold in every slice and are tested where they live.
 
 - **Receipt before send.** Every outbound request is recorded before its
   bytes leave; a failed receipt means no request. The chain verifies.
-  Model listing and readiness probes do not yet have receipts; E3i closes
-  this gap.
 - **Saved means durable.** Nothing is shown as saved before it is on disk.
   Live text is provisional. Recover committed work without repeating a
   turn or blindly retrying a mutation. Bound lost draft text to one second

@@ -354,9 +354,11 @@ After the dispatch record but before execution, reopening leaves the turn
 interrupted without executing the call. After a host write but before the
 outcome record, reconcile with the host using the same stable request ID
 or mark the outcome unknown. A duplicate request ID with different content
-is a conflict. Extend the inference receipt tests to model discovery and local
-readiness. A failed receipt must suppress the request. Keep append failures, host refusals and provider errors
-distinguishable to the client.
+is a conflict. A failed receipt suppresses the request, for model discovery
+and local readiness as for inference. Keep append failures, host refusals and
+provider errors distinguishable to the client. The daemon's
+[fault helpers](../crates/june-daemon/tests/daemon/faults.rs) break the receipt
+log, kill a process at a named point and record what reaches an endpoint.
 
 ## Capability wiring
 

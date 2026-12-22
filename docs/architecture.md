@@ -235,9 +235,10 @@ the host. Keep schedule events outside the loop.
   a bounded line reader and a timeout. File access through the port,
   whole-call limits and child network containment still need work.
   Use the same conformance cases on the local host and in the sandbox.
-- **Egress gate.** Inference requires a durable receipt per attempt.
-  Extend the gate to model discovery and readiness probes. Cover each
-  future channel, connector and web request. A receipt records an attempt.
+- **Egress gate.** Every model request, listing page and readiness probe
+  requires a durable receipt per attempt. Without an open vault there is
+  no log, so none is sent. Cover each future channel, connector and web
+  request. A receipt records an attempt.
   It cannot replace a destination or data check.
 - **Receipts.** The existing hash chain covers egress. For local tool
   completion use the committed dispatch/result pair and host evidence.

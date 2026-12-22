@@ -84,7 +84,7 @@ async fn a_turn_past_the_listed_window_sends_nothing() {
         .expect("an error frame");
     assert_eq!(error["stage"], "context", "{body}");
     assert_eq!(faux.requests().len(), listed, "no request was sent");
-    assert_eq!(receipts(&rig).await, 0);
+    assert_eq!(receipts(&rig).await, listed, "one for each listing page");
     assert_eq!(
         rig.thread_turns(&thread).await.len(),
         1,

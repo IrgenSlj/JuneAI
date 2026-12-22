@@ -6,6 +6,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 mod catalog;
 mod console;
+mod egress;
 mod erasure;
 mod events;
 mod http;
@@ -593,8 +594,7 @@ async fn receipt_write_failure_makes_zero_provider_calls() {
     let created = post(port, "/api/threads", r#"{"title":"Test"}"#).await;
     let id = json(&created)["id"].as_str().unwrap().to_string();
 
-    // Block receipt creation: receipts path exists as a file, so create_dir_all fails.
-    std::fs::write(vault.join("receipts"), "not a dir").unwrap();
+    crate::faults::break_receipts(&vault);
 
     let host = format!("127.0.0.1:{port}");
     let turn = post_to(

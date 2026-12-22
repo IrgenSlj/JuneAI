@@ -17,6 +17,8 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
+use crate::faults::receipts;
+
 mod limits;
 mod scope;
 
@@ -604,12 +606,11 @@ async fn a_missing_key_is_refused_before_anything_is_sent() {
     assert_eq!(status, 400, "{body}");
     assert!(faux.requests().is_empty());
     assert_eq!(rig.thread_turns(&thread).await.len(), 0);
-    let (status, receipts) = rig.call("GET", "/api/receipts", None).await;
-    assert_eq!(status, 200);
-    assert_eq!(
-        serde_json::from_str::<Vec<Value>>(&receipts).unwrap().len(),
-        0
-    );
+    // Only the local routes were asked whether they run.
+    for receipt in receipts(&rig.root.0.join("vault")) {
+        assert_eq!(receipt["kind"], "route.probe");
+        assert_eq!(receipt["meta"]["leavesDevice"], false);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -849,6 +850,14 @@ async fn a_listing_that_never_ends_stops_after_five_pages() {
     assert_eq!(faux.requests().len(), 5);
     let listing: Value = serde_json::from_str(&body).unwrap();
     assert_eq!(listing["models"].as_array().unwrap().len(), 5);
+    let sent = receipts(&rig.root.0.join("vault"));
+    assert_eq!(sent.len(), 5, "one receipt for each page");
+    for (receipt, request) in sent.iter().zip(faux.requests()) {
+        assert_eq!(receipt["kind"], "models.list");
+        assert_eq!(receipt["meta"]["leavesDevice"], true);
+        let path = receipt["meta"]["path"].as_str().unwrap();
+        assert_eq!(request.target, format!("/v1{path}"));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

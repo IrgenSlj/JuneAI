@@ -4,7 +4,8 @@
 //! A receipt binds its payload under the salt of the conversation it names
 //! first, kept at `salts/{conversation}` apart from the log. Deleting that
 //! file unbinds every receipt of the conversation for good, and the chain
-//! still verifies.
+//! still verifies. A request outside any conversation is recorded whole in
+//! its `meta`, so it needs no salt.
 
 use std::collections::BTreeSet;
 use std::io;
@@ -13,6 +14,7 @@ use std::path::{Path, PathBuf};
 use june_core::{GENESIS_HASH, Receipt, ReceiptDraft, VerifyResult, is_thread_id, make_receipt};
 use serde_json::Value;
 
+use crate::providers::Route;
 use crate::{clock, random, vault};
 
 static RECEIPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -95,7 +97,7 @@ async fn quarantine(root: &Path, file: &str, fragment: &[u8]) -> io::Result<()> 
 /// records onto one line. An unreadable file is an error, never skipped: chaining
 /// onto an older month would fork the sequence.
 async fn tail(root: &Path) -> io::Result<(u64, String)> {
-    for file in vault::receipt_files(root).into_iter().rev() {
+    for file in vault::receipt_files(root)?.into_iter().rev() {
         let Some(mut contents) = vault::read_bytes(root, &file).await? else {
             continue;
         };
@@ -138,7 +140,40 @@ pub async fn append(root: &Path, draft: ReceiptDraft) -> io::Result<Receipt> {
             salt
         }
     };
-    chain(root, &draft, &salt).await
+    let mut receipts = chain(root, &[draft], &salt).await?;
+    Ok(receipts.remove(0))
+}
+
+/// A request that belongs to no conversation: it asks a route what it offers
+/// or whether it answers, and carries nothing of the person's.
+pub(crate) struct Attempt<'a> {
+    pub kind: &'static str,
+    pub route: &'a Route,
+    pub path: &'a str,
+}
+
+/// Record every one of `attempts` with one sync, before any of them leaves.
+/// A failure here means none may be sent.
+pub(crate) async fn admit(root: &Path, attempts: &[Attempt<'_>]) -> io::Result<()> {
+    if attempts.is_empty() {
+        return Ok(());
+    }
+    let drafts: Vec<ReceiptDraft> = attempts
+        .iter()
+        .map(|attempt| {
+            let mut meta = attempt.route.destination();
+            meta.insert("path".to_owned(), attempt.path.into());
+            ReceiptDraft {
+                kind: attempt.kind.to_owned(),
+                actor: "june".to_owned(),
+                targets: Vec::new(),
+                payload: Value::Null,
+                meta: Some(meta),
+            }
+        })
+        .collect();
+    let _guard = RECEIPT_LOCK.lock().await;
+    chain(root, &drafts, &random::bytes()).await.map(drop)
 }
 
 /// Record that an erasure job removed `conversations`. The tombstone holds no
@@ -157,12 +192,12 @@ pub(crate) async fn tombstone(root: &Path, conversations: &BTreeSet<String>) -> 
         payload: Value::Null,
         meta: None,
     };
-    chain(root, &draft, &random::bytes()).await.map(drop)
+    chain(root, &[draft], &random::bytes()).await.map(drop)
 }
 
 /// Reads the whole log, so it runs only while an erasure job is pending.
 async fn has_tombstone(root: &Path, targets: &[String]) -> io::Result<bool> {
-    for file in vault::receipt_files(root) {
+    for file in vault::receipt_files(root)? {
         let Some(contents) = vault::read_bytes(root, &file).await? else {
             continue;
         };
@@ -178,17 +213,21 @@ async fn has_tombstone(root: &Path, targets: &[String]) -> io::Result<bool> {
     Ok(false)
 }
 
-async fn chain(root: &Path, draft: &ReceiptDraft, salt: &[u8; 32]) -> io::Result<Receipt> {
-    let (seq, prev) = tail(root).await?;
+/// Chain `drafts` onto the log in order, in one append.
+async fn chain(root: &Path, drafts: &[ReceiptDraft], salt: &[u8; 32]) -> io::Result<Vec<Receipt>> {
+    let (mut seq, mut prev) = tail(root).await?;
     let at = clock::now_iso();
-    let receipt = make_receipt(draft, salt, seq + 1, &at, &prev);
-    vault::append_file(
-        root,
-        &format!("receipts/{}.jsonl", &at[..7]),
-        &receipt.line(),
-    )
-    .await?;
-    Ok(receipt)
+    let mut receipts = Vec::with_capacity(drafts.len());
+    let mut lines = String::new();
+    for draft in drafts {
+        seq += 1;
+        let receipt = make_receipt(draft, salt, seq, &at, &prev);
+        lines.push_str(&receipt.line());
+        prev.clone_from(&receipt.hash);
+        receipts.push(receipt);
+    }
+    vault::append_file(root, &format!("receipts/{}.jsonl", &at[..7]), &lines).await?;
+    Ok(receipts)
 }
 
 /// The salt binding the receipts of `conversation`, while it is kept.
@@ -215,7 +254,7 @@ fn salt_file(conversation: &str) -> io::Result<String> {
 /// file is an error rather than a silently shorter list.
 pub async fn list(root: &Path, after: u64, limit: usize) -> io::Result<Vec<Value>> {
     let mut out = Vec::new();
-    for file in vault::receipt_files(root) {
+    for file in vault::receipt_files(root)? {
         let Some(contents) = vault::read_bytes(root, &file).await? else {
             continue;
         };
@@ -241,7 +280,7 @@ pub async fn list(root: &Path, after: u64, limit: usize) -> io::Result<Vec<Value
 /// a false all-clear.
 pub async fn verify(root: &Path) -> io::Result<VerifyResult> {
     let mut files = Vec::new();
-    for file in vault::receipt_files(root) {
+    for file in vault::receipt_files(root)? {
         let Some(bytes) = vault::read_bytes(root, &file).await? else {
             continue;
         };
@@ -306,8 +345,10 @@ mod tests {
         let second = append(&root.0, draft("again")).await.unwrap();
         assert_eq!(Some(kept), salt(&root.0, CONVERSATION).await.unwrap());
         assert_ne!(first.payload_mac, second.payload_mac);
-        let log =
-            std::fs::read_to_string(root.0.join(vault::receipt_files(&root.0).pop().unwrap()));
+        let log = std::fs::read_to_string(
+            root.0
+                .join(vault::receipt_files(&root.0).unwrap().pop().unwrap()),
+        );
         let unsalted = june_core::sha256_hex(&june_core::canonical_json(&sent.payload));
         assert!(!log.unwrap().contains(&unsalted));
 
@@ -331,7 +372,7 @@ mod tests {
     async fn a_torn_tail_is_quarantined_and_the_chain_continues() {
         let root = TempDir::new();
         let first = append(&root.0, draft("one")).await.unwrap();
-        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let file = vault::receipt_files(&root.0).unwrap().pop().unwrap();
         let path = root.0.join(&file);
         let mut contents = std::fs::read_to_string(&path).unwrap();
         contents.push_str("{\"seq\":2,\"hash\":\"partial");
@@ -357,7 +398,7 @@ mod tests {
     async fn a_complete_tail_without_a_newline_is_kept() {
         let root = TempDir::new();
         let first = append(&root.0, draft("one")).await.unwrap();
-        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let file = vault::receipt_files(&root.0).unwrap().pop().unwrap();
         let path = root.0.join(&file);
 
         // A complete record that lost its trailing newline chains normally.
@@ -377,7 +418,7 @@ mod tests {
     async fn a_torn_tail_that_is_not_utf8_is_recovered_not_skipped() {
         let root = TempDir::new();
         let first = append(&root.0, draft("one")).await.unwrap();
-        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let file = vault::receipt_files(&root.0).unwrap().pop().unwrap();
         let path = root.0.join(&file);
         let mut bytes = std::fs::read(&path).unwrap();
         let kept = bytes.clone();
@@ -406,7 +447,7 @@ mod tests {
         use std::os::unix::fs::PermissionsExt;
         let root = TempDir::new();
         append(&root.0, draft("one")).await.unwrap();
-        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let file = vault::receipt_files(&root.0).unwrap().pop().unwrap();
         let path = root.0.join(&file);
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
         if std::fs::read(&path).is_ok() {
@@ -424,7 +465,7 @@ mod tests {
     async fn verify_reports_a_file_full_of_invalid_bytes() {
         let root = TempDir::new();
         append(&root.0, draft("one")).await.unwrap();
-        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let file = vault::receipt_files(&root.0).unwrap().pop().unwrap();
         std::fs::write(root.0.join(&file), [0xff, 0xfe, 0xfd]).unwrap();
         let result = verify(&root.0).await.unwrap();
         assert!(!result.ok);
@@ -435,7 +476,7 @@ mod tests {
     async fn an_unreadable_complete_line_fails_closed() {
         let root = TempDir::new();
         append(&root.0, draft("one")).await.unwrap();
-        let file = vault::receipt_files(&root.0).pop().unwrap();
+        let file = vault::receipt_files(&root.0).unwrap().pop().unwrap();
         let path = root.0.join(&file);
         let mut contents = std::fs::read_to_string(&path).unwrap();
         contents.push_str("{not json}\n");

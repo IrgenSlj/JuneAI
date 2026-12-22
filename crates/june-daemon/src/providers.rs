@@ -6,6 +6,8 @@
 //! refuses anything else before a request is built.
 
 use std::future::{Future, poll_fn};
+use std::io;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::Poll;
@@ -14,10 +16,11 @@ use std::time::Duration;
 use http_body_util::BodyExt;
 use june_llm::{Event, Failure, Message, ModelInfo, Protocol, StopReason, Usage};
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Map, Value};
 
 use crate::net::{Credential, describe};
 pub use crate::net::{HttpClient, HttpResponse};
+use crate::receipts::{self, Attempt};
 use crate::secrets::{Account, Secret, Secrets};
 
 #[derive(Clone, Debug, Serialize)]
@@ -40,6 +43,24 @@ pub struct Route {
     pub data_note: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub data_note_source: Option<DataSource>,
+}
+
+impl Route {
+    /// Where a request goes, as its receipt records it.
+    pub(crate) fn destination(&self) -> Map<String, Value> {
+        [
+            ("route", self.id.into()),
+            ("host", self.host.as_str().into()),
+            ("leavesDevice", self.leaves_device.into()),
+        ]
+        .map(|(key, value): (&str, Value)| (key.to_owned(), value))
+        .into_iter()
+        .collect()
+    }
+
+    fn is_local(&self) -> bool {
+        self.kind == "local"
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -278,16 +299,22 @@ async fn join_all<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F::Out
     .await
 }
 
-/// All routes: the local ones are probed together, and a remote one is ready
-/// when its key is stored.
+/// The state of `presets`: the local ones are probed together, and a remote
+/// one is ready when its key is stored. A probe needs its receipt in `vault`
+/// first; without one nobody asks the route, and `running` stays out.
 pub async fn provider_infos(
     http: &HttpClient,
     presets: &[Preset],
     secrets: &Arc<dyn Secrets>,
+    vault: Option<&Path>,
 ) -> Vec<Value> {
+    let admitted = match vault {
+        Some(vault) => admit_probes(vault, presets).await,
+        None => false,
+    };
     let probes = join_all(presets.iter().map(|preset| async move {
-        if preset.route.kind == "local" {
-            answers(http, &preset.base_url).await
+        if preset.route.is_local() {
+            admitted && answers(http, &preset.base_url).await
         } else {
             has_key(secrets, &preset.route).await
         }
@@ -298,16 +325,33 @@ pub async fn provider_infos(
         .iter()
         .zip(probes)
         .map(|(preset, ok)| {
-            let local = preset.route.kind == "local";
+            let local = preset.route.is_local();
             let info = ProviderInfo {
                 route: &preset.route,
                 needs_key: !local && preset.needs_key,
                 ready: ok,
-                running: local.then_some(ok),
+                running: (local && admitted).then_some(ok),
             };
             serde_json::to_value(info).expect("provider info serializes")
         })
         .collect()
+}
+
+async fn admit_probes(vault: &Path, presets: &[Preset]) -> bool {
+    let attempts: Vec<Attempt> = presets
+        .iter()
+        .filter(|preset| preset.route.is_local())
+        .map(|preset| Attempt {
+            kind: "route.probe",
+            route: &preset.route,
+            path: PROBE_PATH,
+        })
+        .collect();
+    let admitted = receipts::admit(vault, &attempts).await;
+    if let Err(error) = &admitted {
+        eprintln!("june: no local route was checked, its receipt failed: {error}");
+    }
+    admitted.is_ok()
 }
 
 /// A stored key makes a remote route ready; an error reads as not ready.
@@ -322,9 +366,12 @@ async fn has_key(secrets: &Arc<dyn Secrets>, route: &Route) -> bool {
     )
 }
 
+/// Every local runtime answers this without loading a model.
+const PROBE_PATH: &str = "/models";
+
 /// A closed port fails in a millisecond; the timeout covers a hung one.
 async fn answers(http: &HttpClient, base_url: &str) -> bool {
-    let url = format!("{base_url}/models");
+    let url = format!("{base_url}{PROBE_PATH}");
     match tokio::time::timeout(Duration::from_millis(800), http.get(&url, None)).await {
         Ok(Ok(response)) => response.status.is_success(),
         _ => false,
@@ -390,9 +437,14 @@ impl Provider {
 
     /// Models sorted by id. Follows `next` for at most 5 pages of 16 MiB each,
     /// stopping if a cursor repeats, all under one deadline (the client's list
-    /// timeout). Any failure ends the listing with what was read so far. When
-    /// the deadline passes before any page was read, the error names the host.
-    pub async fn list_models(&self, http: &HttpClient) -> Result<Vec<ModelInfo>, String> {
+    /// timeout). A provider's failure ends the listing with what was read so
+    /// far. When the deadline passes before any page was read, the error names
+    /// the host. Each page has a receipt in `vault` before it is asked for.
+    pub async fn list_models(
+        &self,
+        http: &HttpClient,
+        vault: &Path,
+    ) -> Result<Vec<ModelInfo>, ListError> {
         const PAGES: usize = 5;
         let credential = self.credential();
         let deadline = tokio::time::Instant::now() + http.list_timeout();
@@ -403,6 +455,15 @@ impl Provider {
         let mut expired = false;
         for _ in 0..PAGES {
             let request = june_llm::list_request(self.protocol, cursor.as_deref());
+            let attempt = Attempt {
+                kind: "models.list",
+                route: &self.route,
+                path: &request.path,
+            };
+            // Outside the deadline, which would cut an append short.
+            receipts::admit(vault, &[attempt])
+                .await
+                .map_err(ListError::Receipt)?;
             let fetched = tokio::time::timeout_at(deadline, async {
                 let response = http
                     .get_with(
@@ -442,11 +503,11 @@ impl Provider {
             }
         }
         if expired && pages == 0 {
-            return Err(self.redact(&format!(
+            return Err(ListError::Late(self.redact(&format!(
                 "{} did not list its models within {}",
                 self.route.host,
                 describe(http.list_timeout())
-            )));
+            ))));
         }
         models.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(models)
@@ -532,6 +593,15 @@ impl Provider {
     }
 }
 
+/// Why a route's models could not be listed.
+#[derive(Debug)]
+pub enum ListError {
+    /// The receipt could not be written, so nothing was sent.
+    Receipt(io::Error),
+    /// No page arrived in time; the message names the host.
+    Late(String),
+}
+
 fn failed(message: String) -> Message {
     Message {
         parts: Vec::new(),
@@ -610,7 +680,10 @@ mod tests {
         });
         let base = format!("http://127.0.0.1:{port}/v1");
         let secrets: Arc<dyn Secrets> = Arc::new(crate::secrets::MemorySecrets::new());
-        let infos = provider_infos(&HttpClient::new(), &presets(Some(&base)), &secrets).await;
+        let vault = std::env::temp_dir().join(format!("june-probe-{}", crate::random::hex::<8>()));
+        let presets = presets(Some(&base));
+        let infos = provider_infos(&HttpClient::new(), &presets, &secrets, Some(&vault)).await;
+        std::fs::remove_dir_all(&vault).unwrap();
         assert_eq!(infos[0]["route"]["id"], "ollama");
         assert_eq!(infos[0]["running"], true);
         // Origin-form on the wire, with the authority in the Host header.

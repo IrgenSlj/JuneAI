@@ -292,26 +292,25 @@ pub fn path_for(thread: &Thread) -> String {
 }
 
 /// Files under `receipts/`, as vault-relative paths.
-pub fn receipt_files(root: &Path) -> Vec<String> {
+pub fn receipt_files(root: &Path) -> io::Result<Vec<String>> {
     let mut files = Vec::new();
-    collect_named(&root.join("receipts"), root, &mut files);
+    collect_named(&root.join("receipts"), root, &mut files)?;
     files.sort();
-    files
+    Ok(files)
 }
 
-fn collect_named(dir: &Path, root: &Path, files: &mut Vec<String>) {
+fn collect_named(dir: &Path, root: &Path, files: &mut Vec<String>) -> io::Result<()> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
-        Err(_) => return,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error),
     };
-    for entry in entries.flatten() {
+    for entry in entries {
+        let entry = entry?;
         let path = entry.path();
-        let file_type = match entry.file_type() {
-            Ok(file_type) => file_type,
-            Err(_) => continue,
-        };
+        let file_type = entry.file_type()?;
         if file_type.is_dir() {
-            collect_named(&path, root, files);
+            collect_named(&path, root, files)?;
         } else if file_type.is_file() {
             let relative = relative_path(root, &path);
             if june_core::is_receipt_file(&relative) {
@@ -319,6 +318,7 @@ fn collect_named(dir: &Path, root: &Path, files: &mut Vec<String>) {
             }
         }
     }
+    Ok(())
 }
 
 pub fn summary(thread: &Thread) -> Summary {
