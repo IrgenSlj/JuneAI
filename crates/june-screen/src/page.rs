@@ -138,7 +138,7 @@ pub fn is_running(conversation: &Conversation) -> bool {
     }
 }
 
-/// What June is doing, or how her last task ended, when no block shows it.
+/// What June is doing, or how its last task ended, when no block shows it.
 pub fn doing(conversation: &Conversation) -> Option<String> {
     let line = match conversation.cue()? {
         Cue::Thinking if is_speaking(conversation) => return None,

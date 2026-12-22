@@ -60,7 +60,7 @@ impl Daemon {
             Some(endpoint) => endpoint,
             None => match self.start() {
                 Ok(()) => find(&self.config)
-                    .ok_or("June started, but her address could not be read".to_owned())?,
+                    .ok_or("June started, but its address could not be read".to_owned())?,
                 // Another client may have started one a moment earlier.
                 Err(why) => find(&self.config).ok_or(why)?,
             },
@@ -100,7 +100,7 @@ impl Daemon {
             .any(|line| line.starts_with(Endpoint::READY));
         self.started = Some(Started { child, stdin });
         if ready {
-            // Her notes go where this program's do.
+            // Its notes go where this program's do.
             std::thread::spawn(move || std::io::copy(&mut stderr, &mut std::io::stderr()));
             return Ok(());
         }
@@ -108,7 +108,7 @@ impl Daemon {
         let _ = stderr.read_to_string(&mut said);
         self.stop();
         match said.trim() {
-            "" => Err("June stopped as she started".to_owned()),
+            "" => Err("June stopped as it started".to_owned()),
             said => Err(said.to_owned()),
         }
     }

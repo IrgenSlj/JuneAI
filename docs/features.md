@@ -1,4 +1,4 @@
-# June: what she is and what she does
+# June: what it is and what it does
 
 Product direction and future options. See [current status](../PLAN.md#status),
 [architecture](architecture.md) and [safety checks](alignment.md).
@@ -16,12 +16,12 @@ owns the files and can work offline with a local model.
 | Pillar | What it means for the user |
 | --- | --- |
 | Privacy | Everything lives on your computer in files you own. Check which requests left the device using receipts that keep the contents private. Sensitive work can stay on a local model. |
-| Alignment | June works for you and only you. She asks before acting on the outside world, explains herself, can be corrected, and every safety check is listed in the open. |
+| Alignment | June works for you and only you. It asks before acting on the outside world, explains itself, can be corrected, and every safety check is listed in the open. |
 | Efficiency | No tokens or money spent for nothing. Events and schedules run cheap pre-checks. A quiet day needs no model calls. |
 | Performance | The Rust engine starts quickly and recovers saved work after a crash. |
 | Customisation | Skills, routines, voice and look are plain files you can edit, share or delete. Coding, cooking or smart home are skill packs like any other. |
 
-What she refuses to be, by construction:
+What it refuses to be, by construction:
 
 - **No idle burn.** Nothing runs on a timer just to look busy.
 - **No surprise spending.** Paid calls and purchases have budgets per day,
@@ -140,7 +140,7 @@ All the same size and weight; none is the default.
 | Feature | What it does | Phase |
 | --- | --- | --- |
 | `me/` | Readable notes about the user: load permitted index entries and topic files on demand | L |
-| June's files | Her character, principles and a dated daily log | E |
+| June's files | Its character, principles and a dated daily log | E |
 | Memory promotion | Propose verified facts for user-governed memory after running the task | L |
 | Recall | Full-text search first, local embeddings later, recency decay | L |
 | Consolidation | A quiet-hour pass proposes a memory diff the user accepts | L |

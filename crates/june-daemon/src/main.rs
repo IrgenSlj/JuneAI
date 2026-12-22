@@ -191,7 +191,7 @@ async fn run() -> Result<(), String> {
         token: token.clone(),
     };
     // Held until the daemon has stopped. Without it June still serves whoever
-    // has the token; clients that look for her do not find her.
+    // has the token; clients that look for June do not find it.
     let published = Published::new(&config_dir, &endpoint)
         .inspect_err(|error| note!("june: clients cannot find this daemon: {error}"));
 

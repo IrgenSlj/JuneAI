@@ -227,7 +227,7 @@ the host. Keep schedule events outside the loop.
   if multiple scheduler owners are introduced. A scheduled fire uses an
   exclusive journal keyed by routine ID and nominal slot time. A crash
   after creating the journal consumes the slot even if the task never starts.
-- Before June edits her own skills, routines or memory, the kernel takes a
+- Before June edits its own skills, routines or memory, the kernel takes a
   checkpoint the user can restore.
 
 ## Kernel (`june-runtime`)
