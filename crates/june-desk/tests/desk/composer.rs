@@ -114,6 +114,16 @@ impl Desk {
         }
     }
 
+    pub fn press(&mut self, on: Pos2) {
+        for events in window::press(on) {
+            self.frame(events);
+        }
+    }
+}
+
+/// What only the key tests ask of the desk, and those need Unix.
+#[cfg_attr(not(unix), allow(dead_code))]
+impl Desk {
     /// What the window has asked of the system so far.
     pub fn gave(&self) -> &[OutputCommand] {
         &self.gave
@@ -136,12 +146,6 @@ impl Desk {
     pub fn rest(&mut self) {
         for _ in 0..60 {
             self.frame(Vec::new());
-        }
-    }
-
-    pub fn press(&mut self, on: Pos2) {
-        for events in window::press(on) {
-            self.frame(events);
         }
     }
 }
