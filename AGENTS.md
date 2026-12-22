@@ -68,7 +68,11 @@ node tools/privacy-check.mjs
 
 Locally, `cargo nextest run --workspace --locked --no-fail-fast` may stand in
 for the test line: the same tests in parallel across binaries, 16 s against
-57 s (2026-12-21); there are no doc tests. CI runs `cargo test`.
+57 s (2026-12-21). CI runs `cargo test`. Doc tests are off, and so are unit
+tests in the crates whose `Cargo.toml` says `test = false`: put those in
+`tests/`. A crate has one test program there; add a module, not a file beside
+it. `june-runtime`'s `child` program has its own runner, so name a new test in
+its `tests!` list.
 
 CI runs on the toolchain pinned in `rust-toolchain.toml`, so local and CI
 lints match. A toolchain bump is its own commit. A push runs Linux; pull
@@ -81,8 +85,8 @@ processes: Windows locks are mandatory and stop readers too.
 ```sh
 cargo test -p june-agent --test agent loop:: # one module of a crate's test binary
 cargo test -p june-llm partial              # tests whose names match
-cargo test -p june-daemon --test agent_live -- --ignored   # live loop; Ollama with qwen3:8b, JUNE_LIVE_MODEL overrides
-cargo test -p june-daemon --test owner -- --ignored --nocapture   # the morning brief through the owner, same model
+cargo test -p june-daemon --test daemon agent_live:: -- --ignored   # live loop; Ollama with qwen3:8b, JUNE_LIVE_MODEL overrides
+cargo test -p june-daemon --test daemon owner:: -- --ignored --nocapture   # the morning brief through the owner, same model
 cargo run -p june-daemon -- serve --memory-secrets          # daemon on loopback, keys in memory only
 cargo run -p june-desk --release -- tests/fixtures/journal/v1.events.jsonl --stats   # the desk on a recording
 ```

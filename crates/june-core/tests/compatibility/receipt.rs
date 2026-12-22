@@ -3,18 +3,19 @@ use june_core::{
 };
 use serde_json::Value;
 
-const NOVEMBER: &str = include_str!("../../../tests/fixtures/receipts/valid/2026-11.jsonl");
-const DECEMBER: &str = include_str!("../../../tests/fixtures/receipts/valid/2026-12.jsonl");
+const NOVEMBER: &str = include_str!("../../../../tests/fixtures/receipts/valid/2026-11.jsonl");
+const DECEMBER: &str = include_str!("../../../../tests/fixtures/receipts/valid/2026-12.jsonl");
 const EDITED_NOVEMBER: &str =
-    include_str!("../../../tests/fixtures/receipts/invalid/2026-11.jsonl");
+    include_str!("../../../../tests/fixtures/receipts/invalid/2026-11.jsonl");
 const EDITED_DECEMBER: &str =
-    include_str!("../../../tests/fixtures/receipts/invalid/2026-12.jsonl");
+    include_str!("../../../../tests/fixtures/receipts/invalid/2026-12.jsonl");
 
 #[test]
 fn canonical_json_matches_the_javascript_reference() {
-    let cases: Vec<Value> =
-        serde_json::from_str(include_str!("../../../tests/fixtures/canonical-json.json"))
-            .expect("valid canonical-json fixture");
+    let cases: Vec<Value> = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/canonical-json.json"
+    ))
+    .expect("valid canonical-json fixture");
     for case in cases {
         let name = case["name"].as_str().expect("case name");
         let input: Value =

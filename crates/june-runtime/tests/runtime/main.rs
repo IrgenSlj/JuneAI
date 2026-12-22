@@ -2,6 +2,7 @@
 mod support;
 
 mod disk;
+mod driver;
 mod projection;
 mod record;
 mod script;

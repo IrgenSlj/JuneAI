@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// Run with `cargo test -p june-daemon --test owner -- --ignored --nocapture`.
+/// Run with `cargo test -p june-daemon --test daemon owner:: -- --ignored --nocapture`.
 #[test]
 #[ignore = "needs a local Ollama with the model pulled"]
 fn the_morning_brief_runs_on_a_local_model() {

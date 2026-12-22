@@ -13,6 +13,13 @@ use june_runtime::{Command, Driver, Error, Fault, Gate, Journal, Memory, Receipt
 
 use super::*;
 
+pub const TESTS: &[Test] = tests![
+    an_offered_tool_answers_through_the_driver_as_external_data,
+    a_revoked_grant_is_refused_before_the_server_sees_the_call,
+    a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn,
+    no_call_reaches_the_server_when_an_append_or_a_receipt_fails,
+];
+
 const GRACE: Duration = Duration::from_secs(2);
 
 /// A core node that allows both agenda tools but only reads, so the write
@@ -140,7 +147,7 @@ fn run(tools: &mut Tools, name: &str, arguments: Value) -> ToolResult {
     }
 }
 
-pub fn an_offered_tool_answers_through_the_driver_as_external_data() {
+fn an_offered_tool_answers_through_the_driver_as_external_data() {
     let dir = TempDir::new();
     let mut tools = Tools::new();
     let offer = server(config("agenda", &dir)).grant(&mut tools).unwrap();
@@ -187,7 +194,7 @@ pub fn an_offered_tool_answers_through_the_driver_as_external_data() {
     );
 }
 
-pub fn a_revoked_grant_is_refused_before_the_server_sees_the_call() {
+fn a_revoked_grant_is_refused_before_the_server_sees_the_call() {
     let dir = TempDir::new();
     let mut tools = granted(&dir);
     tools.revoke("agenda_list");
@@ -205,7 +212,7 @@ pub fn a_revoked_grant_is_refused_before_the_server_sees_the_call() {
     );
 }
 
-pub fn a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn() {
+fn a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn() {
     let dir = TempDir::new();
     let mut tools = granted(&dir);
     std::fs::write(dir.join("stop"), b"").unwrap();
@@ -228,7 +235,7 @@ pub fn a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn() {
     assert_eq!(requests(&dir), ["tools/list", "tools/list"]);
 }
 
-pub fn no_call_reaches_the_server_when_an_append_or_a_receipt_fails() {
+fn no_call_reaches_the_server_when_an_append_or_a_receipt_fails() {
     let dispatch = |group: &[Record]| {
         let dispatched = |r: &Record| matches!(r, Record::Run(Entry::Dispatched { .. }));
         group.iter().any(dispatched)

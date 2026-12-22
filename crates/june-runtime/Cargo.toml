@@ -16,6 +16,9 @@ workspace = true
 [lib]
 name = "june_runtime"
 path = "src/lib.rs"
+doctest = false
+# Its tests live in tests/; a unit test in src/ would not run.
+test = false
 
 [dependencies]
 june-agent = { path = "../june-agent" }
@@ -25,11 +28,7 @@ june-protocol = { path = "../june-protocol" }
 serde.workspace = true
 serde_json.workspace = true
 
-# Each is its own child process, so libtest's output stays off its stdout.
+# Its tests start it as their child, so libtest's output stays off its stdout.
 [[test]]
-name = "env"
-harness = false
-
-[[test]]
-name = "mcp"
+name = "child"
 harness = false

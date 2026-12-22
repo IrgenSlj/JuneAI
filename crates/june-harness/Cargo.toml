@@ -16,6 +16,7 @@ workspace = true
 [lib]
 name = "june_harness"
 path = "src/lib.rs"
+doctest = false
 
 [dependencies]
 june-agent = { path = "../june-agent" }

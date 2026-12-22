@@ -9,6 +9,11 @@ on:
     - cron: "0 6 * * 1"
   workflow_dispatch:
 
+# A newer push of the same kind replaces a run still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
 

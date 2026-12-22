@@ -4,8 +4,6 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[path = "../brief/mod.rs"]
-mod brief;
 mod catalog;
 mod console;
 mod erasure;
@@ -18,6 +16,7 @@ mod routines;
 mod tasks;
 mod turns;
 
+use crate::brief;
 use http::*;
 use provider::*;
 

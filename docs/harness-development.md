@@ -44,7 +44,7 @@ Both HTTP adapters use [shared preparation](../crates/june-daemon/src/tasks/prep
 and [one owner](../crates/june-daemon/src/owner.rs). One
 [catalog](../crates/june-daemon/src/catalog.rs) gives the compiler its
 tools and checks and each task its router. The CLI's catalog is empty;
-[server tests](../crates/june-daemon/tests/server/catalog.rs) supply a
+[server tests](../crates/june-daemon/tests/daemon/server/catalog.rs) supply a
 synthetic agenda and routines. The [plan](../PLAN.md#next-in-order) tracks each change.
 
 1. Translate chat, an approved routine or a specialist request into a

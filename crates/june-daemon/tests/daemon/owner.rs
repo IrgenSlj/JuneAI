@@ -22,11 +22,9 @@ use june_llm::{Event, FauxProvider, Message, Part, Protocol, Request, Script, St
 use june_runtime::{Answer, Disk, Follow, Tools};
 use serde_json::{Value, json};
 
-#[path = "../brief/mod.rs"]
-mod brief;
 mod scheduled;
 
-use brief::{FILES, brief_has_no_action_claim, tool};
+use crate::brief::{self, FILES, brief_has_no_action_claim, tool};
 
 /// Set in the child process of the kill test: the vault it runs in.
 const CHILD: &str = "JUNE_OWNER_CHILD";
@@ -450,7 +448,7 @@ fn a_killed_owner_resumes_interrupted_and_repeats_no_call() {
     let root = vault.0.clone();
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args([
-            "a_killed_owner_resumes_interrupted_and_repeats_no_call",
+            "owner::a_killed_owner_resumes_interrupted_and_repeats_no_call",
             "--exact",
         ])
         .env(CHILD, &root)

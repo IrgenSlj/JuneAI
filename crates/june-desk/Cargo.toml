@@ -17,10 +17,14 @@ workspace = true
 [lib]
 name = "june_desk"
 path = "src/lib.rs"
+doctest = false
+# Its tests live in tests/; a unit test in src/ would not run.
+test = false
 
 [[bin]]
 name = "june-desk"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 june-protocol = { path = "../june-protocol" }

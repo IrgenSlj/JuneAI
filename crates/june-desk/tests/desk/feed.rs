@@ -6,7 +6,7 @@ use june_desk::replay::{BEAT, LATE, Replay};
 use june_protocol::{Cue, Event, EventBody};
 use june_screen::{Eye, State, state_for};
 
-const V1_EVENTS: &str = include_str!("../../../tests/fixtures/journal/v1.events.jsonl");
+const V1_EVENTS: &str = include_str!("../../../../tests/fixtures/journal/v1.events.jsonl");
 const FRAME: f64 = 1.0 / 60.0;
 
 fn cues(text: &str) -> Vec<Cue> {

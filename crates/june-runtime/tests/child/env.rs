@@ -1,33 +1,25 @@
 //! The process port against this test binary run as a child.
 
-#[macro_use]
-mod child;
-
 use std::io::BufRead;
 use std::time::{Duration, Instant};
 
-use child::say;
+use crate::{Test, argv, say};
 use june_runtime::env::{Env, EnvError, Local, LocalProcess, Process, Spawn};
 
 const WAIT: Duration = Duration::from_secs(10);
 
-fn main() {
-    child::main(
-        serve,
-        tests![
-            a_line_goes_out_and_comes_back,
-            arguments_reach_the_child_unparsed,
-            only_the_given_environment_reaches_the_child,
-            a_long_line_is_refused_and_nothing_more_is_read,
-            a_silent_child_times_out_and_dropping_it_kills_it,
-            a_child_that_exits_is_closed,
-            a_missing_program_does_not_start,
-        ],
-    );
-}
+pub const TESTS: &[Test] = tests![
+    a_line_goes_out_and_comes_back,
+    arguments_reach_the_child_unparsed,
+    only_the_given_environment_reaches_the_child,
+    a_long_line_is_refused_and_nothing_more_is_read,
+    a_silent_child_times_out_and_dropping_it_kills_it,
+    a_child_that_exits_is_closed,
+    a_missing_program_does_not_start,
+];
 
 /// The child's side. Each mode is one behaviour the tests need.
-fn serve(mode: &str, rest: &[String]) {
+pub fn serve(mode: &str, rest: &[String]) {
     match mode {
         "echo" => {
             for line in std::io::stdin().lock().lines() {
@@ -54,7 +46,7 @@ fn serve(mode: &str, rest: &[String]) {
 
 fn serving(mode: &str, rest: &[&str], env: &[(&str, &str)]) -> Spawn {
     Spawn {
-        argv: child::argv(mode, rest),
+        argv: argv("env", mode, rest),
         env: env
             .iter()
             .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))

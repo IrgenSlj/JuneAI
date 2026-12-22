@@ -3,50 +3,30 @@
 //! request in a log the tests read; it stops at a request once a `stop`
 //! file sits beside the log.
 
-#[macro_use]
-#[path = "../child/mod.rs"]
-mod child;
-#[path = "../common/mod.rs"]
-mod common;
-mod router;
+pub mod router;
 
 use std::io::{BufRead, Write};
 use std::path::Path;
 use std::time::Duration;
 
-use child::say;
-use common::TempDir;
+use crate::common::TempDir;
+use crate::{Test, argv, say};
 use june_agent::ToolEffect;
 use june_harness::mcp::{CatalogTool, MAX_MESSAGE_BYTES, McpError};
 use june_runtime::env::Local;
 use june_runtime::mcp::{Config, Failure, Pin, Server, Withheld};
-use router::{
-    a_revoked_grant_is_refused_before_the_server_sees_the_call,
-    a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn,
-    an_offered_tool_answers_through_the_driver_as_external_data,
-    no_call_reaches_the_server_when_an_append_or_a_receipt_fails,
-};
 use serde_json::{Value, json};
 
-fn main() {
-    child::main(
-        serve,
-        tests![
-            lists_two_pages_binds_the_pins_and_answers_a_call,
-            a_changed_or_missing_tool_is_withheld_and_never_called,
-            a_listing_past_its_bounds_fails,
-            a_timeout_ends_the_child_and_the_next_call_lists_a_new_one,
-            a_wrong_id_or_an_oversized_reply_ends_the_child,
-            a_request_for_input_or_bad_arguments_keeps_the_child,
-            a_stopped_server_is_unreachable,
-            only_allowed_variables_reach_the_child,
-            an_offered_tool_answers_through_the_driver_as_external_data,
-            a_revoked_grant_is_refused_before_the_server_sees_the_call,
-            a_stopped_server_is_unreachable_unless_its_grant_was_withdrawn,
-            no_call_reaches_the_server_when_an_append_or_a_receipt_fails,
-        ],
-    );
-}
+pub const TESTS: &[Test] = tests![
+    lists_two_pages_binds_the_pins_and_answers_a_call,
+    a_changed_or_missing_tool_is_withheld_and_never_called,
+    a_listing_past_its_bounds_fails,
+    a_timeout_ends_the_child_and_the_next_call_lists_a_new_one,
+    a_wrong_id_or_an_oversized_reply_ends_the_child,
+    a_request_for_input_or_bad_arguments_keeps_the_child,
+    a_stopped_server_is_unreachable,
+    only_allowed_variables_reach_the_child,
+];
 
 fn list_schema(changed: bool) -> Value {
     let mut schema = json!({
@@ -71,7 +51,7 @@ fn add_schema() -> Value {
 }
 
 /// The agenda server. `rest` is the log path.
-fn serve(mode: &str, rest: &[String]) {
+pub fn serve(mode: &str, rest: &[String]) {
     let log = Path::new(&rest[0]);
     let mut names: Vec<String> = std::env::vars().map(|(name, _)| name).collect();
     names.sort();
@@ -139,7 +119,7 @@ fn note(log: &Path, line: &str) {
 fn config(mode: &str, dir: &TempDir) -> Config {
     Config {
         id: "agenda".to_owned(),
-        argv: child::argv(mode, &[dir.join("log").to_str().unwrap()]),
+        argv: argv("mcp", mode, &[dir.join("log").to_str().unwrap()]),
         allow: Vec::new(),
         client: ("june-test".to_owned(), "1".to_owned()),
         pages: 4,

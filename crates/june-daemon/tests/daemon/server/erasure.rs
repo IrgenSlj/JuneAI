@@ -170,7 +170,7 @@ async fn pending_erasure_fences_replay_writers_and_salt_creation_after_restart()
 async fn erasure_recovery_finishes_each_partial_cleanup_once() {
     use june_daemon::{owner::Conversation, receipts, vault};
 
-    const V1: &str = include_str!("../../../../tests/fixtures/receipts/valid/2026-11.jsonl");
+    const V1: &str = include_str!("../../../../../tests/fixtures/receipts/valid/2026-11.jsonl");
     for removed in 0..=3 {
         let mut fixture = Fixture::new(false).await;
         let port = fixture.port();

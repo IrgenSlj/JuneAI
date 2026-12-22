@@ -3,15 +3,12 @@
 //! and a fake clock, and a fake host that edits a note only through an
 //! approved preview.
 
-#[path = "../common/mod.rs"]
-mod common;
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
-use common::TempDir;
+use crate::support::TempDir;
 use june_agent::{Entry, Reason, ToolDef, ToolEffect, ToolResult};
 use june_harness::node::{Host, Library, Model, compile};
 use june_harness::task::{

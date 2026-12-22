@@ -16,6 +16,9 @@ workspace = true
 [lib]
 name = "june_protocol"
 path = "src/lib.rs"
+doctest = false
+# Its tests live in tests/; a unit test in src/ would not run.
+test = false
 
 [dependencies]
 serde.workspace = true

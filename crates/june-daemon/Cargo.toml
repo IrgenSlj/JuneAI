@@ -17,10 +17,12 @@ workspace = true
 [lib]
 name = "june_daemon"
 path = "src/lib.rs"
+doctest = false
 
 [[bin]]
 name = "june"
 path = "src/main.rs"
+test = false
 
 [dependencies]
 june-agent = { path = "../june-agent" }
