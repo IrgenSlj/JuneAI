@@ -64,7 +64,8 @@ In order ([tracks](#engine) hold each slice's work):
 1. U3, setup in the window: a new user reaches a first answer without a
    terminal.
 2. U2, memory, skills and the usage meter in the window.
-3. The daily-life phase, which the founder plans first.
+3. The daily-life phase, which begins with habits the person types in. The
+   founder plans it with the agent first.
 
 Keep the [later options](#when-to-revisit) available.
 
@@ -241,6 +242,10 @@ These hold in every slice and are tested where they live.
   no one else without their approval.
 - **Mail is read on the device** (founder, 2026-12-22). June may ask to send
   a named message to a cloud model, and shows exactly what would leave.
+- **June speaks first at most three times a day**, and never between 22:00
+  and 08:00 (founder, 2026-12-22). The person can change both.
+- **Habits come first in daily life** (founder, 2026-12-22): the person
+  types them in, June keeps count and reminds. No connector is needed.
 - **Default tools, skill packs and loading modes** are chosen with the
   founder. The engine can exercise its mechanisms with synthetic tools,
   explicit skills and a bounded host before picking what ships.
