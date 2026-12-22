@@ -210,7 +210,7 @@ fn a_stop_gives_back_the_words_june_has_not_read() {
 #[test]
 fn words_sent_as_the_task_ends_begin_the_next_one() {
     let root = TempDir::new();
-    let (_host, mut talk) = counting(&root, 3);
+    let (_host, mut talk) = counting(&root, 8);
     // June is done, and the window has not heard of it yet.
     let began = Instant::now();
     while tasks(&root).1 == 0 {
@@ -356,7 +356,7 @@ fn a_first_start_asks_for_the_folder_before_it_makes_one() {
 }
 
 #[test]
-fn a_model_that_is_missing_or_a_daemon_that_does_not_start_is_said() {
+fn a_missing_model_is_asked_for_and_a_daemon_that_does_not_start_is_said() {
     let root = TempDir::new();
     let mut alone = talk(&root);
     until(&mut alone, |talk| matches!(talk.phase(), Phase::Stuck(_)));
@@ -369,12 +369,12 @@ fn a_model_that_is_missing_or_a_daemon_that_does_not_start_is_said() {
     let nobody = "http://127.0.0.1:9/v1".to_owned();
     let host = Host::new(&root, Some(nobody), Catalog::default());
     alone.open();
-    let said = |words: &'static str| move |talk: &Talk| matches!(talk.phase(), Phase::Stuck(why) if why.contains(words));
-    until(&mut alone, said("Ollama does not run"));
+    let needs = |talk: &Talk| *talk.phase() == Phase::NeedsModel;
+    until(&mut alone, needs);
     let threads = http::call(&host.endpoint, "/api/threads", None).unwrap();
     assert_eq!(threads, json!([]), "looking makes no conversation");
 
     let root = TempDir::new();
     let _host = Host::new(&root, Some(provider(&[], vec![])), Catalog::default());
-    until(&mut talk(&root), said("ollama pull"));
+    until(&mut talk(&root), needs);
 }

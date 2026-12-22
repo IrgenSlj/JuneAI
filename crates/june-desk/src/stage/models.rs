@@ -1,0 +1,159 @@
+//! The models drawer: what can answer the person, in place of the
+//! conversation, with a button on each model.
+
+use eframe::egui::{Event, OpenUrl, Pos2, Rect, ScrollArea, Ui, UiBuilder};
+use june_screen::models::{Offer, Offers, State};
+
+use super::Stage;
+use crate::ink::{self, Button, GAP, On, PAD, Weight, lay_out};
+use crate::talk::{Choice, Model, Models};
+
+const INTRO: &str = "Choose what answers you. A model on this computer keeps your words here. One at a provider gets them with each message, and the provider bills your account there.";
+const SILENT: &str = "Ollama runs models on this computer, and does not run now. Open it, or get it first; June looks again when you come back.";
+const EMPTY: &str = "It has no model yet.";
+const NO_KEY: &str = "June needs your key for it.";
+/// Where a person gets Ollama.
+const GET_OLLAMA: &str = "https://ollama.com/download";
+
+/// What the person asks for in the drawer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Ask {
+    Choose(Model),
+    /// They came back to the window, and may have changed what runs.
+    Look,
+}
+
+impl Stage {
+    /// Draws what can answer in `at`, the part of the tile that the
+    /// conversation leaves to it. `now` answers at present; another can be
+    /// chosen while `can`.
+    pub(super) fn models(
+        &mut self,
+        ui: &mut Ui,
+        at: Rect,
+        models: &Models,
+        now: Option<&Choice>,
+        can: bool,
+    ) -> Option<Ask> {
+        // The held changes are out of view meanwhile.
+        self.seen.clear();
+        let mut ui = ui.new_child(UiBuilder::new().max_rect(at));
+        ui.set_clip_rect(at.intersect(ui.clip_rect()));
+        let (left, width) = ink::column(at.min.x, at.max.x);
+        let mut top = Pos2::new(left, at.min.y + 2.0 * PAD.y);
+        let back = |event: &Event| matches!(event, Event::WindowFocused(true));
+        let look = ui.input(|input| input.events.iter().any(back));
+        let look = look.then_some(Ask::Look);
+        let offers = match &models.read {
+            None => {
+                let small = self.look.small(On::Tile);
+                self.say(&ui, "Looking for models", small, &mut top, width);
+                return look;
+            }
+            Some(Err(why)) => {
+                self.say(&ui, why, self.look.body(On::Tile), &mut top, width);
+                return look;
+            }
+            Some(Ok(offers)) => offers,
+        };
+        let area = ScrollArea::vertical().id_salt("models").auto_shrink(false);
+        let shown = area.show(&mut ui, |ui| self.offers(ui, offers, now, can));
+        shown.inner.map(Ask::Choose).or(look)
+    }
+
+    fn offers(
+        &self,
+        ui: &mut Ui,
+        offers: &Offers,
+        now: Option<&Choice>,
+        can: bool,
+    ) -> Option<Model> {
+        let origin = ui.min_rect().min;
+        let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
+        let mut top = Pos2::new(left, origin.y + 2.0 * PAD.y);
+        self.say(ui, INTRO, self.look.body(On::Tile), &mut top, width);
+        let mut chosen = None;
+        let mut note = offers.note.as_ref();
+        for offer in &offers.list {
+            top.y += GAP;
+            // How to read the prices, before the first of them.
+            if let Some(note) = note.take_if(|_| offer.away) {
+                self.say(ui, note, self.look.aside(), &mut top, width);
+                top.y += GAP;
+            }
+            let model = self.offer(ui, offer, now, can, &mut top, width);
+            chosen = chosen.or(model);
+        }
+        ui.expand_to_include_y(top.y + PAD.y);
+        chosen
+    }
+
+    /// One provider, from `top` down, which moves past it.
+    fn offer(
+        &self,
+        ui: &Ui,
+        offer: &Offer,
+        now: Option<&Choice>,
+        can: bool,
+        top: &mut Pos2,
+        width: f32,
+    ) -> Option<Model> {
+        let place = match offer.away {
+            true => "outside this computer",
+            false => "on this computer",
+        };
+        let place = lay_out(ui, place, self.look.small(On::Tile), width, 1);
+        let end = Pos2::new(top.x + width - place.size().x, top.y + 2.0);
+        ui.painter().galley(end, place, self.look.faint[0]);
+        self.say(ui, &offer.name, self.look.body(On::Tile), top, width);
+        self.say(ui, &offer.note, self.look.aside(), top, width);
+        let missing = match offer.state {
+            State::Silent => Some(SILENT),
+            State::NoKey => Some(NO_KEY),
+            State::Ready if offer.models.is_empty() => Some(EMPTY),
+            State::Ready => None,
+        };
+        if let Some(missing) = missing {
+            self.say(ui, missing, self.look.aside(), top, width);
+        }
+        if offer.state == State::Silent {
+            let get = Button::new(ui, &self.look, On::Tile, Weight::Outlined, "Get Ollama");
+            if get.show(ui, ui.scope_id().with("get"), *top) {
+                ui.ctx().open_url(OpenUrl::new_tab(GET_OLLAMA));
+            }
+            top.y += Button::HEIGHT + GAP / 2.0;
+        }
+        let mut chosen = None;
+        for model in &offer.models {
+            let is_now = now.is_some_and(|now| now.route == offer.route && now.model == model.id);
+            let weight = match (is_now, can && offer.state == State::Ready) {
+                (true, _) => Weight::Filled,
+                (false, true) => Weight::Outlined,
+                (false, false) => Weight::Off,
+            };
+            let button = Button::within(ui, &self.look, On::Tile, weight, &model.id, width);
+            let beside = top.x + button.size().x + GAP;
+            let id = ui.scope_id().with((&offer.route, &model.id));
+            if button.show(ui, id, *top) {
+                let choice = Choice {
+                    route: offer.route.clone(),
+                    model: model.id.clone(),
+                };
+                chosen = Some(Model {
+                    choice,
+                    provider: offer.name.clone(),
+                    leaves_device: offer.away,
+                });
+            }
+            if let Some(price) = &model.price {
+                let room = top.x + width - beside;
+                let price = lay_out(ui, price, self.look.small(On::Tile), room, 1);
+                let down = (Button::HEIGHT - price.size().y) / 2.0;
+                let at = Pos2::new(beside, top.y + down);
+                ui.painter().galley(at, price, self.look.faint[0]);
+            }
+            top.y += Button::HEIGHT + GAP / 2.0;
+        }
+        chosen
+    }
+}

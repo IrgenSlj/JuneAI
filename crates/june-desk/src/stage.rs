@@ -16,11 +16,14 @@ use june_screen::colour::Rgb;
 use june_screen::page::{self, Block, Shows, Tool, ToolState};
 use june_screen::palette::Family;
 
+use self::models::Ask;
 use crate::ink::{
     self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
+use crate::talk::{Drawer, Phase, Talk};
 
-mod drawer;
+mod models;
+mod receipts;
 
 /// The tile's corner, from the design file.
 const TILE_RADIUS: u8 = 14;
@@ -101,6 +104,31 @@ impl Stage {
             offset: 0.0,
             added: 0.0,
             doing: None,
+        }
+    }
+
+    /// Draws what `talk` shows above its foot, in `at`, and does what the
+    /// person asks there: a drawer, or the conversation.
+    pub fn live(&mut self, ui: &mut Ui, at: Rect, talk: &mut Talk) {
+        match talk.drawer() {
+            Some(Drawer::Models(models)) => {
+                let now = match talk.phase() {
+                    Phase::Ready(model) => Some(&model.choice),
+                    _ => None,
+                };
+                match self.models(ui, at, models, now, talk.can_choose()) {
+                    Some(Ask::Choose(model)) => talk.choose(model),
+                    Some(Ask::Look) => talk.look_again(),
+                    None => {}
+                }
+            }
+            Some(Drawer::Receipts(receipts)) => self.receipts(ui, at, receipts),
+            None => {
+                let decision = self.talk(ui, at, talk.conversation(), talk.deciding());
+                if let Some(decision) = decision {
+                    talk.decide(&decision.outbox, decision.approved);
+                }
+            }
         }
     }
 

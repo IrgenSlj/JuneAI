@@ -8,7 +8,7 @@ use june_screen::receipts::{Line, age};
 
 use super::{MARK, Stage, mark_at};
 use crate::ink::{self, BODY_LINE, GAP, On, PAD, lay_out};
-use crate::talk::Drawer;
+use crate::talk::Receipts;
 
 /// The room for a request's age.
 const AGE: f32 = 96.0;
@@ -16,14 +16,14 @@ const AGE: f32 = 96.0;
 impl Stage {
     /// Draws the receipts in `at`, the part of the tile that the
     /// conversation leaves to them.
-    pub fn receipts(&mut self, ui: &mut Ui, at: Rect, drawer: &Drawer) {
+    pub(super) fn receipts(&mut self, ui: &mut Ui, at: Rect, receipts: &Receipts) {
         // The held changes are out of view meanwhile.
         self.seen.clear();
         let (left, width) = ink::column(at.min.x, at.max.x);
         let mut ui = ui.new_child(UiBuilder::new().max_rect(at));
         ui.set_clip_rect(at.intersect(ui.clip_rect()));
         let mut top = Pos2::new(left, at.min.y + 2.0 * PAD.y);
-        let record = match &drawer.read {
+        let record = match &receipts.read {
             None => {
                 let small = self.look.small(On::Tile);
                 self.say(&ui, "Reading the receipts", small, &mut top, width);
@@ -49,7 +49,7 @@ impl Stage {
     }
 
     /// Words from `top` down, which moves past them.
-    fn say(&self, ui: &Ui, words: &str, format: TextFormat, top: &mut Pos2, width: f32) {
+    pub(super) fn say(&self, ui: &Ui, words: &str, format: TextFormat, top: &mut Pos2, width: f32) {
         let ink = format.color;
         let galley = lay_out(ui, words, format, width, usize::MAX);
         let height = galley.size().y;

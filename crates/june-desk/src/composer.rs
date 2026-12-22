@@ -13,7 +13,7 @@ use crate::ink::{
     self, BODY_LINE, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
 use crate::link::News;
-use crate::talk::{Model, Phase, Sent, Talk};
+use crate::talk::{Drawer, Model, Phase, Sent, Talk};
 
 /// The most rows the field grows to; more scroll inside it. A sent message
 /// shows as many.
@@ -26,6 +26,7 @@ const NOTICE: &str =
     "June is an AI program, not a person. What it says can be wrong: check what matters.";
 /// Said under a message for the task that runs.
 const WAITS: &str = "June reads this after its current step";
+const NEEDS_MODEL: &str = "June needs a model to answer you: one that runs on this computer, or one at a provider where you have a key.";
 /// Said at all times.
 const MARK: &str = "June · AI";
 
@@ -76,6 +77,18 @@ impl Composer {
                 }
                 top
             }
+            Phase::NeedsModel => {
+                let open = talk.models().is_some();
+                let answer = if open { "Look again" } else { "Choose a model" };
+                let at = Pos2::new(left, foot);
+                let (top, pressed) = self.ask(ui, at, width, NEEDS_MODEL, answer);
+                if pressed && open {
+                    talk.look_again();
+                } else if pressed {
+                    talk.open_models();
+                }
+                top
+            }
             Phase::Opening | Phase::Ready(_) => self.field(ui, Pos2::new(left, foot), width, talk),
         };
         if let Some(note) = talk.note() {
@@ -102,8 +115,9 @@ impl Composer {
         tile.max.y - foot + GAP
     }
 
-    /// The mark, where June runs and the model that answers; at the end, the
-    /// ways to the receipts, to a new conversation and back from the news.
+    /// The mark, where June runs and the model that answers, which a press
+    /// opens to choose another; at the end, the ways to the receipts, to a
+    /// new conversation and back from the news.
     fn mark(&self, ui: &Ui, at: Pos2, width: f32, talk: &mut Talk) {
         let mut words = MARK.to_owned();
         if let Phase::Ready(model) = talk.phase() {
@@ -117,10 +131,14 @@ impl Composer {
             room -= GAP;
             button.show(ui, Id::unique(id), at)
         };
-        if talk.receipts().is_some() {
+        let close = talk.drawer().map(|drawer| match drawer {
+            Drawer::Receipts(_) => "Close receipts",
+            Drawer::Models(_) => "Close models",
+        });
+        if let Some(close) = close {
             let escape = ui.input(|input| input.key_pressed(Key::Escape));
-            if quiet("Close receipts", "receipts") || escape {
-                talk.close_receipts();
+            if quiet(close, "receipts") || escape {
+                talk.close_drawer();
             }
         } else if !talk.conversation().items().is_empty() && quiet("Receipts", "receipts") {
             talk.open_receipts();
@@ -131,9 +149,16 @@ impl Composer {
         if talk.has_left() && talk.can_turn() && quiet("Back", "back") {
             talk.go_back();
         }
-        let galley = lay_out(ui, &words, self.look.small(On::Tile), room, 1);
-        ui.painter()
-            .galley(at, galley, self.look.faint[On::Tile as usize]);
+        if talk.can_open_models() && talk.models().is_none() {
+            let mark = Button::within(ui, &self.look, On::Tile, Weight::Quiet, &words, room);
+            if mark.show(ui, Id::unique("mark"), at) {
+                talk.open_models();
+            }
+        } else {
+            let galley = lay_out(ui, &words, self.look.small(On::Tile), room, 1);
+            ui.painter()
+                .galley(at, galley, self.look.faint[On::Tile as usize]);
+        }
     }
 
     /// The newest thing June has told of, and how many `more` there are, in

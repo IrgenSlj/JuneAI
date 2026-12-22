@@ -27,7 +27,7 @@ use crate::chat::Chat;
 use crate::live::Hub;
 use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
 use crate::web::HttpError;
-use crate::{news, transcript, vault};
+use crate::{config, news, transcript, vault};
 
 /// How the person reaches a running task.
 struct Reach {
@@ -120,7 +120,8 @@ use prepare::Start;
 pub(crate) use turn::{Frames, preview};
 /// Starts a task on conversation `id` in the vault at `root`. It returns
 /// once the conversation is held and its switch registered, so a second
-/// start gets 409 and an interrupt reaches the task.
+/// start gets 409 and an interrupt reaches the task. The model of a task
+/// with a message is the person's choice, which their clients go on with.
 pub async fn start(
     chat: &Arc<Chat>,
     running: Arc<Running>,
@@ -130,7 +131,12 @@ pub async fn start(
     body: &Value,
 ) -> Result<usize, HttpError> {
     let start = Start::parse(body)?;
+    let asked = start.request.is_some();
+    let choice = asked.then(|| (start.route.clone(), start.model.clone()));
     let started = launch(chat, running, hub, root, id, start, None).await?;
+    if let Some((route, model)) = choice {
+        config::remember_choice(&chat.config_dir, &route, &model).await;
+    }
     Ok(started.unwrap_or_default())
 }
 

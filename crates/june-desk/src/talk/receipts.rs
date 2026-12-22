@@ -5,12 +5,12 @@ use june_protocol::Endpoint;
 use june_screen::receipts::Record;
 use serde_json::{Value, json};
 
-use super::{Talk, Told};
+use super::{Drawer, Talk, Told};
 use crate::link::http::{self, CallError};
 
 /// What the receipts drawer holds.
 #[derive(Debug, Default)]
-pub struct Drawer {
+pub struct Receipts {
     /// What the last reading gave, or why it gave nothing.
     pub read: Option<Result<Record, String>>,
     reading: bool,
@@ -20,29 +20,29 @@ pub struct Drawer {
 
 impl Talk {
     /// The receipts, while they show in place of the conversation.
-    pub fn receipts(&self) -> Option<&Drawer> {
-        self.drawer.as_ref()
+    pub fn receipts(&self) -> Option<&Receipts> {
+        match &self.drawer {
+            Some(Drawer::Receipts(receipts)) => Some(receipts),
+            _ => None,
+        }
     }
 
     pub fn open_receipts(&mut self) {
-        self.drawer = Some(Drawer::default());
+        self.drawer = Some(Drawer::Receipts(Receipts::default()));
         self.read_again();
-    }
-
-    pub fn close_receipts(&mut self) {
-        self.drawer = None;
     }
 
     /// Reads the open drawer's receipts once more, one reading at a time.
     pub(super) fn read_again(&mut self) {
-        let (Some(drawer), Some(thread)) = (&mut self.drawer, &self.thread) else {
+        let (Some(Drawer::Receipts(receipts)), Some(thread)) = (&mut self.drawer, &self.thread)
+        else {
             return;
         };
-        drawer.stale = drawer.reading;
-        if drawer.reading {
+        receipts.stale = receipts.reading;
+        if receipts.reading {
             return;
         }
-        drawer.reading = true;
+        receipts.reading = true;
         let (failed, thread) = (thread.clone(), thread.clone());
         let failed = move |why| Told::Receipts(failed, Err(why));
         self.line.run(failed, move |at, tell| {
@@ -54,10 +54,10 @@ impl Talk {
 
     pub(super) fn read(&mut self, thread: &str, read: Result<Record, String>) {
         let ours = self.thread.as_deref() == Some(thread);
-        if let Some(drawer) = self.drawer.as_mut().filter(|_| ours) {
-            drawer.read = Some(read);
-            drawer.reading = false;
-            if drawer.stale {
+        if ours && let Some(Drawer::Receipts(receipts)) = &mut self.drawer {
+            receipts.read = Some(read);
+            receipts.reading = false;
+            if receipts.stale {
                 self.read_again();
             }
         }

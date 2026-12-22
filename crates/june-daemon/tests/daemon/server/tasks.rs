@@ -314,6 +314,40 @@ async fn an_interrupt_mid_reply_aborts_the_task_and_frees_the_conversation() {
 }
 
 /// Reads `stream` until the conversation's cue says it is idle.
+/// A client goes on with the model the person asked last, also when that
+/// one never answers: they chose it.
+#[tokio::test]
+async fn the_model_the_person_asks_is_remembered_before_it_answers() {
+    let (url, _next, _received, _upstream) = staged_provider().await;
+    let fixture = ProviderFixture::new(url).await;
+    let port = fixture.open_vault().await;
+    let (_, route) = library(&fixture);
+    let last = async || json(&get(port, "/api/settings").await)["lastChoice"].clone();
+
+    let refused = post(port, &route, &start("brief")).await;
+    assert_eq!(refused.status, 400, "{}", refused.body);
+    assert_eq!(last().await, Value::Null, "nothing started");
+
+    let started = post(port, &route, &start("reply")).await;
+    assert_eq!(started.status, 202, "{}", started.body);
+    let choice = serde_json::json!({ "route": "ollama", "model": "m" });
+    assert_eq!(last().await, choice, "the reply is still to come");
+}
+
+/// A task that carries no message, such as a routine's, is not a choice.
+#[tokio::test]
+async fn a_task_without_a_message_leaves_the_choice_alone() {
+    let fixture = ProviderFixture::new(stalled_provider().await).await;
+    let port = fixture.open_vault().await;
+    let (_, route) = library(&fixture);
+    let mut body: Value = serde_json::from_str(&start("reply")).unwrap();
+    body.as_object_mut().unwrap().remove("request");
+    let started = post(port, &route, &body.to_string()).await;
+    assert_eq!(started.status, 202, "{}", started.body);
+    let settings = json(&get(port, "/api/settings").await);
+    assert_eq!(settings["lastChoice"], Value::Null);
+}
+
 async fn until_idle(stream: &mut Stream) {
     while lines(stream, 1).await[0] != "cue Idle" {}
 }

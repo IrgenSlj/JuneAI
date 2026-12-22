@@ -187,6 +187,18 @@ static MODELS: &[Model] = &[
     },
 ];
 
+impl Model {
+    /// The name a request gives it.
+    pub fn id(&self) -> &'static str {
+        self.ids[0]
+    }
+}
+
+/// The models June may use on a remote `route`.
+pub(crate) fn of(route: &str) -> impl Iterator<Item = &'static Model> {
+    MODELS.iter().filter(move |row| row.route == route)
+}
+
 pub(crate) fn find(route: &str, model: &str) -> Option<&'static Model> {
     MODELS
         .iter()

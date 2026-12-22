@@ -101,7 +101,7 @@ sandbox evidence.
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
 | **U1** Conversation | Landed: U1a, the link to the daemon; U1b1, the conversation on the stage; U1b2, talking in it, with a notice and a mark that June is an AI (Art. 50(1)); U1c1, steering; U1c2, the receipts drawer; U1d, the news and the way back from it. The design round decides the final look. | Done. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
-| **U3** Setup | Models and keys, routines list and budgets; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
+| **U3** Setup | Landed: the models drawer, where the person chooses what answers (U3a). Next: a provider's key typed in the window (U3b), then the local model fetched from there (U3c). The routines list and budgets wait for the first real routine; Telegram pairing comes with E5. | A new user reaches a first answer without a terminal. |
 
 ### Last
 

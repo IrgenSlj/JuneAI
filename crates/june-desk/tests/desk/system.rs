@@ -2,9 +2,12 @@
 //! system's own programs on the pasteboard for rulers, which holds nothing
 //! of the person's.
 
-use eframe::egui::{Context, Event, OpenUrl, OutputCommand};
+#[cfg(target_os = "macos")]
+use eframe::egui::{Context, Event};
+use eframe::egui::{OpenUrl, OutputCommand};
 use june_desk::system::{System, is_link};
 
+#[cfg(target_os = "macos")]
 use crate::window;
 
 /// The text the toolkit's own clipboard holds after `commands`.

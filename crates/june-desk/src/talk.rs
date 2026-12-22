@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use june_protocol::{Endpoint, Event, EventBody, Item, ItemKind, OutboxId, decided};
+use june_screen::models::Offers;
 use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
 use serde_json::{Value, json};
@@ -16,9 +17,11 @@ use crate::link::daemon::Daemon;
 use crate::link::http::{self, CallError};
 use crate::link::{Link, Update};
 
+mod models;
 mod news;
 mod receipts;
-pub use receipts::Drawer;
+pub use models::Models;
+pub use receipts::Receipts;
 
 /// How long a call waits for the task before it to let go of the
 /// conversation, which it holds a moment past its last event.
@@ -57,9 +60,18 @@ pub enum Phase {
     Opening,
     /// No vault is open: June asks to use this folder.
     NeedsFolder(String),
-    /// No daemon or no model answers, for this reason.
+    /// No daemon answers, for this reason.
     Stuck(String),
+    /// No model is chosen and none runs on this computer.
+    NeedsModel,
     Ready(Model),
+}
+
+/// What can show in place of the conversation.
+#[derive(Debug)]
+pub enum Drawer {
+    Receipts(Receipts),
+    Models(Models),
 }
 
 /// A message that has left the field and is not in the conversation yet.
@@ -89,6 +101,8 @@ enum Told {
     Read,
     NotSent(String),
     Decided(OutboxId, String),
+    /// What can answer, or why it could not be read.
+    Models(Result<Offers, String>),
     /// The receipts of a conversation, or why they could not be read.
     Receipts(String, Result<Record, String>),
     Failed(String),
@@ -120,7 +134,6 @@ pub struct Talk {
     pub draft: String,
     sent: Option<Sent>,
     deciding: BTreeSet<OutboxId>,
-    /// The receipts, while they show in place of the conversation.
     drawer: Option<Drawer>,
     news: news::Desk,
     /// What came of the person's last act, where nothing else shows it.
@@ -163,6 +176,15 @@ impl Talk {
         };
         talk.open();
         talk
+    }
+
+    /// What shows in place of the conversation, if anything does.
+    pub fn drawer(&self) -> Option<&Drawer> {
+        self.drawer.as_ref()
+    }
+
+    pub fn close_drawer(&mut self) {
+        self.drawer = None;
     }
 
     pub fn phase(&self) -> &Phase {
@@ -358,7 +380,11 @@ impl Talk {
             Told::Phase(phase) => {
                 self.phase = phase;
                 self.note = None;
+                if self.phase == Phase::NeedsModel {
+                    self.open_models();
+                }
             }
+            Told::Models(read) => self.offered(read),
             Told::Vault => self.follow_news(),
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.
@@ -548,7 +574,8 @@ fn open(
         }
     }
     let phase = match choose(at, asked) {
-        Ok(choice) => Phase::Ready(model(at, choice)?),
+        Ok(Some(model)) => Phase::Ready(model),
+        Ok(None) => Phase::NeedsModel,
         Err(CallError::Refused(_, why)) => Phase::Stuck(why),
         Err(lost) => return Err(lost),
     };
@@ -556,53 +583,48 @@ fn open(
     Ok(())
 }
 
-/// The model asked for, the one the settings remember, or a local one.
-fn choose(at: &Endpoint, asked: Option<Choice>) -> Result<Choice, CallError> {
-    if let Some(choice) = asked {
-        return Ok(choice);
-    }
-    let last = &http::call(at, "/api/settings", None)?["lastChoice"];
-    if last.is_object() {
-        return Ok(Choice {
-            route: text(last, "route"),
-            model: text(last, "model"),
-        });
-    }
-    let listed = http::call(at, &format!("/api/providers/{LOCAL}/models"), None)?;
-    let models: Vec<&str> = listed["models"]
-        .as_array()
-        .map(|models| models.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
-    let preferred = models.iter().find(|model| **model == PREFERRED);
-    match preferred.or(models.first()) {
-        Some(model) => Ok(Choice {
-            route: LOCAL.to_owned(),
-            model: (*model).to_owned(),
-        }),
-        None => {
-            let info = http::call(at, &format!("/api/providers/{LOCAL}"), None)?;
-            let why = match info["running"].as_bool() {
-                Some(false) => {
-                    "Ollama does not run on this computer. Start it, then try again.".to_owned()
-                }
-                _ => format!(
-                    "Ollama has no model yet. Get one with `ollama pull {PREFERRED}`, then try again."
-                ),
-            };
-            Err(CallError::Refused(404, why))
-        }
-    }
-}
-
-fn model(at: &Endpoint, choice: Choice) -> Result<Model, CallError> {
-    let info = http::call(at, &format!("/api/providers/{}", choice.route), None)?;
-    let route = &info["route"];
-    Ok(Model {
+/// The model asked for, the one the settings remember, or one that runs on
+/// this computer. A remote one the person has to choose.
+fn choose(at: &Endpoint, asked: Option<Choice>) -> Result<Option<Model>, CallError> {
+    let info = |route: &str| http::call(at, &format!("/api/providers/{route}"), None);
+    let known = |info: &Value, choice| Model {
         choice,
-        provider: text(route, "name"),
+        provider: text(&info["route"], "name"),
         // Unknown is said as the graver of the two.
-        leaves_device: route["leavesDevice"].as_bool().unwrap_or(true),
-    })
+        leaves_device: info["route"]["leavesDevice"].as_bool().unwrap_or(true),
+    };
+    let last = match asked {
+        Some(choice) => Some(choice),
+        None => {
+            let last = &http::call(at, "/api/settings", None)?["lastChoice"];
+            last.is_object().then(|| Choice {
+                route: text(last, "route"),
+                model: text(last, "model"),
+            })
+        }
+    };
+    if let Some(choice) = last {
+        return Ok(Some(known(&info(&choice.route)?, choice)));
+    }
+    let local = info(LOCAL)?;
+    if local["running"].is_null() {
+        let why = "June could not write a receipt, so it looked for no model.";
+        return Err(CallError::Refused(503, why.to_owned()));
+    }
+    let models: Vec<String> = local["models"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|model| text(model, "id"))
+        .collect();
+    let preferred = models.iter().find(|model| *model == PREFERRED);
+    Ok(preferred.or(models.first()).map(|model| {
+        let choice = Choice {
+            route: LOCAL.to_owned(),
+            model: model.clone(),
+        };
+        known(&local, choice)
+    }))
 }
 
 /// The body that makes a conversation named by its first message.

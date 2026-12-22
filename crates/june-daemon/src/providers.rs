@@ -20,6 +20,7 @@ use serde_json::{Map, Value};
 
 use crate::net::{Credential, describe};
 pub use crate::net::{HttpClient, HttpResponse};
+use crate::prices;
 use crate::receipts::{self, Attempt};
 use crate::secrets::{Account, Secret, Secrets};
 
@@ -276,6 +277,16 @@ struct ProviderInfo<'a> {
     ready: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     running: Option<bool>,
+    models: Vec<Offered>,
+}
+
+/// A model a task may use: one a local runtime has, or a remote one whose
+/// price June knows.
+#[derive(Serialize)]
+struct Offered {
+    id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    price: Option<Value>,
 }
 
 /// Polls the futures together and returns their outputs in order.
@@ -299,8 +310,9 @@ async fn join_all<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F::Out
     .await
 }
 
-/// The state of `presets`: the local ones are probed together, and a remote
-/// one is ready when its key is stored. A probe needs its receipt in `vault`
+/// The state of `presets` and the models each offers: the local ones are
+/// probed together and answer with theirs, and a remote one is ready when its
+/// key is stored; it is not asked. A probe needs its receipt in `vault`
 /// first; without one nobody asks the route, and `running` stays out.
 pub async fn provider_infos(
     http: &HttpClient,
@@ -314,9 +326,17 @@ pub async fn provider_infos(
     };
     let probes = join_all(presets.iter().map(|preset| async move {
         if preset.route.is_local() {
-            admitted && answers(http, &preset.base_url).await
+            let models = match admitted {
+                true => probe(http, preset).await,
+                false => None,
+            };
+            (models.is_some(), models.unwrap_or_default())
         } else {
-            has_key(secrets, &preset.route).await
+            let models = prices::of(preset.route.id).map(|model| Offered {
+                id: model.id().to_owned(),
+                price: Some(prices::json(model)),
+            });
+            (has_key(secrets, &preset.route).await, models.collect())
         }
     }))
     .await;
@@ -324,13 +344,14 @@ pub async fn provider_infos(
     presets
         .iter()
         .zip(probes)
-        .map(|(preset, ok)| {
+        .map(|(preset, (ok, models))| {
             let local = preset.route.is_local();
             let info = ProviderInfo {
                 route: &preset.route,
                 needs_key: !local && preset.needs_key,
                 ready: ok,
                 running: (local && admitted).then_some(ok),
+                models,
             };
             serde_json::to_value(info).expect("provider info serializes")
         })
@@ -366,16 +387,31 @@ async fn has_key(secrets: &Arc<dyn Secrets>, route: &Route) -> bool {
     )
 }
 
+/// The longest model list read, in bytes.
+const MAX_LIST: usize = 16 * 1024 * 1024;
 /// Every local runtime answers this without loading a model.
 const PROBE_PATH: &str = "/models";
 
-/// A closed port fails in a millisecond; the timeout covers a hung one.
-async fn answers(http: &HttpClient, base_url: &str) -> bool {
-    let url = format!("{base_url}{PROBE_PATH}");
-    match tokio::time::timeout(Duration::from_millis(800), http.get(&url, None)).await {
-        Ok(Ok(response)) => response.status.is_success(),
-        _ => false,
-    }
+/// The models of a local runtime; none when it does not answer. A closed
+/// port fails in a millisecond; the timeout covers a hung one.
+async fn probe(http: &HttpClient, preset: &Preset) -> Option<Vec<Offered>> {
+    let url = format!("{}{PROBE_PATH}", preset.base_url);
+    let list = async {
+        let response = http.get(&url, None).await.ok()?;
+        if !response.status.is_success() {
+            return None;
+        }
+        crate::web::read_all(response.body, MAX_LIST).await.ok()
+    };
+    let list = tokio::time::timeout(Duration::from_millis(800), list).await;
+    // One that answers with something else runs, and offers nothing.
+    let page = june_llm::parse_models(preset.protocol, &list.ok()??);
+    let models = page.map(|page| page.models).unwrap_or_default();
+    let offered = |model: ModelInfo| Offered {
+        id: model.id,
+        price: None,
+    };
+    Some(models.into_iter().map(offered).collect())
 }
 
 /// Whether a preset's key may go to its base URL; the error is the refusal.
@@ -476,9 +512,7 @@ impl Provider {
                 if !response.status.is_success() {
                     return None;
                 }
-                crate::web::read_all(response.body, 16 * 1024 * 1024)
-                    .await
-                    .ok()
+                crate::web::read_all(response.body, MAX_LIST).await.ok()
             })
             .await;
             let bytes = match fetched {
@@ -686,6 +720,19 @@ mod tests {
         std::fs::remove_dir_all(&vault).unwrap();
         assert_eq!(infos[0]["route"]["id"], "ollama");
         assert_eq!(infos[0]["running"], true);
+        assert_eq!(infos[0]["models"], serde_json::json!([{ "id": "m" }]));
+        assert_eq!(infos[1]["models"], serde_json::json!([]), "nobody answers");
+        // A provider's models come from June's own table: nobody is asked.
+        let anthropic = infos.iter().find(|info| info["route"]["id"] == "anthropic");
+        let models = anthropic.unwrap()["models"].as_array().unwrap();
+        let haiku = models
+            .iter()
+            .find(|model| model["id"] == "claude-haiku-5-5");
+        assert_eq!(haiku.unwrap()["price"]["input"], 100_000);
+        let unpriced = infos
+            .iter()
+            .find(|info| info["route"]["id"] == "openrouter");
+        assert_eq!(unpriced.unwrap()["models"], serde_json::json!([]));
         // Origin-form on the wire, with the authority in the Host header.
         let request = handle.await.unwrap();
         assert!(

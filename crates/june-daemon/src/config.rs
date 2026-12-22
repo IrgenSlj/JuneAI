@@ -62,7 +62,7 @@ pub async fn update_config(
     Ok(config)
 }
 
-pub async fn save_last_choice(dir: &Path, route: &str, model: &str) -> std::io::Result<()> {
+async fn save_last_choice(dir: &Path, route: &str, model: &str) -> std::io::Result<()> {
     update_config(dir, |config| {
         config.insert(
             "lastChoice".to_string(),
@@ -71,6 +71,18 @@ pub async fn save_last_choice(dir: &Path, route: &str, model: &str) -> std::io::
     })
     .await?;
     Ok(())
+}
+
+/// Saves the model the person asked last, unless it is saved already. What
+/// they asked goes on without it.
+pub async fn remember_choice(dir: &Path, route: &str, model: &str) {
+    let last = &settings(dir).await["lastChoice"];
+    if last["route"] == route && last["model"] == model {
+        return;
+    }
+    if let Err(error) = save_last_choice(dir, route, model).await {
+        crate::note!("june: could not save the last model choice: {error}");
+    }
 }
 
 /// `GET /api/settings`: the saved model choice and the transparency setting,

@@ -1,0 +1,90 @@
+//! What can answer, as the daemon tells it and the drawer shows it.
+
+use june_screen::models::{Model, Offer, Offers, State};
+use serde_json::{Value, json};
+
+fn info(id: &str, away: bool, ready: bool, models: Value) -> Value {
+    let route =
+        json!({"id": id, "name": id.to_uppercase(), "leavesDevice": away, "dataNote": "A note."});
+    let mut info = json!({"route": route, "needsKey": away, "ready": ready, "models": models});
+    if !away {
+        info["running"] = json!(ready);
+    }
+    info
+}
+
+fn priced(id: &str, input: u64, output: u64) -> Value {
+    json!({"id": id, "price": {"input": input, "output": output,
+        "checked": "2026-12-21", "note": "Indicative only."}})
+}
+
+#[test]
+fn what_runs_here_comes_first_and_what_cannot_answer_is_left_out() {
+    let remote = json!([priced("big", 2_000_000, 10_000_000)]);
+    let offers = Offers::read(&json!([
+        info("far", true, false, remote.clone()),
+        info("ollama", false, false, json!([])),
+        info("lm-studio", false, false, json!([])),
+        info("unpriced", true, true, json!([])),
+        info("near", false, true, json!([{"id": "small"}])),
+        info("keyed", true, true, remote),
+    ]));
+    let states: Vec<_> = offers
+        .list
+        .iter()
+        .map(|offer| (offer.route.as_str(), offer.away, offer.state))
+        .collect();
+    // Ollama is the one June helps to get, so it shows while it is silent.
+    assert_eq!(
+        states,
+        [
+            ("ollama", false, State::Silent),
+            ("near", false, State::Ready),
+            ("far", true, State::NoKey),
+            ("keyed", true, State::Ready),
+        ]
+    );
+    let near = Offer {
+        route: "near".into(),
+        name: "NEAR".into(),
+        away: false,
+        note: "A note.".into(),
+        state: State::Ready,
+        models: vec![Model {
+            id: "small".into(),
+            price: None,
+        }],
+    };
+    assert_eq!(offers.list[1], near);
+}
+
+#[test]
+fn a_provider_that_does_not_say_where_it_runs_is_away() {
+    let mut unknown = info("x", true, true, json!([priced("m", 1, 1)]));
+    unknown["route"]["leavesDevice"] = Value::Null;
+    assert!(Offers::read(&json!([unknown])).list[0].away);
+}
+
+#[test]
+fn a_price_reads_in_dollars_with_when_it_was_checked() {
+    let price = |input, output| {
+        let models = json!([priced("m", input, output)]);
+        let offers = Offers::read(&json!([info("r", true, true, models)]));
+        offers.list[0].models[0].price.clone().unwrap()
+    };
+    assert_eq!(price(2_000_000, 10_000_000), "$2 in · $10 out");
+    assert_eq!(price(100_000, 500_000), "$0.10 in · $0.50 out");
+    assert_eq!(price(105_000, 12_500), "$0.105 in · $0.0125 out");
+    assert_eq!(price(0, 1), "$0 in · $0.000001 out");
+
+    let mut long = priced("m", 100_000, 500_000);
+    long["price"]["longAbove"] = json!(272_000);
+    let mut offers = Offers::read(&json!([info("r", true, true, json!([long]))]));
+    let model = offers.list.remove(0).models.remove(0);
+    let words = "$0.10 in · $0.50 out, more for long texts";
+    assert_eq!(model.price.as_deref(), Some(words));
+    let note = "Prices are in US dollars for a million tokens, in and out, checked on 2026-12-21. Indicative only.";
+    assert_eq!(offers.note.as_deref(), Some(note));
+    let local = info("near", false, true, json!([{"id": "small"}]));
+    assert_eq!(Offers::read(&json!([local])).note, None);
+}

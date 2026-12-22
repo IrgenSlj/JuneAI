@@ -1,0 +1,126 @@
+//! What can answer the person: each provider, where it runs, what it says of
+//! the words it gets, and its models with their prices.
+
+use serde_json::Value;
+
+/// The local provider June helps to get; any other shows once it runs.
+const SUGGESTED: &str = "ollama";
+
+/// What the drawer shows.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offers {
+    /// Those on this computer first.
+    pub list: Vec<Offer>,
+    /// How to read the prices, if any show.
+    pub note: Option<String>,
+}
+
+/// One provider.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Offer {
+    pub route: String,
+    pub name: String,
+    /// Its models run outside this computer.
+    pub away: bool,
+    /// What it does with the words it gets.
+    pub note: String,
+    pub state: State,
+    pub models: Vec<Model>,
+}
+
+/// Whether a provider can answer now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Ready,
+    /// It does not run on this computer.
+    Silent,
+    NoKey,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Model {
+    pub id: String,
+    pub price: Option<String>,
+}
+
+impl Offers {
+    /// Reads the daemon's list of providers. One that has nothing to offer
+    /// the person is left out.
+    pub fn read(infos: &Value) -> Self {
+        let infos = infos.as_array().map_or(&[][..], Vec::as_slice);
+        let mut list: Vec<Offer> = infos.iter().filter_map(offer).collect();
+        list.sort_by_key(|offer| offer.away);
+        let mut models = infos.iter().flat_map(models);
+        let note = models.find_map(|model| {
+            let price = &model["price"];
+            let (checked, note) = (price["checked"].as_str()?, price["note"].as_str()?);
+            Some(format!(
+                "Prices are in US dollars for a million tokens, in and out, checked on {checked}. {note}"
+            ))
+        });
+        Self { list, note }
+    }
+}
+
+fn offer(info: &Value) -> Option<Offer> {
+    let route = &info["route"];
+    let text = |key: &str| route[key].as_str().unwrap_or_default().to_owned();
+    // Unknown is said as the graver of the two.
+    let away = route["leavesDevice"].as_bool().unwrap_or(true);
+    let state = match (info["ready"].as_bool(), away) {
+        (Some(true), _) => State::Ready,
+        (_, true) => State::NoKey,
+        (_, false) => State::Silent,
+    };
+    let offer = Offer {
+        route: text("id"),
+        name: text("name"),
+        away,
+        note: text("dataNote"),
+        state,
+        models: models(info)
+            .filter_map(|model| {
+                Some(Model {
+                    id: model["id"].as_str()?.to_owned(),
+                    price: price(&model["price"]),
+                })
+            })
+            .collect(),
+    };
+    let shows = match (away, state) {
+        // June asks no remote model whose price it does not know.
+        (true, _) => !offer.models.is_empty(),
+        (false, State::Ready) => true,
+        (false, _) => offer.route == SUGGESTED,
+    };
+    shows.then_some(offer)
+}
+
+fn models(info: &Value) -> impl Iterator<Item = &Value> {
+    info["models"].as_array().into_iter().flatten()
+}
+
+fn price(price: &Value) -> Option<String> {
+    let (input, output) = (price["input"].as_u64()?, price["output"].as_u64()?);
+    let long = match price["longAbove"].is_null() {
+        true => "",
+        false => ", more for long texts",
+    };
+    Some(format!(
+        "{} in · {} out{long}",
+        dollars(input),
+        dollars(output)
+    ))
+}
+
+/// Millionths of a dollar as dollars, with cents if it has any and as many
+/// places more as it needs.
+fn dollars(micros: u64) -> String {
+    let (whole, part) = (micros / 1_000_000, micros % 1_000_000);
+    if part == 0 {
+        return format!("${whole}");
+    }
+    let places = format!("{part:06}");
+    let places = places.trim_end_matches('0');
+    format!("${whole}.{places:0<2}")
+}

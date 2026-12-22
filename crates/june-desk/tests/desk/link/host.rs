@@ -106,6 +106,7 @@ pub struct Host {
     runtime: Runtime,
     server: Option<RunningServer>,
     place: Place,
+    pub secrets: Arc<MemorySecrets>,
     pub endpoint: Endpoint,
     pub catalog: Arc<Catalog>,
 }
@@ -127,6 +128,7 @@ impl Host {
             .unwrap();
         let token = random::hex::<32>();
         let catalog = Arc::new(catalog);
+        let secrets = Arc::new(MemorySecrets::new());
         let server = runtime
             .block_on(start(ServerOptions {
                 token: token.clone(),
@@ -136,7 +138,7 @@ impl Host {
                 version: "test".to_owned(),
                 port: 0,
                 ollama_url: model,
-                secrets: Arc::new(MemorySecrets::new()),
+                secrets: secrets.clone(),
                 http: HttpClient::new(),
                 presets: None,
                 catalog: Arc::clone(&catalog),
@@ -154,6 +156,7 @@ impl Host {
             runtime,
             server: Some(server),
             place,
+            secrets,
             endpoint,
             catalog,
         }
@@ -306,9 +309,14 @@ pub fn scripted(replies: Vec<Reply>) -> String {
 }
 
 pub fn provider(models: &[&str], replies: Vec<Reply>) -> String {
+    provider_at(0, models, replies)
+}
+
+/// One that listens at `port`, or at any free one for 0.
+pub fn provider_at(port: u16, models: &[&str], replies: Vec<Reply>) -> String {
     let models: Vec<_> = models.iter().map(|id| json!({ "id": id })).collect();
     let list = json!({ "data": models }).to_string();
-    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", port)).unwrap();
     let port = listener.local_addr().unwrap().port();
     std::thread::spawn(move || {
         let mut replies = replies.into_iter();
@@ -322,8 +330,9 @@ pub fn provider(models: &[&str], replies: Vec<Reply>) -> String {
                 continue;
             }
             let Some(reply) = replies.next() else { return };
-            // A stopped task closes its side first.
-            let _ = stream(&mut socket, reply);
+            // It lists its models while it replies, as a real one does. A
+            // stopped task closes its side first.
+            std::thread::spawn(move || stream(&mut socket, reply));
         }
     });
     format!("http://127.0.0.1:{port}/v1")

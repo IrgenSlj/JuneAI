@@ -140,6 +140,14 @@ pub(crate) enum Weight {
     Off,
 }
 
+/// Between a button's words and its edge.
+fn inside(weight: Weight) -> Vec2 {
+    match weight {
+        Weight::Quiet => Vec2::ZERO,
+        _ => PRESS,
+    }
+}
+
 /// A button with words on it, laid out.
 pub(crate) struct Button {
     words: Arc<Galley>,
@@ -156,6 +164,18 @@ impl Button {
     pub(crate) const HEIGHT: f32 = ASIDE_LINE + 2.0 * PRESS.y;
 
     pub(crate) fn new(ui: &Ui, look: &Look, on: On, weight: Weight, words: &str) -> Self {
+        Self::within(ui, look, on, weight, words, f32::INFINITY)
+    }
+
+    /// One at most `width` wide, whose words are cut to fit.
+    pub(crate) fn within(
+        ui: &Ui,
+        look: &Look,
+        on: On,
+        weight: Weight,
+        words: &str,
+        width: f32,
+    ) -> Self {
         let (ink, faint) = (look.ink[on as usize], look.faint[on as usize]);
         let clear = Color32::TRANSPARENT;
         let (fill, edge, ink) = match weight {
@@ -169,7 +189,7 @@ impl Button {
             _ => format(FontFamily::Proportional, ASIDE, ASIDE_LINE, ink),
         };
         Self {
-            words: lay_out(ui, words, format, f32::INFINITY, 1),
+            words: lay_out(ui, words, format, width - 2.0 * inside(weight).x, 1),
             weight,
             fill,
             edge,
@@ -179,10 +199,7 @@ impl Button {
     }
 
     pub(crate) fn size(&self) -> Vec2 {
-        match self.weight {
-            Weight::Quiet => self.words.size(),
-            _ => self.words.size() + 2.0 * PRESS,
-        }
+        self.words.size() + 2.0 * inside(self.weight)
     }
 
     /// Draws it with its top left corner at `at`; true when it is pressed.

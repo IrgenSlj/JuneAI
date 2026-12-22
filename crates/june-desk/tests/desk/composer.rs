@@ -24,18 +24,18 @@ const TILE: Rect = Rect {
 const NOTICE: &str = "June is an AI program, not a person";
 
 /// The conversation's tile, over the daemon for `root`.
-struct Desk {
+pub struct Desk {
     ctx: Context,
     stage: Stage,
     composer: Composer,
-    talk: Talk,
+    pub talk: Talk,
     eye: Eye,
     time: f64,
     rest: f64,
 }
 
 impl Desk {
-    fn new(root: &TempDir) -> Self {
+    pub fn new(root: &TempDir) -> Self {
         Self::asking(root, None)
     }
 
@@ -56,7 +56,7 @@ impl Desk {
     }
 
     /// One frame, as the window draws it.
-    fn frame(&mut self, events: Vec<Event>) -> Vec<Seen> {
+    pub fn frame(&mut self, events: Vec<Event>) -> Vec<Seen> {
         self.time += 1.0 / 60.0;
         self.talk.step(&mut self.eye, true);
         let (stage, composer, talk) = (&mut self.stage, &mut self.composer, &mut self.talk);
@@ -64,20 +64,14 @@ impl Desk {
             stage.tile(ui, TILE);
             let foot = composer.show(ui, TILE, talk);
             let above = TILE.with_max_y(TILE.max.y - foot);
-            if let Some(drawer) = talk.receipts() {
-                return stage.receipts(ui, above, drawer);
-            }
-            let decision = stage.talk(ui, above, talk.conversation(), talk.deciding());
-            if let Some(decision) = decision {
-                talk.decide(&decision.outbox, decision.approved);
-            }
+            stage.live(ui, above, talk);
         });
         self.rest = rest;
         seen
     }
 
     /// Frames until `done` holds for what is seen.
-    fn until(&mut self, done: impl Fn(&[Seen]) -> bool) -> Vec<Seen> {
+    pub fn until(&mut self, done: impl Fn(&[Seen]) -> bool) -> Vec<Seen> {
         let began = Instant::now();
         loop {
             let seen = self.frame(Vec::new());
@@ -90,19 +84,19 @@ impl Desk {
     }
 
     /// Frames until the model that answers is known.
-    fn ready(&mut self) -> Vec<Seen> {
+    pub fn ready(&mut self) -> Vec<Seen> {
         let seen = self.until(|seen| shows(seen, "qwen3:8b"));
         assert!(matches!(self.talk.phase(), Phase::Ready(_)));
         seen
     }
 
-    fn write(&mut self, words: &str) {
+    pub fn write(&mut self, words: &str) {
         self.frame(vec![Event::Text(words.to_owned())]);
         // The button knows of the words one frame later.
         self.frame(Vec::new());
     }
 
-    fn key(&mut self, key: Key, modifiers: Modifiers) {
+    pub fn key(&mut self, key: Key, modifiers: Modifiers) {
         for pressed in [true, false] {
             self.frame(vec![Event::Key {
                 key,
@@ -114,14 +108,14 @@ impl Desk {
         }
     }
 
-    fn press(&mut self, on: Pos2) {
+    pub fn press(&mut self, on: Pos2) {
         for events in window::press(on) {
             self.frame(events);
         }
     }
 }
 
-fn shows(seen: &[Seen], words: &str) -> bool {
+pub fn shows(seen: &[Seen], words: &str) -> bool {
     seen.iter().any(|seen| seen.words.contains(words))
 }
 

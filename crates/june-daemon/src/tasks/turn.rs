@@ -295,9 +295,7 @@ impl Turn {
                 .failure("provider", "the task ended without a saved reply")
                 .await;
         };
-        if let Err(error) = config::save_last_choice(&self.config_dir, route.id, model).await {
-            crate::note!("june: could not save the last model choice: {error}");
-        }
+        config::remember_choice(&self.config_dir, route.id, model).await;
         frames.emit(json!({"type":"saved","threadId":thread.id,"userTurn":self.user,"assistantTurn":reply.id,"receipt":seq})).await;
         frames.emit(json!({"type":"done"})).await;
     }

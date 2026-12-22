@@ -5,6 +5,7 @@ mod feed;
 mod link;
 mod look;
 mod news;
+mod setup;
 mod stage;
 mod system;
 mod talk;

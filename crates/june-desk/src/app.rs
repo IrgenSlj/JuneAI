@@ -277,14 +277,7 @@ impl Desk {
         self.stage.tile(ui, stage);
         let foot = composer.show(ui, stage, talk);
         let above = stage.with_max_y(stage.max.y - foot);
-        if let Some(drawer) = talk.receipts() {
-            self.stage.receipts(ui, above, drawer);
-        } else if let Some(decision) =
-            self.stage
-                .talk(ui, above, talk.conversation(), talk.deciding())
-        {
-            talk.decide(&decision.outbox, decision.approved);
-        }
+        self.stage.live(ui, above, talk);
         if self.typing != composer.is_typing() {
             self.typing = composer.is_typing();
             self.eye.desk(june_screen::Desk::Typing, self.typing);
