@@ -14,8 +14,7 @@ pub const QUIET: f64 = 120.0;
 pub const MAX_STEP: f64 = 0.1;
 
 /// Frames a second while only the eye breathes, a factor of 60 and 120 Hz
-/// displays. The delay counts from the repaint request, partway through a
-/// frame, so frames come slightly slower than this.
+/// displays.
 pub const BREATHING_HZ: f64 = 30.0;
 
 /// What moves on the desk.
@@ -90,8 +89,23 @@ impl Pace {
         match motion {
             Motion::Moving => Repaint::Now,
             Motion::Breathing | Motion::Resting => {
-                Repaint::After(due.map_or(1.0 / BREATHING_HZ, |s| s.min(1.0 / BREATHING_HZ)))
+                let breath = next_breath(now);
+                Repaint::After(due.map_or(breath, |s| s.min(breath)))
             }
         }
     }
+}
+
+/// Seconds from `now` to the next breath: the first point of a fixed
+/// [`BREATHING_HZ`] grid at least half a period away. eframe counts the
+/// delay from the repaint request, made after the frame's work, so a delay
+/// of one period would slow the breathing by that work; aiming at the grid
+/// keeps the rate.
+fn next_breath(now: f64) -> f64 {
+    let point = (now * BREATHING_HZ).floor() + 1.0;
+    let mut at = point / BREATHING_HZ;
+    if at - now < 0.5 / BREATHING_HZ {
+        at = (point + 1.0) / BREATHING_HZ;
+    }
+    at - now
 }

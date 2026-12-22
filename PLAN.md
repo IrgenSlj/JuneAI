@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with U0c2**, the eye's fidelity, in [Next, in order](#next-in-order). The console and
+**Start with the founder message**, then E3i, in [Next, in order](#next-in-order). The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
 reuses only exchanges made under its own route, key and agent profile, and
@@ -57,11 +57,7 @@ the [gate](AGENTS.md#gate) once at the end. When a slice closes, its
 evidence moves to [landed.md](docs/landed.md) and its row leaves this
 file. Speed is measured then, once, with the machine's load under 4.
 
-| Slice | Work | Done when |
-| --- | --- | --- |
-| **U0c2** Eye fidelity | Landed: the shader draws round 5's focus and halo blurs and ghosts, within one 8-bit step of the reference renderer in all 44 renders (11 states, 54 and 512 px, two grounds). The blurs run as one pass per axis over both layers, eye.c's three boxes summed into one kernel, and the breathing eye asks for 30 frames a second: 1.9-3.0 ms of CPU a frame against 4.1 with twelve passes, 5.4-8.5% of a core over a whole run. The first frame takes 143 ms (median of 15 launches), almost all of it eframe's window and device. Left: breathing frames start late by their own cost, as eframe counts the delay from the request. One probe build logs the gaps and counts frames while hidden; if the gaps drift, aim at a 1/30 s grid, test first. Compare against the design hues with `--spectrum`. The tiles get text once OFL fonts are approved. | Breathing costs half of U0c1's 19% of a core or less; the first frame is under 150 ms in release; hidden, the desk draws no frame over 60 s; the founder sees it on a real screen. |
-
-Then, in order ([tracks](#engine) hold each slice's work):
+In order ([tracks](#engine) hold each slice's work):
 
 1. One message to the founder with every open question: the eye on a
    real screen and `BREATHING_HZ`, fonts, design round 6's items, the
@@ -108,7 +104,7 @@ sandbox evidence.
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 030); round 5's design file holds every value, with a reference renderer. Slices: U0a, U0b, U0e1, U0d, U0e2, U0g and U0c1 landed; U0c2 brings the eye to the reference renderer after the loop slices, U0h the pane solver (the design file's split rules and pane minimums), U0f the moments. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo. |
+| **U0** Screen and eye | egui with egui-wgpu (founder, 2026-12-16), the eye and the styles as our own wgpu shaders. `june-screen` (pure) holds the eye's model, colour, the layout solver and the style catalogue; `crates/june-desk` draws them. Built from the founder's comments of 2026-12-15 and 2026-12-16 and Claude Design rounds 3 to 5 (labs 026 to 030); round 5's design file holds every value, with a reference renderer. Slices: U0a, U0b, U0e1, U0d, U0e2, U0g, U0c1 and U0c2 landed; U0h brings the pane solver (the design file's split rules and pane minimums), U0f the moments. | The founder approves the look on a real screen; idle CPU is zero when the desk is hidden or settled; the eye never shows a state the task is not in; the solver tiles the grid exactly and keeps every minimum on all fixtures, with the rail on any edge; a layout June changes comes back with one undo. |
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Console: a terminal view of the event stream, cues, receipts and the journal's tail, for debugging June; it reads protocol v1 and needs no engine change. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the console and the period screens uses seven-segment or LCD looks. |
 | **U1** Conversation | The desk attaches to or starts the daemon and speaks protocol v1: streaming items, tool cards from `details`, steer and stop, the receipts drawer; a first-run notice and a persistent AI marker (Art. 50(1)); a visible thinking state, since local reasoning models can think for a minute before the first word (qwen3 8B, 2026-12-12). Until then the desk plays recorded streams (U0c1). A daemon the desk starts must outlive its parent closing stdout: today a print to a closed pipe panics it (exit 101, found in P1c). | A faux-provider run with tools renders end to end; a reconnect resumes without gaps. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |

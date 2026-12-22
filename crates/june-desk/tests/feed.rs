@@ -106,7 +106,11 @@ fn an_idle_desk_stills_after_the_quiet_and_then_draws_nothing() {
             assert_eq!(repaint, Repaint::Now);
         } else {
             breaths += 1;
-            assert_eq!(repaint, Repaint::After(1.0 / BREATHING_HZ));
+            let Repaint::After(delay) = repaint else {
+                panic!("a breathing eye waits for its next breath: {repaint:?}");
+            };
+            let at = (now + delay) * BREATHING_HZ;
+            assert!((at - at.round()).abs() < 1e-6 && delay * BREATHING_HZ >= 0.5 - 1e-9);
         }
     }
     assert!(breaths > 0, "the idle eye breathes below the display rate");
@@ -126,5 +130,33 @@ fn an_idle_desk_stills_after_the_quiet_and_then_draws_nothing() {
     assert!(
         matches!(soon, Repaint::After(s) if (s - 0.01).abs() < 1e-9),
         "a due event comes before the next breath: {soon:?}"
+    );
+}
+
+#[test]
+fn breathing_keeps_thirty_frames_a_second_though_each_frame_starts_late() {
+    // eframe counts a repaint delay from the request, made once the frame's
+    // own work is done, so each frame starts late by that work.
+    let work = 0.004;
+    let mut pace = Pace::new(0.0);
+    let mut now = 0.51;
+    let mut starts = Vec::new();
+    for _ in 0..90 {
+        starts.push(now);
+        let Repaint::After(delay) = pace.after_frame(now, Motion::Breathing, None) else {
+            panic!("a breathing eye waits for its next breath");
+        };
+        now += work + delay;
+    }
+    let rate = 60.0 / (starts[89] - starts[29]);
+    assert!(
+        (rate - BREATHING_HZ).abs() < 1e-6,
+        "breathing at {rate:.3} frames a second"
+    );
+    let late = 0.02;
+    let skip = pace.after_frame(1.0 + late, Motion::Breathing, None);
+    assert!(
+        matches!(skip, Repaint::After(s) if (s - (32.0 / BREATHING_HZ - 1.0 - late)).abs() < 1e-9),
+        "a breath under half a period away is skipped: {skip:?}"
     );
 }
