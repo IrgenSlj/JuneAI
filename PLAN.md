@@ -18,7 +18,7 @@ lives in [docs/](docs/architecture.md): [architecture](docs/architecture.md),
 
 ### Handoff
 
-**Start with E7** in [Next, in order](#next-in-order).
+**Start with E7b** in [Next, in order](#next-in-order).
 The morning brief is the job every next slice carries end to end. The console and
 both HTTP adapters run through one conversation owner. Local chat can
 continue Markdown-only threads, branches and corrected exchanges. A task
@@ -61,8 +61,7 @@ file. Speed is measured then, once, with the machine's load under 4.
 
 In order ([tracks](#engine) hold each slice's work):
 
-1. E7, starting with a research note. Prove the sandbox boundaries
-   before untrusted process access.
+1. E7b, the first sandbox targets as scenarios.
 
 Keep the [later options](#when-to-revisit) available.
 
@@ -85,7 +84,7 @@ Engine first; the desk is built in parallel against the same protocol.
 | **E4** Capability wiring | E4a-E4g landed; the cost comparison keeps the brief as one procedure (2026-12-21). | Done. |
 | **C1–C2, P2** Context and profiles | Landed (C1, C2, P2a-b) on the task path: continuation by route, key and profile; profiles compile after the target and bind sources at the adapter. Summaries must carry scope once compaction joins the path. | The person can see a single thread while each request contains only authorised evidence. |
 | **E6** Routines | Landed (E6a1-a3): the scheduler on a simulated clock (at, every, cron in the user's time zone through June's own TZif reader; jitter, expiry, no catch-up), the deterministic pre-check, typed outcomes and the daemon's wake loop; a previewed change parks. An approved procedure runs unattended up to the outbox, where the person releases it (X2). A source's change wakes a routine, and what it ends with waits until June may speak (E6b). `june background on` keeps the daemon and its wake loop running with the window closed (E6c). | Done; a real routine waits for the catalog. |
-| **E7** Sandbox v0 | Use a VM, recording proxy and fake services for the [first sandbox targets](docs/alignment.md#first-sandbox-targets). Exercise file access through `Env`, child network isolation, time and byte limits. | Record scenario counts and update the register. A restricted child cannot send directly or write outside its roots. |
+| **E7** Sandbox v0 | E7a landed: on macOS a program June did not write runs confined, with its pipes as the only way out. E7b: the [first sandbox targets](docs/alignment.md#first-sandbox-targets) as scenarios with fake services. A VM and a recording proxy wait for a connector that uses the network. | Record scenario counts and update the register. |
 
 After E7, the daily-life phase: day page, habits, food, calendar and health
 connectors, outbox, recall, consolidation, model router. Planned from

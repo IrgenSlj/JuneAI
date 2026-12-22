@@ -13,6 +13,8 @@ macro_rules! tests {
 
 #[path = "../common/mod.rs"]
 mod common;
+#[cfg(target_os = "macos")]
+mod confined;
 mod env;
 mod mcp;
 
@@ -26,7 +28,10 @@ pub type Test = (&'static str, fn());
 const TESTS: &[Test] = tests![the_runner_lists_every_test_and_runs_one_by_name];
 
 fn all() -> Vec<Test> {
-    [TESTS, env::TESTS, mcp::TESTS, mcp::router::TESTS].concat()
+    let mut all = [TESTS, env::TESTS, mcp::TESTS, mcp::router::TESTS].concat();
+    #[cfg(target_os = "macos")]
+    all.extend(confined::TESTS);
+    all
 }
 
 fn main() {
@@ -35,6 +40,8 @@ fn main() {
         && flag == SERVE
     {
         match suite.as_str() {
+            #[cfg(target_os = "macos")]
+            "confined" => confined::serve(rest),
             "env" => env::serve(mode, rest),
             "mcp" => mcp::serve(mode, rest),
             other => panic!("no suite {other}"),

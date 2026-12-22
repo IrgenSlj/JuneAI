@@ -377,9 +377,9 @@ effects. Start with read-only agenda data and a fake receiver.
 
 The MCP code covers the message layer of the
 [2026-07-28 tool protocol](https://modelcontextprotocol.io/specification/2026-07-28/server/tools).
-The stdio fixture uses `Env` and a pinned tool definition. Child
-network isolation remains unproven. Test it in the sandbox before exposing
-untrusted processes. Add Streamable HTTP when a named integration needs it and its auth
+The stdio fixture uses `Env` and a pinned tool definition. Start a server
+June did not write only through `env::Confined`, which gives it no network
+and only the folders it names; it exists on macOS alone. Add Streamable HTTP when a named integration needs it and its auth
 and egress paths are tested. Legacy handshake and interactive request
 handling can follow interoperability evidence.
 

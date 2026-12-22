@@ -34,9 +34,9 @@ Architecture terms are defined in [architecture.md](architecture.md).
 
 | ID | Where | What could go wrong | Candidate lock or checkpoint | Status |
 | --- | --- | --- | --- | --- |
-| E1 | Process execution | A destructive or exfiltrating command | Command rules with match and no-match examples; argv without a shell by default; OS sandbox (Seatbelt) per process | argv with no shell and only the given environment tested (`Env` port, E4e); command rules and sandbox planned |
-| E2 | File writes | Overwrites or deletes outside June's folders | Write roots; checkpoint before overwrite; deletes go to a trash June can restore | planned |
-| E3 | Resource use | A runaway process or output flood | Timeout and byte budget per call (part of the `Env` contract) | a line bound and a receive timeout tested (`Env` port, E4e); whole-call budgets planned |
+| E1 | Process execution | A destructive or exfiltrating command | Command rules with match and no-match examples; argv without a shell by default; OS sandbox (Seatbelt) per process | argv with no shell and only the given environment tested (`Env` port, E4e). On macOS a confined child reads and writes only in the folders it is given and reaches no network, service or other program, nor their environment, and starts none (tested against a free child, E7a); other systems have no such child yet. Command rules planned; so is choosing it for every program June did not write, once the daemon starts one |
+| E2 | File writes | Overwrites or deletes outside June's folders | Write roots; checkpoint before overwrite; deletes go to a trash June can restore | a confined child writes only in its folders (tested on macOS, E7a); the bytes it writes there have no limit yet. The rest planned |
+| E3 | Resource use | A runaway process or output flood | Timeout and byte budget per call (part of the `Env` contract) | a line bound and a receive timeout tested (`Env` port, E4e); a child that never reads its input holds nobody up (tested, E7a); whole-call budgets planned |
 
 ### Tools and results
 

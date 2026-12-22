@@ -116,7 +116,7 @@ fn note(log: &Path, line: &str) {
     writeln!(file, "{line}").unwrap();
 }
 
-fn config(mode: &str, dir: &TempDir) -> Config {
+pub fn config(mode: &str, dir: &TempDir) -> Config {
     Config {
         id: "agenda".to_owned(),
         argv: argv("mcp", mode, &[dir.join("log").to_str().unwrap()]),
@@ -143,7 +143,7 @@ fn pin(alias: &str, remote: &str, effects: Vec<ToolEffect>, schema: Value) -> Pi
     }
 }
 
-fn pins() -> Vec<Pin> {
+pub fn pins() -> Vec<Pin> {
     vec![
         pin(
             "agenda_list",

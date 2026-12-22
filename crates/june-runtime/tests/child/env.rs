@@ -14,6 +14,7 @@ pub const TESTS: &[Test] = tests![
     only_the_given_environment_reaches_the_child,
     a_long_line_is_refused_and_nothing_more_is_read,
     a_silent_child_times_out_and_dropping_it_kills_it,
+    a_child_that_never_reads_holds_nobody_up,
     a_child_that_exits_is_closed,
     a_missing_program_does_not_start,
 ];
@@ -107,6 +108,17 @@ fn a_silent_child_times_out_and_dropping_it_kills_it() {
         dropped.elapsed() < WAIT,
         "drop waits only for a killed child"
     );
+}
+
+fn a_child_that_never_reads_holds_nobody_up() {
+    let mut process = start(&serving("silent", &[], &[]));
+    // More than any pipe holds.
+    let asked = Instant::now();
+    process.send(&vec![b'x'; 4 << 20]).unwrap();
+    let answer = process.receive(Duration::from_millis(200));
+    assert_eq!(answer, Err(EnvError::Timeout));
+    drop(process);
+    assert!(asked.elapsed() < WAIT);
 }
 
 fn a_child_that_exits_is_closed() {
