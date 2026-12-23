@@ -10,6 +10,7 @@ and customisation ([features](docs/features.md)).
 | A tool, a skill, the readiness list, what June learns about the person | [tools and skills](docs/tools-and-skills.md) |
 | The window or the eye | [the desk](docs/desk.md) |
 | A choice about the product | [decisions](docs/decisions.md): what always holds, what the founder decided, options for later |
+| The `.june` file, or moving June to another computer | [june-file](docs/june-file.md) |
 | Anything that saves, sends or starts a program | [alignment register](docs/alignment.md) |
 
 Finished work is one line each in [landed.md](docs/landed.md); experiments are in
@@ -65,7 +66,8 @@ conversation.
   reminder was set in `june chat`. Card and switch have not been looked at on a
   screen yet, nor tried against the real launchd from the window.
 - After an update, a June in the background stays the old one until the next login or
-  until it is switched off and on; the window does not say so. The background has no entry in the readiness list.
+  until it is switched off and on; the window does not say so. The background has no
+  entry in the readiness list.
 
 **The local model**
 
@@ -132,6 +134,9 @@ one chain of ifs, and F5, F6 and U2 add more.
    added, reviewed, used and removed without editing a file of June's.
 5. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
+6. **J1** The [`.june` file](docs/june-file.md#steps) with set-up and skills, by command; it
+   needs no lock and may go before F5. **J2** its window. **J3** memories and conversations
+   under a pass phrase, after F5.
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
 as the first outside connection, health, recall, consolidation and a model router.
@@ -209,12 +214,8 @@ The four questions of 2026-12-23 are answered: B4 to B7.
   desk, or a line in the chat. A calendar needs a small native bridge: may June have one?
 - TLS crypto: ring stays; aws-lc-rs adds post-quantum key exchange (X25519MLKEM768) for 8 more
   packages and 0.5 MB, measured 2026-12-12.
-- **A `.june` file.** The founder decided (2026-12-23): it is modular and optional. An export
-  window lets a person or an agent tick the parts: set-up, skills, memories, conversations,
-  files. An import asks again: only the set-up, all memories, or a compacted version. A
-  set-up alone needs no lock; with memories or conversations ticked, the window asks for a
-  pass phrase. Keys never go in. Before it is built, research answers the rest: the lock's
-  format, what "compacted" keeps, and how memories meet those already there. After F5.
+- **The lock of the `.june` file:** write scrypt ourselves or take a small library for it.
+  Asked before J3; the rest is designed in [june-file.md](docs/june-file.md).
 - The business model (lab 003). SQLite for recall is frozen until recall is built.
 
 The agent's own research topics, in order, are at the top of `research/INDEX.md`.
