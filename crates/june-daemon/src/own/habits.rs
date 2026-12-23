@@ -504,7 +504,6 @@ impl fmt::Display for Entry {
 mod tests {
     use super::super::tests::Vault;
     use super::*;
-    use crate::readiness::Level;
 
     impl Vault {
         fn save(&self, asked: Value) -> ToolResult {
@@ -651,6 +650,8 @@ mod tests {
     #[cfg(unix)] // Elsewhere June does not know today, so no year's file.
     #[test]
     fn june_says_that_it_cannot_write_the_file() {
+        use crate::readiness::Level;
+
         let vault = Vault::new();
         assert_eq!(need(&vault.0).level, Level::Ready);
         let year = format!("habits/{:04}.md", civil_date(today().unwrap()).0);
