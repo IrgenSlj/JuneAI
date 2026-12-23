@@ -214,8 +214,6 @@ The four questions of 2026-12-23 are answered: B4 to B7.
   desk, or a line in the chat. A calendar needs a small native bridge: may June have one?
 - TLS crypto: ring stays; aws-lc-rs adds post-quantum key exchange (X25519MLKEM768) for 8 more
   packages and 0.5 MB, measured 2026-12-12.
-- **The lock of the `.june` file:** write scrypt ourselves or take a small library for it.
-  Asked before J3; the rest is designed in [june-file.md](docs/june-file.md).
 - The business model (lab 003). SQLite for recall is frozen until recall is built.
 
 The agent's own research topics, in order, are at the top of `research/INDEX.md`.

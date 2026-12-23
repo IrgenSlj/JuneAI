@@ -82,5 +82,6 @@ or an import, but the person presses the button: both cross the edge of the vaul
    the public age test files pass, every rule of the table has a test, and random pairs of vaults
    merge twice with the same result as once.
 
-**Open, for the founder, before J3:** write scrypt ourselves (about 150 lines, an estimate, checked
-against published values) or take a small library for it.
+**Decided (founder, 2026-12-23):** we write scrypt ourselves, about 150 lines by estimate. It ships
+only when it gives the published values of [RFC 7914](https://www.rfc-editor.org/rfc/rfc7914) and
+opens and refuses every scrypt file of the public age test set as that set says.
