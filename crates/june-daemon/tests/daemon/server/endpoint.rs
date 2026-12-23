@@ -190,6 +190,15 @@ async fn a_waiting_daemon_takes_over_with_the_vault_and_a_plain_one_is_refused()
         move || Place::wait(&config).map(|_place| VaultLock::acquire(&vault).map(drop))
     });
     assert_eq!(published(&config).await, found, "the window's still serves");
+    // The window's June has looked for reminders and now sleeps. It ends
+    // before it looks again, so the next one keeps this time.
+    let minute = june_daemon::clock::local_ms();
+    if let Some(now) = minute {
+        let at = june_daemon::clock::format_iso(now)[..16].replace('T', " ");
+        std::fs::create_dir_all(vault.join("reminders")).unwrap();
+        let line = format!("- [ ] {at} tea\n");
+        std::fs::write(vault.join("reminders/2026.md"), line).unwrap();
+    }
     drop(window.0.stdin.take());
     assert!(exit(&mut window).await.success());
     let free = next.join().unwrap().unwrap();
@@ -206,6 +215,14 @@ async fn a_waiting_daemon_takes_over_with_the_vault_and_a_plain_one_is_refused()
     )
     .await;
     assert!(json(&served)["path"].is_string(), "the vault is open");
+    if minute.is_some() {
+        wait_until("no reminder", Duration::from_secs(10), || async {
+            let token = Some(&next.token[..]);
+            let told = call(next.port, "/api/news", "GET", token, None, None).await;
+            told.body.contains(" tea").then_some(())
+        })
+        .await;
+    }
 
     // Told to stop, each ends without a failure, so launchd lets it be: the
     // one that serves and one that still waits.

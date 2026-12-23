@@ -87,6 +87,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 
 ## Journal, daemon and receipts
 
+- **F11b2** June asks at the first reminder to run in the background; one press
+  switches it on, another in the list of models off again.
 - **R0** Driver: group commit takes five syncs for the brief and three for a
   quiet day; a failed commit runs nothing.
 - **R1** Journal file: 43 fixture lines pin format 1; a cut at any byte keeps

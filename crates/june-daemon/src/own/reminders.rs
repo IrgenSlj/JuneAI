@@ -133,20 +133,27 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
     let reminder = Reminder { at, text };
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let set = open(root).and_then(|(open, _)| {
-        let new = !open.iter().any(|(_, told)| *told == reminder);
-        if new {
-            append(root, &reminder)?;
+        if open.iter().any(|(_, told)| *told == reminder) {
+            return Ok(None);
         }
-        Ok(new)
+        let first = !root.join(FOLDER).exists();
+        append(root, &reminder)?;
+        Ok(Some(first))
     });
     let told = format!("{}: {}", on(at), reminder.text);
     match set {
-        Ok(true) => {
+        Ok(Some(first)) => {
             let set = format!("Reminder set for {told}. {WHILE_OPEN}");
             let undo = undo::of_line(&file(at.div_euclid(DAY)), &reminder.line());
-            kept(&set, set.clone(), undo)
+            let mut result = kept(&set, set.clone(), undo);
+            // Each keeps its time only while June runs, so the window asks
+            // once whether June may go on without it.
+            if first && let Some(details) = &mut result.details {
+                details["offer"] = json!("background");
+            }
+            result
         }
-        Ok(false) => ToolResult::ok(&format!("This one is set already, for {told}")),
+        Ok(None) => ToolResult::ok(&format!("This one is set already, for {told}")),
         Err(error) => refused(&format!("June cannot write its reminders: {error}")),
     }
 }
@@ -417,7 +424,9 @@ mod tests {
         let told =
             format!("Reminder set for Thursday 2026-12-24 at 09:00: call my mother. {WHILE_OPEN}");
         assert_eq!(result.content, told);
-        assert_eq!(result.details.unwrap()["said"], told);
+        let details = result.details.unwrap();
+        assert_eq!(details["said"], told);
+        assert_eq!(details["offer"], "background", "at the first one");
         let path = vault.0.join("reminders/2026.md");
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.starts_with("# Reminders 2026\n\n"), "{text}");
@@ -447,6 +456,9 @@ mod tests {
             (true, Some(at("2026-12-24 10:00")))
         );
         assert_eq!(titles(&vault), ["08:30 büro anrufen"]);
+        let further = set(&vault, "tea", "at 15:00", "2026-12-23 14:05");
+        assert!(further.details.unwrap()["offer"].is_null());
+        std::fs::write(&path, edited).unwrap();
         assert!(tick(&vault.0, "2026-12-24 08:30 büro anrufen").unwrap());
         assert!(!tick(&vault.0, "2026-12-24 08:30 büro anrufen").unwrap());
         assert_eq!(

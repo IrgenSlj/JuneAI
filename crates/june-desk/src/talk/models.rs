@@ -54,6 +54,7 @@ impl Talk {
         if self.can_open_models() {
             self.drawer = Some(Drawer::Models(Models::default()));
             self.look_again();
+            self.look_at_background();
         }
     }
 

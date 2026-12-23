@@ -12,6 +12,7 @@ use std::time::Duration;
 use june_protocol::{Endpoint, Event, Seq};
 use serde_json::Value;
 
+pub mod background;
 pub mod daemon;
 pub mod http;
 pub mod key;

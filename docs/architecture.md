@@ -647,7 +647,10 @@ approval and recovery records must survive deletion of derived state.
 
 - **On the Mac.** `june background on` has launchd run June from login to
   logout, so routines wake with the window closed; `off` ends that. It is
-  the person's choice and off until then. launchd starts June again after a
+  the person's choice and off until then: the window asks once, at the vault's
+  first reminder (`details.offer` of the result), and keeps the switch in the list
+  of models. It runs that command itself, for the daemon it switches off may be
+  the one it talks to. launchd starts June again after a
   failure, at most once a minute, and leaves it after a clean stop. One
   writable daemon per vault, held by an OS lock. A daemon takes
   `endpoint.lock` before it opens the vault and frees it after the vault has

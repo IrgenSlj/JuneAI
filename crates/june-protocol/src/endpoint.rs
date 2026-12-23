@@ -25,6 +25,8 @@ impl Endpoint {
     pub const SERVE: [&'static str; 3] = ["serve", "--exit-with-stdin", "--config-dir"];
     /// How the line begins that says the daemon serves and can be found.
     pub const READY: &'static str = "JUNE_READY ";
+    /// What `june background` says when June runs with no window open.
+    pub const IN_BACKGROUND: &'static str = "June runs in the background.";
     /// The refusal of a resume after an event this conversation lacks: the
     /// client holds another history and starts over.
     pub const PAST_END: &'static str = "Last-Event-ID is past the end of this conversation";

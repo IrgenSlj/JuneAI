@@ -17,16 +17,18 @@ pub enum Act {
     AddKey,
     OpenOllama,
     LookAgain,
+    RunInBackground,
 }
 
 impl Act {
-    fn words(self) -> &'static str {
+    pub(crate) fn words(self) -> &'static str {
         match self {
             Act::UseFolder => "Use this folder",
             Act::ChooseModel => "Choose a model",
             Act::AddKey => "Add your key",
             Act::OpenOllama => "Open Ollama",
             Act::LookAgain => "Look again",
+            Act::RunInBackground => "Run in the background",
         }
     }
 }

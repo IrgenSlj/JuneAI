@@ -324,7 +324,7 @@ fn run_background(turn: Option<&str>, config_dir: Option<PathBuf>) -> Result<(),
             agent.off()?;
             println!("June no longer runs in the background.");
         }
-        None if agent.is_on()? => println!("June runs in the background."),
+        None if agent.is_on()? => println!("{}", Endpoint::IN_BACKGROUND),
         None => println!("June does not run in the background."),
         Some(_) => return Err(USAGE.to_owned()),
     }

@@ -18,7 +18,8 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F11b2** in [Next, in order](#next-in-order). Try the desk with
+**Start with F5** in [Next, in order](#next-in-order); F11b3 comes first when the
+founder is at their Mac. Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -34,7 +35,11 @@ decides which earlier work a model may see.
 
 - The shipped catalog has habits, notes and reminders and no routine; tests supply synthetic
   ones. The outbox commits through fake writers only.
-- A reminder is told only while June runs, and June says so (F11b). It cannot
+- With the window closed, June in the background keeps a reminder's time, but
+  the person sees it only when they open the window (F11b3). June asks to run
+  there at the vault's first reminder only; a vault that had one before shows
+  the switch in the list of models. The new card and that switch have not been
+  looked at on a screen yet. A reminder cannot
   repeat, and only the person can take one out: a press on "Undo", or a tick.
 - After an undo the conversation still says "Saved", and the model reads that.
 - June misses quiet words of danger, such as "I can't see the point in going
@@ -74,16 +79,12 @@ then, once, with the machine's load under 4.
 Engineering first: steps that need the founder's eyes wait until they have
 time (founder, 2026-12-22).
 
-1. **F11b** Reminders with the window closed. The first step needs no try on
-   the founder's Mac.
-   - **F11b2** June in the background. *Done when*, at the first reminder, June
-     says that it must run in the background for it and shows one button, a
-     reminder's time is met with the window closed, and the person can switch it
-     off again (founder, 2026-12-22).
-   - **F11b3** The Mac notification. *Done when* a reminder reaches the person
-     with the window closed. It needs an app bundle: a small one made with
-     `osacompile` is the idea, and whether a click on it opens June needs one
-     try on the founder's Mac, only while they are there (founder, 2026-12-23).
+1. **F11b3** The Mac notification. *Done when* a reminder reaches the person
+   with the window closed. It needs an app bundle: a small one made with
+   `osacompile` is the idea, and whether a click on it opens June needs one
+   try on the founder's Mac, only while they are there (founder, 2026-12-23).
+   June's words at the first reminder then lose "I cannot send a notification
+   yet".
 2. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a
    quoted, translated or invented text, and Forget leaves no trace in `me/`.

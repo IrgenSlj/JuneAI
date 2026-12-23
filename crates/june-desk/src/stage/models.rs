@@ -7,12 +7,16 @@ use june_screen::models::{Offer, Offers, State};
 use super::Stage;
 use crate::ink::{self, Button, GAP, On, PAD, Weight, lay_out};
 use crate::talk::{Change, Choice, Model, Models};
+use crate::turn::Act;
 
 const INTRO: &str = "Choose what answers you. A model on this computer keeps your words here. One at a provider gets them with each message, and the provider bills your account there.";
 const SILENT: &str = "Ollama runs models on this computer, and does not run now. Open it, or get it first; June looks again when you come back.";
 const CLOSED: &str = "Ollama runs models on this computer, and does not run now.";
 const EMPTY: &str = "It has no model yet.";
 const NO_KEY: &str = "June needs your key for it.";
+const CLOSED_WINDOW: &str = "With this window closed";
+const RUNS_ON: &str = "June runs in the background, from login to logout.";
+const STOPS: &str = "June stops when you close this window. In the background it runs from login to logout and keeps the time of your reminders.";
 /// Where a person gets Ollama.
 const GET_OLLAMA: &str = "https://ollama.com/download";
 
@@ -23,8 +27,22 @@ pub(super) enum Ask {
     /// Make the change to a key that the drawer holds.
     ChangeKey,
     OpenOllama,
+    /// Run in the background, or no longer.
+    Background(bool),
     /// They came back to the window, and may have changed what runs.
     Look,
+}
+
+/// How June stands while the drawer is open.
+pub(super) struct Now {
+    /// The model that answers at present.
+    pub choice: Option<Choice>,
+    /// Whether another can be chosen.
+    pub can: bool,
+    /// Whether Ollama starts.
+    pub opening: bool,
+    /// Whether June runs in the background, and whether that can change.
+    pub background: Option<(bool, bool)>,
 }
 
 /// What the drawer shows beside the offers, and what the person asks there.
@@ -33,6 +51,7 @@ pub(super) struct Shown<'a> {
     /// Whether a model or a key can change now.
     pub can: bool,
     opening: bool,
+    background: Option<(bool, bool)>,
     pub change: &'a mut Option<(String, Change)>,
     /// The provider whose key changes.
     pub changing: Option<&'a str>,
@@ -42,16 +61,13 @@ pub(super) struct Shown<'a> {
 
 impl Stage {
     /// Draws what can answer in `at`, the part of the tile that the
-    /// conversation leaves to it. `now` answers at present; another can be
-    /// chosen while `can`; `opening` says that Ollama starts.
+    /// conversation leaves to it.
     pub(super) fn models(
         &mut self,
         ui: &mut Ui,
         at: Rect,
         models: &mut Models,
-        now: Option<Choice>,
-        can: bool,
-        opening: bool,
+        now: &Now,
     ) -> Option<Ask> {
         // The held changes are out of view meanwhile.
         self.seen.clear();
@@ -76,9 +92,10 @@ impl Stage {
         };
         let area = ScrollArea::vertical().id_salt("models").auto_shrink(false);
         let mut shown = Shown {
-            now: now.as_ref(),
-            can: can && models.changing.is_none(),
-            opening,
+            now: now.choice.as_ref(),
+            can: now.can && models.changing.is_none(),
+            opening: now.opening,
+            background: now.background,
             change: &mut models.change,
             changing: models.changing.as_deref(),
             said: models.said.as_ref(),
@@ -94,7 +111,13 @@ impl Stage {
         let mut top = Pos2::new(left, origin.y + 2.0 * PAD.y);
         self.say(ui, INTRO, self.look.body(On::Tile), &mut top, width);
         let mut note = offers.note.as_ref();
+        let mut here = true;
         for offer in &offers.list {
+            // It stands with what is on this computer: the lists after that
+            // are long.
+            if offer.away && std::mem::take(&mut here) {
+                self.background(ui, shown, &mut top, width);
+            }
             top.y += GAP;
             // How to read the prices, before the first of them.
             if let Some(note) = note.take_if(|_| offer.away) {
@@ -103,7 +126,30 @@ impl Stage {
             }
             self.offer(ui, offer, shown, &mut top, width);
         }
+        if here {
+            self.background(ui, shown, &mut top, width);
+        }
         ui.expand_to_include_y(top.y + PAD.y);
+    }
+
+    /// Whether June goes on with the window closed, and the switch for it.
+    fn background(&self, ui: &Ui, shown: &mut Shown, top: &mut Pos2, width: f32) {
+        let Some((on, can)) = shown.background else {
+            return;
+        };
+        let (says, word) = match on {
+            true => (RUNS_ON, "Stop running in the background"),
+            false => (STOPS, Act::RunInBackground.words()),
+        };
+        top.y += GAP;
+        self.say(ui, CLOSED_WINDOW, self.look.body(On::Tile), top, width);
+        self.say(ui, says, self.look.aside(), top, width);
+        let weight = if can { Weight::Outlined } else { Weight::Off };
+        let switch = Button::new(ui, &self.look, On::Tile, weight, word);
+        if switch.show(ui, ui.scope_id().with("background"), *top) {
+            shown.asked = Some(Ask::Background(!on));
+        }
+        top.y += Button::HEIGHT + GAP / 2.0;
     }
 
     /// One provider, from `top` down, which moves past it.

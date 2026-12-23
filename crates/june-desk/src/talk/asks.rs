@@ -65,13 +65,15 @@ impl Talk {
             Phase::Waits(..) if self.opening => (OPENING.to_owned(), Vec::new()),
             Phase::Waits(_, why) if self.offer == Some(Act::OpenOllama) => (why.clone(), open()),
             Phase::Waits(_, why) => (why.clone(), again(self.offer)),
-            Phase::Ready(_) if !self.told_limits => {
-                return self.limits.clone().map(|words| Turn {
+            Phase::Ready(_) => {
+                let limits = self.limits.clone().filter(|_| !self.told_limits);
+                let limits = limits.map(|words| Turn {
                     words,
                     acts: again(None),
                 });
+                return limits.or_else(|| self.background_turn());
             }
-            Phase::Ready(_) | Phase::Opening => return None,
+            Phase::Opening => return None,
         };
         if self.kept.is_some() {
             words = format!("{words} {KEPT}");
@@ -110,6 +112,7 @@ impl Talk {
                 }
             }
             Act::OpenOllama => self.open_ollama(),
+            Act::RunInBackground => self.switch_background(true),
             Act::LookAgain if self.phase == Phase::NeedsModel => self.look_again(),
             Act::LookAgain if self.is_stopped() => self.open(),
             Act::LookAgain => self.check(),

@@ -19,6 +19,7 @@ use crate::link::{Link, Update};
 use crate::turn::Act;
 
 mod asks;
+mod background;
 mod models;
 mod news;
 mod receipts;
@@ -124,6 +125,12 @@ enum Told {
     },
     /// Ollama runs, or why it does not.
     Opened(Option<String>),
+    /// Whether June runs in the background, after a look or the `turn` that
+    /// the person asked for.
+    Background {
+        on: Result<bool, String>,
+        turn: Option<bool>,
+    },
     /// The receipts of a conversation, or why they could not be read.
     Receipts(String, Result<Record, String>),
     Failed(String),
@@ -179,6 +186,7 @@ pub struct Talk {
     looking: bool,
     /// Ollama starts, because the person pressed for it.
     opening: bool,
+    background: background::Background,
     /// Why the daemon does not answer now.
     lost: Option<String>,
 }
@@ -220,6 +228,7 @@ impl Talk {
             kept: None,
             looking: false,
             opening: false,
+            background: background::Background::default(),
             lost: None,
         };
         talk.open();
@@ -302,6 +311,7 @@ impl Talk {
         self.drawer = None;
         self.note = None;
         self.lost = None;
+        self.background.quiet();
         if let Some(kept) = self.kept.take() {
             self.give_back(kept.text);
         }
@@ -368,6 +378,7 @@ impl Talk {
         self.drawer = None;
         self.note = None;
         self.told_limits = true;
+        self.background.quiet();
         let deliver = move |at: &Endpoint, model: &Model, tell: &dyn Fn(Told)| {
             if let Some(thread) = thread.as_ref().filter(|_| waits)
                 && let Some(read) = steer(at, thread, &message)?
@@ -495,6 +506,7 @@ impl Talk {
             Told::Models(read) => self.offered(read),
             Told::Key { route, said, gone } => self.keyed(route, said, gone),
             Told::Opened(why_not) => self.opened(why_not),
+            Told::Background { on, turn } => self.hear_background(on, turn),
             Told::Vault => self.follow_news(),
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.
@@ -621,6 +633,11 @@ impl Talk {
                 }
                 // It waits for the person, who must see it.
                 ItemKind::Held { .. } => self.drawer = None,
+                // Of what came before, June has spoken.
+                ItemKind::ToolResult {
+                    details: Some(details),
+                    ..
+                } if self.begun => self.need_background(details),
                 _ => {}
             }
         }

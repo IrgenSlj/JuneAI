@@ -17,7 +17,7 @@ use june_screen::page::{self, Block, Shows, Tool, ToolState};
 use june_screen::palette::Family;
 use serde_json::Value;
 
-use self::models::Ask;
+use self::models::{Ask, Now};
 use crate::ink::{
     self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
@@ -131,17 +131,22 @@ impl Stage {
     /// Draws what `talk` shows above its foot, in `at`, and does what the
     /// person asks there: a drawer, or the conversation.
     pub fn live(&mut self, ui: &mut Ui, at: Rect, talk: &mut Talk) {
-        let (can, opening) = (talk.can_choose(), talk.is_opening());
-        let now = match talk.phase() {
-            Phase::Ready(model) => Some(model.choice.clone()),
-            _ => None,
+        let now = Now {
+            choice: match talk.phase() {
+                Phase::Ready(model) => Some(model.choice.clone()),
+                _ => None,
+            },
+            can: talk.can_choose(),
+            opening: talk.is_opening(),
+            background: talk.background(),
         };
         match talk.drawer_mut() {
-            Some(Drawer::Models(models)) => match self.models(ui, at, models, now, can, opening) {
+            Some(Drawer::Models(models)) => match self.models(ui, at, models, &now) {
                 Some(Ask::Choose(model)) => talk.choose(model),
                 Some(Ask::ChangeKey) => talk.change_key(),
                 Some(Ask::OpenOllama) => talk.open_ollama(),
                 Some(Ask::Look) => talk.look_again(),
+                Some(Ask::Background(on)) => talk.switch_background(on),
                 None => {}
             },
             Some(Drawer::Receipts(receipts)) => self.receipts(ui, at, receipts),

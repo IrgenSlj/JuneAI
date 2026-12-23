@@ -1,6 +1,8 @@
 //! The desk without a window or a GPU.
 
 mod asks;
+#[cfg(unix)]
+mod background;
 mod composer;
 mod feed;
 #[cfg(unix)]

@@ -309,7 +309,8 @@ fn work(now: &Moment) -> String {
          checks the call and does it, or refuses.\n\
          - Each request to a model leaves a receipt, which you can open in the window.\n\
          - I see this conversation only, and no key or password.\n\
-         - I do nothing while June is closed."
+         - With my window closed I do nothing, unless you let me run in the background: the switch \
+         is in the window, in the list of models."
     )
 }
 

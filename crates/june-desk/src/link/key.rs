@@ -1,23 +1,28 @@
 //! A provider's key, kept and removed by the program `june`. It is the one
 //! door to the key store, for the window as for the terminal.
 
+use std::ffi::OsStr;
 use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 /// Has `june` keep `key` for `route`. Returns what it says of it.
 pub fn keep(june: &Path, route: &str, key: &str) -> Result<String, String> {
-    run(june, ["key", "set", route], key)
+    run(june, ["key", "set", route].map(OsStr::new), key)
 }
 
 /// Has `june` forget the key for `route`. Returns what it says of it.
 pub fn remove(june: &Path, route: &str) -> Result<String, String> {
-    run(june, ["key", "remove", route], "")
+    run(june, ["key", "remove", route].map(OsStr::new), "")
 }
 
 /// `input` goes in on standard input: any program can read the arguments of
 /// another.
-fn run(june: &Path, arguments: [&str; 3], input: &str) -> Result<String, String> {
+pub(super) fn run<const N: usize>(
+    june: &Path,
+    arguments: [&OsStr; N],
+    input: &str,
+) -> Result<String, String> {
     let failed = |error| format!("could not run June: {error}");
     let mut child = Command::new(june)
         .args(arguments)

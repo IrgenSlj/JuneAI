@@ -81,6 +81,11 @@ impl Daemon {
         PathBuf::from(self.june.get_program())
     }
 
+    /// The folder it serves from.
+    pub fn config(&self) -> &Path {
+        &self.config
+    }
+
     /// Where the running daemon answers; starts one if none runs.
     pub fn attach(&mut self) -> Result<Endpoint, String> {
         let endpoint = match find_settled(&self.config) {

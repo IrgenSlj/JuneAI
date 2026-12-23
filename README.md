@@ -22,11 +22,12 @@ five pillars: privacy, alignment, efficiency, performance and customisation.
 - **Plain words when something is missing.** June says what it needs, keeps your
   message, and answers it after the repair.
 
-Reminders are told only while June runs, and not on Windows yet. Checks on what
+June can run in the background on a Mac and keep a reminder's time there, but you
+see the reminder only in the window. Reminders do not work on Windows yet. Checks on what
 the model says and saves read English only, and a small local model still makes
 mistakes.
 
-**Planned:** reminders with the window closed, getting to know you, your own
+**Planned:** a notification for reminders, getting to know you, your own
 skills and tools, and a calendar. The [plan](PLAN.md#next-in-order) has the
 order, the [feature map](docs/features.md) the longer view.
 
