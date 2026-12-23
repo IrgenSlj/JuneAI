@@ -113,11 +113,16 @@ pub(crate) async fn needs(
     });
     let route = choice["route"].as_str().unwrap_or(providers::OLLAMA);
     let infos = chat.provider_infos(Some(route)).await;
-    let mut needs = vec![
-        folder,
-        self::skills(skills),
-        model(route, infos.first(), choice["model"].as_str()),
-    ];
+    let named = choice["model"].as_str();
+    let mut model = model(route, infos.first(), named);
+    // Each look clears it, also when something else stands in the way.
+    if let Some(name) = named
+        && chat.failed.take(route, name)
+        && model.level == Level::Ready
+    {
+        model = cannot_run(name);
+    }
+    let mut needs = vec![folder, self::skills(skills), model];
     needs.extend(limits(Some(&root)));
     Ok(needs)
 }
@@ -250,6 +255,21 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
     }
 }
 
+/// The need of a model on this computer that is there and gave no answer.
+fn cannot_run(model: &str) -> Need {
+    let wrong =
+        format!("I cannot answer: I think with {model}, and this computer could not run it.");
+    Need {
+        offer: Some(Offer::Model),
+        ..Need::unmet(
+            "model",
+            Level::Stopped,
+            wrong,
+            "Can you choose another model?",
+        )
+    }
+}
+
 pub(crate) fn date(known: bool) -> Need {
     if known {
         return Need::met("date");
@@ -321,6 +341,7 @@ mod tests {
             no_folder(Some(Path::new("/gone"))),
             skills(Err("`x` has no node.json".to_owned())),
             model("gone", None, None),
+            cannot_run("qwen3:8b"),
             date(false),
         ];
         for need in unmet {

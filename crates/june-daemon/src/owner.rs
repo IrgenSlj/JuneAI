@@ -17,8 +17,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::mpsc::Receiver;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use june_agent::{Entry, Origin};
@@ -68,6 +68,25 @@ pub struct ProviderModel {
     interrupt: Option<watch::Receiver<bool>>,
     stream: Option<(Arc<Hub>, String)>,
     pub(crate) frames: Option<crate::tasks::Frames>,
+    failed: Option<Arc<Failed>>,
+}
+
+/// The route and model on this computer whose last request got no answer.
+#[derive(Default)]
+pub(crate) struct Failed(Mutex<Option<(String, String)>>);
+
+impl Failed {
+    fn held(&self) -> MutexGuard<'_, Option<(String, String)>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether `model` on `route` failed since the last look, which lets June
+    /// try it again: it may have been repaired.
+    pub(crate) fn take(&self, route: &str, model: &str) -> bool {
+        self.held()
+            .take_if(|(on, name)| on == route && name == model)
+            .is_some()
+    }
 }
 
 impl ProviderModel {
@@ -79,7 +98,14 @@ impl ProviderModel {
             interrupt: None,
             stream: None,
             frames: None,
+            failed: None,
         }
+    }
+
+    /// Has `failed` hold a model on this computer that cannot run.
+    pub(crate) fn telling(mut self, failed: Arc<Failed>) -> Self {
+        self.failed = Some(failed);
+        self
     }
 
     /// Streams each reply clients may watch through `hub`, as conversation
@@ -147,6 +173,15 @@ impl Model for ProviderModel {
             &mut reply.failure
         {
             *message = self.provider.redact(message);
+        }
+        // Told before the task ends, for the window then asks what June needs.
+        if let Some(failed) = &self.failed
+            && !self.provider.route.leaves_device
+            && reply.parts.is_empty()
+            && matches!(reply.failure, Some(june_llm::Failure::Provider(_)))
+        {
+            let model = (self.provider.route.id.to_owned(), request.model.clone());
+            *failed.held() = Some(model);
         }
         if live.is_some()
             && let Some(frames) = &mut self.frames

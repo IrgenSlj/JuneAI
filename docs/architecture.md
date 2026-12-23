@@ -346,12 +346,19 @@ what June ships, and `own/` holds one file for each family.
   comes first. There is no index to keep in step.
 - **June looks first.** Asked "What was the boiler code?", a small model says
   that it does not know and offers to look; other words in the prompt did not
-  change that. So when a question shares a telling word with a note, June's
-  code makes the `find_notes` call before the model reads the question
+  change that. So when a question, or "look up …", shares a telling word with a
+  note, June's code makes the `find_notes` call before the model reads it
   (`Run::opening`). It is journaled and shown like any call, with no tokens
   counted, since no model wrote it. Two limits: only for a model on this
   computer, since another company's gets a note only when it asks for one, and
   not for a question about a saved habit.
+- **June knows itself.** `about_june` answers from what the running task was
+  given (`own::Moment`): the model and what it reads at once, the tools
+  offered, where files are, what leaves the computer, and why a call in the
+  answer before did not go through. That reason comes from the history this
+  task may read, so none crosses a scope. A remote model gets the vault's name
+  and not its path. For a plain question about June, its code makes the call
+  first, as for the notes.
 - **What June says is what June did.** A small model at times writes "I've saved
   it" with no call. June's code (`own/claims.rs`) looks at each reply that
   would end a chat turn. If it claims a save or a reminder and no tool wrote
@@ -463,6 +470,8 @@ the body names or the one last used: one list, read by the window and by
 `june doctor`. A feature adds its own minimum to `readiness.rs`.
 `POST /api/providers/ollama/open` starts Ollama and answers once it listens. The
 window calls it at a press and nothing else does; Ollama goes on after June ends.
+A model on this computer that gave no answer stops June once: the next look says
+that it could not run and offers another, and the look after that tries it again.
 
 Each unmet need speaks as June: what is wrong, and one thing asked of the
 person. The window shows these words after the conversation as June's own turn,

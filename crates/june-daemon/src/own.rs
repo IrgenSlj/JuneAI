@@ -16,42 +16,53 @@ use june_llm::ToolSpec;
 use serde_json::{Value, json};
 
 use crate::clock::{self, weekday};
-use crate::providers::Route;
 use crate::readiness::{Level, Need};
 use crate::vault;
 
+mod about;
 mod claims;
 pub(crate) mod habits;
 pub(crate) mod notes;
 pub(crate) mod reminders;
 mod when;
 
+pub(crate) use about::{Moment, refused};
+
 /// What performs a call on the vault at a folder, for the message that the
 /// person sent.
 pub(crate) type Run = fn(&Path, &str, &Call) -> ToolResult;
 
-/// Every tool June ships. The core June writes into a new vault allows
-/// these names, and a test holds the two together.
+/// Every tool June ships for the person's things. The core June writes into a
+/// new vault allows these names and [`about_june`], and a test holds the two
+/// together.
 pub(crate) fn tools() -> Vec<(ToolDef, Run)> {
     let families = [habits::tools(), notes::tools(), reminders::tools()];
     families.into_iter().flatten().collect()
 }
 
-/// The call June's own code makes before the model reads `message`, if that
-/// is a question the notes may answer. A small model says that it does not
-/// know, and offers to look, where it should look. A model elsewhere gets a
-/// note only when it asks for one.
-pub(crate) async fn first_look(
-    root: &Path,
-    offered: &[ToolDef],
-    route: &Route,
-    message: &str,
-) -> Option<Call> {
-    let offers = |def: &ToolDef| def.spec().name == notes::FIND;
-    if route.leaves_device || !offered.iter().any(offers) {
+/// The tool in which June tells of itself, and what performs a call to it.
+pub(crate) fn about_june() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
+    (about::def(), about::tell)
+}
+
+/// The call June's own code makes before the model reads the message of `now`,
+/// if that is a question about June or one the notes may answer. A small model
+/// says that it does not know, and offers to look, where it should look. A
+/// model elsewhere gets a note only when it asks for one.
+pub(crate) async fn first_look(now: &Moment) -> Option<Call> {
+    let offers = |name: &str| now.offered.iter().any(|def| def.spec().name == name);
+    if now.route.leaves_device {
         return None;
     }
-    let (root, message) = (root.to_owned(), message.to_owned());
+    if offers(about::ABOUT)
+        && let Some(look) = about::first_look(&now.said, &now.refused)
+    {
+        return Some(look);
+    }
+    if !offers(notes::FIND) {
+        return None;
+    }
+    let (root, message) = (now.root.clone(), now.said.clone());
     let look = move || notes::first_look(&root, &message, &habits::names(&root));
     tokio::task::spawn_blocking(look).await.ok().flatten()
 }
@@ -238,6 +249,21 @@ mod tests {
         }
     }
 
+    /// What a task runs with that is offered every tool, those of the habits
+    /// first.
+    pub(super) fn moment(root: &Path, said: &str, route: crate::providers::Route) -> Moment {
+        let offered = tools().into_iter().map(|(def, _)| def);
+        Moment {
+            root: root.to_owned(),
+            said: said.to_owned(),
+            route,
+            model: "qwen3:8b".to_owned(),
+            context: Some(36_864),
+            offered: offered.chain([about::def()]).collect(),
+            refused: Vec::new(),
+        }
+    }
+
     impl Drop for Vault {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
@@ -293,14 +319,23 @@ mod tests {
         let vault = Vault::new();
         std::fs::create_dir(vault.0.join("notes")).unwrap();
         std::fs::write(vault.0.join("notes/Boiler.md"), "E4").unwrap();
-        let offered: Vec<ToolDef> = tools().into_iter().map(|(def, _)| def).collect();
-        let ask = "What is the boiler code?";
         for preset in crate::providers::presets(None) {
-            let look = first_look(&vault.0, &offered, &preset.route, ask).await;
-            assert_eq!(look.is_none(), preset.route.leaves_device);
-            // Without the notes tool among those offered, nobody looks.
-            let look = first_look(&vault.0, &offered[..2], &preset.route, ask).await;
-            assert!(look.is_none());
+            let away = preset.route.leaves_device;
+            let mut now = moment(&vault.0, "What is the boiler code?", preset.route);
+            let look = first_look(&now).await;
+            assert_eq!(
+                look.map(|call| call.name),
+                (!away).then(|| notes::FIND.into())
+            );
+            now.said = "Where do you keep my notes?".to_owned();
+            let look = first_look(&now).await;
+            assert_eq!(
+                look.map(|call| call.name),
+                (!away).then(|| about::ABOUT.into())
+            );
+            // Without a tool among those offered, nobody looks.
+            now.offered.truncate(2);
+            assert!(first_look(&now).await.is_none());
         }
     }
 
@@ -308,7 +343,8 @@ mod tests {
     fn a_new_vaults_core_allows_every_tool_june_ships_and_no_other() {
         let core: Value = serde_json::from_str(crate::console::CORE[1].1).unwrap();
         let mut names: Vec<String> = Vec::new();
-        for (def, _) in tools() {
+        let shipped = tools().into_iter().map(|(def, _)| def);
+        for def in shipped.chain([about::def()]) {
             let name = &def.spec().name;
             assert!(name.bytes().all(|b| b == b'_' || b.is_ascii_lowercase()));
             assert!(!def.acts_outside(), "{name}");

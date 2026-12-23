@@ -4,7 +4,7 @@ use super::endpoint::june;
 use super::provider::ProviderFixture;
 use super::*;
 
-/// A runtime on this computer that lists `models`.
+/// A runtime on this computer that lists `models` and can run none of them.
 async fn lists(models: &[&str]) -> String {
     let models: Vec<_> = models
         .iter()
@@ -18,9 +18,18 @@ async fn lists(models: &[&str]) -> String {
             let (mut socket, _) = listener.accept().await.unwrap();
             let mut asked = [0; 4096];
             let _ = tokio::io::AsyncReadExt::read(&mut socket, &mut asked).await;
-            let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close";
-            let answer = format!("{head}\r\nContent-Length: {}\r\n\r\n{list}", list.len());
+            let (status, body) = match asked.starts_with(b"GET") {
+                true => ("200 OK", &list[..]),
+                false => ("500 Internal Server Error", r#"{"error":{"message":"no"}}"#),
+            };
+            let head = "Content-Type: application/json\r\nConnection: close";
+            let length = body.len();
+            let answer =
+                format!("HTTP/1.1 {status}\r\n{head}\r\nContent-Length: {length}\r\n\r\n{body}");
             let _ = tokio::io::AsyncWriteExt::write_all(&mut socket, answer.as_bytes()).await;
+            // The rest of a long request, or closing would cut the answer off.
+            let _ = tokio::io::AsyncWriteExt::shutdown(&mut socket).await;
+            let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
         }
     });
     url
@@ -164,4 +173,34 @@ async fn the_doctor_says_the_same_with_and_without_a_june_that_runs() {
     let (well, beside, why) = run(doctor).await;
     assert!(well, "{beside}{why}");
     assert_eq!(alone, beside);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_that_cannot_run_is_said_and_another_is_offered() {
+    let june = ProviderFixture::new(lists(&["a-model"]).await).await;
+    june.open_vault().await;
+    let model = async || {
+        let asked = r#"{"route":"ollama","model":"a-model"}"#;
+        let needs = json(&post(june.port(), "/api/readiness", asked).await);
+        let needs = needs.as_array().unwrap().clone();
+        needs
+            .into_iter()
+            .find(|need| need["id"] == "model")
+            .unwrap()
+    };
+    assert_eq!(model().await["level"], "ready");
+    let thread = june.new_thread().await;
+    june.turn(&thread, "a-model", "Hello").await;
+    let need = model().await;
+    assert_eq!(
+        (&need["level"], &need["offer"]),
+        (&"stopped".into(), &"model".into())
+    );
+    let wrong = need["wrong"].as_str().unwrap();
+    assert!(
+        wrong.contains("a-model") && wrong.contains("could not run"),
+        "{wrong}"
+    );
+    // It may have been repaired, so the next look lets June try again.
+    assert_eq!(model().await["level"], "ready");
 }

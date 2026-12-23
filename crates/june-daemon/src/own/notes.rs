@@ -26,6 +26,7 @@ use crate::readiness::{Level, Need};
 use crate::vault;
 
 const FOLDER: &str = "notes";
+pub(super) const SAVE: &str = "save_note";
 pub(super) const FIND: &str = "find_notes";
 /// The most letters of a title, of a file's name and of a note.
 const TITLE: usize = 100;
@@ -44,6 +45,8 @@ const MAY_NOT_MATTER: &str = "Notes are found by their words, so they may not ma
 
 /// How a question begins, for one without its mark.
 pub(super) const ASKING: &str = "how what whats when whens where wheres which who whos whose";
+/// First words that ask for a search with no question in them.
+const LOOKING: &str = "find look search";
 /// Words of four letters or more that say nothing of a note's subject, and
 /// two short ones that look like names.
 const COMMON: &str = "about after again also been before best call came cant come could does doing \
@@ -63,7 +66,7 @@ const UNASKED: &str = "Nothing was saved: they told you this and did not ask for
 
 pub(super) fn tools() -> [(ToolDef, Run); 2] {
     let save = tool(
-        "save_note",
+        SAVE,
         "Save a note the person can open later. Only when they ask you to note, write down, keep, \
          remember or not lose something, such as \"remember that…\". You remember nothing after \
          this conversation unless you call it. Not for what they merely tell you, not for habits, \
@@ -322,7 +325,8 @@ fn excerpt(note: &Note, words: &BTreeSet<&str>) -> String {
 /// a question about one of `habits` is not for the notes.
 pub(super) fn first_look(root: &Path, message: &str, habits: &BTreeSet<String>) -> Option<Call> {
     let start = plain(message.split_whitespace().next()?);
-    if !message.contains(['?', '？', '؟']) && !ASKING.split(' ').any(|word| word == start) {
+    let asks = is_in(&start, ASKING) || is_in(&start, LOOKING);
+    if !message.contains(['?', '？', '؟']) && !asks {
         return None;
     }
     let asked = telling(message);
@@ -569,6 +573,7 @@ mod tests {
             ("what were the boiler codes", Some("boiler code")),
             ("What did I want to give Tom?", Some("toms")),
             ("Where's the wifi password?", Some("password wifi")),
+            ("Look up the boiler code.", Some("boiler code")),
             // One word of a text is too little, a statement asks nothing,
             // and the habits answer for a habit.
             ("Is Ana well?", None),

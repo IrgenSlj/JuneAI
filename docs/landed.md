@@ -77,6 +77,11 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F12** Open Ollama: when it is closed, one button starts it, as an app or as
   Homebrew's command, and June answers the message it kept. Only a press starts
   it, and two presses start one.
+- **F16** Tool pick-up in the shipped program: "my brother slept ten hours" is no
+  habit of the person's, "look up what the plumber charges" searches the notes,
+  and a model that this computer cannot run is said, with another offered.
+- **F4** June knows itself: which model it is, what it can do, where files are,
+  what leaves the computer and why something was not done, from the running task.
 
 ## Journal, daemon and receipts
 

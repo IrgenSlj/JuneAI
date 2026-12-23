@@ -370,7 +370,14 @@ pub fn provider_at(port: u16, models: &[&str], replies: Vec<Reply>) -> String {
     format!("http://127.0.0.1:{port}/v1")
 }
 
+/// The end of a reply that a model which cannot run gives.
+pub const CANNOT_RUN: &str = "cannot run";
+
 fn stream(socket: &mut TcpStream, (deltas, stop): Reply) -> std::io::Result<()> {
+    if stop == CANNOT_RUN {
+        let head = "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0";
+        return socket.write_all(format!("{head}\r\n\r\n").as_bytes());
+    }
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n";
     socket.write_all(head.as_bytes())?;
     for delta in deltas {

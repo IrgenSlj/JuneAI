@@ -25,6 +25,8 @@ use crate::clock::weekday;
 use crate::readiness::Need;
 
 const FOLDER: &str = "habits";
+pub(super) const SAVE: &str = "save_habit";
+pub(super) const READ: &str = "read_habits";
 /// The most entries one answer lists; the sums cover them all.
 const LISTED: usize = 40;
 /// The most letters of a name or a unit, and of a detail.
@@ -33,7 +35,7 @@ const LONG: usize = 200;
 
 pub(super) fn tools() -> [(ToolDef, Run); 2] {
     let save = tool(
-        "save_habit",
+        SAVE,
         "Save one thing the person did, on today or another day: how long they slept, a walk or \
          workout, focused work, a meal, water, or a habit with their own name. A plain statement \
          is enough, such as \"slept six hours\" or \"had soup\": save it without asking. Not for \
@@ -49,7 +51,7 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
         &["habit"],
     );
     let read = tool(
-        "read_habits",
+        READ,
         "Read what the person has saved about their habits: sleep, workouts, meals, water and \
          others. The only way to know what they did, how much, how often or when last. Call it \
          first for any question about their own days.",
@@ -81,7 +83,7 @@ fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Too
         Ok(entry) => entry,
         Err(why) => return ToolResult::error(&format!("Nothing was saved. {why}")),
     };
-    if entry.amount.is_none() && is_of_another(root, said, &entry.habit) {
+    if is_by_another(said) || entry.amount.is_none() && is_of_another(root, said, &entry.habit) {
         return ToolResult::error(ANOTHERS);
     }
     match append(root, &entry) {
@@ -278,6 +280,28 @@ const USUAL: &str = "bed breakfast coffee cycle dinner drink exercise focus gym 
 /// What the model reads then. It asks nothing: habits are the person's own.
 const ANOTHERS: &str = "Nothing was saved, since this is not something they did. They only tell you \
      about it. Say in one short sentence what you think of it, or ask about it.";
+
+/// People that a sentence can be about, after "my" or "his".
+const PEOPLE: &str = "aunt boss boyfriend brother child colleague cousin dad daughter father friend \
+     girlfriend grandfather grandma grandmother grandpa husband kid mom mother mum neighbor \
+     neighbour nephew niece partner sister son uncle wife";
+const THEY_DID: &str = "he she";
+const WHOSE: &str = "her his my our the their your";
+
+/// Whether `said` tells what another person did: the number in it is theirs
+/// then, however usual the habit. With an I or a me in it, it may be both.
+fn is_by_another(said: &str) -> bool {
+    let words = plain(said);
+    let words: Vec<&str> = words.split(' ').collect();
+    let other = match words[..] {
+        [first, next, ..] => is_in(first, THEY_DID) || is_in(first, WHOSE) && is_in(next, PEOPLE),
+        _ => false,
+    };
+    other
+        && !words
+            .iter()
+            .any(|word| is_in(word, OWN) || is_in(word, "me us"))
+}
 
 /// Whether `said` tells of another person or of a thing, so that `habit` is no
 /// habit of theirs. After a few saves a small model writes "my sister has a new
@@ -694,6 +718,30 @@ mod tests {
         let chess = json!({"habit": "chess", "amount": 2, "unit": "games"});
         assert!(!save("My chess tonight: 2 games", chess).is_error);
         assert!(!save("My chess was fun", json!({"habit": "chess"})).is_error);
+    }
+
+    #[test]
+    fn what_another_person_did_is_not_saved_even_with_a_number() {
+        let vault = Vault::new();
+        let of = |said: &str, habit: &str| {
+            let asked = json!({"habit": habit, "amount": 10, "unit": "hours"});
+            save_habit(&vault.0, said, &asked, parse_date("2026-12-22"))
+        };
+        for said in [
+            "My brother slept ten hours.",
+            "She slept ten hours.",
+            "His wife slept 10 hours.",
+        ] {
+            assert_eq!(of(said, "sleep").content, ANOTHERS, "{said}");
+        }
+        for said in [
+            "My sleep was ten hours.",
+            "My brother and I slept ten hours.",
+            "My brother let me sleep ten hours.",
+            "The night was good, ten hours.",
+        ] {
+            assert!(!of(said, "sleep").is_error, "{said}");
+        }
     }
 
     #[test]

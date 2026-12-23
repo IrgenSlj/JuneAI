@@ -11,7 +11,7 @@ use june_screen::State;
 use serde_json::json;
 
 use crate::composer::{Desk, shows};
-use crate::link::host::{Host, TempDir, provider, provider_at, says};
+use crate::link::host::{CANNOT_RUN, Host, TempDir, provider, provider_at, says};
 use crate::talk::{is_idle, messages};
 use crate::window::find;
 
@@ -139,6 +139,26 @@ fn an_ollama_that_does_not_open_is_said_and_can_be_tried_again() {
     desk.press(find(&seen, "Open Ollama").at.center());
     let seen = desk.until(|seen| shows(seen, "I could not open Ollama"));
     assert!(shows(&seen, KEPT) && shows(&seen, "Open Ollama"));
+}
+
+#[test]
+fn a_model_that_cannot_run_is_said_and_another_can_answer() {
+    let root = TempDir::new();
+    let replies = vec![(Vec::new(), CANNOT_RUN), says(&["Good evening."])];
+    let model = provider(&["qwen3:8b", "small"], replies);
+    let _host = Host::new(&root, Some(model), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    ask(&mut desk, "Hi");
+    let seen = desk.until(|seen| shows(seen, "I think with qwen3:8b, and this computer could not"));
+    assert!(shows(&seen, KEPT));
+    desk.press(find(&seen, "Choose a model").at.center());
+    let seen = desk.until(|seen| shows(seen, "small"));
+    desk.press(find(&seen, "small").at.center());
+    // The words were for the other model, so the person sends them again.
+    desk.until(|seen| shows(seen, "Send") && !shows(seen, "qwen3:8b"));
+    desk.key(Key::Enter, Modifiers::NONE);
+    desk.until(|seen| shows(seen, "Good evening."));
 }
 
 /// On the first day no message waits yet: the button stands with the models.

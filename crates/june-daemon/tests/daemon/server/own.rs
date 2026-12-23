@@ -73,6 +73,7 @@ async fn a_habit_is_counted_through_a_restart_and_the_persons_own_correction() {
     let script = vec![calls("save_habit", walk), says("Saved.")];
     let first = say(None, "I walked 30 minutes.", script).await;
     let tools = [
+        "about_june",
         "find_notes",
         "list_reminders",
         "read_habits",
@@ -147,11 +148,15 @@ async fn a_core_june_wrote_gets_the_new_tools_and_an_edited_one_stays() {
         "\"read_habits\", \"save_habit\"",
         "\"find_notes\", \"read_habits\", \"save_habit\", \"save_note\"",
     );
+    let reminders = notes
+        .replace("\"read_habits\"", "\"list_reminders\", \"read_habits\"")
+        .replace("\"save_note\"", "\"save_note\", \"set_reminder\"");
     let edited = EARLIER.replace("\"turns\": 8", "\"turns\": 6");
     for (written, tools) in [
-        (EARLIER, 6),
-        (&habits[..], 6),
-        (&notes[..], 6),
+        (EARLIER, 7),
+        (&habits[..], 7),
+        (&notes[..], 7),
+        (&reminders[..], 7),
         (&edited[..], 0),
     ] {
         std::fs::write(&core, written).unwrap();
@@ -205,4 +210,34 @@ fn june_threads(root: &Path) -> String {
         }
     }
     text
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_tells_of_itself_from_the_running_task() {
+    // June's code has looked before the model reads the question.
+    let first = say(None, "Which model are you?", vec![says("qwen.")]).await;
+    let told = result(&first.asked[0]);
+    let model = first.asked[0]["model"].as_str().unwrap();
+    assert!(told.contains(&format!("my words is {model}.")), "{told}");
+    first.june.server.close().await;
+
+    // The reason is the one that June's code gave in the answer before.
+    let note = json!({"title": "Sister", "text": "My sister has a new job."});
+    let script = vec![calls("save_note", note), says("Shall I?"), says("Sorry.")];
+    let talk = "My sister has a new job.\nWhy didn't you save that?";
+    let second = say(None, talk, script).await;
+    let refused = result(&second.asked[1]).to_owned();
+    let told = result(&second.asked[2]);
+    assert!(told.contains("this reason:\n- "), "{told}");
+    assert!(told.contains(&refused), "{told}");
+    second.june.server.close().await;
+
+    // A model may also ask by itself.
+    let ask = json!({"subject": "abilities"});
+    let script = vec![calls("about_june", ask), says("Much.")];
+    let third = say(None, "Tell me about you.", script).await;
+    let told = result(&third.asked[1]);
+    assert!(told.contains("I can save a note"), "{told}");
+    assert!(told.contains("nothing else yet"), "{told}");
+    third.june.server.close().await;
 }

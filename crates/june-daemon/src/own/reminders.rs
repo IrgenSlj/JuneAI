@@ -29,6 +29,7 @@ use crate::clock::{self, weekday};
 use crate::readiness::Need;
 
 pub(crate) const SET: &str = "set_reminder";
+pub(super) const LIST: &str = "list_reminders";
 const FOLDER: &str = "reminders";
 const RUNG: &str = "rung.json";
 /// The most letters of a reminder.
@@ -77,7 +78,7 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
         &["text"],
     );
     let list = tool(
-        "list_reminders",
+        LIST,
         "List the person's reminders still to come. The only way to know what is set. Call it \
          first when they ask what is coming up or whether something is set.",
         ToolEffect::Read,

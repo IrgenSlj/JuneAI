@@ -214,11 +214,7 @@ async fn launch(
     let spec = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
-    let said = start.request.as_deref().unwrap_or_default();
-    let mut tools = chat
-        .catalog
-        .router(&spec.config.tools, &spec.sources, &root, said);
-    let catalog = Arc::clone(&chat.catalog);
+    let (catalog, failed) = (Arc::clone(&chat.catalog), Arc::clone(&chat.failed));
     let file = vault::find_thread_file(&root, &id).await;
     if frames.is_some() && file.is_none() {
         return Err(HttpError::new(404, "no such thread"));
@@ -246,13 +242,9 @@ async fn launch(
     };
 
     let new = file.is_none().then(|| start.title.clone());
-    let offered = &spec.config.tools;
-    let opening = match &start.request {
-        Some(request) => own::first_look(&root, offered, &provider.route, request).await,
-        None => None,
-    };
+    let (offered, sources) = (spec.config.tools.clone(), spec.sources.clone());
     let message = start.request.as_deref();
-    let refute = message.and_then(|message| own::refute(offered, message));
+    let refute = message.and_then(|message| own::refute(&offered, message));
     let (task, withheld) = start.task(
         spec,
         provider.protocol,
@@ -261,7 +253,18 @@ async fn launch(
         &provider.route,
         provider.key_id.as_deref(),
     );
-    let mut task = task.opening(opening.into_iter().collect());
+    let now = Arc::new(own::Moment {
+        root: root.clone(),
+        said: start.request.clone().unwrap_or_default(),
+        route: provider.route.clone(),
+        model: start.model.clone(),
+        context: limits.context,
+        offered,
+        // Taken from what this task may read, so nothing crosses a scope.
+        refused: own::refused(task.history()),
+    });
+    let mut tools = chat.catalog.router(&sources, &now);
+    let mut task = task.opening(own::first_look(&now).await.into_iter().collect());
     if let Some(refute) = refute {
         task = task.refute(refute);
     }
@@ -295,6 +298,7 @@ async fn launch(
         let on = interrupt.clone();
         let mut model = ProviderModel::new(handle.clone(), http, provider)
             .interruptible(interrupt)
+            .telling(failed)
             .streaming(hub, id.clone());
         model.frames = gate.turn.as_ref().map(|t| t.frames.clone());
         let ports = Ports {

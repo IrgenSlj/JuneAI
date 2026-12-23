@@ -18,8 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F4** in [Next, in order](#next-in-order), or with F15 once the
-founder has answered its questions. Try the desk with
+**Start with F11b1** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -47,6 +46,10 @@ decides which earlier work a model may see.
   limit.
 - A source withdrawn later is not rechecked, and compaction between runs is
   not on the task path yet; its summaries must carry scope.
+- "Am I walking more than last week?" can get a wrong comparison: the local
+  model picks the dates itself. June does not know how much a local model reads
+  at once, and says so; Ollama tells it for a loaded one (`/api/ps`,
+  `context_length`).
 - Only macOS confines a program June did not write.
 - The desk lacks Markdown in replies, a list of conversations, times of day
   (they need the system's time zone) and screen readers (they need more
@@ -64,16 +67,7 @@ then, once, with the machine's load under 4.
 Engineering first: steps that need the founder's eyes wait until they have
 time (founder, 2026-12-22).
 
-1. **F15** A fixed help line (founder, 2026-12-23, through the Agora session).
-   *Done when* a message with signs of danger to someone gets a line with 112
-   from June's code, beside the answer and also without a model; June never says
-   that it called anyone; and "I am so tired today" gets none. It goes first as
-   soon as the founder answers what is open: which signs, a helpline besides
-   112, numbers outside the EU, and the exact words. Until then F4 is next.
-2. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
-   answers "what can you do?", "which model are you?" and "why did you refuse
-   that?" from its live configuration, with no false claim in 20 answers.
-3. **F11b** Reminders with the window closed, in three steps; the first two need
+1. **F11b** Reminders with the window closed, in three steps; the first two need
    no try on the founder's Mac.
    - **F11b1** An undo beside each line June saved. *Done when* one press takes
      the line out of its file, and only that line.
@@ -84,24 +78,31 @@ time (founder, 2026-12-22).
    - **F11b3** The Mac notification. *Done when* a reminder reaches the person
      with the window closed. It needs an app bundle: a small one made with
      `osacompile` is the idea, and whether a click on it opens June needs one
-     try on the founder's Mac, with their permission.
-4. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
+     try on the founder's Mac, only while they are there (founder, 2026-12-23).
+2. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a
    quoted, translated or invented text, and Forget leaves no trace in `me/`.
-5. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
+3. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
    dropped into the vault works in the next message, and a broken one is named
    in the window while chat goes on.
-6. **F7** June adjusts itself, within the three classes below. *Done when*
+4. **F7** June adjusts itself, within the three classes below. *Done when*
    "answer shorter from now on" works and can be undone, and a request inside
    an untrusted document changes nothing.
-7. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
+5. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
    server is added, reviewed, used and removed without editing a file of June's.
-8. **U3** The local model fetched from the window (U3c).
+6. **U3** The local model fetched from the window (U3c).
 
 Waiting for the founder's time: the test of the window, the back panel
 ([U5](#desk)), the eye's path (U6), and the look of U2. Then the rest of daily
 life, planned with the founder first: the day page, food, a calendar as the
 first outside connection, health, recall, consolidation and a model router.
+
+**At the very end**, before anyone but the founder uses June (founder,
+2026-12-23): **F15**, a fixed help line. *Done when* a message with signs of
+danger to someone gets a line from June's code that names 112 or the person's
+local emergency number, beside the answer and also without a model; June never
+says that it called anyone; and "I am so tired today" gets none. The number is
+decided; the signs and the words are not.
 
 Before a step the person can see closes, run the first-day trial by hand.
 
@@ -169,11 +170,12 @@ skill can ask for a tool; it can never grant one.
 ### June knows itself
 
 The facts in every request stay short. For more, June has one read-only tool
-about itself (founder, 2026-12-22). June's code answers from the running
-configuration, so the answer cannot go out of date: the model and its limits,
-the tools and what each may do, skills, routines, settings, where files are,
-the rule behind a refusal, and short chapters on how June works. It never
-returns keys, tokens, account ids or other conversations.
+about itself, `about_june` (founder, 2026-12-22;
+[how it works](docs/architecture.md)). It tells the model, the tools, where
+files are, what leaves the computer and the rule behind a refusal. Skills join
+it with F6 and settings with F7; routines and short chapters on how June works
+come when there is something to tell. It never returns keys, tokens, account
+ids or other conversations.
 
 June may also change its own settings, on the person's word or to suit a task:
 

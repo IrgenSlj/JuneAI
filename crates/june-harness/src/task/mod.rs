@@ -417,6 +417,11 @@ impl Task {
         self
     }
 
+    /// The conversation's earlier entries that this task continues from.
+    pub fn history(&self) -> &[Entry] {
+        &self.history
+    }
+
     /// Opens the first model run with the host's own `calls` (see
     /// [`Run::opening`]).
     pub fn opening(mut self, calls: Vec<Call>) -> Self {

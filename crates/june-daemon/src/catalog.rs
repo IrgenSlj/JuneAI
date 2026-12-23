@@ -13,10 +13,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::path::Path;
 use std::sync::{Arc, Mutex, MutexGuard};
 
-use june_agent::{Call, ToolDef};
+use june_agent::{Call, ToolDef, ToolResult};
 use june_harness::node::Host;
 use june_harness::profile::Profile;
 use june_harness::schedule::{Attention, Cron, Schedule, Slot, Spent};
@@ -26,11 +25,10 @@ use serde_json::Value;
 use tokio::sync::Notify;
 
 use crate::clock::TimeZone;
-use crate::own;
+use crate::own::{self, Moment};
 
-/// Makes a handler for the sources a task may read, the vault it runs in and
-/// the person's message.
-type Factory = Box<dyn Fn(&BTreeSet<String>, &Path, &str) -> Box<dyn Tool> + Send + Sync>;
+/// Makes a handler for the sources a task may read and what it runs with.
+type Factory = Box<dyn Fn(&BTreeSet<String>, &Arc<Moment>) -> Box<dyn Tool> + Send + Sync>;
 type Check = Box<dyn Fn(&Checks) -> bool + Send + Sync>;
 
 /// The code of a commit refused because its tool's grant was withdrawn.
@@ -123,15 +121,25 @@ impl Catalog {
     pub fn shipped() -> Self {
         let mut catalog = Self::default();
         for (def, run) in own::tools() {
-            let factory: Factory = Box::new(move |_, root, said| {
-                let (root, said) = (root.to_owned(), said.to_owned());
-                Box::new(move |call: &Call| Answer::Done(run(&root, &said, call)))
-            });
-            catalog
-                .define(def, Some(factory))
-                .expect("June's own tools have names of their own");
+            catalog.own(def, move |now, call| run(&now.root, &now.said, call));
         }
+        let (def, tell) = own::about_june();
+        catalog.own(def, tell);
         catalog
+    }
+
+    /// Adds June's own `def`, whose calls `run` performs.
+    fn own(
+        &mut self,
+        def: ToolDef,
+        run: impl Fn(&Moment, &Call) -> ToolResult + Copy + Send + Sync + 'static,
+    ) {
+        let factory: Factory = Box::new(move |_, now| {
+            let now = Arc::clone(now);
+            Box::new(move |call: &Call| Answer::Done(run(&now, call)))
+        });
+        self.define(def, Some(factory))
+            .expect("June's own tools have names of their own");
     }
 
     /// Adds `def`, granted, with the factory that makes its handler for
@@ -145,7 +153,7 @@ impl Catalog {
     ) -> Result<(), Duplicate> {
         self.define(
             def,
-            Some(Box::new(move |sources, _, _| Box::new(factory(sources)))),
+            Some(Box::new(move |sources, _| Box::new(factory(sources)))),
         )
     }
 
@@ -319,22 +327,16 @@ impl Catalog {
     }
 
     /// A router for one task with a new handler for each tool it was
-    /// offered, made with the task's `sources`, the vault at `root` and what the
-    /// person `said`; calls to one that acts outside June are held. Each call
-    /// asks the live grants first.
-    pub(crate) fn router(
-        &self,
-        offered: &[ToolDef],
-        sources: &BTreeSet<String>,
-        root: &Path,
-        said: &str,
-    ) -> Tools {
+    /// offered, made with the task's `sources` and what it runs with `now`;
+    /// calls to one that acts outside June are held. Each call asks the live
+    /// grants first.
+    pub(crate) fn router(&self, sources: &BTreeSet<String>, now: &Arc<Moment>) -> Tools {
         let mut tools = Tools::new();
-        for def in offered {
+        for def in &now.offered {
             let name = &def.spec().name;
             match self.tools.get(name) {
                 Some((_, Some(factory))) if !def.acts_outside() => {
-                    let mut handler = factory(sources, root, said);
+                    let mut handler = factory(sources, now);
                     tools.add(name, move |call: &Call| handler.call(call));
                 }
                 Some(_) => tools.hold(name),
