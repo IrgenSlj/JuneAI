@@ -26,11 +26,11 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 
 ### Handoff
 
-1. **Start with the talk about the harness's segments** (founder's question,
-   2026-12-23). It is prepared in `lab/052-harness-segments.md`, with the path of
-   one real sentence through the code. No code comes from it before the founder
-   decides.
-2. Then [Next, in order](#next-in-order): B1 and B2 need nobody.
+1. **The talk about the harness's segments is settled** (founder, 2026-12-23): six short
+   contracts inside today's crates (B5), one list of all the model reads (B6), and every
+   write checks its result (B4). The path of one real sentence through the code is in
+   `lab/052-harness-segments.md`.
+2. [Next, in order](#next-in-order), from B1. Nothing there waits for an answer.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -104,8 +104,11 @@ person can see closes, run the first-day trial by hand.
 | --- | --- | --- |
 | **B1** Files for their owner alone | The vault and June's config folder can be read by the person's account only ([K8](docs/alignment.md#kernel-and-egress)). | A Unix test that fails today passes for a new vault and config folder; a vault that others can read is named in the readiness list, with one press to close it; June changes no folder's rights without that press. |
 | **B2** The full run every night | Windows and macOS each night that `main` changed, instead of each Monday. The same run throws odd text at June's own tools for a minute: the release build ends on any crash (`panic = "abort"`), and the test programs do not show that. The test is ready in `lab/scripts/053-odd-input/`. | A night with a planted fault goes red, and the next session reads it at its start. |
-| **B3** What the model really holds *(needs a yes, question 3)* | Once a local model is loaded, read `context_length` from Ollama's `/api/ps` and use it as the task's limit. Below what June's own request needs, say so and offer to start Ollama again. | With Ollama set to 4,096 tokens, June says so before the first answer; "how much can you read at once?" gets the real number. |
-| **B4** Change what is saved *(needs a yes, question 1)* | June changes, moves or takes out a habit, a note or a reminder when asked, with "Undo" beside it. | "Change my walk to 45 minutes" leaves one line, "Undo" brings the old one back, and its cases in the bench hold for the local model. |
+| **B3** What the model really holds | Once a local model is loaded, read `context_length` from Ollama's `/api/ps` and use it as the task's limit. Below what June's own request needs, say so and offer to start Ollama again. | With Ollama set to 4,096 tokens, June says so before the first answer; "how much can you read at once?" gets the real number. |
+| **B4** Change what is saved | June changes, moves or takes out a habit, a note or a reminder when asked, with "Undo" beside it. Each tool that writes says what must be true in the file afterwards, and June's code looks. June says "done" only when it is. | "Change my walk to 45 minutes" leaves one line, "Undo" brings the old one back, and its cases in the bench hold for the local model. |
+| **B5** Six contracts | Agent loop, context, tools, memory, permissions, verification: half a page each, in [architecture.md](docs/architecture.md), with one entry point and its tests named. No new crate. Memory's edges (note, habit, fact, summary) come first; F5 rests on them. | Each part answers where to look, who may call it, and which test holds it; what has two owners is on the list to move. |
+| **B6** One list of what the model reads | The daemon builds every request from one list: each part with who added it, its size, why it is there, and what goes first when space is short. | `about_june` and the window's back panel read the same list; no other code adds text to a request. |
+| **B7** The background, tidy | Its log goes with "off" and has a size limit. The window says when the background June is an older build, and starts it again. | A test with an older build shows the line, one press replaces it, and "off" leaves no file. |
 
 ### With the founder at their Mac
 
@@ -114,7 +117,7 @@ closed. It needs an app bundle: a small one made with `osacompile` is the idea, 
 whether a click on it opens June needs one try on the founder's Mac, only while they are
 there (founder, 2026-12-23). June's words at the first reminder then lose "I cannot send
 a notification yet". On the same visit: look at the background card and its switch, close
-the lid once for a real sleep, and settle question 2.
+the lid once for a real sleep: B7 may already be built.
 
 ### Features
 
@@ -124,7 +127,7 @@ one chain of ifs, and F5, F6 and U2 add more.
 1. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a quoted,
    translated or invented text, and Forget leaves no trace in `me/`. The edges of memory
-   come first: see the talk.
+   come first (B5).
 2. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
    *Done when* a skill folder dropped into the vault works in the next message, and a
    broken one is named in the window while chat goes on.
@@ -192,18 +195,7 @@ a wider command line (founder, 2026-12-22).
 
 ## Open questions for the founder
 
-**Now**, each with the agent's recommendation:
-
-0. **The talk**: does the harness have clear segments for the agent loop, context, tools,
-   memory, permissions and verification (2026-12-23)? The loop and tools do; context and
-   permissions are spread over several modules; verification is thin and memory is not
-   built. Memory's edges come before F5.
-1. May June change, move and take out what is saved, when asked, with "Undo" beside it?
-   Yes, before F5: people will ask for it at once.
-2. Should the background June's log go with "off", and have a size limit? Should the window
-   say that the background June is an older build, and start it again? Yes, with F11b3.
-3. May June read from Ollama how much a model really holds, and warn when it is little?
-   Yes, soon.
+The four questions of 2026-12-23 are answered: B3 to B7.
 
 **Later:**
 
@@ -224,6 +216,10 @@ a wider command line (founder, 2026-12-22).
   desk, or a line in the chat. A calendar needs a small native bridge: may June have one?
 - TLS crypto: ring stays; aws-lc-rs adds post-quantum key exchange (X25519MLKEM768) for 8 more
   packages and 0.5 MB, measured 2026-12-12.
+- **A `.june` file** (founder, 2026-12-23): save one person's whole set-up on their own
+  computer, to move June elsewhere. Light (settings, skills, habits), or with memory and
+  conversations too? Researched before it is built; it holds the most private data June has,
+  so what it leaves out, and a password on it, come first.
 - The business model (lab 003). SQLite for recall is frozen until recall is built.
 
 The agent's own research topics, in order, are at the top of `research/INDEX.md`.

@@ -127,6 +127,8 @@ leads; their word beats these rules and any tool default.
   run as advice or nightly; fix what they find when you next touch that code.
 - **Speed.** Measure before you tune; the numbers before and after go in the commit. Edit and
   test one crate; the full check runs once per step.
+- **Numbers.** A number told to the owner comes from a saved result (a file, a commit, a CI run),
+  never from memory; without one, say that it is an estimate.
 - **Effort.** High. One level up only to retry a verified failure, best after a compaction or
   clear: a change mid-session voids the prompt cache.
 - **Thinking.** Research before a choice that is costly to reverse, reusing local notes first. A
