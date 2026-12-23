@@ -21,7 +21,7 @@ use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
 use serde_json::{Value, json};
 
 use super::claims::{TAKES, is_in};
-use super::{Run, done, iso, kept, line, today, tool, undo};
+use super::{CANNOT_CHANGE, Run, corrects, done, iso, kept, line, today, tool, undo};
 use crate::readiness::{Level, Need};
 use crate::vault;
 
@@ -122,6 +122,9 @@ pub(crate) fn need(root: &Path) -> Need {
 fn save_note(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
     if !asks_for(said, KEEPING) {
         return ToolResult::error(UNASKED);
+    }
+    if corrects(said, false) {
+        return ToolResult::error(CANNOT_CHANGE);
     }
     let text = asked["text"].as_str().unwrap_or_default().trim();
     let title = match line(asked["title"].as_str().unwrap_or_default(), TITLE) {

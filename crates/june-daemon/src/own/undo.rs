@@ -44,9 +44,11 @@ pub(crate) fn take_back(root: &Path, undo: &Value) -> io::Result<bool> {
     };
     // A file closed to writing stays as it is.
     drop(std::fs::OpenOptions::new().write(true).open(&path)?);
-    let text = std::fs::read_to_string(&path)?;
+    // As bytes: their own lines may be in an older encoding.
+    let text = std::fs::read(&path)?;
     if let Some(sum) = undo["sha256"].as_str() {
-        if sha256_hex(&text) != sum {
+        // June writes UTF-8, so a note in another encoding is changed.
+        if std::str::from_utf8(&text).map(sha256_hex).as_deref() != Ok(sum) {
             return Ok(false);
         }
         std::fs::remove_file(&path)?;
@@ -56,13 +58,11 @@ pub(crate) fn take_back(root: &Path, undo: &Value) -> io::Result<bool> {
     let line = undo["line"].as_str().ok_or_else(unfit)?;
     let mut end = text.len();
     // The last such line is the one that June added last.
-    for of in text.split_inclusive('\n').rev() {
+    for of in text.split_inclusive(|byte| *byte == b'\n').rev() {
         let start = end - of.len();
-        if of.trim_end_matches(['\r', '\n']) == line {
-            vault::replace(
-                &path,
-                format!("{}{}", &text[..start], &text[end..]).as_bytes(),
-            )?;
+        let end_of = of.iter().rposition(|byte| !b"\r\n".contains(byte));
+        if of[..end_of.map_or(0, |last| last + 1)] == *line.as_bytes() {
+            vault::replace(&path, &[&text[..start], &text[end..]].concat())?;
             return Ok(true);
         }
         end = start;
@@ -111,6 +111,15 @@ mod tests {
             let left = std::fs::read_dir(file.parent().unwrap()).unwrap().count();
             assert_eq!(left, 1, "no other file is left behind");
         }
+    }
+
+    #[test]
+    fn a_file_in_an_older_encoding_keeps_its_bytes() {
+        let (vault, file) = holding("");
+        let theirs = b"caf\xe9\n- 2026-12-22 meal: caf\xe9\n";
+        std::fs::write(&file, [&theirs[..], LINE.as_bytes(), b"\n"].concat()).unwrap();
+        assert!(take_back(&vault.0, &of_line("habits/2026.md", LINE)).unwrap());
+        assert_eq!(std::fs::read(&file).unwrap(), theirs);
     }
 
     #[test]

@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::notes::{asks_for, is_same, telling};
 use super::when::{DAY, Minute, time, when};
-use super::{Run, add_line, can_add, iso, kept, line, tool, undo};
+use super::{Run, add_line, can_add, files, iso, kept, line, tool, undo};
 use crate::clock::{self, weekday};
 use crate::readiness::Need;
 
@@ -267,21 +267,14 @@ type Place = (PathBuf, u64);
 
 /// Every reminder that is not ticked, and how many list lines are none.
 fn open(root: &Path) -> io::Result<(Vec<(Place, Reminder)>, usize)> {
-    let files = match std::fs::read_dir(root.join(FOLDER)) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
-        files => files?,
-    };
     let (mut open, mut unread) = (Vec::new(), 0);
-    for file in files {
-        let path = file?.path();
-        if path.extension().is_none_or(|extension| extension != "md") {
-            continue;
-        }
+    for (path, bytes) in files(root, FOLDER)? {
         let mut start = 0;
-        for line in std::fs::read_to_string(&path)?.split_inclusive('\n') {
-            match task(line) {
+        for line in bytes.split_inclusive(|byte| *byte == b'\n') {
+            match task(&String::from_utf8_lossy(line)) {
                 Some(Task::Open(reminder)) => {
-                    let place = start + line.find("[ ]").unwrap_or_default() + 1;
+                    let place = line.windows(3).position(|box_of| box_of == b"[ ]");
+                    let place = start + place.unwrap_or_default() + 1;
                     open.push(((path.clone(), place as u64), reminder));
                 }
                 Some(Task::Unread) => unread += 1,
@@ -512,6 +505,31 @@ mod tests {
         std::fs::write(vault.0.join(RUNG), "{").unwrap();
         assert!(ring(&vault.0, at("2026-12-24 08:03")).unwrap().0);
         assert_eq!(titles(&vault), ["Late, for yesterday 15:00: tea"]);
+    }
+
+    /// Such as those an older editor leaves, or macOS on a disk of another
+    /// kind. Each would otherwise keep every reminder from being told.
+    #[test]
+    fn a_file_that_is_no_plain_text_stops_no_reminder() {
+        let vault = Vault::new();
+        let folder = vault.0.join(FOLDER);
+        std::fs::create_dir_all(folder.join("old.md")).unwrap();
+        std::fs::write(
+            folder.join("._2026.md"),
+            b"\0\x05\x16\xff- [ ] 2026-12-23 14:00 x\n",
+        )
+        .unwrap();
+        // "café" as an older editor writes it, before the box to tick.
+        let theirs =
+            b"caf\xe9\n- [ ] 2026-12-23 15:00 caf\xe9 with Ana\n- [ ] 2026-12-23 15:00 tea\n";
+        let path = folder.join("2026.md");
+        std::fs::write(&path, theirs).unwrap();
+        assert!(ring(&vault.0, at("2026-12-23 15:00")).unwrap().0);
+        assert_eq!(titles(&vault).len(), 2);
+        assert!(tick(&vault.0, "2026-12-23 15:00 tea").unwrap());
+        let ticked = std::fs::read(&path).unwrap();
+        assert!(ticked.ends_with(b"- [x] 2026-12-23 15:00 tea\n"));
+        assert!(ticked.starts_with(b"caf\xe9\n- [ ] 2026-12-23 15:00 caf\xe9 "));
     }
 
     #[test]

@@ -334,20 +334,19 @@ what June ships, and `own/` holds one file for each family.
   it. An edited one is the person's and stays; they add a tool's name to its
   `tools.allow`, and its effect to `caveats.effects`, to use it.
 - **What a tool says.** The result tells the model; a short line from the same
-  code tells the person in the window, so neither relies on the model's word.
+  code tells the person in the window.
 - **Habits** are lines such as `- 2026-12-22 walk: 30 minutes` in
   `habits/2026.md`. June appends, never rewrites, and reads the files anew for
   each question. Code does what a small model gets wrong: it adds up, finds the
-  date of "Sunday" and of "last week", and refuses a day still to come.
+  date of "Sunday" and of "last week", and refuses a day to come.
 - **Notes** are one file each, `notes/2026-12-22-boiler-code.md`, with the
   title as the heading. June never writes over one, so a repeat makes a second
   note. June searches every Markdown file in `notes/` and the folders in it,
-  also those the person put there; a word that few notes hold decides which
-  comes first. There is no index to keep in step.
+  also the person's own; a word that few notes hold decides which comes first.
 - **Undo.** What June saved carries its undo in the result's `details.undo`: the
-  file with the line, or with a note's SHA-256. The window shows "Undo" beside
-  it, and `POST /api/undo` takes out that one line, or the note's file, while it
-  still reads as June wrote it; otherwise nothing changes and the person is told.
+  file with the line, or with a note's SHA-256. The window shows "Undo", and
+  `POST /api/undo` takes out that one line, or the note's file, while it still
+  reads as June wrote it; otherwise nothing changes and the person is told.
   Only `habits/`, `notes/` and `reminders/` can be named. The conversation keeps
   the call, so June may still say that it saved it.
 - **June looks first.** Asked "What was the boiler code?", a small model says
@@ -374,23 +373,23 @@ what June ships, and `own/` holds one file for each family.
   cause is that a model copies its own sentences: after four saves it claimed
   the fifth. So in later requests a short "I saved…" reads `Done.`, while the
   call and its result stay. English only. A question about the past, thanks and
-  a text the person wants written are left alone, since "I've saved it" can be
-  true there.
+  a text the person wants written are left alone: the claim can be true there.
 - **A time of day is no amount.** The model saves "slept at 1am" as one hour.
   When the number it gives stands in the person's message only as a time,
-  June's code writes it as they said it: `sleep: at 1am`. A zero that nobody
-  said is left out.
+  June's code writes it as they said it: `sleep: at 1am`. A zero nobody said
+  is left out.
 - **Saved only when it is theirs.** After a few saves the model also saves "my
   sister has a new job". Each tool of June's own knows the person's message.
   `save_note` refuses when they did not ask to keep something, and has June
-  ask; "yes", or three words or fewer in any language, is an answer to that.
-  `save_habit` refuses a sentence about someone or something else, unless it
-  has a number, or the habit is a usual one or was saved before.
+  ask; "yes", or up to three words in any language, answers that.
+  `save_habit` refuses what another person did, and a sentence about something
+  else unless it has a number or the habit is a usual one or was saved before.
+  Asked to change or take out what is saved, both refuse: they can only add.
 - **A reminder is a task in a file**, `- [ ] 2026-12-24 09:00 call my mother`, by
-  the computer's own clock. The model hands over the person's words for the time
+  the computer's clock. The model hands over the person's words for the time
   and June's code reads them; what it cannot read, June asks. The wake loop tells
   each once, also in quiet hours, and the window shows it until it is ticked.
-  `rung.json` holds which were told, so a restart repeats none; one told more
+  `rung.json` holds which were told, so a restart repeats none; one more
   than five minutes late says so.
 
 Local Agent Skills provide
@@ -656,8 +655,7 @@ approval and recovery records must survive deletion of derived state.
   `endpoint.lock` before it opens the vault and frees it after the vault has
   closed; the one launchd starts waits for that lock, so it takes over from
   a window's daemon when the window closes. Keys in the Keychain.
-  [What stays on the Mac](../README.md#take-june-off-a-mac). Asleep, it runs
-  nothing: a reminder is told within a minute of waking, late after five.
+  [What stays on the Mac](../README.md#take-june-off-a-mac).
 - **Development.** One Cargo workspace and lockfile. Follow the
   [gate and CI matrix](../AGENTS.md#gate).
 - **Testing.** Unit tests beside the code, shared fixtures in

@@ -8,7 +8,7 @@
 //! and shown to the person in words from here, never from the model.
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use june_agent::{Call, Entry, Refute, ToolDef, ToolEffect, ToolResult};
@@ -84,6 +84,38 @@ pub(crate) fn quiet(mut entries: Vec<Entry>) -> Vec<Entry> {
     entries
 }
 
+/// What the model reads when the person wants something changed or out: the
+/// tools only add, and a second line would count beside the first.
+const CANNOT_CHANGE: &str = "Nothing was saved, changed or taken out. June cannot change or take out \
+     what is saved yet. Tell the person so, and that they can press \"Undo\" beside that line in \
+     June's window, or correct the file in the vault, and then tell you the right one.";
+/// Words before a request that say nothing of it.
+const POLITE: &str = "actually also and can could hey june no now ok okay oops please sorry will would \
+     you";
+const CHANGES: &str = "cancel change correct delete edit erase fix remove replace undo update";
+const WHICH: &str = "all it last my one that the them this today todays what yesterday yesterdays";
+
+/// Whether the person asks in `said` to change something or to take it out: as
+/// what they begin with, or, when a line may only add up, `anywhere` in it. A
+/// line refused is told to them, and one too many is not.
+fn corrects(said: &str, anywhere: bool) -> bool {
+    let words = notes::plain(said);
+    let words: Vec<&str> = words.split(' ').collect();
+    let begins = words.iter().position(|word| !claims::is_in(word, POLITE));
+    let asks = |at: usize| match &words[..at] {
+        _ if begins == Some(at) => true,
+        // "I walked to change the bulb" asks nothing.
+        [.., wish, "to"] => anywhere && claims::is_in(wish, "like want"),
+        _ => anywhere,
+    };
+    let is_change = |at: usize| match words[at..] {
+        ["take", "it" | "that" | "them" | "this", "out", ..] => true,
+        [change, which, ..] => claims::is_in(change, CHANGES) && claims::is_in(which, WHICH),
+        _ => false,
+    };
+    (0..words.len()).any(|at| is_change(at) && asks(at)) || anywhere && words.contains(&"mistake")
+}
+
 /// The tool `name`, with its arguments as JSON Schema properties.
 fn tool(
     name: &str,
@@ -145,6 +177,28 @@ fn add_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The Markdown files in the `folder` of the vault at `root`, as the person
+/// has left them: also in another encoding, so they come as bytes. What a
+/// system hides there is not theirs.
+fn files(root: &Path, folder: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
+    let entries = match std::fs::read_dir(root.join(folder)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let mut files = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let path = entry.path();
+        let is_markdown = path.extension().is_some_and(|kind| kind == "md");
+        let is_hidden = entry.file_name().to_string_lossy().starts_with('.');
+        if is_markdown && !is_hidden && path.is_file() {
+            let bytes = std::fs::read(&path)?;
+            files.push((path, bytes));
+        }
+    }
+    Ok(files)
+}
+
 /// The need `id`: that June can write in the `file` of today, if there is
 /// one, or else it cannot `act`.
 fn can_add(id: &'static str, act: &str, root: &Path, file: fn(i64) -> String) -> Need {
@@ -182,8 +236,11 @@ fn iso(day: i64) -> String {
 /// `today`, `yesterday` or a weekday, which is the last one. A small model
 /// gets the date of a weekday wrong, so it hands over the person's word.
 fn past_day(text: &str, today: Option<i64>) -> Result<i64, String> {
-    let word = text.trim().to_lowercase();
-    let word = word.strip_prefix("last ").unwrap_or(&word);
+    let text = text.trim();
+    let whole = text.to_lowercase();
+    let word = whole.strip_prefix("last ").unwrap_or(&whole);
+    // On a Tuesday, last Tuesday is not today.
+    let least = i64::from(word != whole);
     if let Some(day) = parse_date(word) {
         return Ok(day);
     }
@@ -191,7 +248,7 @@ fn past_day(text: &str, today: Option<i64>) -> Result<i64, String> {
         let named = today.is_some_and(|today| weekday(today - ago).to_lowercase() == word);
         named || ["today", "yesterday"].get(*ago as usize) == Some(&word)
     };
-    let Some(ago) = (0..7).find(ago) else {
+    let Some(ago) = (least..least + 7).find(ago) else {
         return Err(format!(
             "`{text}` is no day. Write it as 2026-12-21, yesterday or Sunday."
         ));
@@ -291,6 +348,7 @@ mod tests {
             ("Tuesday", "2026-12-22"),
             ("yesterday", "2026-12-21"),
             ("last Sunday", "2026-12-20"),
+            ("last Tuesday", "2026-12-15"),
             (" wednesday ", "2026-12-16"),
         ] {
             assert_eq!(past_day(word, tuesday).ok(), parse_date(date), "{word}");
@@ -302,6 +360,74 @@ mod tests {
         );
         for word in ["today", "yesterday", "Sunday"] {
             assert!(past_day(word, None).is_err(), "{word}");
+        }
+    }
+
+    #[test]
+    fn who_wants_something_changed_or_out_gets_no_further_line() {
+        let vault = Vault::new();
+        let run = |said: &str, name: &str, asked: Value| {
+            let (_, run) = tools()
+                .into_iter()
+                .find(|(def, _)| def.spec().name == name)
+                .unwrap();
+            let call = Call {
+                id: "c1".into(),
+                name: name.into(),
+                arguments: asked,
+            };
+            run(&vault.0, said, &call)
+        };
+        let walk = |said: &str| {
+            run(
+                said,
+                habits::SAVE,
+                json!({"habit": "walk", "amount": 45, "unit": "minutes"}),
+            )
+        };
+        let note = |said: &str| {
+            run(
+                said,
+                notes::SAVE,
+                json!({"title": "lock", "text": "delete it"}),
+            )
+        };
+        for said in [
+            "Change my walk today to 45 minutes.",
+            "Can you correct the walk? It was 45 minutes.",
+            "I made a mistake, I did not walk today. Take it out.",
+            "Please delete today's walk.",
+            "No, take that out again",
+            "I want to change my walk to 45 minutes",
+        ] {
+            let told = walk(said);
+            assert!(told.is_error, "{said}: {}", told.content);
+            assert!(
+                told.content.contains("cannot change or take out"),
+                "{}",
+                told.content
+            );
+        }
+        for said in [
+            "Delete the note about the bike lock.",
+            "Could you remove my note on it?",
+        ] {
+            assert!(note(said).is_error, "{said}");
+        }
+        for said in [
+            "I walked 45 minutes to change the bulb",
+            "Correct, I walked 45 minutes.",
+            "Update: walked 45 minutes",
+            "I changed my shoes and walked 45 minutes",
+        ] {
+            assert!(!walk(said).is_error, "{said}");
+        }
+        for said in [
+            "Note that I must delete the old photos.",
+            "Remember to change the filter in May.",
+            "Save this: I made a mistake in the tax form.",
+        ] {
+            assert!(!note(said).is_error, "{said}");
         }
     }
 

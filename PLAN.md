@@ -43,7 +43,10 @@ decides which earlier work a model may see.
   screen yet, nor tried against the real launchd from the window. After an
   update, a June in the background stays the old one until the next login or
   until it is switched off and on; the window does not say so. A reminder cannot
-  repeat, and only the person can take one out: a press on "Undo", or a tick.
+  repeat.
+- June's tools only add. Asked to change, move or delete something saved, June
+  says that the person can: "Undo", a tick, or the file in the vault. A tool
+  for it is a choice (Open questions).
 - After an undo the conversation still says "Saved", and the model reads that.
 - June misses quiet words of danger, such as "I can't see the point in going
   on" (F15), and ends many plain talks with an offer to save a note.
@@ -386,6 +389,13 @@ These hold in every slice and are tested where they live.
    with the wording for curiosity within "western behaviour borders". The
    agent drafts every node that ships, with its tests; the founder approves
    it (2026-12-22).
+
+4. From the second look of 2026-12-23, each with the agent's recommendation:
+   - May June change, move and take out what is saved, when asked, with "Undo"
+     beside it? Yes, before F5: people will ask for it at once.
+   - Should the background June's log go with "off", and have a size limit? Yes.
+   - Should the window say that the background June is an older build, and
+     start it again? Yes, with F11b3.
 
 Waiting on the founder, later:
 

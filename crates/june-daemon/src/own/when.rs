@@ -186,7 +186,10 @@ impl Told {
                 self.next = true;
                 1
             }
-            [word, ..] if is_in(word, FILLERS) => 1,
+            [word, ..] if is_in(word, FILLERS) => {
+                self.within = within;
+                1
+            }
             ["today", ..] => self.on(day(0), 1)?,
             ["tomorrow", ..] => self.on(day(1), 1)?,
             ["day", "after", "tomorrow", ..] => self.on(day(2), 3)?,
@@ -287,6 +290,10 @@ impl Told {
                     let is_it = |day: &i64| civil_date(*day).2 == number;
                     let day = (today..today + 62).find(is_it)?;
                     return self.on((day, 0), took);
+                }
+                if within {
+                    // "in 5" is five of something.
+                    return None;
                 }
                 self.clock(number, 0, number == 0 || number > 12, took)
             }
@@ -548,6 +555,8 @@ mod tests {
             ("next week", "is no time June can read"),
             ("half 8", "is no time June can read"),
             ("tomorrow at 25", "is no time June can read"),
+            ("in 5", "is no time June can read"),
+            ("in about 5", "is no time June can read"),
             ("tomorrow at 9:75", "is no time June can read"),
             ("Sunday and Monday at 9", "is no time June can read"),
             ("at 9 and at 10", "is no time June can read"),

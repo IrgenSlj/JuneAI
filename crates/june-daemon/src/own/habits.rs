@@ -21,7 +21,8 @@ use serde_json::{Value, json};
 use super::claims::is_in;
 use super::notes::{is_same, plain};
 use super::{
-    Run, add_line, can_add, done, iso, kept, line, past_day, past_days, today, tool, undo,
+    CANNOT_CHANGE, Run, add_line, can_add, corrects, done, files, iso, kept, line, past_day,
+    past_days, today, tool, undo,
 };
 use crate::clock::weekday;
 use crate::readiness::Need;
@@ -85,6 +86,9 @@ fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Too
         Ok(entry) => entry,
         Err(why) => return ToolResult::error(&format!("Nothing was saved. {why}")),
     };
+    if corrects(said, true) {
+        return ToolResult::error(CANNOT_CHANGE);
+    }
     if is_by_another(said) || entry.amount.is_none() && is_of_another(root, said, &entry.habit) {
         return ToolResult::error(ANOTHERS);
     }
@@ -236,10 +240,21 @@ fn told(entries: &[Entry]) -> String {
     let mut told = "Sums:".to_owned();
     for (habit, entries) in habits {
         let days: BTreeSet<i64> = entries.iter().map(|entry| entry.day).collect();
-        let mut totals: BTreeMap<String, f64> = BTreeMap::new();
+        let mut totals: Vec<(String, f64)> = Vec::new();
         for entry in &entries {
-            if let Some(amount) = entry.amount {
-                *totals.entry(same_unit(&entry.unit)).or_default() += amount;
+            let Some(amount) = entry.amount else {
+                continue;
+            };
+            let unit = same_unit(&entry.unit);
+            // "1 cup" and "2 cups" are three cups.
+            let same = |(of, _): &&mut (String, f64)| *of == unit || is_same(of, &unit);
+            if let Some((of, total)) = totals.iter_mut().find(same) {
+                *total += amount;
+                if unit.len() > of.len() {
+                    *of = unit;
+                }
+            } else {
+                totals.push((unit, amount));
             }
         }
         told.push_str(&format!(
@@ -398,17 +413,9 @@ pub(super) fn names(root: &Path) -> BTreeSet<String> {
 
 /// Every entry in the vault, and how many list lines are none.
 fn saved(root: &Path) -> io::Result<(Vec<Entry>, usize)> {
-    let files = match std::fs::read_dir(root.join(FOLDER)) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok((Vec::new(), 0)),
-        files => files?,
-    };
     let (mut entries, mut unread) = (Vec::new(), 0);
-    for file in files {
-        let path = file?.path();
-        if path.extension().is_none_or(|extension| extension != "md") {
-            continue;
-        }
-        for line in std::fs::read_to_string(&path)?.lines() {
+    for (_, bytes) in files(root, FOLDER)? {
+        for line in String::from_utf8_lossy(&bytes).lines() {
             let Some(line) = line.trim().strip_prefix(['-', '*']) else {
                 continue;
             };
@@ -584,6 +591,36 @@ mod tests {
             "\n1 lines in the habits files are not in June's form",
         ] {
             assert!(read.contains(told), "{told} in {read}");
+        }
+    }
+
+    #[test]
+    fn a_file_that_is_no_plain_text_hides_no_habit() {
+        let vault = Vault::new();
+        std::fs::create_dir(vault.0.join(FOLDER)).unwrap();
+        std::fs::write(vault.0.join("habits/._2026.md"), b"\xff\n- x\n").unwrap();
+        std::fs::write(
+            vault.year(),
+            b"- 2026-12-21 meal: caf\xe9\n- 2026-12-21 walk: 5 km\n",
+        )
+        .unwrap();
+        let read = vault.read(json!({"habit": "walk"}));
+        assert!(read.ends_with("- 2026-12-21 walk: 5 km"), "{read}");
+    }
+
+    #[test]
+    fn one_cup_and_two_cups_are_three() {
+        let vault = Vault::new();
+        std::fs::create_dir(vault.0.join(FOLDER)).unwrap();
+        let theirs = "- 2026-12-21 coffee: 1 cup\n- 2026-12-22 coffee: 2 Cups\n\
+                      - 2026-12-22 run: 5 km\n- 2026-12-22 run: 20 minutes\n";
+        std::fs::write(vault.year(), theirs).unwrap();
+        let read = vault.read(json!({}));
+        for sum in [
+            "days 2, total 3 cups\n",
+            "days 1, total 5 km, total 20 minutes\n",
+        ] {
+            assert!(read.contains(sum), "{read}");
         }
     }
 
