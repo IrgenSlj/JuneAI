@@ -5,6 +5,8 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
+use crate::vault;
+
 static CONFIG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// The config for reading: empty when the file is missing, unreadable or
@@ -104,19 +106,10 @@ pub async fn settings(dir: &Path) -> Value {
 }
 
 async fn write_config(dir: &Path, config: &Map<String, Value>) -> std::io::Result<()> {
-    tokio::fs::create_dir_all(dir).await?;
     let mut text = serde_json::to_string_pretty(&Value::Object(config.clone()))
         .map_err(std::io::Error::other)?;
     text.push('\n');
-    let tmp = dir.join(format!("config.json.{}.tmp", std::process::id()));
-    tokio::fs::write(&tmp, text).await?;
-    match tokio::fs::rename(&tmp, dir.join("config.json")).await {
-        Ok(()) => Ok(()),
-        Err(error) => {
-            let _ = tokio::fs::remove_file(&tmp).await;
-            Err(error)
-        }
-    }
+    vault::write_file(dir, "config.json", &text).await
 }
 
 #[cfg(test)]

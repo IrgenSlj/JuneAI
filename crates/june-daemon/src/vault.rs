@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
 use june_core::{Role, Thread, Turn, parse_thread, thread_path};
+use june_runtime::rights;
 use serde_json::{Map, Value, json};
 
 use crate::lock::VaultLock;
@@ -209,24 +210,30 @@ pub async fn write_file(root: &Path, relative: &str, contents: &str) -> io::Resu
 pub async fn write_bytes(root: &Path, relative: &str, contents: &[u8]) -> io::Result<()> {
     let (target, contents) = (join(root, relative), contents.to_vec());
     tokio::task::spawn_blocking(move || {
-        std::fs::create_dir_all(target.parent().unwrap_or(&target))?;
+        rights::make_folder(target.parent().unwrap_or(&target))?;
         replace(&target, &contents)
     })
     .await?
 }
 
 /// Writes `contents` as the file at `target`, which holds the old or the new
-/// ones whole at any time.
+/// ones whole at any time. It keeps the rights it had; a new one is its
+/// owner's alone.
 pub(crate) fn replace(target: &Path, contents: &[u8]) -> io::Result<()> {
     let parent = target.parent().unwrap_or(target);
     let temporary = parent.join(format!(".june-{}.tmp", crate::random::hex::<16>()));
-    let mut new = std::fs::OpenOptions::new();
-    let written = new
+    let kept = match std::fs::metadata(target) {
+        Ok(there) => Some(there.permissions()),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => None,
+        Err(error) => return Err(error),
+    };
+    let written = rights::options()
         .write(true)
         .create_new(true)
         .open(&temporary)
         .and_then(|mut file| {
             file.write_all(contents)?;
+            kept.map_or(Ok(()), |kept| file.set_permissions(kept))?;
             file.sync_all()
         })
         .and_then(|()| std::fs::rename(&temporary, target));
@@ -244,8 +251,8 @@ pub async fn append_file(root: &Path, relative: &str, contents: &str) -> io::Res
     use tokio::io::AsyncWriteExt;
     let target = join(root, relative);
     let parent = target.parent().unwrap_or(root);
-    tokio::fs::create_dir_all(parent).await?;
-    let mut file = tokio::fs::OpenOptions::new()
+    rights::make_folder(parent)?;
+    let mut file = tokio::fs::OpenOptions::from(rights::options())
         .create(true)
         .append(true)
         .open(&target)

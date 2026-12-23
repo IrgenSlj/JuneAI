@@ -14,6 +14,7 @@ use std::sync::PoisonError;
 use june_agent::{Call, Entry, Refute, ToolDef, ToolEffect, ToolResult};
 use june_core::{civil_date, parse_date};
 use june_llm::ToolSpec;
+use june_runtime::rights;
 use serde_json::{Value, json};
 
 use crate::clock::{self, weekday};
@@ -24,6 +25,8 @@ mod about;
 mod claims;
 pub(crate) mod habits;
 pub(crate) mod notes;
+#[cfg(test)]
+mod odd;
 pub(crate) mod reminders;
 mod undo;
 mod when;
@@ -152,8 +155,8 @@ fn add_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
     let _guard = undo::FILES.lock().unwrap_or_else(PoisonError::into_inner);
     let path = root.join(name);
     let folder = path.parent().unwrap_or(root);
-    std::fs::create_dir_all(folder)?;
-    let mut file = std::fs::OpenOptions::new()
+    rights::make_folder(folder)?;
+    let mut file = rights::options()
         .create(true)
         .read(true)
         .append(true)

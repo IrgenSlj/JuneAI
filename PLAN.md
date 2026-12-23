@@ -30,7 +30,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
    contracts inside today's crates (B5), one list of all the model reads (B6), and every
    write checks its result (B4). The path of one real sentence through the code is in
    `lab/052-harness-segments.md`.
-2. [Next, in order](#next-in-order), from B1. Nothing there waits for an answer.
+2. [Next, in order](#next-in-order), from B3. Nothing there waits for an answer.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -40,12 +40,9 @@ conversation.
 
 **Safety**
 
-- Another account on the same computer can read the vault: June makes its folders
-  open to all (755) and its files too (644). By the file rights only; not tried
-  from a second account (B1).
-- Windows and macOS are tested once a week or by hand. On 22 and 23 December no
-  full run was green for eleven hours: 13 failed, 2 were cancelled, while each push
-  showed green (B2).
+- A push tests Linux only. Windows and macOS follow each night that `main` changed,
+  so a session reads last night's run at its start.
+- On Windows nobody has looked at who else can read the vault.
 - Only macOS confines a program June did not write.
 - June misses quiet words of danger, such as "I can't see the point in going on"
   (F15).
@@ -102,8 +99,6 @@ person can see closes, run the first-day trial by hand.
 
 | Step | Work | Done when |
 | --- | --- | --- |
-| **B1** Files for their owner alone | The vault and June's config folder can be read by the person's account only ([K8](docs/alignment.md#kernel-and-egress)). | A Unix test that fails today passes for a new vault and config folder; a vault that others can read is named in the readiness list, with one press to close it; June changes no folder's rights without that press. |
-| **B2** The full run every night | Windows and macOS each night that `main` changed, instead of each Monday. The same run throws odd text at June's own tools for a minute: the release build ends on any crash (`panic = "abort"`), and the test programs do not show that. The test is ready in `lab/scripts/053-odd-input/`. | A night with a planted fault goes red, and the next session reads it at its start. |
 | **B3** What the model really holds | Once a local model is loaded, read `context_length` from Ollama's `/api/ps` and use it as the task's limit. Below what June's own request needs, say so and offer to start Ollama again. | With Ollama set to 4,096 tokens, June says so before the first answer; "how much can you read at once?" gets the real number. |
 | **B4** Change what is saved | June changes, moves or takes out a habit, a note or a reminder when asked, with "Undo" beside it. Each tool that writes says what must be true in the file afterwards, and June's code looks. June says "done" only when it is. | "Change my walk to 45 minutes" leaves one line, "Undo" brings the old one back, and its cases in the bench hold for the local model. |
 | **B5** Six contracts | Agent loop, context, tools, memory, permissions, verification: half a page each, in [architecture.md](docs/architecture.md), with one entry point and its tests named. No new crate. Memory's edges (note, habit, fact, summary) come first; F5 rests on them. | Each part answers where to look, who may call it, and which test holds it; what has two owners is on the list to move. |
@@ -216,10 +211,12 @@ The four questions of 2026-12-23 are answered: B3 to B7.
   desk, or a line in the chat. A calendar needs a small native bridge: may June have one?
 - TLS crypto: ring stays; aws-lc-rs adds post-quantum key exchange (X25519MLKEM768) for 8 more
   packages and 0.5 MB, measured 2026-12-12.
-- **A `.june` file** (founder, 2026-12-23): save one person's whole set-up on their own
-  computer, to move June elsewhere. Light (settings, skills, habits), or with memory and
-  conversations too? Researched before it is built; it holds the most private data June has,
-  so what it leaves out, and a password on it, come first.
+- **A `.june` file.** The founder decided (2026-12-23): it is modular and optional. An export
+  window lets a person or an agent tick the parts: set-up, skills, memories, conversations,
+  files. An import asks again: only the set-up, all memories, or a compacted version. A
+  set-up alone needs no lock; with memories or conversations ticked, the window asks for a
+  pass phrase. Keys never go in. Before it is built, research answers the rest: the lock's
+  format, what "compacted" keeps, and how memories meet those already there. After F5.
 - The business model (lab 003). SQLite for recall is frozen until recall is built.
 
 The agent's own research topics, in order, are at the top of `research/INDEX.md`.

@@ -37,6 +37,8 @@ impl TempDir {
         let n = COUNTER.fetch_add(1, Ordering::Relaxed);
         let name = format!("june-desk-{}-{}-{n}", std::process::id(), clock::now_ms());
         let path = std::env::temp_dir().join(name);
+        // As a person's own folder: where others can look in, June says so.
+        june_daemon::rights::make_folder(&path).unwrap();
         std::fs::create_dir_all(path.join("vault")).unwrap();
         Self(path)
     }

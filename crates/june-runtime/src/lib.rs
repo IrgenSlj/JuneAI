@@ -11,6 +11,7 @@ mod journal;
 pub mod mcp;
 mod projection;
 pub mod record;
+pub mod rights;
 pub mod script;
 mod tools;
 mod writer;

@@ -62,7 +62,7 @@ impl TempDir {
             COUNTER.fetch_add(1, Ordering::SeqCst)
         );
         let path = std::env::temp_dir().join(unique);
-        std::fs::create_dir_all(&path).unwrap();
+        june_daemon::rights::make_folder(&path).unwrap();
         Self { path }
     }
 }

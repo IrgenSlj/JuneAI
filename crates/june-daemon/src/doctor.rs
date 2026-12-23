@@ -41,7 +41,7 @@ pub fn report(needs: &[Value]) -> (String, bool) {
     }
     lines.push_str(match (well, limited) {
         (true, false) => "June can answer.",
-        (true, true) => "June can answer, but not do everything it offers.",
+        (true, true) => "June can answer, with the limits above.",
         (false, _) => "June cannot answer yet.",
     });
     (lines, well)

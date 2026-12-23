@@ -13,6 +13,7 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use june_core::is_thread_id;
+use june_runtime::rights;
 use percent_encoding::percent_decode_str;
 use serde_json::Value;
 use tokio::net::TcpListener;
@@ -316,6 +317,10 @@ impl App {
             let request = web::read_json(body, web::MAX_BODY).await?;
             let info = self.open_vault(request).await?;
             return Ok(web::json_response(StatusCode::OK, &info));
+        }
+        if method.as_str() == "POST" && path == "/api/vault/close" {
+            self.close_folders().map_err(web::HttpError::internal)?;
+            return Ok(web::json_response(StatusCode::OK, &self.vault_info()));
         }
         if path == "/api/settings" {
             if method.as_str() == "GET" {
@@ -701,6 +706,15 @@ impl App {
         })
     }
 
+    /// Lets no other account on this computer into the vault and June's own
+    /// folder. Nothing but the person's press comes here.
+    fn close_folders(&self) -> io::Result<()> {
+        for folder in readiness::open_folders(&self.config_dir, self.vault.get().as_deref()) {
+            rights::close(&folder)?;
+        }
+        Ok(())
+    }
+
     async fn open_vault(&self, request: Value) -> Result<Value, web::HttpError> {
         let raw = request
             .get("path")
@@ -727,9 +741,7 @@ impl App {
             }
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                tokio::fs::create_dir_all(&target)
-                    .await
-                    .map_err(web::HttpError::internal)?;
+                rights::make_folder(&target).map_err(web::HttpError::internal)?;
             }
             Err(error) => return Err(web::HttpError::internal(error)),
         }

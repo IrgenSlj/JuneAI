@@ -204,3 +204,83 @@ async fn a_model_that_cannot_run_is_said_and_another_is_offered() {
     // It may have been repaired, so the next look lets June try again.
     assert_eq!(model().await["level"], "ready");
 }
+
+/// June's files are for the person's own account: what it makes is closed to
+/// others from the start, and what is open is closed at one press alone.
+#[cfg(unix)]
+#[tokio::test]
+async fn june_makes_private_folders_and_closes_an_open_one_only_when_asked() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |path: &std::path::Path| {
+        let told = std::fs::metadata(path).unwrap_or_else(|why| panic!("{path:?}: {why}"));
+        told.permissions().mode() & 0o777
+    };
+    let set = |path: &std::path::Path, mode| {
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    // Every folder above this one lets other accounts pass.
+    let name = format!("june-private-{}", std::process::id());
+    let top = std::path::Path::new("/tmp").join(name);
+    let (vault, config) = (top.join("made/June"), top.join("config"));
+    std::fs::create_dir_all(&top).unwrap();
+    set(&top, 0o755);
+    let june = start(ServerOptions {
+        token: TOKEN.to_string(),
+        static_dir: None,
+        config_dir: config.clone(),
+        home: top.clone(),
+        version: "test".to_string(),
+        port: 0,
+        ollama_url: Some(lists(&["a-model"]).await),
+        secrets: Arc::new(MemorySecrets::new()),
+        http: HttpClient::new(),
+        presets: None,
+        catalog: Default::default(),
+        clock: Arc::new(june_daemon::clock::System),
+    })
+    .await
+    .unwrap();
+    let port = june.port;
+    let asked = serde_json::json!({ "path": vault }).to_string();
+    assert_eq!(post(port, "/api/vault/open", &asked).await.status, 200);
+    let made = post(port, "/api/threads", r#"{"title":"Mine"}"#).await;
+    assert_eq!(made.status, 201, "{}", made.body);
+
+    for folder in [&vault, &config, &vault.join(".june")] {
+        assert_eq!(mode(folder), 0o700, "{folder:?}");
+    }
+    assert_eq!(mode(&config.join("config.json")), 0o600);
+    let mut files = Vec::new();
+    let mut folders = vec![vault.clone()];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            match path.is_dir() {
+                true => folders.push(path),
+                false => files.push(path),
+            }
+        }
+    }
+    assert!(!files.is_empty());
+    for file in &files {
+        assert_eq!(mode(file), 0o600, "{file:?}");
+    }
+    let (level, _) = need(&needs(port, CHOSEN).await, "private");
+    assert_eq!(level, "ready");
+
+    // A vault that was there before: named, and left as it is until asked.
+    set(&vault, 0o755);
+    set(&top.join("made"), 0o755);
+    let found = needs(port, CHOSEN).await;
+    let (level, words) = need(&found, "private");
+    assert_eq!(level, "limited", "{words}");
+    assert!(words.contains(vault.to_str().unwrap()), "{words}");
+    let told = found.iter().find(|need| need["id"] == "private").unwrap();
+    assert_eq!(told["offer"], "close");
+    assert_eq!(mode(&vault), 0o755);
+    assert_eq!(post(port, "/api/vault/close", "{}").await.status, 200);
+    assert_eq!(mode(&vault), 0o700);
+    assert_eq!(need(&needs(port, CHOSEN).await, "private").0, "ready");
+    june.close().await;
+    std::fs::remove_dir_all(top).unwrap();
+}

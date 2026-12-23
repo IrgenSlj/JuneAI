@@ -231,6 +231,31 @@ fn a_missing_key_is_asked_for_at_its_provider() {
     assert_eq!(change.unwrap().0, "openai");
 }
 
+#[cfg(unix)]
+#[test]
+fn a_folder_others_can_read_is_closed_at_one_press_and_not_before() {
+    use std::fs::{Permissions, metadata, set_permissions};
+    use std::os::unix::fs::PermissionsExt;
+    // Every folder above this one lets other accounts pass.
+    let name = format!("june-desk-open-{}", std::process::id());
+    let root = TempDir(std::path::Path::new("/tmp").join(name));
+    let vault = root.0.join("vault");
+    std::fs::create_dir_all(&vault).unwrap();
+    for folder in [&root.0, &vault] {
+        set_permissions(folder, Permissions::from_mode(0o755)).unwrap();
+    }
+    let mode = || metadata(&vault).unwrap().permissions().mode() & 0o777;
+    let model = provider(&["qwen3:8b"], vec![says(&["Good evening."])]);
+    let _host = Host::new(&root, Some(model), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    assert!(shows(&seen, "Other accounts on this computer can read"));
+    assert_eq!(mode(), 0o755, "only the person's press closes it");
+    desk.press(find(&seen, "Close it to them").at.center());
+    desk.until(|seen| !shows(seen, "Other accounts"));
+    assert_eq!(mode(), 0o700);
+}
+
 #[cfg(unix)] // Elsewhere June does not know which year's file to look at.
 #[test]
 fn june_says_once_what_it_cannot_do_and_answers_all_the_same() {

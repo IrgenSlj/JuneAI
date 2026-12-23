@@ -27,6 +27,7 @@ use super::when::{DAY, Minute, time, when};
 use super::{Run, add_line, can_add, files, iso, kept, line, tool, undo};
 use crate::clock::{self, weekday};
 use crate::readiness::Need;
+use crate::vault;
 
 pub(crate) const SET: &str = "set_reminder";
 pub(super) const LIST: &str = "list_reminders";
@@ -308,8 +309,7 @@ pub(crate) fn ring(root: &Path, now: Minute) -> io::Result<(bool, Option<Minute>
         return Ok((false, next));
     }
     let text = json!({ "version": 1, "rung": told }).to_string();
-    // Cut short, it is as none, and June tells them again.
-    std::fs::write(root.join(RUNG), text)?;
+    vault::replace(&root.join(RUNG), text.as_bytes())?;
     Ok((true, next))
 }
 

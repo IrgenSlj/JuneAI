@@ -141,7 +141,7 @@ struct Checked {
     phase: Phase,
     /// What June cannot do now though it answers.
     limits: Option<String>,
-    /// What one press can do about the need that stops June.
+    /// What one press can do about the need that stops or limits June.
     offer: Option<Act>,
 }
 
@@ -751,12 +751,15 @@ fn open(
 fn check(at: &Endpoint, model: Model) -> Result<Checked, CallError> {
     let choice = json!({ "route": model.choice.route, "model": model.choice.model });
     let needs = http::call(at, "/api/readiness", Some(&choice))?;
-    let mut limits = Vec::new();
+    let (mut limits, mut offer) = (Vec::new(), None);
     for need in needs.as_array().into_iter().flatten() {
         let words = format!("{} {}", text(need, "wrong"), text(need, "repair"));
         match need["level"].as_str() {
             Some("ready") => {}
-            Some("limited") => limits.push(words),
+            Some("limited") => {
+                offer = offer.or_else(|| offered(need));
+                limits.push(words);
+            }
             _ => {
                 let phase = if need["id"] == "model" {
                     Phase::Waits(model, words)
@@ -766,12 +769,7 @@ fn check(at: &Endpoint, model: Model) -> Result<Checked, CallError> {
                 return Ok(Checked {
                     phase,
                     limits: None,
-                    offer: match need["offer"].as_str() {
-                        Some("model") => Some(Act::ChooseModel),
-                        Some("key") => Some(Act::AddKey),
-                        Some("open") => Some(Act::OpenOllama),
-                        _ => None,
-                    },
+                    offer: offered(need),
                 });
             }
         }
@@ -779,8 +777,19 @@ fn check(at: &Endpoint, model: Model) -> Result<Checked, CallError> {
     Ok(Checked {
         phase: Phase::Ready(model),
         limits: (!limits.is_empty()).then(|| limits.join(" ")),
-        offer: None,
+        offer,
     })
+}
+
+/// What one press can do about a need.
+fn offered(need: &Value) -> Option<Act> {
+    match need["offer"].as_str()? {
+        "model" => Some(Act::ChooseModel),
+        "key" => Some(Act::AddKey),
+        "open" => Some(Act::OpenOllama),
+        "close" => Some(Act::CloseFolders),
+        _ => None,
+    }
 }
 
 /// The model asked for, the one the settings remember while June has its key,

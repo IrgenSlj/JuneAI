@@ -4,9 +4,11 @@
 //! exits or is killed leaves no stale lock behind.
 
 use std::fmt;
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{File, TryLockError};
 use std::io;
 use std::path::{Path, PathBuf};
+
+use june_runtime::rights;
 
 /// Held while this daemon serves the vault; dropping it frees the vault.
 #[derive(Debug)]
@@ -26,12 +28,10 @@ impl VaultLock {
     /// Locks the vault at `root`, which must exist; never waits.
     pub fn acquire(root: &Path) -> Result<Self, LockError> {
         let dir = root.join(".june");
-        match std::fs::create_dir(&dir) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(LockError::Io(error)),
-        }
-        let file = OpenOptions::new()
+        // A missing vault is not made again here.
+        std::fs::metadata(root).map_err(LockError::Io)?;
+        rights::make_folder(&dir).map_err(LockError::Io)?;
+        let file = rights::options()
             .create(true)
             .write(true)
             .truncate(false)

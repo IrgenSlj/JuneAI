@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "0 6 * * 1"
+    - cron: "0 2 * * *"
   workflow_dispatch:
 
 # A newer push of the same kind replaces a run still going.
@@ -17,6 +17,24 @@ permissions:
   contents: read
 
 jobs:
+  # A night runs only when main has changed since the one before.
+  changed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 50
+      - id: look
+        env:
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != schedule ] || [ -n "$(git log -1 --since='25 hours ago' --format=%h)" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   privacy:
     runs-on: ubuntu-latest
     timeout-minutes: 1
@@ -29,6 +47,8 @@ jobs:
       - run: node tools/privacy-check.mjs
 
   rust:
+    needs: changed
+    if: needs.changed.outputs.run == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -42,12 +62,18 @@ jobs:
       # Restores target/ and the registry from the last run on main (as in Confustudio).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
-      # On a push, lints and the supply-chain check run in `advice`; the weekly
+      # On a push, lints and the supply-chain check run in `advice`; the nightly
       # and manual runs lint all three platforms strictly. Privacy stays a
       # hard gate.
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
         if: github.event_name != 'push'
       - run: cargo test --workspace --locked --no-fail-fast
+      # A minute of odd text, new each night; a failure prints its seed.
+      - run: cargo test --locked -p june-daemon --lib -- own::odd --nocapture
+        if: github.event_name != 'push'
+        env:
+          ODD_SECS: "60"
+          ODD_SEED: ${{ github.run_number }}
       # The real launchd: the gate leaves it alone on a person's own Mac.
       - run: cargo test -p june-daemon --test daemon --locked -- --ignored the_real_launchd
         if: runner.os == 'macOS'

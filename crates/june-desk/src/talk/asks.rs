@@ -6,7 +6,7 @@ use june_screen::page::{self, Shows};
 
 use serde_json::json;
 
-use super::{Change, Choice, Drawer, Phase, Talk, Told};
+use super::{Change, Choice, Drawer, Phase, Talk, Told, check};
 use crate::link::http;
 use crate::turn::{Act, Turn};
 
@@ -69,7 +69,7 @@ impl Talk {
                 let limits = self.limits.clone().filter(|_| !self.told_limits);
                 let limits = limits.map(|words| Turn {
                     words,
-                    acts: again(None),
+                    acts: again(self.offer),
                 });
                 return limits.or_else(|| self.background_turn());
             }
@@ -113,10 +113,23 @@ impl Talk {
             }
             Act::OpenOllama => self.open_ollama(),
             Act::RunInBackground => self.switch_background(true),
+            Act::CloseFolders => self.close_folders(),
             Act::LookAgain if self.phase == Phase::NeedsModel => self.look_again(),
             Act::LookAgain if self.is_stopped() => self.open(),
             Act::LookAgain => self.check(),
         }
+    }
+
+    /// Has June let no other account into its folders, and looks again.
+    fn close_folders(&mut self) {
+        let Phase::Ready(model) = self.phase.clone() else {
+            return;
+        };
+        self.line.run(Told::Failed, move |at, tell| {
+            http::call(at, "/api/vault/close", Some(&json!({})))?;
+            tell(Told::Checked(check(at, model)?));
+            Ok(())
+        });
     }
 
     /// Has June start Ollama, and looks once it answers. Nothing but the

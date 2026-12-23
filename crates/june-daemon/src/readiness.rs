@@ -8,6 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
+use june_runtime::rights;
 use serde::Serialize;
 use serde_json::Value;
 
@@ -36,6 +37,8 @@ pub enum Offer {
     Key,
     /// Start the program that runs the model.
     Open,
+    /// Let nobody else into June's folders.
+    Close,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -122,7 +125,12 @@ pub(crate) async fn needs(
     {
         model = cannot_run(name);
     }
-    let mut needs = vec![folder, self::skills(skills), model];
+    let mut needs = vec![
+        folder,
+        private(config_dir, &root),
+        self::skills(skills),
+        model,
+    ];
     needs.extend(limits(Some(&root)));
     Ok(needs)
 }
@@ -176,6 +184,38 @@ async fn folder(root: &Path) -> Need {
             ),
             "Can you make room on the disk, or allow yourself to write there?",
         ),
+    }
+}
+
+/// The folders of June's that another account on this computer can look into.
+/// One that cannot be looked at is for another need to tell.
+pub(crate) fn open_folders(config_dir: &Path, root: Option<&Path>) -> Vec<PathBuf> {
+    let folders = root.into_iter().chain([config_dir]);
+    let open = folders.filter(|folder| rights::is_open(folder).unwrap_or(false));
+    open.map(Path::to_path_buf).collect()
+}
+
+fn private(config_dir: &Path, root: &Path) -> Need {
+    let open = open_folders(config_dir, Some(root));
+    if open.is_empty() {
+        return Need::met("private");
+    }
+    let named: Vec<_> = open
+        .iter()
+        .map(|folder| folder.display().to_string())
+        .collect();
+    let wrong = format!(
+        "Other accounts on this computer can read what I keep in {}.",
+        named.join(" and ")
+    );
+    Need {
+        offer: Some(Offer::Close),
+        ..Need::unmet(
+            "private",
+            Level::Limited,
+            wrong,
+            "Shall I close it to them?",
+        )
     }
 }
 

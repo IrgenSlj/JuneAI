@@ -18,6 +18,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
+use june_runtime::rights;
 use serde_json::{Value, json};
 
 use super::claims::{TAKES, is_in};
@@ -172,7 +173,7 @@ fn start(text: &str) -> String {
 /// is on the disk.
 fn write(root: &Path, title: &str, text: &str, today: Option<i64>) -> io::Result<String> {
     let folder = root.join(FOLDER);
-    std::fs::create_dir_all(&folder)?;
+    rights::make_folder(&folder)?;
     let day = today
         .map(|day| format!("{}-", iso(day)))
         .unwrap_or_default();
@@ -184,10 +185,7 @@ fn write(root: &Path, title: &str, text: &str, today: Option<i64>) -> io::Result
             _ => format!("{name}-{copy}.md"),
         };
         let path = folder.join(&name);
-        let new = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path);
+        let new = rights::options().write(true).create_new(true).open(&path);
         let mut file = match new {
             Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
                 copy += 1;

@@ -4,12 +4,13 @@
 //! frees the lock however the daemon ends, so a client that finds it free
 //! ignores the file; one that finds it held with no file waits a moment.
 
-use std::fs::{File, OpenOptions, TryLockError};
+use std::fs::{File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use june_protocol::Endpoint;
+use june_runtime::rights;
 
 /// A client that looks for the daemon holds the lock for an instant, so one
 /// refusal does not mean that another daemon serves.
@@ -50,8 +51,8 @@ impl Place {
     }
 
     fn new(dir: &Path, hold: fn(&File) -> io::Result<()>) -> io::Result<Self> {
-        std::fs::create_dir_all(dir)?;
-        let lock = OpenOptions::new()
+        rights::make_folder(dir)?;
+        let lock = rights::options()
             .create(true)
             .write(true)
             .truncate(false)
@@ -108,11 +109,7 @@ fn write_private(path: &Path, bytes: &[u8]) -> io::Result<()> {
     let new = path.with_extension("tmp");
     // A file left by a daemon that was killed may have other permissions.
     remove(&new)?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut file = options.open(&new)?;
+    let mut file = rights::options().write(true).create_new(true).open(&new)?;
     file.write_all(bytes)?;
     drop(file);
     std::fs::rename(&new, path)

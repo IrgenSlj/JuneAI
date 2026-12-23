@@ -8,7 +8,7 @@ use std::path::Path;
 use june_harness::task::Record;
 
 use crate::journal::Journal;
-use crate::record;
+use crate::{record, rights};
 
 /// A journal file. A commit writes its group in one write and makes it
 /// durable with one `sync_data`, which on macOS is a full flush to the
@@ -30,18 +30,14 @@ pub struct Opened {
 
 impl Disk {
     /// Creates the journal at `path`, which must not exist, and makes its
-    /// directory entry durable. A missing folder is created first, one level
-    /// deep, and its own entry made durable too.
+    /// directory entry durable. A missing folder is created first, and its own
+    /// entry made durable too.
     pub fn create(path: &Path) -> io::Result<Self> {
-        match fs::create_dir(parent(path)) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
-            Err(error) => return Err(error),
-        }
+        rights::make_folder(parent(path))?;
         // Another conversation may have just created the directory, or its
         // creator may have stopped before syncing the directory entry.
         sync_parent(parent(path))?;
-        let file = writer(OpenOptions::new().create_new(true), path)?;
+        let file = writer(rights::options().create_new(true), path)?;
         sync_parent(path)?;
         Ok(Self::new(file))
     }

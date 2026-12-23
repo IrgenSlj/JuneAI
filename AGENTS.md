@@ -71,7 +71,9 @@ it. `june-runtime`'s `child` program has its own runner, so name a new test in
 its `tests!` list.
 
 A toolchain bump is its own commit. A push runs Linux; pull
-requests, the weekly run and `gh workflow run check` add macOS and Windows.
+requests, the nightly run (when `main` changed) and `gh workflow run check` add
+macOS and Windows; read last night's first: `gh run list --workflow check --event schedule -L 1`.
+The night also throws a minute of odd text at June's own tools (`own/odd.rs`).
 Trigger the three-platform workflow after changes to file I/O, locks or
 processes: Windows locks are mandatory and stop readers too.
 

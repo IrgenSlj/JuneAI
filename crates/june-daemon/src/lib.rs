@@ -45,6 +45,8 @@ pub mod transcript;
 pub mod vault;
 pub mod web;
 
+pub use june_runtime::rights;
+
 pub use server::{RunningServer, ServerOptions, start};
 pub use web::HttpError;
 
