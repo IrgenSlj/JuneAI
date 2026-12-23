@@ -6,11 +6,13 @@
 //! The program it starts waits for its turn (`--when-free`): a window may
 //! have started a daemon already, which ends with that window.
 
-use std::io;
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
+
+use june_runtime::rights;
 
 /// How long June has to write how its tasks ended before launchd kills it.
 const STOPPING: Duration = Duration::from_secs(20);
@@ -19,6 +21,9 @@ const STOPPING: Duration = Duration::from_secs(20);
 /// one try a minute.
 const BETWEEN_STARTS: Duration = Duration::from_secs(60);
 const LOOK_AGAIN: Duration = Duration::from_millis(50);
+/// A log longer than this keeps its last part, in bytes.
+const LONG_LOG: u64 = 1024 * 1024;
+const KEPT_LOG: i64 = 128 * 1024;
 
 /// June as launchd runs it for one person.
 #[derive(Debug)]
@@ -74,6 +79,11 @@ impl Agent {
             for file in [&self.list, &self.log] {
                 std::fs::create_dir_all(file.parent().expect("in a folder"))?;
             }
+            // Made here, or launchd would make it open to every account.
+            rights::options()
+                .append(true)
+                .create(true)
+                .open(&self.log)?;
             std::fs::write(&self.list, list)
         };
         write().map_err(|error| format!("could not write {}: {error}", self.list.display()))?;
@@ -87,15 +97,42 @@ impl Agent {
             })
     }
 
-    /// Has launchd stop June and forget it.
+    /// Has launchd stop June and forget it. Neither the list nor the log stays.
     pub fn off(&self) -> Result<(), String> {
         self.unload()?;
-        match std::fs::remove_file(&self.list) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(format!("could not remove {}: {error}", self.list.display()))
+        for file in [&self.list, &self.log] {
+            match std::fs::remove_file(file) {
+                Err(error) if error.kind() != io::ErrorKind::NotFound => {
+                    return Err(format!("could not remove {}: {error}", file.display()));
+                }
+                _ => {}
             }
-            _ => Ok(()),
         }
+        Ok(())
+    }
+
+    /// Cuts a long log to its last lines, at each start of June under
+    /// launchd. The file stays the same one, for launchd writes on in it.
+    pub fn trim_log(&self) -> io::Result<()> {
+        let mut log = match std::fs::File::options()
+            .read(true)
+            .write(true)
+            .open(&self.log)
+        {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+            log => log?,
+        };
+        if log.metadata()?.len() <= LONG_LOG {
+            return Ok(());
+        }
+        log.seek(SeekFrom::End(-KEPT_LOG))?;
+        let mut last = Vec::new();
+        log.read_to_end(&mut last)?;
+        let line = last.iter().position(|byte| *byte == b'\n');
+        let last = &last[line.map_or(0, |end| end + 1)..];
+        log.set_len(0)?;
+        log.rewind()?;
+        log.write_all(last)
     }
 
     /// Returns once launchd no longer knows June, which is after June ended.

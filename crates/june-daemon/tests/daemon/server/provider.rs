@@ -114,12 +114,7 @@ impl ProviderFixture {
     }
 
     pub(super) async fn with_catalog(provider_url: String, catalog: Arc<Catalog>) -> Self {
-        // What this computer has installed is no matter of these tests.
-        let mut presets = june_daemon::providers::presets(Some(&provider_url));
-        for preset in &mut presets {
-            preset.openers.clear();
-        }
-        Self::with_presets(presets, catalog).await
+        Self::with_presets(chats_at(&provider_url), catalog).await
     }
 
     pub(super) async fn with_presets(

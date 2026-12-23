@@ -73,19 +73,31 @@ pub struct ProviderModel {
 
 /// The route and model on this computer whose last request got no answer.
 #[derive(Default)]
-pub(crate) struct Failed(Mutex<Option<(String, String)>>);
+pub(crate) struct Failed(Mutex<Option<(String, String, Fault)>>);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fault {
+    /// It gave no answer.
+    CannotRun,
+    /// It holds this many tokens, fewer than June needs before the first word.
+    Holds(u32),
+}
 
 impl Failed {
-    fn held(&self) -> MutexGuard<'_, Option<(String, String)>> {
+    fn held(&self) -> MutexGuard<'_, Option<(String, String, Fault)>> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Whether `model` on `route` failed since the last look, which lets June
-    /// try it again: it may have been repaired.
-    pub(crate) fn take(&self, route: &str, model: &str) -> bool {
+    /// How `model` on `route` failed since the last look, which lets June try
+    /// it again: it may have been repaired.
+    pub(crate) fn take(&self, route: &str, model: &str) -> Option<Fault> {
         self.held()
-            .take_if(|(on, name)| on == route && name == model)
-            .is_some()
+            .take_if(|(on, name, _)| on == route && name == model)
+            .map(|(_, _, fault)| fault)
+    }
+
+    pub(crate) fn tell(&self, route: &str, model: &str, fault: Fault) {
+        *self.held() = Some((route.to_owned(), model.to_owned(), fault));
     }
 }
 
@@ -180,8 +192,7 @@ impl Model for ProviderModel {
             && reply.parts.is_empty()
             && matches!(reply.failure, Some(june_llm::Failure::Provider(_)))
         {
-            let model = (self.provider.route.id.to_owned(), request.model.clone());
-            *failed.held() = Some(model);
+            failed.tell(self.provider.route.id, &request.model, Fault::CannotRun);
         }
         if live.is_some()
             && let Some(frames) = &mut self.frames

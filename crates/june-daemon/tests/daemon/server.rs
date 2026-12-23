@@ -13,6 +13,7 @@ mod egress;
 mod endpoint;
 mod erasure;
 mod events;
+mod held;
 mod http;
 mod lock;
 mod news;
@@ -84,6 +85,18 @@ impl Drop for RestoreMode {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(self.1));
     }
+}
+
+/// The routes, with a stand-in for Ollama at `url` that answers nothing but a
+/// chat. What this computer has installed is no matter of these tests; how
+/// much a model holds is asked in `held.rs`.
+fn chats_at(url: &str) -> Vec<june_daemon::providers::Preset> {
+    let mut presets = june_daemon::providers::presets(Some(url));
+    for preset in &mut presets {
+        preset.openers.clear();
+        preset.tells_window = false;
+    }
+    presets
 }
 
 struct Fixture {
@@ -466,10 +479,10 @@ async fn turn_streams_and_persists_only_after_saved() {
         home,
         version: "test".to_string(),
         port: 0,
-        ollama_url: Some(provider_url),
+        ollama_url: None,
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
-        presets: None,
+        presets: Some(chats_at(&provider_url)),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
     })
@@ -586,10 +599,10 @@ async fn receipt_write_failure_makes_zero_provider_calls() {
         home,
         version: "test".to_string(),
         port: 0,
-        ollama_url: Some(provider_url),
+        ollama_url: None,
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
-        presets: None,
+        presets: Some(chats_at(&provider_url)),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
     })
@@ -668,10 +681,10 @@ async fn user_turn_write_failure_makes_zero_provider_calls() {
         home,
         version: "test".to_string(),
         port: 0,
-        ollama_url: Some(provider_url),
+        ollama_url: None,
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
-        presets: None,
+        presets: Some(chats_at(&provider_url)),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
     })
@@ -867,10 +880,10 @@ async fn interrupted_stream_keeps_user_turn_and_no_saved_reply() {
         home,
         version: "test".to_string(),
         port: 0,
-        ollama_url: Some(provider_url),
+        ollama_url: None,
         secrets: Arc::new(MemorySecrets::new()),
         http: HttpClient::new(),
-        presets: None,
+        presets: Some(chats_at(&provider_url)),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
     })

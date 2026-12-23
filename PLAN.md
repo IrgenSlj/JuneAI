@@ -30,7 +30,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
    contracts inside today's crates (B5), one list of all the model reads (B6), and every
    write checks its result (B4). The path of one real sentence through the code is in
    `lab/052-harness-segments.md`.
-2. [Next, in order](#next-in-order), from B3. Nothing there waits for an answer.
+2. [Next, in order](#next-in-order), from B4. Nothing there waits for an answer.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -65,14 +65,13 @@ conversation.
   reminder was set in `june chat`. Card and switch have not been looked at on a
   screen yet, nor tried against the real launchd from the window.
 - After an update, a June in the background stays the old one until the next login or
-  until it is switched off and on; the window does not say so. Its log stays after
-  `off` and has no size limit. The background has no entry in the readiness list.
+  until it is switched off and on; the window does not say so. The background has no entry in the readiness list.
 
 **The local model**
 
-- **Ollama can shrink its context without a word.** June sends no size and does not
-  look. On 2026-12-23 a start on a busy computer found no graphics card in its 30 s
-  and gave every model 4,096 tokens where it gives 32,768 (B3).
+- June asks Ollama how much the loaded model holds before it answers a message, and sums
+  up in time; a routine does not ask yet. Its own first request takes about 1,310 tokens
+  (measured 2026-12-23), so also Ollama's smallest usual size, 4,096, carries a short talk.
 - "Am I walking more than last week?" can get a wrong comparison: the local model
   picks the dates itself. Many plain talks end with an offer to save a note.
 - A model in neither the listing nor the price table has no context limit. Prices are
@@ -99,11 +98,10 @@ person can see closes, run the first-day trial by hand.
 
 | Step | Work | Done when |
 | --- | --- | --- |
-| **B3** What the model really holds | Once a local model is loaded, read `context_length` from Ollama's `/api/ps` and use it as the task's limit. Below what June's own request needs, say so and offer to start Ollama again. | With Ollama set to 4,096 tokens, June says so before the first answer; "how much can you read at once?" gets the real number. |
 | **B4** Change what is saved | June changes, moves or takes out a habit, a note or a reminder when asked, with "Undo" beside it. Each tool that writes says what must be true in the file afterwards, and June's code looks. June says "done" only when it is. | "Change my walk to 45 minutes" leaves one line, "Undo" brings the old one back, and its cases in the bench hold for the local model. |
 | **B5** Six contracts | Agent loop, context, tools, memory, permissions, verification: half a page each, in [architecture.md](docs/architecture.md), with one entry point and its tests named. No new crate. Memory's edges (note, habit, fact, summary) come first; F5 rests on them. | Each part answers where to look, who may call it, and which test holds it; what has two owners is on the list to move. |
 | **B6** One list of what the model reads | The daemon builds every request from one list: each part with who added it, its size, why it is there, and what goes first when space is short. | `about_june` and the window's back panel read the same list; no other code adds text to a request. |
-| **B7** The background, tidy | Its log goes with "off" and has a size limit. The window says when the background June is an older build, and starts it again. | A test with an older build shows the line, one press replaces it, and "off" leaves no file. |
+| **B7** The background, tidy | The window says when the background June is an older build, and starts it again. | A test with an older build shows the line, one press replaces it. |
 
 ### With the founder at their Mac
 
@@ -190,7 +188,7 @@ a wider command line (founder, 2026-12-22).
 
 ## Open questions for the founder
 
-The four questions of 2026-12-23 are answered: B3 to B7.
+The four questions of 2026-12-23 are answered: B4 to B7.
 
 **Later:**
 

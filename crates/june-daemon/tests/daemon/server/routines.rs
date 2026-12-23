@@ -134,10 +134,10 @@ impl Home {
             home: self.root.join("home"),
             version: "test".to_string(),
             port: 0,
-            ollama_url: Some(url.to_owned()),
+            ollama_url: None,
             secrets: Arc::new(MemorySecrets::new()),
             http: HttpClient::new(),
-            presets: None,
+            presets: Some(chats_at(url)),
             catalog,
             clock: Arc::clone(&wall.hands) as Arc<dyn Clock>,
         })

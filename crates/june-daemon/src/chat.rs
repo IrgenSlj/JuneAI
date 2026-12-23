@@ -43,7 +43,22 @@ impl Limits {
         let asked = cap.unwrap_or(june_llm::DEFAULT_MAX_TOKENS);
         Self {
             cap,
-            context: window.map(|window| window.saturating_sub(asked)),
+            context: window.map(|window| Self::context(window, asked)),
+        }
+    }
+
+    /// What a request may take of `window`. A small one keeps a quarter free
+    /// for the reply, for all that a request asks for would leave nothing.
+    fn context(window: u32, asked: u32) -> u32 {
+        window - asked.min(window / 4)
+    }
+
+    /// The same limits where the model turns out to hold `window` tokens.
+    pub(crate) fn holding(self, window: u32) -> Self {
+        let asked = self.cap.unwrap_or(june_llm::DEFAULT_MAX_TOKENS);
+        Self {
+            context: Some(Self::context(window, asked)),
+            ..self
         }
     }
 }
@@ -447,5 +462,7 @@ mod tests {
         };
         assert_eq!(Limits::of(listed, table), expected);
         assert_eq!(Limits::of(Listed::default(), None), Limits::default());
+        assert_eq!(Limits::default().holding(32_768).context, Some(24_576));
+        assert_eq!(Limits::default().holding(0).context, Some(0));
     }
 }

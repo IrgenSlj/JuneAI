@@ -76,6 +76,8 @@ pub struct Preset {
     pub needs_key: bool,
     /// The ways to start it when the person presses for it, if it runs here.
     pub openers: Vec<Opener>,
+    /// Whether it tells how much a model holds, once that is in memory.
+    pub tells_window: bool,
 }
 
 impl Preset {
@@ -142,6 +144,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
         base_url: "http://localhost:11434/v1".to_owned(),
         needs_key: false,
         openers: opening::ollama(ollama_url.is_some()),
+        tells_window: true,
     };
     if let Some(base_url) = ollama_url
         && let Some(host) = host_of(base_url)
@@ -157,6 +160,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             base_url: "http://localhost:1234/v1".to_owned(),
             needs_key: false,
             openers: Vec::new(),
+            tells_window: false,
         },
         Preset {
             route: remote(
@@ -172,6 +176,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             base_url: "https://api.openai.com/v1".to_owned(),
             needs_key: true,
             openers: Vec::new(),
+            tells_window: false,
         },
         Preset {
             route: remote(
@@ -187,6 +192,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             base_url: "https://api.anthropic.com/v1".to_owned(),
             needs_key: true,
             openers: Vec::new(),
+            tells_window: false,
         },
         Preset {
             route: remote(
@@ -202,6 +208,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             base_url: "https://api.mistral.ai/v1".to_owned(),
             needs_key: true,
             openers: Vec::new(),
+            tells_window: false,
         },
         Preset {
             route: remote(
@@ -217,6 +224,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             base_url: "https://openrouter.ai/api/v1".to_owned(),
             needs_key: true,
             openers: Vec::new(),
+            tells_window: false,
         },
         Preset {
             route: remote(
@@ -232,6 +240,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             base_url: "https://opencode.ai/inference/openai/v1".to_owned(),
             needs_key: true,
             openers: Vec::new(),
+            tells_window: false,
         },
     ]
 }

@@ -182,3 +182,29 @@ async fn the_real_launchd_brings_june_back_after_a_crash_and_lets_it_go() {
     assert!(!held(&config) && !config.join(Endpoint::FILE).exists());
     assert_eq!(agent.is_on(), Ok(false));
 }
+
+#[test]
+fn the_log_is_private_keeps_its_last_lines_and_goes_with_off() {
+    let session = Session::new();
+    let log = session.agent.log();
+    session.agent.trim_log().unwrap();
+    session.agent.on(Path::new("/bin/sh"), None).unwrap();
+    let mode = std::fs::metadata(log).unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+
+    // launchd holds the file open while June cuts it.
+    let mut held = std::fs::File::options().append(true).open(log).unwrap();
+    let line = |n: usize| format!("june: line {n}\n");
+    let text: String = (0..100_000).map(line).collect();
+    std::io::Write::write_all(&mut held, text.as_bytes()).unwrap();
+    session.agent.trim_log().unwrap();
+    std::io::Write::write_all(&mut held, line(100_000).as_bytes()).unwrap();
+    let kept = std::fs::read_to_string(log).unwrap();
+    assert!(kept.len() < 200_000, "{}", kept.len());
+    assert!(kept.starts_with("june: line ") && kept.ends_with("line 99999\njune: line 100000\n"));
+    session.agent.trim_log().unwrap();
+    assert_eq!(std::fs::read_to_string(log).unwrap(), kept, "short enough");
+
+    session.agent.off().unwrap();
+    assert!(!log.exists() && !session.list().exists());
+}

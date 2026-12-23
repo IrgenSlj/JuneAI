@@ -25,9 +25,9 @@ use tokio::sync::{Notify, oneshot, watch};
 use crate::catalog::Routine;
 use crate::chat::Chat;
 use crate::live::Hub;
-use crate::owner::{Conversation, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
+use crate::owner::{Conversation, Fault, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
 use crate::web::HttpError;
-use crate::{config, news, own, transcript, vault};
+use crate::{config, held, news, own, transcript, vault};
 
 /// How the person reaches a running task.
 struct Reach {
@@ -210,8 +210,8 @@ async fn launch(
     frames: Option<Frames>,
 ) -> Result<Option<usize>, HttpError> {
     let reservation = chat.reserve_turn(&id)?;
-    let (provider, limits, http) = chat.task_model(&start.route, &start.model).await?;
-    let spec = start
+    let (provider, mut limits, http) = chat.task_model(&start.route, &start.model).await?;
+    let mut spec = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
     let (catalog, failed) = (Arc::clone(&chat.catalog), Arc::clone(&chat.failed));
@@ -240,6 +240,23 @@ async fn launch(
     let Some(conversation) = opened else {
         return Ok(None);
     };
+
+    // Registered before the model loads, so that the person can stop it.
+    let (switch, interrupt) = watch::channel(false);
+    let (steers, said) = channel();
+    let conversation = conversation.steered(said);
+    let steers = Some(steers);
+    running.tasks().insert(id.clone(), Reach { switch, steers });
+    // A routine may need no model, and loads none before its first request.
+    let asks = start.request.is_some() && chat.preset(&start.route)?.tells_window;
+    let window = match asks {
+        true => held::window(&http, &provider, &start.model, &root, interrupt.clone()).await,
+        false => None,
+    };
+    if let Some(window) = window {
+        limits = limits.holding(window);
+        spec.config.context = limits.context;
+    }
 
     let new = file.is_none().then(|| start.title.clone());
     let (offered, sources) = (spec.config.tools.clone(), spec.sources.clone());
@@ -278,11 +295,7 @@ async fn launch(
             withheld,
         )
     });
-    let (switch, interrupt) = watch::channel(false);
-    let (steers, said) = channel();
-    let conversation = conversation.steered(said);
-    let steers = Some(steers);
-    running.tasks().insert(id.clone(), Reach { switch, steers });
+    let first = task.history().is_empty();
     let handle = Handle::current();
     tokio::task::spawn_blocking(move || {
         let mut conversation = conversation;
@@ -298,7 +311,7 @@ async fn launch(
         let on = interrupt.clone();
         let mut model = ProviderModel::new(handle.clone(), http, provider)
             .interruptible(interrupt)
-            .telling(failed)
+            .telling(Arc::clone(&failed))
             .streaming(hub, id.clone());
         model.frames = gate.turn.as_ref().map(|t| t.frames.clone());
         let ports = Ports {
@@ -321,6 +334,10 @@ async fn launch(
                 RunOutcome::Oversized
             ))))
         );
+        // Nothing was said yet, so no new conversation would fit either.
+        if let Some(window) = window.filter(|_| oversized && first) {
+            failed.tell(route.id, &name, Fault::Holds(window));
+        }
         let frames = model.frames.as_ref();
         let delivery = gate.log.last().zip(frames).map(|(hash, frames)| {
             let mut fields = crate::providers::usage_fields(frames.usage);

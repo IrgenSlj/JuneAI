@@ -200,6 +200,11 @@ async fn run() -> Result<(), String> {
         () = stop.notified() => return Ok(()),
     };
 
+    #[cfg(target_os = "macos")]
+    if when_free && let Err(error) = agent().and_then(|agent| agent.trim_log()) {
+        june_daemon::note!("june: the log could not be cut: {error}");
+    }
+
     let mut server = start(ServerOptions {
         token: token.clone(),
         static_dir: Some(static_dir),
@@ -292,12 +297,17 @@ async fn take_place(dir: &Path, wait: bool) -> Result<Option<Place>, String> {
     }
 }
 
+/// June as launchd runs it for this person.
+#[cfg(target_os = "macos")]
+fn agent() -> std::io::Result<june_daemon::background::Agent> {
+    use june_daemon::background::Agent;
+    Agent::new(&paths::home_dir(), Agent::LABEL, "/bin/launchctl".as_ref())
+}
+
 /// Turns June in the background on or off, or says which it is.
 #[cfg(target_os = "macos")]
 fn run_background(turn: Option<&str>, config_dir: Option<PathBuf>) -> Result<(), String> {
-    use june_daemon::background::Agent;
-    let agent = Agent::new(&paths::home_dir(), Agent::LABEL, "/bin/launchctl".as_ref())
-        .map_err(|error| format!("could not read the home folder: {error}"))?;
+    let agent = agent().map_err(|error| format!("could not read the home folder: {error}"))?;
     match turn {
         Some("on") => {
             let june = std::env::current_exe()

@@ -23,6 +23,7 @@ pub mod doctor;
 pub mod endpoint;
 mod erasure;
 mod events;
+mod held;
 pub mod key;
 pub mod live;
 pub mod lock;
