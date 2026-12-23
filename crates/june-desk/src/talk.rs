@@ -2,12 +2,12 @@
 //! do with it. Each call to the daemon runs on a thread of its own, so the
 //! window never waits and a stop does not queue behind a slow start.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use june_protocol::{Cue, Endpoint, Event, EventBody, Item, ItemKind, OutboxId, decided};
+use june_protocol::{Cue, Endpoint, Event, EventBody, Item, ItemId, ItemKind, OutboxId, decided};
 use june_screen::models::Offers;
 use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
@@ -22,8 +22,10 @@ mod asks;
 mod models;
 mod news;
 mod receipts;
+mod undo;
 pub use models::{Change, Models};
 pub use receipts::Receipts;
+pub use undo::Undo;
 
 /// How long a call waits for the task before it to let go of the
 /// conversation, which it holds a moment past its last event.
@@ -109,6 +111,8 @@ enum Told {
     Read,
     NotSent(String),
     Decided(OutboxId, String),
+    /// Whether what a call saved is taken back, or why June cannot tell.
+    Undone(ItemId, Result<bool, String>),
     /// What can answer, or why it could not be read.
     Models(Result<Offers, String>),
     /// What came of a change to the key for `route`, and whether that key is
@@ -160,6 +164,7 @@ pub struct Talk {
     pub draft: String,
     sent: Option<Sent>,
     deciding: BTreeSet<OutboxId>,
+    undone: HashMap<ItemId, Undo>,
     drawer: Option<Drawer>,
     news: news::Desk,
     /// What came of the person's last act, where nothing else shows it.
@@ -205,6 +210,7 @@ impl Talk {
             draft: String::new(),
             sent: None,
             deciding: BTreeSet::new(),
+            undone: HashMap::new(),
             drawer: None,
             news: news::Desk::default(),
             note: None,
@@ -516,6 +522,7 @@ impl Talk {
                 self.deciding.remove(&outbox);
                 self.note = Some(words);
             }
+            Told::Undone(item, undone) => self.hear_undone(item, undone),
             Told::Receipts(thread, read) => self.read(&thread, read),
             Told::Failed(why) => self.note = Some(why),
         }

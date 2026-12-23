@@ -82,6 +82,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   and a model that this computer cannot run is said, with another offered.
 - **F4** June knows itself: which model it is, what it can do, where files are,
   what leaves the computer and why something was not done, from the running task.
+- **F11b1** "Undo" beside each line June saved takes that line, or the note, out
+  of its file, and leaves what the person has changed since.
 
 ## Journal, daemon and receipts
 

@@ -9,6 +9,7 @@
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::sync::PoisonError;
 
 use june_agent::{Call, Entry, Refute, ToolDef, ToolEffect, ToolResult};
 use june_core::{civil_date, parse_date};
@@ -24,9 +25,11 @@ mod claims;
 pub(crate) mod habits;
 pub(crate) mod notes;
 pub(crate) mod reminders;
+mod undo;
 mod when;
 
 pub(crate) use about::{Moment, refused};
+pub(crate) use undo::take_back;
 
 /// What performs a call on the vault at a folder, for the message that the
 /// person sent.
@@ -114,6 +117,7 @@ fn line(text: &str, most: usize) -> Result<String, String> {
 /// Adds `line` to the file `name` in the vault at `root`, which begins with
 /// `head` when it is new.
 fn add_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
+    let _guard = undo::FILES.lock().unwrap_or_else(PoisonError::into_inner);
     let path = root.join(name);
     let folder = path.parent().unwrap_or(root);
     std::fs::create_dir_all(folder)?;
@@ -229,6 +233,14 @@ fn past_days(text: &str, today: Option<i64>) -> Result<(i64, i64), String> {
 fn done(content: &str, said: String) -> ToolResult {
     ToolResult {
         details: Some(json!({ "said": said })),
+        ..ToolResult::ok(content)
+    }
+}
+
+/// The result of a call that saved something, which `undo` can take back.
+fn kept(content: &str, said: String, undo: Value) -> ToolResult {
+    ToolResult {
+        details: Some(json!({ "said": said, "undo": undo })),
         ..ToolResult::ok(content)
     }
 }

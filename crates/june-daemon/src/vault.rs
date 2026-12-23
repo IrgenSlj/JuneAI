@@ -1,6 +1,6 @@
 //! Read-only view of the vault's threads, in the shape the UI expects.
 
-use std::io;
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
@@ -207,34 +207,34 @@ pub async fn write_file(root: &Path, relative: &str, contents: &str) -> io::Resu
 /// The byte-level form of [`write_file`], for callers that must preserve bytes
 /// a lossy UTF-8 conversion would destroy (a quarantined torn tail).
 pub async fn write_bytes(root: &Path, relative: &str, contents: &[u8]) -> io::Result<()> {
-    let target = join(root, relative);
-    let parent = target.parent().unwrap_or(root);
-    tokio::fs::create_dir_all(parent).await?;
+    let (target, contents) = (join(root, relative), contents.to_vec());
+    tokio::task::spawn_blocking(move || {
+        std::fs::create_dir_all(target.parent().unwrap_or(&target))?;
+        replace(&target, &contents)
+    })
+    .await?
+}
+
+/// Writes `contents` as the file at `target`, which holds the old or the new
+/// ones whole at any time.
+pub(crate) fn replace(target: &Path, contents: &[u8]) -> io::Result<()> {
+    let parent = target.parent().unwrap_or(target);
     let temporary = parent.join(format!(".june-{}.tmp", crate::random::hex::<16>()));
-    let write = async {
-        use tokio::io::AsyncWriteExt;
-        let mut file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&temporary)
-            .await?;
-        file.write_all(contents).await?;
-        file.sync_all().await
-    };
-    if let Err(error) = write.await {
-        let _ = tokio::fs::remove_file(&temporary).await;
-        return Err(error);
+    let mut new = std::fs::OpenOptions::new();
+    let written = new
+        .write(true)
+        .create_new(true)
+        .open(&temporary)
+        .and_then(|mut file| {
+            file.write_all(contents)?;
+            file.sync_all()
+        })
+        .and_then(|()| std::fs::rename(&temporary, target));
+    match written {
+        Ok(()) => sync_dir_now(parent),
+        Err(_) => _ = std::fs::remove_file(&temporary),
     }
-    match tokio::fs::rename(&temporary, &target).await {
-        Ok(()) => {
-            sync_dir(parent).await;
-            Ok(())
-        }
-        Err(error) => {
-            let _ = tokio::fs::remove_file(&temporary).await;
-            Err(error)
-        }
-    }
+    written
 }
 
 /// Append one receipt line, creating the month folder if needed. The file and

@@ -147,6 +147,27 @@ fn a_call_takes_the_state_of_its_own_result() {
 }
 
 #[test]
+fn only_a_call_that_saved_something_can_be_taken_back() {
+    let undo = json!({"file": "habits/2026.md", "line": "- walk"});
+    for (details, shown) in [
+        (json!({"said": "saved walk", "undo": undo}), Some(&undo)),
+        (json!({"said": "read 2 entries"}), None),
+    ] {
+        let kind = ItemKind::ToolResult {
+            call: "a".into(),
+            text: "ok".into(),
+            is_error: false,
+            details: Some(details),
+        };
+        let items = vec![call("a", "x", json!({})), (ItemStatus::Done, kind)];
+        match shows(&conversation(items, None)).as_slice() {
+            [Shows::Tool(tool)] => assert_eq!(tool.undo, shown),
+            other => panic!("{other:?}"),
+        }
+    }
+}
+
+#[test]
 fn details_say_where_a_result_came_from_and_what_a_script_used() {
     let detailed = |details| {
         let kind = ItemKind::ToolResult {

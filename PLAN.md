@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F11b1** in [Next, in order](#next-in-order). Try the desk with
+**Start with F11b2** in [Next, in order](#next-in-order). Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -35,7 +35,8 @@ decides which earlier work a model may see.
 - The shipped catalog has habits, notes and reminders and no routine; tests supply synthetic
   ones. The outbox commits through fake writers only.
 - A reminder is told only while June runs, and June says so (F11b). It cannot
-  repeat, and only the person can take one out.
+  repeat, and only the person can take one out: a press on "Undo", or a tick.
+- After an undo the conversation still says "Saved", and the model reads that.
 - June misses quiet words of danger, such as "I can't see the point in going
   on" (F15), and ends many plain talks with an offer to save a note.
 - The local model can still save a number nobody said. The window shows each
@@ -67,10 +68,8 @@ then, once, with the machine's load under 4.
 Engineering first: steps that need the founder's eyes wait until they have
 time (founder, 2026-12-22).
 
-1. **F11b** Reminders with the window closed, in three steps; the first two need
-   no try on the founder's Mac.
-   - **F11b1** An undo beside each line June saved. *Done when* one press takes
-     the line out of its file, and only that line.
+1. **F11b** Reminders with the window closed. The first step needs no try on
+   the founder's Mac.
    - **F11b2** June in the background. *Done when*, at the first reminder, June
      says that it must run in the background for it and shows one button, a
      reminder's time is met with the window closed, and the person can switch it

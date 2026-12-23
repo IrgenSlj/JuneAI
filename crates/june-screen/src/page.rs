@@ -47,6 +47,8 @@ pub struct Tool<'a> {
     pub answer: Option<&'a str>,
     /// What the result's details add for the person.
     pub about: Option<String>,
+    /// What takes back what the call saved.
+    pub undo: Option<&'a Value>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -106,6 +108,7 @@ pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
                     state: open,
                     answer: None,
                     about: None,
+                    undo: None,
                 })
             }
             ItemKind::ToolResult {
@@ -120,6 +123,8 @@ pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
                     // What waits is told by its own block.
                     tool.answer = (item.status != ItemStatus::Waiting).then_some(text);
                     tool.about = details.as_ref().and_then(about);
+                    let undo = details.as_ref().map(|details| &details["undo"]);
+                    tool.undo = undo.filter(|undo| undo.is_object());
                     tool.state = match item.status {
                         ItemStatus::Interrupted => ToolState::Stopped,
                         ItemStatus::Failed => ToolState::Failed,

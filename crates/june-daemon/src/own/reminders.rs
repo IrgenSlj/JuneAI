@@ -24,13 +24,13 @@ use serde_json::{Value, json};
 
 use super::notes::{asks_for, is_same, telling};
 use super::when::{DAY, Minute, time, when};
-use super::{Run, add_line, can_add, done, iso, line, tool};
+use super::{Run, add_line, can_add, iso, kept, line, tool, undo};
 use crate::clock::{self, weekday};
 use crate::readiness::Need;
 
 pub(crate) const SET: &str = "set_reminder";
 pub(super) const LIST: &str = "list_reminders";
-const FOLDER: &str = "reminders";
+pub(super) const FOLDER: &str = "reminders";
 const RUNG: &str = "rung.json";
 /// The most letters of a reminder.
 const LONG: usize = 200;
@@ -49,7 +49,7 @@ const UNASKED: &str = "No reminder was set: they told you this and did not ask t
 const WHILE_OPEN: &str = "June tells it while its window is open, or else when it opens next.";
 
 /// Held across each change of the files.
-static LOCK: Mutex<()> = Mutex::new(());
+pub(super) static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Reminder {
@@ -143,7 +143,8 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
     match set {
         Ok(true) => {
             let set = format!("Reminder set for {told}. {WHILE_OPEN}");
-            done(&set, set.clone())
+            let undo = undo::of_line(&file(at.div_euclid(DAY)), &reminder.line());
+            kept(&set, set.clone(), undo)
         }
         Ok(false) => ToolResult::ok(&format!("This one is set already, for {told}")),
         Err(error) => refused(&format!("June cannot write its reminders: {error}")),
@@ -163,12 +164,7 @@ fn append(root: &Path, reminder: &Reminder) -> io::Result<()> {
          Correct, add, tick or delete any line: June reads this file each time.",
         civil_date(day).0
     );
-    add_line(
-        root,
-        &file(day),
-        &head,
-        &format!("- [ ] {}", reminder.key()),
-    )
+    add_line(root, &file(day), &head, &reminder.line())
 }
 
 fn list_reminders(root: &Path, asked: &Value, now: Option<Minute>) -> ToolResult {
@@ -227,6 +223,11 @@ impl Reminder {
             time(self.at),
             self.text
         )
+    }
+
+    /// Its line in the file, still to come.
+    fn line(&self) -> String {
+        format!("- [ ] {}", self.key())
     }
 
     fn parse(line: &str) -> Option<Self> {

@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::convert::Infallible;
+use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -22,7 +23,7 @@ use crate::catalog::Catalog;
 use crate::clock::Clock;
 use crate::lock::{LockError, VaultLock};
 use crate::net::{HttpClient, Io};
-use crate::own::reminders;
+use crate::own::{self, reminders};
 use crate::providers::Preset;
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
@@ -394,6 +395,21 @@ impl App {
             self.news.send_replace(());
             let done = serde_json::json!({ "done": ticked });
             return Ok(web::json_response(StatusCode::OK, &done));
+        }
+        if method.as_str() == "POST" && path == "/api/undo" {
+            let root = self.root()?;
+            let undo = web::read_json(body, web::MAX_BODY).await?;
+            let undo = move || own::take_back(&root, &undo);
+            let undone = tokio::task::spawn_blocking(undo).await;
+            let undone = undone.map_err(web::HttpError::internal)?;
+            let undone = undone.map_err(|error| match error.kind() {
+                io::ErrorKind::InvalidInput => web::HttpError::new(400, error.to_string()),
+                _ => web::HttpError::internal(error),
+            })?;
+            // It may have been a reminder.
+            self.news.send_replace(());
+            let undone = serde_json::json!({ "undone": undone });
+            return Ok(web::json_response(StatusCode::OK, &undone));
         }
         if path == "/api/import" {
             return Err(web::HttpError::new(

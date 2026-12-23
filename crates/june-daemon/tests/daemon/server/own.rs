@@ -241,3 +241,24 @@ async fn june_tells_of_itself_from_the_running_task() {
     assert!(told.contains("nothing else yet"), "{told}");
     third.june.server.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn what_june_saved_can_be_taken_back_once_and_nothing_else() {
+    let walk = json!({"habit": "walk", "amount": 30, "unit": "minutes", "day": "2026-12-20"});
+    let script = vec![calls("save_habit", walk), says("Saved.")];
+    let said = say(None, "I walked 30 minutes.", script).await;
+    let file = said.root.join("habits/2026.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    let line = before.lines().last().unwrap();
+    let port = said.june.port();
+    let undo = json!({"file": "habits/2026.md", "line": line}).to_string();
+    let answer = post(port, "/api/undo", &undo).await;
+    assert_eq!(json(&answer), json!({"undone": true}));
+    let after = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(after, before.replace(&format!("{line}\n"), ""));
+    let again = post(port, "/api/undo", &undo).await;
+    assert_eq!(json(&again), json!({"undone": false}));
+    let core = json!({"file": "core.md", "line": "x"}).to_string();
+    assert_eq!(post(port, "/api/undo", &core).await.status, 400);
+    said.june.server.close().await;
+}

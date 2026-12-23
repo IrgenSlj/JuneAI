@@ -15,12 +15,13 @@ use june_screen::Conversation;
 use june_screen::colour::Rgb;
 use june_screen::page::{self, Block, Shows, Tool, ToolState};
 use june_screen::palette::Family;
+use serde_json::Value;
 
 use self::models::Ask;
 use crate::ink::{
     self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
-use crate::talk::{Drawer, Phase, Talk};
+use crate::talk::{Drawer, Phase, Talk, Undo};
 use crate::turn::{Act, Card, Turn};
 
 mod keys;
@@ -31,6 +32,8 @@ mod receipts;
 const TILE_RADIUS: u8 = 14;
 /// The space a tool's or a thought's mark takes before its words.
 const MARK: f32 = 16.0;
+/// The words that take back what June saved.
+const UNDO: &str = "Undo";
 /// The rows of a folded result or thought.
 const FOLDED: usize = 3;
 /// The blocks shown at first, and added by each step back.
@@ -58,6 +61,8 @@ pub struct Stage {
     added: f32,
     /// The line for what June is doing, and since when.
     doing: Option<(String, f64)>,
+    /// How far each undo is that the person pressed.
+    undone: HashMap<ItemId, Undo>,
 }
 
 /// The person's word on a held change.
@@ -71,6 +76,8 @@ pub struct Decision {
 enum Pressed {
     Decision(Decision),
     Act(Act),
+    /// Take back what the call saved.
+    Undo(ItemId, Value),
 }
 
 /// The message June keeps, if it is not in the conversation, and June's turn.
@@ -101,6 +108,8 @@ struct Laid {
     texts: Vec<(Pos2, Arc<Galley>)>,
     /// A press here unfolds the block or folds it again.
     folds: bool,
+    /// Where a press takes back what the call saved.
+    undo: Option<Rect>,
 }
 
 impl Stage {
@@ -115,6 +124,7 @@ impl Stage {
             offset: 0.0,
             added: 0.0,
             doing: None,
+            undone: HashMap::new(),
         }
     }
 
@@ -137,6 +147,7 @@ impl Stage {
             Some(Drawer::Receipts(receipts)) => self.receipts(ui, at, receipts),
             None => {
                 self.asks = true;
+                self.undone.clone_from(talk.undone());
                 let turn = talk.turn().filter(|_| talk.turn_joins());
                 let last = turn.as_ref().map(|turn| (talk.kept(), turn));
                 let pressed = self.words(ui, at, talk.conversation(), talk.deciding(), last);
@@ -145,6 +156,7 @@ impl Stage {
                         talk.decide(&decision.outbox, decision.approved);
                     }
                     Some(Pressed::Act(act)) => talk.act(act),
+                    Some(Pressed::Undo(item, undo)) => talk.take_back(&item, undo),
                     None => {}
                 }
             }
@@ -232,7 +244,7 @@ impl Stage {
     ) -> Option<Pressed> {
         let origin = ui.min_rect().min;
         let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
-        let mut decision = None;
+        let mut pressed = None;
         let earlier = blocks.len().saturating_sub(self.shown);
         let mut y = PAD.y + GAP;
         if earlier > 0 {
@@ -241,15 +253,34 @@ impl Stage {
         for block in &blocks[earlier..] {
             let height = self.height(ui, block, width);
             if y <= viewport.max.y && y + height >= viewport.min.y {
-                let laid = self.lay(ui, &block.shows, width, self.open.contains(block.id));
+                let laid = self.lay(
+                    ui,
+                    block.id,
+                    &block.shows,
+                    width,
+                    self.open.contains(block.id),
+                );
                 let to = Vec2::new(left, origin.y + y);
                 let card = laid.card.translate(to);
+                let undo = laid.undo.map(|undo| undo.translate(to));
                 self.paint(ui, block.id, laid, to);
+                if let (Some(at), Shows::Tool(tool)) = (undo, &block.shows) {
+                    // After the line, which folds at a press elsewhere.
+                    let link =
+                        ui.interact(at, ui.scope_id().with((&block.id.0, UNDO)), Sense::click());
+                    if link
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .clicked()
+                    {
+                        let undo = tool.undo.cloned();
+                        pressed = undo.map(|undo| Pressed::Undo(block.id.clone(), undo));
+                    }
+                }
                 if let Shows::Held { outbox, .. } = &block.shows
                     && self.asks
                 {
                     let decided = self.ask(ui, card, outbox, deciding.contains(*outbox));
-                    decision = decided.or(decision);
+                    pressed = decided.map(Pressed::Decision).or(pressed);
                 }
             }
             y += height + GAP;
@@ -261,17 +292,12 @@ impl Stage {
             y += galley.size().y + GAP;
             ui.painter().galley(at, galley, self.look.faint[0]);
         }
-        let mut pressed = decision.map(Pressed::Decision);
         if let Some((kept, turn)) = last {
             if let Some(kept) = kept {
-                let laid = self.lay(ui, &Shows::You(kept), width, false);
+                let id = ItemId("kept".into());
+                let laid = self.lay(ui, &id, &Shows::You(kept), width, false);
                 let height = laid.card.height();
-                self.paint(
-                    ui,
-                    &ItemId("kept".into()),
-                    laid,
-                    Vec2::new(left, origin.y + y),
-                );
+                self.paint(ui, &id, laid, Vec2::new(left, origin.y + y));
                 y += height + GAP;
             }
             let card = Card::new(ui, &self.look, turn, width);
@@ -374,7 +400,10 @@ impl Stage {
         if let Some(height) = self.heights.get(block.id).filter(|h| h.of == print) {
             return height.points;
         }
-        let points = self.lay(ui, &block.shows, width, print.open).card.height();
+        let points = self
+            .lay(ui, block.id, &block.shows, width, print.open)
+            .card
+            .height();
         self.heights
             .insert(block.id.clone(), Height { of: print, points });
         points
@@ -399,7 +428,7 @@ impl Stage {
     }
 
     /// Lays a block out in a column `width` wide, from its top left corner.
-    fn lay(&self, ui: &Ui, shows: &Shows<'_>, width: f32, open: bool) -> Laid {
+    fn lay(&self, ui: &Ui, id: &ItemId, shows: &Shows<'_>, width: f32, open: bool) -> Laid {
         let look = &self.look;
         let rows = if open { usize::MAX } else { FOLDED };
         match shows {
@@ -444,7 +473,7 @@ impl Stage {
                     ..Laid::new(card, texts)
                 }
             }
-            Shows::Tool(tool) => self.lay_tool(ui, tool, width, rows),
+            Shows::Tool(tool) => self.lay_tool(ui, id, tool, width, rows),
             Shows::Held { summary, .. } => {
                 let wrap = width - 2.0 * PAD.x;
                 let head = lay_out(ui, "HELD FOR YOU", look.label(On::Held), wrap, 1);
@@ -472,7 +501,7 @@ impl Stage {
     }
 
     /// A call on one line, its state at the end, and its result under it.
-    fn lay_tool(&self, ui: &Ui, tool: &Tool<'_>, width: f32, rows: usize) -> Laid {
+    fn lay_tool(&self, ui: &Ui, id: &ItemId, tool: &Tool<'_>, width: f32, rows: usize) -> Laid {
         let look = &self.look;
         let small = look.small(On::Tile);
         let (word, mark) = match tool.state {
@@ -484,6 +513,22 @@ impl Stage {
             ToolState::Waiting => ("waits for you", look.now),
             ToolState::Dropped => ("not done", small.color),
         };
+        let undone = self.undone.get(id);
+        let word = match undone {
+            Some(Undo::TakenBack) => "taken back",
+            Some(Undo::Left) => "changed since",
+            Some(Undo::Asked) | None => word,
+        };
+        // What a recording saved is not there to take back.
+        let undo = (tool.undo.is_some() && undone.is_none() && self.asks).then(|| {
+            let link = TextFormat {
+                color: look.ink[0],
+                underline: Stroke::new(1.0, look.ink[0]),
+                ..small.clone()
+            };
+            lay_out(ui, UNDO, link, width, 1)
+        });
+        let edge = width - undo.as_ref().map_or(0.0, |undo| undo.size().x + GAP);
         let end = match &tool.about {
             Some(about) => format!("{about} · {word}"),
             None => word.to_owned(),
@@ -496,13 +541,18 @@ impl Stage {
         let mut job = LayoutJob::default();
         job.append(tool.name, 0.0, name);
         job.append(&tool.asked, 10.0, small.clone());
-        job.wrap = TextWrapping::truncate_at_width(width - MARK - end.size().x - GAP);
+        job.wrap = TextWrapping::truncate_at_width(edge - MARK - end.size().x - GAP);
         let head = ui.ctx().fonts_mut(|fonts| fonts.layout_job(job));
         let mut below = head.size().y;
         let mut texts = vec![
-            (Pos2::new(width - end.size().x, 0.0), end),
+            (Pos2::new(edge - end.size().x, 0.0), end),
             (Pos2::new(MARK, 0.0), head),
         ];
+        let at = undo.map(|undo| {
+            let at = Rect::from_min_size(Pos2::new(edge + GAP, 0.0), undo.size());
+            texts.push((at.min, undo));
+            at
+        });
         if let Some(answer) = tool.answer.filter(|answer| !answer.is_empty()) {
             let galley = lay_out(ui, answer, small, width - MARK, rows);
             texts.push((Pos2::new(MARK, below), Arc::clone(&galley)));
@@ -512,6 +562,7 @@ impl Stage {
         Laid {
             mark: Some((mark_at(Pos2::new(MARK, 0.0)), mark)),
             folds: true,
+            undo: at,
             ..Laid::new(card, texts)
         }
     }
@@ -554,6 +605,7 @@ impl Laid {
             mark: None,
             texts,
             folds: false,
+            undo: None,
         }
     }
 }

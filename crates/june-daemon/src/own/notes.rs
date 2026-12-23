@@ -21,11 +21,11 @@ use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
 use serde_json::{Value, json};
 
 use super::claims::{TAKES, is_in};
-use super::{Run, done, iso, line, today, tool};
+use super::{Run, done, iso, kept, line, today, tool, undo};
 use crate::readiness::{Level, Need};
 use crate::vault;
 
-const FOLDER: &str = "notes";
+pub(super) const FOLDER: &str = "notes";
 pub(super) const SAVE: &str = "save_note";
 pub(super) const FIND: &str = "find_notes";
 /// The most letters of a title, of a file's name and of a note.
@@ -135,9 +135,10 @@ fn save_note(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Tool
         return ToolResult::error("Nothing was saved. The note is too long; save it in parts.");
     }
     match write(root, &title, text, today) {
-        Ok(file) => done(
+        Ok(file) => kept(
             &format!("Saved in the vault as {file}: {text}"),
             format!("saved {file}: {}", start(text)),
+            undo::of_note(&file, &whole(&title, text)),
         ),
         Err(error) => ToolResult::error(&format!(
             "Nothing was saved: June cannot write in {FOLDER}: {error}. Tell the person."
@@ -192,7 +193,7 @@ fn write(root: &Path, title: &str, text: &str, today: Option<i64>) -> io::Result
             file => file?,
         };
         let written = file
-            .write_all(format!("# {title}\n\n{text}\n").as_bytes())
+            .write_all(whole(title, text).as_bytes())
             .and_then(|()| file.sync_all());
         if let Err(error) = written {
             // Half a note must not be found later as a whole one.
@@ -202,6 +203,11 @@ fn write(root: &Path, title: &str, text: &str, today: Option<i64>) -> io::Result
         vault::sync_dir_now(&folder);
         return Ok(format!("{FOLDER}/{name}"));
     }
+}
+
+/// A note's file.
+fn whole(title: &str, text: &str) -> String {
+    format!("# {title}\n\n{text}\n")
 }
 
 /// `title` as a file's name: its letters and digits, in any script, with a

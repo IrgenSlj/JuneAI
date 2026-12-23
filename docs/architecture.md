@@ -344,6 +344,12 @@ what June ships, and `own/` holds one file for each family.
   note. June searches every Markdown file in `notes/` and the folders in it,
   also those the person put there; a word that few notes hold decides which
   comes first. There is no index to keep in step.
+- **Undo.** What June saved carries its undo in the result's `details.undo`: the
+  file with the line, or with a note's SHA-256. The window shows "Undo" beside
+  it, and `POST /api/undo` takes out that one line, or the note's file, while it
+  still reads as June wrote it; otherwise nothing changes and the person is told.
+  Only `habits/`, `notes/` and `reminders/` can be named. The conversation keeps
+  the call, so June may still say that it saved it.
 - **June looks first.** Asked "What was the boiler code?", a small model says
   that it does not know and offers to look; other words in the prompt did not
   change that. So when a question, or "look up …", shares a telling word with a

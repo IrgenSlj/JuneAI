@@ -20,11 +20,13 @@ use serde_json::{Value, json};
 
 use super::claims::is_in;
 use super::notes::{is_same, plain};
-use super::{Run, add_line, can_add, done, iso, line, past_day, past_days, today, tool};
+use super::{
+    Run, add_line, can_add, done, iso, kept, line, past_day, past_days, today, tool, undo,
+};
 use crate::clock::weekday;
 use crate::readiness::Need;
 
-const FOLDER: &str = "habits";
+pub(super) const FOLDER: &str = "habits";
 pub(super) const SAVE: &str = "save_habit";
 pub(super) const READ: &str = "read_habits";
 /// The most entries one answer lists; the sums cover them all.
@@ -87,12 +89,13 @@ fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Too
         return ToolResult::error(ANOTHERS);
     }
     match append(root, &entry) {
-        Ok(()) => done(
+        Ok(()) => kept(
             &format!(
                 "Saved in the habits file, for {}: {entry}",
                 weekday(entry.day)
             ),
             format!("saved {entry}"),
+            undo::of_line(&file(entry.day), &format!("- {entry}")),
         ),
         Err(error) => ToolResult::error(&format!(
             "Nothing was saved: June cannot write in {}: {error}. Tell the person.",
@@ -530,7 +533,10 @@ mod tests {
         );
         assert_eq!(
             saved.details,
-            Some(json!({"said": "saved 2026-12-22 walk: 30 minutes"}))
+            Some(json!({
+                "said": "saved 2026-12-22 walk: 30 minutes",
+                "undo": {"file": "habits/2026.md", "line": "- 2026-12-22 walk: 30 minutes"},
+            }))
         );
         for asked in [
             json!({"habit": "walk", "amount": 12.5, "unit": "min", "detail": "min", "day": "2026-12-20"}),
