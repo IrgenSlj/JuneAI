@@ -378,11 +378,11 @@ mod tests {
             };
             run(&vault.0, said, &call)
         };
-        let walk = |said: &str| {
+        let walk = |said: &str, day: &str| {
             run(
                 said,
                 habits::SAVE,
-                json!({"habit": "walk", "amount": 45, "unit": "minutes"}),
+                json!({"habit": "walk", "amount": 45, "unit": "minutes", "day": day}),
             )
         };
         let note = |said: &str| {
@@ -400,7 +400,8 @@ mod tests {
             "No, take that out again",
             "I want to change my walk to 45 minutes",
         ] {
-            let told = walk(said);
+            // Also before June asks which day it was.
+            let told = walk(said, "someday");
             assert!(told.is_error, "{said}: {}", told.content);
             assert!(
                 told.content.contains("cannot change or take out"),
@@ -420,7 +421,7 @@ mod tests {
             "Update: walked 45 minutes",
             "I changed my shoes and walked 45 minutes",
         ] {
-            assert!(!walk(said).is_error, "{said}");
+            assert!(!walk(said, "2026-12-22").is_error, "{said}");
         }
         for said in [
             "Note that I must delete the old photos.",

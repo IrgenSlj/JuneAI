@@ -82,13 +82,13 @@ pub(crate) fn need(root: &Path) -> Need {
 }
 
 fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
+    if corrects(said, true) {
+        return ToolResult::error(CANNOT_CHANGE);
+    }
     let entry = match entry(said, asked, today) {
         Ok(entry) => entry,
         Err(why) => return ToolResult::error(&format!("Nothing was saved. {why}")),
     };
-    if corrects(said, true) {
-        return ToolResult::error(CANNOT_CHANGE);
-    }
     if is_by_another(said) || entry.amount.is_none() && is_of_another(root, said, &entry.habit) {
         return ToolResult::error(ANOTHERS);
     }
