@@ -22,6 +22,7 @@ use crate::catalog::Catalog;
 use crate::clock::Clock;
 use crate::lock::{LockError, VaultLock};
 use crate::net::{HttpClient, Io};
+use crate::own::reminders;
 use crate::providers::Preset;
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
@@ -380,6 +381,20 @@ impl App {
             let told = news::stream(Arc::clone(&self.vault), self.news.subscribe());
             return Ok(web::sse_response(told));
         }
+        if method.as_str() == "POST" && path == "/api/reminders/done" {
+            let root = self.root()?;
+            let request = web::read_json(body, web::MAX_BODY).await?;
+            let Some(key) = request["reminder"].as_str().map(str::to_owned) else {
+                return Err(web::HttpError::new(400, "`reminder` must name one"));
+            };
+            let tick = move || reminders::tick(&root, &key);
+            let ticked = tokio::task::spawn_blocking(tick).await;
+            let ticked = ticked.map_err(web::HttpError::internal)?;
+            let ticked = ticked.map_err(web::HttpError::internal)?;
+            self.news.send_replace(());
+            let done = serde_json::json!({ "done": ticked });
+            return Ok(web::json_response(StatusCode::OK, &done));
+        }
         if path == "/api/import" {
             return Err(web::HttpError::new(
                 501,
@@ -717,6 +732,8 @@ impl App {
             renew(&target).await;
             self.vault.set(target, lock);
             self.news.send_replace(());
+            // Its reminders may have come due.
+            self.chat.catalog.nudge();
         }
         Ok(self.vault_info())
     }

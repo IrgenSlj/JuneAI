@@ -22,6 +22,8 @@ mod own;
 mod profiles;
 mod provider;
 mod readiness;
+#[cfg(unix)]
+mod reminders;
 mod routines;
 mod steer;
 mod tasks;

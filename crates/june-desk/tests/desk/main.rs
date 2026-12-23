@@ -8,6 +8,8 @@ mod keys;
 mod link;
 mod look;
 mod news;
+#[cfg(unix)]
+mod reminders;
 mod setup;
 mod stage;
 mod system;

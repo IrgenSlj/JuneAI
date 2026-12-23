@@ -71,6 +71,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F14** Only what is theirs: June keeps a note only when asked, and otherwise
   asks; another person's news is no habit; and it answers from what it knows,
   such as how a boiler works.
+- **F11a** Reminders while June runs: "remind me tomorrow at 9" is a line in the
+  person's file, told once in the window, through a restart, and late if the
+  computer slept.
 
 ## Journal, daemon and receipts
 

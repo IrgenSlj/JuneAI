@@ -11,7 +11,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io;
 use std::path::Path;
 
 use june_agent::{ToolDef, ToolEffect, ToolResult};
@@ -20,10 +20,9 @@ use serde_json::{Value, json};
 
 use super::claims::is_in;
 use super::notes::{is_same, plain};
-use super::{Run, done, iso, line, past_day, past_days, today, tool};
+use super::{Run, add_line, can_add, done, iso, line, past_day, past_days, today, tool};
 use crate::clock::weekday;
-use crate::readiness::{Level, Need};
-use crate::vault;
+use crate::readiness::Need;
 
 const FOLDER: &str = "habits";
 /// The most entries one answer lists; the sums cover them all.
@@ -74,24 +73,7 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
 
 /// Whether June can write in this year's file, if there is one.
 pub(crate) fn need(root: &Path) -> Need {
-    let Some(today) = today() else {
-        // The date is a need of its own.
-        return Need::met("habits");
-    };
-    let path = root.join(file(today));
-    match std::fs::OpenOptions::new().append(true).open(&path) {
-        Ok(_) => Need::met("habits"),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Need::met("habits"),
-        Err(error) => Need::unmet(
-            "habits",
-            Level::Limited,
-            format!(
-                "I cannot save your habits: I cannot write in {}: {error}. I can still answer.",
-                path.display()
-            ),
-            "Can you allow yourself to write in that file?",
-        ),
-    }
+    can_add("habits", "save your habits", root, file)
 }
 
 fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
@@ -172,42 +154,21 @@ fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Entry, String>
     })
 }
 
-/// Adds `entry` at the end of its year's file, which stays as the person
-/// left it, and returns once it is on the disk.
+/// Adds `entry` to its year's file.
 fn append(root: &Path, entry: &Entry) -> io::Result<()> {
-    let path = root.join(file(entry.day));
-    let folder = root.join(FOLDER);
-    std::fs::create_dir_all(&folder)?;
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .read(true)
-        .append(true)
-        .open(&path)?;
-    let mut text = String::new();
-    if file.seek(SeekFrom::End(0))? == 0 {
-        text = format!(
-            "# Habits {}\n\nOne line for each entry. Correct, add or delete any line: June reads \
-             this file each time.\n\n",
-            civil_date(entry.day).0
-        );
-    } else {
-        file.seek(SeekFrom::End(-1))?;
-        let mut last = [0];
-        file.read_exact(&mut last)?;
-        if last != *b"\n" {
-            text.push('\n');
-        }
-    }
-    text.push_str(&format!("- {entry}\n"));
-    file.write_all(text.as_bytes())?;
-    file.sync_all()?;
-    vault::sync_dir_now(&folder);
-    Ok(())
+    let head = format!(
+        "# Habits {}\n\nOne line for each entry. Correct, add or delete any line: June reads this \
+         file each time.",
+        civil_date(entry.day).0
+    );
+    add_line(root, &file(entry.day), &head, &format!("- {entry}"))
 }
 
 fn read_habits(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
     let day = |key: &str| match asked[key].as_str() {
         None => Ok(None),
+        // A small model writes the question's word where it should leave it out.
+        Some(text) if text.is_empty() || is_in(&text.to_lowercase(), ANY_DAY) => Ok(None),
         Some(text) => past_days(text, today).map(Some),
     };
     let (from, to) = match (day("from"), day("to")) {
@@ -301,6 +262,8 @@ fn is_time(unit: &str) -> bool {
     ["am", "pm", "a.m.", "p.m."].contains(&unit.to_lowercase().as_str())
 }
 
+/// Words for a day that name none.
+const ANY_DAY: &str = "all always any ever first last latest";
 /// Words that say a zero.
 const NONE: &str = "0 didnt no none not without zero";
 /// First words of a sentence about someone or something else, unless it goes
@@ -514,6 +477,7 @@ impl fmt::Display for Entry {
 mod tests {
     use super::super::tests::Vault;
     use super::*;
+    use crate::readiness::Level;
 
     impl Vault {
         fn save(&self, asked: Value) -> ToolResult {
@@ -610,6 +574,10 @@ mod tests {
         assert!(!read.contains("2026-12-22"), "{read}");
         let sunday = vault.read(json!({"habit": "sleep", "from": "last week"}));
         assert!(sunday.contains("2026-12-20 sleep"), "{sunday}");
+        for word in ["last", "ever", "All", ""] {
+            let ever = vault.read(json!({"habit": "sleep", "from": word}));
+            assert_eq!(ever, vault.read(json!({"habit": "sleep"})), "{word}");
+        }
         let last = vault.read(json!({"habit": "sleep", "from": "this week"}));
         assert!(last.contains("on Sunday: 2026-12-20 sleep"), "{last}");
         let last = vault.read(json!({"habit": "sleep", "from": "today"}));

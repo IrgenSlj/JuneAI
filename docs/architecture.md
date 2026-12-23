@@ -373,6 +373,12 @@ what June ships, and `own/` holds one file for each family.
   ask; "yes", or three words or fewer in any language, is an answer to that.
   `save_habit` refuses a sentence about someone or something else, unless it
   has a number, or the habit is a usual one or was saved before.
+- **A reminder is a task in a file**, `- [ ] 2026-12-24 09:00 call my mother`, by
+  the computer's own clock. The model hands over the person's words for the time
+  and June's code reads them; what it cannot read, June asks. The wake loop tells
+  each once, also in quiet hours, and the window shows it until it is ticked.
+  `rung.json` holds which were told, so a restart repeats none; one told more
+  than five minutes late says so.
 
 Local Agent Skills provide
 selected `SKILL.md` procedures with `node.json` metadata. A later skill
@@ -466,8 +472,9 @@ the person sent it to; for another model it returns to the field. A task that
 asks it again leaves the failed try out of its history, so a model reads the
 message once. If a word or a tool call came of it, June does not ask again.
 
-`GET /api/news` lists what the person has not seen and whether June has
-told it; `GET /api/news/events` streams what June has told, the whole list
+`GET /api/news` lists the reminders told and not ticked, which
+`POST /api/reminders/done` ticks, and what the person has not seen and whether
+June has told it; `GET /api/news/events` streams what June has told, the whole list
 each time it changes; `POST /api/threads/{id}/seen` takes one off.
 
 ## Policy seam

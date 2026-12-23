@@ -117,7 +117,7 @@ pub(crate) fn need(root: &Path) -> Need {
 }
 
 fn save_note(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
-    if !asks_for_a_note(said) {
+    if !asks_for(said, KEEPING) {
         return ToolResult::error(UNASKED);
     }
     let text = asked["text"].as_str().unwrap_or_default().trim();
@@ -142,15 +142,15 @@ fn save_note(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Tool
     }
 }
 
-/// Whether the person asks for a note in `said`, or answers a question about
-/// one. Three words or fewer are such an answer in any language, so nobody is
-/// asked twice. A small model makes a note of any plain statement after a few
-/// real ones.
-fn asks_for_a_note(said: &str) -> bool {
+/// Whether the person asks for something in `said`, with one of the words
+/// `asking`, or answers a question about it. Three words or fewer are such an
+/// answer in any language, so nobody is asked twice. A small model makes a
+/// note of any plain statement after a few real ones.
+pub(super) fn asks_for(said: &str, asking: &str) -> bool {
     let words = plain(said);
     let words: Vec<&str> = words.split(' ').collect();
     let first = words.first().is_some_and(|word| is_in(word, TAKES));
-    first || words.len() < 4 || words.iter().any(|word| is_in(word, KEEPING))
+    first || words.len() < 4 || words.iter().any(|word| is_in(word, asking))
 }
 
 /// The first line of `text`, cut for one row of the window.
@@ -592,14 +592,14 @@ mod tests {
             "Yes, please do that for me",
             "Sim, por favor",
         ] {
-            assert!(asks_for_a_note(said), "{said}");
+            assert!(asks_for(said, KEEPING), "{said}");
         }
         for said in [
             "My sister has a new job.",
             "It rained all morning.",
             "Tom is turning forty this year.",
         ] {
-            assert!(!asks_for_a_note(said), "{said}");
+            assert!(!asks_for(said, KEEPING), "{said}");
         }
         let vault = Vault::new();
         let asked = json!({"title": "New job", "text": "My sister has a new job."});

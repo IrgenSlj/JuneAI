@@ -42,12 +42,13 @@ pub enum Update {
     Ended(String),
 }
 
-/// What a routine ended with.
+/// What a routine ended with, or a reminder whose time has come.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct News {
-    /// Its conversation.
+    /// Its conversation, or for a reminder what names it to June.
     pub thread: String,
     pub title: String,
+    pub is_reminder: bool,
 }
 
 /// A followed stream. Dropping it ends its thread.
@@ -285,9 +286,13 @@ enum ReadError {
 fn read_news(data: &str) -> serde_json::Result<Update> {
     let listed: Vec<Value> = serde_json::from_str(data)?;
     let text = |item: &Value, key: &str| item[key].as_str().unwrap_or_default().to_owned();
-    let news = listed.iter().map(|item| News {
-        thread: text(item, "id"),
-        title: text(item, "title"),
+    let news = listed.iter().map(|item| {
+        let is_reminder = item["reminder"].is_string();
+        News {
+            thread: text(item, if is_reminder { "reminder" } else { "id" }),
+            title: text(item, "title"),
+            is_reminder,
+        }
     });
     Ok(Update::News(news.collect()))
 }

@@ -7,6 +7,7 @@
 //! [`readiness`](crate::readiness). What a call did is told by its result
 //! and shown to the person in words from here, never from the model.
 
+use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
 use june_agent::{Call, Entry, Refute, ToolDef, ToolEffect, ToolResult};
@@ -16,10 +17,14 @@ use serde_json::{Value, json};
 
 use crate::clock::{self, weekday};
 use crate::providers::Route;
+use crate::readiness::{Level, Need};
+use crate::vault;
 
 mod claims;
 pub(crate) mod habits;
 pub(crate) mod notes;
+pub(crate) mod reminders;
+mod when;
 
 /// What performs a call on the vault at a folder, for the message that the
 /// person sent.
@@ -28,7 +33,8 @@ pub(crate) type Run = fn(&Path, &str, &Call) -> ToolResult;
 /// Every tool June ships. The core June writes into a new vault allows
 /// these names, and a test holds the two together.
 pub(crate) fn tools() -> Vec<(ToolDef, Run)> {
-    habits::tools().into_iter().chain(notes::tools()).collect()
+    let families = [habits::tools(), notes::tools(), reminders::tools()];
+    families.into_iter().flatten().collect()
 }
 
 /// The call June's own code makes before the model reads `message`, if that
@@ -92,6 +98,59 @@ fn line(text: &str, most: usize) -> Result<String, String> {
         return Err(format!("`{line}` is too long; use at most {most} letters."));
     }
     Ok(line)
+}
+
+/// Adds `line` to the file `name` in the vault at `root`, which begins with
+/// `head` when it is new.
+fn add_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
+    let path = root.join(name);
+    let folder = path.parent().unwrap_or(root);
+    std::fs::create_dir_all(folder)?;
+    let mut file = std::fs::OpenOptions::new()
+        .create(true)
+        .read(true)
+        .append(true)
+        .open(&path)?;
+    let mut text = String::new();
+    if file.seek(SeekFrom::End(0))? == 0 {
+        text = format!("{head}\n\n");
+    } else {
+        file.seek(SeekFrom::End(-1))?;
+        let mut last = [0];
+        file.read_exact(&mut last)?;
+        if last != *b"\n" {
+            text.push('\n');
+        }
+    }
+    text.push_str(line);
+    text.push('\n');
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    vault::sync_dir_now(folder);
+    Ok(())
+}
+
+/// The need `id`: that June can write in the `file` of today, if there is
+/// one, or else it cannot `act`.
+fn can_add(id: &'static str, act: &str, root: &Path, file: fn(i64) -> String) -> Need {
+    let Some(today) = today() else {
+        // The date is a need of its own.
+        return Need::met(id);
+    };
+    let path = root.join(file(today));
+    match std::fs::OpenOptions::new().append(true).open(&path) {
+        Ok(_) => Need::met(id),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Need::met(id),
+        Err(error) => Need::unmet(
+            id,
+            Level::Limited,
+            format!(
+                "I cannot {act}: I cannot write in {}: {error}. I can still answer.",
+                path.display()
+            ),
+            "Can you allow yourself to write in that file?",
+        ),
+    }
 }
 
 /// The local day, in days from 1970-01-01.

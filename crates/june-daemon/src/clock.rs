@@ -27,8 +27,13 @@ pub fn now_ms() -> i64 {
 
 /// What the local wall clock reads now, if this computer's zone can be read.
 pub fn local_ms() -> Option<i64> {
+    local_at(now_ms())
+}
+
+/// What the local wall clock reads at `now_ms`.
+pub(crate) fn local_at(now_ms: i64) -> Option<i64> {
     let zone = TimeZone::load_local().ok()?;
-    Some(zone.clock(now_ms())?.local_ms)
+    Some(zone.clock(now_ms)?.local_ms)
 }
 
 /// The name of the day `days` after 1970-01-01, which was a Thursday.

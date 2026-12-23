@@ -1,4 +1,6 @@
-//! The routine wake loop. Each wake reads the wall clock and starts every
+//! The wake loop. Each wake reads the wall clock, tells each reminder whose
+//! time has come, at once and also in quiet hours, for the person set it, and
+//! starts every
 //! routine whose slot is open through the shared task path, tells the
 //! person what earlier ones ended with if June may speak now, then sleeps
 //! until the next launch window opens, a minute at most, or until a source
@@ -16,7 +18,8 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
 use super::App;
-use crate::clock::Clock;
+use crate::clock::{self, Clock};
+use crate::own::reminders;
 use crate::{news, tasks};
 
 /// The longest sleep: after a suspend, a slot starts at most this late.
@@ -28,9 +31,12 @@ pub(super) struct WakeLoop {
 }
 
 impl WakeLoop {
-    /// The loop for the catalog's routines; none when it holds no routine.
+    /// The loop for the catalog's routines and the person's reminders; none
+    /// when it has neither.
     pub(super) fn spawn(app: Arc<App>, clock: Arc<dyn Clock>) -> Option<Self> {
-        app.chat.catalog.routines().next()?;
+        if app.chat.catalog.routines().next().is_none() && !app.chat.catalog.reminds() {
+            return None;
+        }
         let stop = Arc::new(Notify::new());
         let stopped = Arc::clone(&stop);
         let task = tokio::spawn(async move {
@@ -38,14 +44,14 @@ impl WakeLoop {
             // forgets it, so a further change may start before the next slot.
             let mut used = BTreeMap::new();
             loop {
+                let next = app.ring(clock.now_ms()).await;
                 app.wake(clock.now_ms(), &mut used).await;
                 app.tell(clock.now_ms()).await;
                 let now = clock.now_ms();
-                let next = app
-                    .chat
-                    .catalog
-                    .routines()
+                let routines = app.chat.catalog.routines();
+                let next = routines
                     .filter_map(|routine| routine.next(now))
+                    .chain(next)
                     .min();
                 let wait = next.map_or(CHUNK_MS, |at| (at - now).clamp(1, CHUNK_MS));
                 tokio::select! {
@@ -70,6 +76,29 @@ impl WakeLoop {
 }
 
 impl App {
+    /// Tells each reminder whose time has come at `now_ms`, and returns when
+    /// the next one's does.
+    async fn ring(&self, now_ms: i64) -> Option<i64> {
+        const MINUTE_MS: i64 = 60_000;
+        let root = self.vault.get().filter(|_| self.chat.catalog.reminds())?;
+        // Without the local time there are none: none could be set.
+        let local_ms = clock::local_at(now_ms)?;
+        let ring = move || reminders::ring(&root, local_ms.div_euclid(MINUTE_MS));
+        match tokio::task::spawn_blocking(ring).await {
+            Ok(Ok((changed, next))) => {
+                if changed {
+                    self.news.send_replace(());
+                }
+                Some(now_ms + next? * MINUTE_MS - local_ms)
+            }
+            Ok(Err(error)) => {
+                crate::note!("june: the reminders could not be told: {error}");
+                None
+            }
+            Err(_) => None,
+        }
+    }
+
     /// Starts each routine whose slot is open at `now_ms` in the vault
     /// served now.
     async fn wake(&self, now_ms: i64, used: &mut BTreeMap<String, i64>) {

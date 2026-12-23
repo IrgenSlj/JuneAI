@@ -126,7 +126,11 @@ pub(crate) async fn needs(
 pub(crate) fn limits(root: Option<&Path>) -> Vec<Need> {
     let mut needs = vec![date(clock::local_ms().is_some())];
     if let Some(root) = root {
-        needs.extend([own::habits::need(root), own::notes::need(root)]);
+        needs.extend([
+            own::habits::need(root),
+            own::notes::need(root),
+            own::reminders::need(root),
+        ]);
     }
     needs
 }

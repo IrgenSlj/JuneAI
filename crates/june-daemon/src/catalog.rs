@@ -264,6 +264,11 @@ impl Catalog {
         Slot::changed(routine, source, at_ms)
     }
 
+    /// Whether a task here can set a reminder, which the wake loop tells.
+    pub(crate) fn reminds(&self) -> bool {
+        self.tools.contains_key(own::reminders::SET)
+    }
+
     /// Has the wake loop look again now.
     pub(crate) fn nudge(&self) {
         self.nudged.notify_one();

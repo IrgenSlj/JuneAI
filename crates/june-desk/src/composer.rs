@@ -88,7 +88,9 @@ impl Composer {
             let more = talk.news().count() - 1;
             let at = Pos2::new(left, foot - GAP);
             let (top, pressed) = self.news(ui, at, width, &newest, more, talk.can_turn());
-            if pressed {
+            if pressed && newest.is_reminder {
+                talk.tick(&newest.thread);
+            } else if pressed {
                 talk.open_news(&newest.thread);
             }
             foot = top;
@@ -150,8 +152,9 @@ impl Composer {
     }
 
     /// The newest thing June has told of, and how many `more` there are, in
-    /// a card that ends at `foot` with a button that opens it. Returns its
-    /// top, and whether the button was pressed.
+    /// a card that ends at `foot` with a button that opens it or, for a
+    /// reminder, says that it is done. Returns its top, and whether the
+    /// button was pressed.
     fn news(
         &self,
         ui: &Ui,
@@ -161,20 +164,26 @@ impl Composer {
         more: usize,
         on: bool,
     ) -> (f32, bool) {
+        let (word, on, rows) = match told.is_reminder {
+            true => ("Done", true, 4),
+            false => ("Open", on, 1),
+        };
         let weight = if on { Weight::Outlined } else { Weight::Off };
-        let open = Button::new(ui, &self.look, On::June, weight, "Open");
-        let card = above(foot, Vec2::new(width, Button::HEIGHT + 2.0 * PAD.y));
-        ui.painter()
-            .rect_filled(card, CARD_RADIUS, colour(self.look.june));
-        let at = card.right_top() + Vec2::new(-PAD.x - open.size().x, PAD.y);
+        let open = Button::new(ui, &self.look, On::June, weight, word);
         let more = match more {
             0 => String::new(),
             more => format!("and {more} more"),
         };
         let more = lay_out(ui, &more, self.look.small(On::June), f32::INFINITY, 1);
-        let from = card.min.x + PAD.x;
-        let room = at.x - from - more.size().x - 2.0 * GAP;
-        let title = lay_out(ui, &told.title, self.look.body(On::June), room, 1);
+        let from = foot.x + PAD.x;
+        let across = foot.x + width - PAD.x - open.size().x;
+        let room = across - from - more.size().x - 2.0 * GAP;
+        let title = lay_out(ui, &told.title, self.look.body(On::June), room, rows);
+        let tall = title.size().y.max(Button::HEIGHT) + 2.0 * PAD.y;
+        let card = above(foot, Vec2::new(width, tall));
+        ui.painter()
+            .rect_filled(card, CARD_RADIUS, colour(self.look.june));
+        let at = Pos2::new(across, card.center().y - open.size().y / 2.0);
         let beside = from + title.size().x + GAP;
         for (x, words, ink) in [
             (from, title, self.look.ink),

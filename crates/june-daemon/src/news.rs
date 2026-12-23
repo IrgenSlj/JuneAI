@@ -1,5 +1,6 @@
-//! What June's routines ended with, until the person has seen it, and the
-//! stream that says so to a client once June may speak. Each
+//! What June's routines ended with, until the person has seen it, the
+//! reminders it has told, until the person has ticked them, and the stream
+//! that says so to a client once June may speak. Each
 //! conversation has one small file at `news/{conversation}` that says
 //! whether June has told the person; seeing it, or erasing the
 //! conversation, removes the file. `told.json` counts the day's tellings
@@ -18,6 +19,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::sync::watch;
 
+use crate::own::reminders;
 use crate::vault::{self, VaultState};
 use crate::web;
 
@@ -44,8 +46,9 @@ pub(crate) async fn seen(root: &Path, id: &str) -> io::Result<()> {
     }
 }
 
-/// The summary of each conversation the person has not seen, newest first,
-/// and whether June has told of it.
+/// Each reminder that June has told and the person has not ticked, then the
+/// summary of each conversation they have not seen, newest first, and whether
+/// June has told of it.
 pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
     let news = read(root).await?;
     let mut threads = Vec::new();
@@ -59,7 +62,11 @@ pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
         item["told"] = news[&summary.id].into();
         item
     };
-    Ok(summaries.iter().map(item).collect())
+    let root = root.to_owned();
+    let told = tokio::task::spawn_blocking(move || reminders::told(&root)).await;
+    let mut news = told.map_err(io::Error::other)??;
+    news.extend(summaries.iter().map(item));
+    Ok(news)
 }
 
 /// Streams the news June has told in the vault served now: the whole list

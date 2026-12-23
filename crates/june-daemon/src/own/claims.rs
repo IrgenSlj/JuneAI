@@ -8,6 +8,7 @@ use june_agent::{Entry, Refute};
 use june_llm::Part;
 
 use super::notes::{ASKING, plain, telling};
+use super::reminders::SET;
 
 /// What the person reads under such a reply.
 const UNSAVED: &str = "Nothing was saved with this answer.";
@@ -29,24 +30,25 @@ const TO_DO: &str = "save note record log store";
 const BETWEEN: &str = "just also now then successfully";
 
 /// What finds a false claim in a reply to `message`, given the tools that
-/// `write`. A claim is false when none of them has written in this run.
+/// `write`. A claim is false when none that could make it true has written in
+/// this run.
 pub(super) fn refute(message: &str, write: BTreeSet<String>) -> Option<Refute> {
     if !may_ask_to_save(message) {
         return None;
     }
     Some(Box::new(move |entries| {
-        let wrote = |entry: &Entry| {
-            matches!(entry, Entry::Result { name, result, .. }
-                if !result.is_error && write.contains(name))
+        // A reminder is set by its own tool alone.
+        let wrote = |claim: &str| {
+            entries.iter().any(|entry| {
+                matches!(entry, Entry::Result { name, result, .. }
+                    if !result.is_error && write.contains(name) && (claim != UNSET || name == SET))
+            })
         };
         let Some(Entry::Assistant { parts, .. }) = entries.last() else {
             return None;
         };
-        if entries.iter().any(wrote) {
-            return None;
-        }
         let mut said = parts.iter().filter_map(|part| match part {
-            Part::Text(text) => claimed(text),
+            Part::Text(text) => claimed(text).filter(|claim| !wrote(claim)),
             _ => None,
         });
         said.next().map(str::to_owned)
@@ -156,6 +158,25 @@ mod tests {
             },
             reason: None,
         }
+    }
+
+    #[test]
+    fn a_reminder_is_only_set_by_its_own_tool() {
+        let tools = ["save_note", SET].map(str::to_owned);
+        let refute = refute("Remind me at 9 to call Ana.", tools.into()).unwrap();
+        let by = |name: &str| {
+            let mut entry = wrote(false);
+            if let Entry::Result { name: tool, .. } = &mut entry {
+                name.clone_into(tool);
+            }
+            entry
+        };
+        let said = |tool, text| refute(&[by(tool), reply(text)]);
+        let set = "I've set a reminder for 9.";
+        assert_eq!(said("save_note", set).as_deref(), Some(UNSET));
+        assert_eq!(said(SET, set), None);
+        assert_eq!(said(SET, "I've saved the reminder."), None);
+        assert_eq!(said("save_note", "I've saved it."), None);
     }
 
     #[test]

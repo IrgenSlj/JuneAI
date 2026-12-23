@@ -72,7 +72,14 @@ async fn a_habit_is_counted_through_a_restart_and_the_persons_own_correction() {
     let walk = json!({"habit": "walk", "amount": 30, "unit": "minutes", "day": "2026-12-20"});
     let script = vec![calls("save_habit", walk), says("Saved.")];
     let first = say(None, "I walked 30 minutes.", script).await;
-    let tools = ["find_notes", "read_habits", "save_habit", "save_note"];
+    let tools = [
+        "find_notes",
+        "list_reminders",
+        "read_habits",
+        "save_habit",
+        "save_note",
+        "set_reminder",
+    ];
     assert_eq!(offered(&first.asked[0]), tools);
     assert!(result(&first.asked[1]).starts_with("Saved in the habits file"));
     first.june.server.close().await;
@@ -136,8 +143,17 @@ async fn a_core_june_wrote_gets_the_new_tools_and_an_edited_one_stays() {
             "[\"read_habits\", \"save_habit\"]},\n  \"cav",
         )
         .replace("[\"read\"]", "[\"read\", \"write\"]");
+    let notes = habits.replace(
+        "\"read_habits\", \"save_habit\"",
+        "\"find_notes\", \"read_habits\", \"save_habit\", \"save_note\"",
+    );
     let edited = EARLIER.replace("\"turns\": 8", "\"turns\": 6");
-    for (written, tools) in [(EARLIER, 4), (&habits[..], 4), (&edited[..], 0)] {
+    for (written, tools) in [
+        (EARLIER, 6),
+        (&habits[..], 6),
+        (&notes[..], 6),
+        (&edited[..], 0),
+    ] {
         std::fs::write(&core, written).unwrap();
         let said = say(Some(&vault.path), "Hello", vec![says("Hello.")]).await;
         assert_eq!(offered(&said.asked[0]).len(), tools);

@@ -1,5 +1,6 @@
 //! What June's routines ended with, once June may speak: the person opens it
-//! in place of the conversation and comes back to that one after.
+//! in place of the conversation and comes back to that one after. A reminder
+//! stays until they say that it is done.
 
 use june_protocol::ItemKind;
 use june_screen::page;
@@ -48,6 +49,16 @@ impl Talk {
             self.put_away();
             self.listen(thread.to_owned());
         }
+    }
+
+    /// Tells June that the reminder it names `key` is done.
+    pub fn tick(&mut self, key: &str) {
+        self.news.told.retain(|news| news.thread != key);
+        let asked = json!({ "reminder": key });
+        self.line.run(Told::Failed, move |at, _| {
+            http::call(at, "/api/reminders/done", Some(&asked))?;
+            Ok(())
+        });
     }
 
     /// Goes back to the conversation the person last left for the news.
