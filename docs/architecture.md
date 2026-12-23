@@ -461,6 +461,8 @@ allowance. Nothing is dropped, and approvals wait like the rest.
 `POST /api/readiness` tells what June needs and whether it has it, for the model
 the body names or the one last used: one list, read by the window and by
 `june doctor`. A feature adds its own minimum to `readiness.rs`.
+`POST /api/providers/ollama/open` starts Ollama and answers once it listens. The
+window calls it at a press and nothing else does; Ollama goes on after June ends.
 
 Each unmet need speaks as June: what is wrong, and one thing asked of the
 person. The window shows these words after the conversation as June's own turn,

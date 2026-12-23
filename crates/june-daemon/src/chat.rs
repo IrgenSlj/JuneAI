@@ -12,7 +12,7 @@ use crate::catalog::Catalog;
 use crate::net::HttpClient;
 use crate::providers::{self, ListError, Preset, Provider};
 use crate::secrets::Secrets;
-use crate::{clock, key, prices, vault, web};
+use crate::{clock, key, opening, prices, vault, web};
 
 /// What a provider's listing gave for one model.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -60,6 +60,8 @@ pub struct Chat {
     listed: Mutex<HashMap<(String, String), Listed>>,
     ids: Mutex<IdState>,
     busy: Mutex<HashSet<String>>,
+    /// Held while a program is opened, so that two presses start one.
+    opening: tokio::sync::Mutex<()>,
 }
 
 impl Chat {
@@ -83,6 +85,7 @@ impl Chat {
             listed: Mutex::new(HashMap::new()),
             ids: Mutex::new(IdState::new()),
             busy: Mutex::new(HashSet::new()),
+            opening: tokio::sync::Mutex::new(()),
         }
     }
 
@@ -189,6 +192,22 @@ impl Chat {
         presets.retain(|preset| route_id.is_none_or(|id| preset.route.id == id));
         let vault = self.vault.get();
         providers::provider_infos(&self.http, &presets, &self.secrets, vault.as_deref()).await
+    }
+
+    /// Opens the program behind a route on this computer, because the person
+    /// pressed for it, and answers once it runs.
+    pub(crate) async fn open(&self, route_id: &str) -> Result<(), web::HttpError> {
+        let preset = self.preset(route_id)?;
+        if preset.openers.is_empty() {
+            return Err(web::HttpError::new(404, "June opens no such program"));
+        }
+        let address = preset.address().ok_or_else(|| {
+            web::HttpError::new(500, format!("{} is no address", preset.base_url))
+        })?;
+        let name = providers::short(preset.route.name);
+        let _one = self.opening.lock().await;
+        let opened = opening::open(name, &preset.openers, &address).await;
+        opened.map_err(|why| web::HttpError::new(502, why))
     }
 
     /// Sorted ids, with names and limits where the provider gave them. A

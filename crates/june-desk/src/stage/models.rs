@@ -10,6 +10,7 @@ use crate::talk::{Change, Choice, Model, Models};
 
 const INTRO: &str = "Choose what answers you. A model on this computer keeps your words here. One at a provider gets them with each message, and the provider bills your account there.";
 const SILENT: &str = "Ollama runs models on this computer, and does not run now. Open it, or get it first; June looks again when you come back.";
+const CLOSED: &str = "Ollama runs models on this computer, and does not run now.";
 const EMPTY: &str = "It has no model yet.";
 const NO_KEY: &str = "June needs your key for it.";
 /// Where a person gets Ollama.
@@ -21,6 +22,7 @@ pub(super) enum Ask {
     Choose(Model),
     /// Make the change to a key that the drawer holds.
     ChangeKey,
+    OpenOllama,
     /// They came back to the window, and may have changed what runs.
     Look,
 }
@@ -30,6 +32,7 @@ pub(super) struct Shown<'a> {
     now: Option<&'a Choice>,
     /// Whether a model or a key can change now.
     pub can: bool,
+    opening: bool,
     pub change: &'a mut Option<(String, Change)>,
     /// The provider whose key changes.
     pub changing: Option<&'a str>,
@@ -40,7 +43,7 @@ pub(super) struct Shown<'a> {
 impl Stage {
     /// Draws what can answer in `at`, the part of the tile that the
     /// conversation leaves to it. `now` answers at present; another can be
-    /// chosen while `can`.
+    /// chosen while `can`; `opening` says that Ollama starts.
     pub(super) fn models(
         &mut self,
         ui: &mut Ui,
@@ -48,6 +51,7 @@ impl Stage {
         models: &mut Models,
         now: Option<Choice>,
         can: bool,
+        opening: bool,
     ) -> Option<Ask> {
         // The held changes are out of view meanwhile.
         self.seen.clear();
@@ -74,6 +78,7 @@ impl Stage {
         let mut shown = Shown {
             now: now.as_ref(),
             can: can && models.changing.is_none(),
+            opening,
             change: &mut models.change,
             changing: models.changing.as_deref(),
             said: models.said.as_ref(),
@@ -113,6 +118,7 @@ impl Stage {
         self.say(ui, &offer.name, self.look.body(On::Tile), top, width);
         self.say(ui, &offer.note, self.look.aside(), top, width);
         let missing = match offer.state {
+            State::Silent if offer.can_open => Some(CLOSED),
             State::Silent => Some(SILENT),
             State::NoKey => Some(NO_KEY),
             State::Ready if offer.models.is_empty() => Some(EMPTY),
@@ -121,7 +127,17 @@ impl Stage {
         if let Some(missing) = missing {
             self.say(ui, missing, self.look.aside(), top, width);
         }
-        if offer.state == State::Silent {
+        if offer.can_open {
+            let (words, weight) = match shown.opening {
+                true => ("Opening Ollama", Weight::Off),
+                false => ("Open Ollama", Weight::Outlined),
+            };
+            let open = Button::new(ui, &self.look, On::Tile, weight, words);
+            if open.show(ui, ui.scope_id().with("open"), *top) {
+                shown.asked = Some(Ask::OpenOllama);
+            }
+            top.y += Button::HEIGHT + GAP / 2.0;
+        } else if offer.state == State::Silent {
             let get = Button::new(ui, &self.look, On::Tile, Weight::Outlined, "Get Ollama");
             if get.show(ui, ui.scope_id().with("get"), *top) {
                 ui.ctx().open_url(OpenUrl::new_tab(GET_OLLAMA));

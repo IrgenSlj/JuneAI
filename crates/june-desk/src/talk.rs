@@ -118,6 +118,8 @@ enum Told {
         said: String,
         gone: bool,
     },
+    /// Ollama runs, or why it does not.
+    Opened(Option<String>),
     /// The receipts of a conversation, or why they could not be read.
     Receipts(String, Result<Record, String>),
     Failed(String),
@@ -170,6 +172,8 @@ pub struct Talk {
     kept: Option<asks::Kept>,
     /// June looks for what it needs once more.
     looking: bool,
+    /// Ollama starts, because the person pressed for it.
+    opening: bool,
     /// Why the daemon does not answer now.
     lost: Option<String>,
 }
@@ -209,6 +213,7 @@ impl Talk {
             offer: None,
             kept: None,
             looking: false,
+            opening: false,
             lost: None,
         };
         talk.open();
@@ -483,6 +488,7 @@ impl Talk {
             }
             Told::Models(read) => self.offered(read),
             Told::Key { route, said, gone } => self.keyed(route, said, gone),
+            Told::Opened(why_not) => self.opened(why_not),
             Told::Vault => self.follow_news(),
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.
@@ -739,6 +745,7 @@ fn check(at: &Endpoint, model: Model) -> Result<Checked, CallError> {
                     offer: match need["offer"].as_str() {
                         Some("model") => Some(Act::ChooseModel),
                         Some("key") => Some(Act::AddKey),
+                        Some("open") => Some(Act::OpenOllama),
                         _ => None,
                     },
                 });

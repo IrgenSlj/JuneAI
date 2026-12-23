@@ -18,7 +18,7 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F12** in [Next, in order](#next-in-order), or with F15 once the
+**Start with F4** in [Next, in order](#next-in-order), or with F15 once the
 founder has answered its questions. Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
@@ -69,15 +69,11 @@ time (founder, 2026-12-22).
    from June's code, beside the answer and also without a model; June never says
    that it called anyone; and "I am so tired today" gets none. It goes first as
    soon as the founder answers what is open: which signs, a helpline besides
-   112, numbers outside the EU, and the exact words. Until then F12 is next.
-2. **F12** Open Ollama. *Done when* June, stopped because Ollama is closed,
-   shows one button that starts it and then answers the message it kept, and
-   nothing but the person's press ever starts it. Ollama comes as an app or as
-   a command alone (Homebrew); the button starts either.
-3. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
+   112, numbers outside the EU, and the exact words. Until then F4 is next.
+2. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
    answers "what can you do?", "which model are you?" and "why did you refuse
    that?" from its live configuration, with no false claim in 20 answers.
-4. **F11b** Reminders with the window closed, in three steps; the first two need
+3. **F11b** Reminders with the window closed, in three steps; the first two need
    no try on the founder's Mac.
    - **F11b1** An undo beside each line June saved. *Done when* one press takes
      the line out of its file, and only that line.
@@ -89,18 +85,18 @@ time (founder, 2026-12-22).
      with the window closed. It needs an app bundle: a small one made with
      `osacompile` is the idea, and whether a click on it opens June needs one
      try on the founder's Mac, with their permission.
-5. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
+4. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a
    quoted, translated or invented text, and Forget leaves no trace in `me/`.
-6. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
+5. **F6** Own skills ([below](#tools-and-skills)). *Done when* a skill folder
    dropped into the vault works in the next message, and a broken one is named
    in the window while chat goes on.
-7. **F7** June adjusts itself, within the three classes below. *Done when*
+6. **F7** June adjusts itself, within the three classes below. *Done when*
    "answer shorter from now on" works and can be undone, and a request inside
    an untrusted document changes nothing.
-8. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
+7. **F8** Own tools: a local MCP server the person adds. *Done when* a sample
    server is added, reviewed, used and removed without editing a file of June's.
-9. **U3** The local model fetched from the window (U3c).
+8. **U3** The local model fetched from the window (U3c).
 
 Waiting for the founder's time: the test of the window, the back panel
 ([U5](#desk)), the eye's path (U6), and the look of U2. Then the rest of daily

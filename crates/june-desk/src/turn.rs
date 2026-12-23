@@ -15,6 +15,7 @@ pub enum Act {
     UseFolder,
     ChooseModel,
     AddKey,
+    OpenOllama,
     LookAgain,
 }
 
@@ -24,6 +25,7 @@ impl Act {
             Act::UseFolder => "Use this folder",
             Act::ChooseModel => "Choose a model",
             Act::AddKey => "Add your key",
+            Act::OpenOllama => "Open Ollama",
             Act::LookAgain => "Look again",
         }
     }
@@ -32,7 +34,7 @@ impl Act {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Turn {
     pub words: String,
-    /// The first is the one June suggests.
+    /// The first is the one June suggests; none while June is at it.
     pub acts: Vec<Act>,
 }
 
@@ -50,7 +52,11 @@ impl Card {
         let weights = std::iter::once(Weight::Filled).chain(std::iter::repeat(Weight::Outlined));
         let button =
             |(act, weight): (&Act, _)| (*act, Button::new(ui, look, On::June, weight, act.words()));
-        let height = words.size().y + GAP + Button::HEIGHT + 2.0 * PAD.y;
+        let buttons = match turn.acts.is_empty() {
+            true => 0.0,
+            false => GAP + Button::HEIGHT,
+        };
+        let height = words.size().y + buttons + 2.0 * PAD.y;
         Self {
             words,
             acts: turn.acts.iter().zip(weights).map(button).collect(),

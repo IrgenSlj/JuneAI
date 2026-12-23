@@ -475,6 +475,10 @@ impl App {
             let models = self.chat.models(&parts[0]).await?;
             return Ok(web::json_response(StatusCode::OK, &models));
         }
+        if method.as_str() == "POST" && parts.len() == 2 && parts[1] == "open" {
+            self.chat.open(&parts[0]).await?;
+            return Ok(web::json_response(StatusCode::OK, &serde_json::json!({})));
+        }
         if method.as_str() == "GET" && parts.len() == 1 {
             let infos = self.chat.provider_infos(Some(&parts[0])).await;
             let info = infos.first();

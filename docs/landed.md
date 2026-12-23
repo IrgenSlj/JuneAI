@@ -74,6 +74,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F11a** Reminders while June runs: "remind me tomorrow at 9" is a line in the
   person's file, told once in the window, through a restart, and late if the
   computer slept.
+- **F12** Open Ollama: when it is closed, one button starts it, as an app or as
+  Homebrew's command, and June answers the message it kept. Only a press starts
+  it, and two presses start one.
 
 ## Journal, daemon and receipts
 

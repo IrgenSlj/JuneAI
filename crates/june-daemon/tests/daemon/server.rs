@@ -16,6 +16,8 @@ mod events;
 mod http;
 mod lock;
 mod news;
+#[cfg(unix)] // The programs it opens are shell scripts.
+mod opening;
 mod outbox;
 mod outside;
 mod own;

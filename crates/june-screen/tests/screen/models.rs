@@ -51,6 +51,7 @@ fn what_runs_here_comes_first_and_what_cannot_answer_is_left_out() {
         host: "a.host".into(),
         note: "A note.".into(),
         state: State::Ready,
+        can_open: false,
         key_page: None,
         models: vec![Model {
             id: "small".into(),

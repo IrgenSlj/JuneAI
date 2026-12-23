@@ -114,6 +114,18 @@ impl ProviderFixture {
     }
 
     pub(super) async fn with_catalog(provider_url: String, catalog: Arc<Catalog>) -> Self {
+        // What this computer has installed is no matter of these tests.
+        let mut presets = june_daemon::providers::presets(Some(&provider_url));
+        for preset in &mut presets {
+            preset.openers.clear();
+        }
+        Self::with_presets(presets, catalog).await
+    }
+
+    pub(super) async fn with_presets(
+        presets: Vec<june_daemon::providers::Preset>,
+        catalog: Arc<Catalog>,
+    ) -> Self {
         let root = TempDir::new();
         let static_dir = root.path.join("static");
         std::fs::create_dir_all(&static_dir).unwrap();
@@ -131,10 +143,10 @@ impl ProviderFixture {
             home: root.path.join("home"),
             version: "test".to_string(),
             port: 0,
-            ollama_url: Some(provider_url),
+            ollama_url: None,
             secrets: Arc::new(MemorySecrets::new()),
             http: HttpClient::new(),
-            presets: None,
+            presets: Some(presets),
             catalog,
             clock: Arc::new(june_daemon::clock::System),
         })

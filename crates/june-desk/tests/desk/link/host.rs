@@ -14,6 +14,7 @@ use june_daemon::catalog::{Catalog, Routine, When};
 use june_daemon::clock::TimeZone;
 use june_daemon::endpoint::Place;
 use june_daemon::net::HttpClient;
+use june_daemon::opening::Opener;
 use june_daemon::providers::{self, Preset};
 use june_daemon::secrets::{Account, Secret, Secrets, SecretsError};
 use june_daemon::{RunningServer, ServerOptions, clock, random, start};
@@ -120,7 +121,17 @@ pub struct Host {
 
 impl Host {
     pub fn new(root: &TempDir, model: Option<String>, catalog: Catalog) -> Self {
-        let host = Self::closed(root, model, catalog);
+        Self::opening(root, model, catalog, Vec::new())
+    }
+
+    /// One that can start its model's program through `openers`.
+    pub fn opening(
+        root: &TempDir,
+        model: Option<String>,
+        catalog: Catalog,
+        openers: Vec<Opener>,
+    ) -> Self {
+        let host = Self::start(root, model, catalog, openers);
         let vault = json!({ "path": root.0.join("vault") });
         http::call(&host.endpoint, "/api/vault/open", Some(&vault)).unwrap();
         host
@@ -128,6 +139,15 @@ impl Host {
 
     /// One that has no vault open yet.
     pub fn closed(root: &TempDir, model: Option<String>, catalog: Catalog) -> Self {
+        Self::start(root, model, catalog, Vec::new())
+    }
+
+    fn start(
+        root: &TempDir,
+        model: Option<String>,
+        catalog: Catalog,
+        openers: Vec<Opener>,
+    ) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
             .enable_all()
@@ -147,7 +167,7 @@ impl Host {
                 ollama_url: None,
                 secrets: secrets.clone(),
                 http: HttpClient::new(),
-                presets: Some(presets(model.as_deref())),
+                presets: Some(presets(model.as_deref(), openers)),
                 catalog: Arc::clone(&catalog),
                 clock: Arc::new(clock::System),
             }))
@@ -329,7 +349,12 @@ pub fn provider_at(port: u16, models: &[&str], replies: Vec<Reply>) -> String {
         let mut replies = replies.into_iter();
         for socket in listener.incoming() {
             let mut socket = socket.unwrap();
-            if request(&socket).starts_with("GET ") {
+            let asked = request(&socket);
+            // June looks whether something listens, and sends nothing.
+            if asked.is_empty() {
+                continue;
+            }
+            if asked.starts_with("GET ") {
                 let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close";
                 let length = list.len();
                 let answer = format!("{head}\r\nContent-Length: {length}\r\n\r\n{list}");
@@ -364,7 +389,9 @@ fn request(socket: &TcpStream) -> String {
     let (mut head, mut length) = (String::new(), 0);
     loop {
         let from = head.len();
-        reader.read_line(&mut head).unwrap();
+        if reader.read_line(&mut head).unwrap() == 0 {
+            break;
+        }
         let line = head[from..].trim_end().to_ascii_lowercase();
         if let Some(value) = line.strip_prefix("content-length: ") {
             length = value.parse().unwrap();
@@ -496,8 +523,10 @@ impl Secrets for Folder {
 /// June's own, with the local ones and the providers where these tests can
 /// answer for them: nothing listens at port 9, and June sends Mistral's key
 /// nowhere but to an HTTPS address.
-fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
+/// Ollama starts through `openers`, whatever this computer has installed.
+fn presets(ollama_url: Option<&str>, openers: Vec<Opener>) -> Vec<Preset> {
     let mut presets = providers::presets(ollama_url);
+    presets[0].openers = openers;
     for preset in &mut presets {
         if preset.route.leaves_device {
             let scheme = match preset.route.id {

@@ -34,6 +34,8 @@ pub enum Offer {
     Model,
     /// Add the provider's key.
     Key,
+    /// Start the program that runs the model.
+    Open,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
@@ -198,8 +200,7 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
         return other(wrong, "Can you choose another model?");
     };
     let name = info["route"]["name"].as_str().unwrap_or(route);
-    // Without the place it adds: "Ollama (this Mac)".
-    let name = name.split(" (").next().unwrap_or(name);
+    let name = providers::short(name);
     if info["route"]["kind"] != "local" {
         let priced = model.is_none_or(|id| prices::find(route, id).is_some());
         return if info["needsKey"] == true && info["ready"] == false {
@@ -225,14 +226,18 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
             "I cannot answer: I could not write a receipt, so I looked for no model.".to_owned(),
             "Can you allow yourself to write in `receipts`, inside my folder?",
         ),
-        (Some(false), Some(_)) => other(
-            format!("I cannot answer: {name} does not answer me, and I think with it."),
-            if route == providers::OLLAMA {
-                "Can you open Ollama, or choose another model?"
-            } else {
-                "Can you open it, or choose another model?"
-            },
-        ),
+        (Some(false), Some(_)) => {
+            let offer = match info["canOpen"] == true {
+                true => Offer::Open,
+                false => Offer::Model,
+            };
+            let wrong = format!("I cannot answer: {name} does not answer me, and I think with it.");
+            let repair = match route == providers::OLLAMA {
+                true => "Can you open Ollama, or choose another model?",
+                false => "Can you open it, or choose another model?",
+            };
+            offers(offer, stopped(wrong, repair))
+        }
         (Some(true), Some(asked)) if !has(asked) => other(
             format!("I cannot answer: I think with {asked}, and it is not in {name} any more."),
             "Can you choose another model, or get this one again?",

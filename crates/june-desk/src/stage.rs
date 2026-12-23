@@ -121,15 +121,16 @@ impl Stage {
     /// Draws what `talk` shows above its foot, in `at`, and does what the
     /// person asks there: a drawer, or the conversation.
     pub fn live(&mut self, ui: &mut Ui, at: Rect, talk: &mut Talk) {
-        let can = talk.can_choose();
+        let (can, opening) = (talk.can_choose(), talk.is_opening());
         let now = match talk.phase() {
             Phase::Ready(model) => Some(model.choice.clone()),
             _ => None,
         };
         match talk.drawer_mut() {
-            Some(Drawer::Models(models)) => match self.models(ui, at, models, now, can) {
+            Some(Drawer::Models(models)) => match self.models(ui, at, models, now, can, opening) {
                 Some(Ask::Choose(model)) => talk.choose(model),
                 Some(Ask::ChangeKey) => talk.change_key(),
+                Some(Ask::OpenOllama) => talk.open_ollama(),
                 Some(Ask::Look) => talk.look_again(),
                 None => {}
             },

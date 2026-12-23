@@ -28,6 +28,7 @@ pub mod live;
 pub mod lock;
 pub mod net;
 mod news;
+pub mod opening;
 mod own;
 pub mod owner;
 pub mod paths;

@@ -5,6 +5,7 @@ use std::net::TcpListener;
 
 use eframe::egui::{Event, Key, Modifiers};
 use june_daemon::catalog::Catalog;
+use june_daemon::opening::Opener;
 use june_desk::talk::{Choice, Models, Phase};
 use june_screen::State;
 use serde_json::json;
@@ -23,9 +24,14 @@ fn free_port() -> u16 {
 
 /// A window whose model has answered "Hi" and stops at the next message.
 fn stopped(root: &TempDir, port: u16) -> (Host, Desk) {
+    stopped_with(root, port, Vec::new())
+}
+
+/// The same where `openers` can start its model's program.
+fn stopped_with(root: &TempDir, port: u16, openers: Vec<Opener>) -> (Host, Desk) {
     provider_at(port, &["qwen3:8b"], vec![says(&["Good evening."])]);
     let model = format!("http://127.0.0.1:{port}/v1");
-    let host = Host::new(root, Some(model), Catalog::default());
+    let host = Host::opening(root, Some(model), Catalog::default(), openers);
     let mut desk = Desk::new(root);
     desk.ready();
     ask(&mut desk, "Hi");
@@ -79,6 +85,78 @@ fn june_asks_in_the_conversation_and_answers_by_itself_after_the_repair() {
     assert_ne!(desk.eye().state(), State::Error);
     let answered = [&asked[..], &["Until ten."]].concat();
     assert_eq!(messages(&desk.talk), answered, "asked once");
+}
+
+/// A program that leaves `mark` in `root` when it starts, and stays.
+#[cfg(unix)]
+fn marks(root: &TempDir) -> Vec<Opener> {
+    let script = format!(
+        "echo x >> '{}' && exec sleep 5",
+        root.0.join("mark").display()
+    );
+    vec![Opener {
+        needs: "/bin/sh".into(),
+        program: "/bin/sh".into(),
+        args: vec!["-c".to_owned(), script],
+    }]
+}
+
+#[cfg(unix)] // The program is a shell script.
+#[test]
+fn one_press_opens_ollama_and_june_answers_the_message_it_kept() {
+    let (root, port) = (TempDir::new(), free_port());
+    let (_host, mut desk) = stopped_with(&root, port, marks(&root));
+    let mark = root.0.join("mark");
+    // Neither time nor a return to the window opens it.
+    come_back(&mut desk);
+    for _ in 0..40 {
+        let seen = desk.frame(Vec::new());
+        assert!(shows(&seen, "I cannot answer") && shows(&seen, KEPT));
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert!(!mark.exists(), "only the person's press opens it");
+
+    let seen = desk.frame(Vec::new());
+    find(&seen, "Choose a model");
+    desk.press(find(&seen, "Open Ollama").at.center());
+    let seen = desk.until(|seen| shows(seen, "I am opening Ollama") && mark.exists());
+    assert!(shows(&seen, KEPT) && !shows(&seen, "Open Ollama"));
+    provider_at(port, &["qwen3:8b"], vec![says(&["Until ten."])]);
+    desk.until(|seen| shows(seen, "Until ten."));
+    let said = ["> Hi", "Good evening.", "> Until when?", "Until ten."];
+    assert_eq!(messages(&desk.talk), said, "asked once");
+    assert_eq!(std::fs::read_to_string(mark).unwrap(), "x\n", "opened once");
+}
+
+#[cfg(unix)]
+#[test]
+fn an_ollama_that_does_not_open_is_said_and_can_be_tried_again() {
+    let (root, port) = (TempDir::new(), free_port());
+    let mut openers = marks(&root);
+    openers[0].args = vec!["-c".to_owned(), "exit 3".to_owned()];
+    let (_host, mut desk) = stopped_with(&root, port, openers);
+    let seen = desk.frame(Vec::new());
+    desk.press(find(&seen, "Open Ollama").at.center());
+    let seen = desk.until(|seen| shows(seen, "I could not open Ollama"));
+    assert!(shows(&seen, KEPT) && shows(&seen, "Open Ollama"));
+}
+
+/// On the first day no message waits yet: the button stands with the models.
+#[cfg(unix)]
+#[test]
+fn a_closed_ollama_opens_from_the_list_of_models_too() {
+    let (root, port) = (TempDir::new(), free_port());
+    let model = format!("http://127.0.0.1:{port}/v1");
+    let _host = Host::opening(&root, Some(model), Catalog::default(), marks(&root));
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, "Open Ollama"));
+    assert!(!shows(&seen, "Get Ollama"), "it is here already");
+    desk.press(find(&seen, "Open Ollama").at.center());
+    let mark = root.0.join("mark");
+    desk.until(|seen| shows(seen, "Opening Ollama") && mark.exists());
+    provider_at(port, &["qwen3:8b"], vec![]);
+    desk.until(|seen| shows(seen, "qwen3:8b"));
+    assert_eq!(*desk.talk.phase(), Phase::NeedsModel, "the person chooses");
 }
 
 #[test]

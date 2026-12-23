@@ -4,10 +4,14 @@
 use june_protocol::Cue;
 use june_screen::page::{self, Shows};
 
-use super::{Change, Choice, Drawer, Phase, Talk};
+use serde_json::json;
+
+use super::{Change, Choice, Drawer, Phase, Talk, Told};
+use crate::link::http;
 use crate::turn::{Act, Turn};
 
 const NEEDS_MODEL: &str = "I need a model to answer you: one that runs on this computer, or one at a provider where you have a key.";
+const OPENING: &str = "I am opening Ollama. This can take a moment.";
 /// Said of a kept message. The window holds it, so June does not call it
 /// saved.
 const KEPT: &str = "Your message waits here: you need not type it again.";
@@ -41,6 +45,8 @@ impl Talk {
     /// What June says it needs, in its own words.
     pub fn turn(&self) -> Option<Turn> {
         let again = |act: Option<Act>| act.into_iter().chain([Act::LookAgain]).collect();
+        // It looks for one that runs by itself.
+        let open = || vec![Act::OpenOllama, Act::ChooseModel];
         let (mut words, acts) = match &self.phase {
             Phase::NeedsFolder(folder) => {
                 let words = format!(
@@ -56,6 +62,8 @@ impl Talk {
                 (NEEDS_MODEL.to_owned(), vec![act])
             }
             Phase::Stuck(why) => (why.clone(), again(None)),
+            Phase::Waits(..) if self.opening => (OPENING.to_owned(), Vec::new()),
+            Phase::Waits(_, why) if self.offer == Some(Act::OpenOllama) => (why.clone(), open()),
             Phase::Waits(_, why) => (why.clone(), again(self.offer)),
             Phase::Ready(_) if !self.told_limits => {
                 return self.limits.clone().map(|words| Turn {
@@ -101,9 +109,44 @@ impl Talk {
                     models.change = Some((model.choice.route.clone(), typed));
                 }
             }
+            Act::OpenOllama => self.open_ollama(),
             Act::LookAgain if self.phase == Phase::NeedsModel => self.look_again(),
             Act::LookAgain if self.is_stopped() => self.open(),
             Act::LookAgain => self.check(),
+        }
+    }
+
+    /// Has June start Ollama, and looks once it answers. Nothing but the
+    /// person's press comes here.
+    pub(crate) fn open_ollama(&mut self) {
+        if std::mem::replace(&mut self.opening, true) {
+            return;
+        }
+        self.note = None;
+        let opened = |why| Told::Opened(Some(why));
+        self.line.run(opened, |at, tell| {
+            http::call(at, "/api/providers/ollama/open", Some(&json!({})))?;
+            tell(Told::Opened(None));
+            Ok(())
+        });
+    }
+
+    /// Whether Ollama starts now.
+    pub(crate) fn is_opening(&self) -> bool {
+        self.opening
+    }
+
+    pub(super) fn opened(&mut self, why_not: Option<String>) {
+        self.opening = false;
+        if why_not.is_some() {
+            self.note = why_not;
+            return;
+        }
+        self.look_again();
+        if self.looks_on_return() {
+            // A look that began before Ollama ran tells nothing now.
+            self.looking = false;
+            self.open();
         }
     }
 

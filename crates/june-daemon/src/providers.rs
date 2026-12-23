@@ -20,6 +20,7 @@ use serde_json::{Map, Value};
 
 use crate::net::{Credential, describe};
 pub use crate::net::{HttpClient, HttpResponse};
+use crate::opening::{self, Opener};
 use crate::prices;
 use crate::receipts::{self, Attempt};
 use crate::secrets::{Account, Secret, Secrets};
@@ -73,6 +74,22 @@ pub struct Preset {
     pub protocol: Protocol,
     pub base_url: String,
     pub needs_key: bool,
+    /// The ways to start it when the person presses for it, if it runs here.
+    pub openers: Vec<Opener>,
+}
+
+impl Preset {
+    /// Where its server listens, as a socket takes it.
+    pub(crate) fn address(&self) -> Option<String> {
+        let (_, rest) = self.base_url.split_once("://")?;
+        let (host, port) = split_authority(rest.split('/').next()?)?;
+        Some(format!("{host}:{}", port.unwrap_or(80)))
+    }
+}
+
+/// The name of a route without the place it adds: "Ollama (this Mac)".
+pub(crate) fn short(name: &str) -> &str {
+    name.split(" (").next().unwrap_or(name)
 }
 
 const CHECKED: &str = "2026-11-15";
@@ -124,6 +141,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
         protocol: Protocol::OpenAiCompatible,
         base_url: "http://localhost:11434/v1".to_owned(),
         needs_key: false,
+        openers: opening::ollama(ollama_url.is_some()),
     };
     if let Some(base_url) = ollama_url
         && let Some(host) = host_of(base_url)
@@ -138,6 +156,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             protocol: Protocol::OpenAiCompatible,
             base_url: "http://localhost:1234/v1".to_owned(),
             needs_key: false,
+            openers: Vec::new(),
         },
         Preset {
             route: remote(
@@ -152,6 +171,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             protocol: Protocol::OpenAiCompatible,
             base_url: "https://api.openai.com/v1".to_owned(),
             needs_key: true,
+            openers: Vec::new(),
         },
         Preset {
             route: remote(
@@ -166,6 +186,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             protocol: Protocol::Anthropic,
             base_url: "https://api.anthropic.com/v1".to_owned(),
             needs_key: true,
+            openers: Vec::new(),
         },
         Preset {
             route: remote(
@@ -180,6 +201,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             protocol: Protocol::OpenAiCompatible,
             base_url: "https://api.mistral.ai/v1".to_owned(),
             needs_key: true,
+            openers: Vec::new(),
         },
         Preset {
             route: remote(
@@ -194,6 +216,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             protocol: Protocol::OpenAiCompatible,
             base_url: "https://openrouter.ai/api/v1".to_owned(),
             needs_key: true,
+            openers: Vec::new(),
         },
         Preset {
             route: remote(
@@ -208,6 +231,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             protocol: Protocol::OpenAiCompatible,
             base_url: "https://opencode.ai/inference/openai/v1".to_owned(),
             needs_key: true,
+            openers: Vec::new(),
         },
     ]
 }
@@ -288,6 +312,9 @@ struct ProviderInfo<'a> {
     ready: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     running: Option<bool>,
+    /// It does not run, and a press can start it.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    can_open: bool,
     models: Vec<Offered>,
 }
 
@@ -362,6 +389,7 @@ pub async fn provider_infos(
                 needs_key: !local && preset.needs_key,
                 ready: ok,
                 running: (local && admitted).then_some(ok),
+                can_open: admitted && !ok && preset.openers.iter().any(Opener::can),
                 models,
             };
             serde_json::to_value(info).expect("provider info serializes")
