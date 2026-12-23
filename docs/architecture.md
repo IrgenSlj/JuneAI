@@ -365,7 +365,14 @@ what June ships, and `own/` holds one file for each family.
   true there.
 - **A time of day is no amount.** The model saves "slept at 1am" as one hour.
   When the number it gives stands in the person's message only as a time,
-  June's code writes it as they said it: `sleep: at 1am`.
+  June's code writes it as they said it: `sleep: at 1am`. A zero that nobody
+  said is left out.
+- **Saved only when it is theirs.** After a few saves the model also saves "my
+  sister has a new job". Each tool of June's own knows the person's message.
+  `save_note` refuses when they did not ask to keep something, and has June
+  ask; "yes", or three words or fewer in any language, is an answer to that.
+  `save_habit` refuses a sentence about someone or something else, unless it
+  has a number, or the habit is a usual one or was saved before.
 
 Local Agent Skills provide
 selected `SKILL.md` procedures with `node.json` metadata. A later skill

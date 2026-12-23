@@ -20,6 +20,7 @@ use std::time::SystemTime;
 use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
 use serde_json::{Value, json};
 
+use super::claims::{TAKES, is_in};
 use super::{Run, done, iso, line, today, tool};
 use crate::readiness::{Level, Need};
 use crate::vault;
@@ -53,6 +54,13 @@ const COMMON: &str = "about after again also been before best call came cant com
      tomorrow very want wanted well were what whats when whens where wheres which while whose will \
      with work would write wrote year yesterday your";
 
+/// Words that ask to keep something.
+const KEEPING: &str = "add forget jot keep list log lose memo note noted notes put record remember \
+     remind reminder save store write";
+/// What the model reads when it makes a note that nobody asked for.
+const UNASKED: &str = "Nothing was saved: they told you this and did not ask for a note. Answer \
+     what they said, and ask in one short question whether to keep it as a note.";
+
 pub(super) fn tools() -> [(ToolDef, Run); 2] {
     let save = tool(
         "save_note",
@@ -80,8 +88,8 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
         &["words"],
     );
     [
-        (save, |root, _, call| {
-            save_note(root, &call.arguments, today())
+        (save, |root, said, call| {
+            save_note(root, said, &call.arguments, today())
         }),
         (find, |root, _, call| find_notes(root, &call.arguments)),
     ]
@@ -108,7 +116,10 @@ pub(crate) fn need(root: &Path) -> Need {
     )
 }
 
-fn save_note(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
+fn save_note(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
+    if !asks_for_a_note(said) {
+        return ToolResult::error(UNASKED);
+    }
     let text = asked["text"].as_str().unwrap_or_default().trim();
     let title = match line(asked["title"].as_str().unwrap_or_default(), TITLE) {
         Ok(title) => title,
@@ -129,6 +140,17 @@ fn save_note(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
             "Nothing was saved: June cannot write in {FOLDER}: {error}. Tell the person."
         )),
     }
+}
+
+/// Whether the person asks for a note in `said`, or answers a question about
+/// one. Three words or fewer are such an answer in any language, so nobody is
+/// asked twice. A small model makes a note of any plain statement after a few
+/// real ones.
+fn asks_for_a_note(said: &str) -> bool {
+    let words = plain(said);
+    let words: Vec<&str> = words.split(' ').collect();
+    let first = words.first().is_some_and(|word| is_in(word, TAKES));
+    first || words.len() < 4 || words.iter().any(|word| is_in(word, KEEPING))
 }
 
 /// The first line of `text`, cut for one row of the window.
@@ -362,7 +384,7 @@ fn is_common(word: &str) -> bool {
 
 /// Whether two plain words are one but for a short ending, as "code" and
 /// "codes" or "Tom" and "Tom's".
-fn is_same(a: &str, b: &str) -> bool {
+pub(super) fn is_same(a: &str, b: &str) -> bool {
     let (short, long) = if a.len() < b.len() { (a, b) } else { (b, a) };
     let letters = short.chars().count();
     letters > 2 && long.starts_with(short) && long.chars().count() - letters < 3
@@ -429,7 +451,7 @@ mod tests {
 
     fn save(vault: &Vault, title: &str, text: &str) -> ToolResult {
         let asked = json!({"title": title, "text": text});
-        save_note(&vault.0, &asked, parse_date("2026-12-22"))
+        save_note(&vault.0, "", &asked, parse_date("2026-12-22"))
     }
 
     fn find(vault: &Vault, words: &str) -> String {
@@ -559,5 +581,30 @@ mod tests {
             let asked = call.map(|call| call.arguments["words"].as_str().unwrap().to_owned());
             assert_eq!(asked.as_deref(), words, "{message}");
         }
+    }
+    #[test]
+    fn a_note_is_kept_only_when_they_ask_for_one() {
+        for said in [
+            "Note that the boiler code is E4.",
+            "Remember: the spare key is under the pot",
+            "Idea for Tom's birthday: a telescope. Don't let me lose it.",
+            "Can you jot down the plate number, 44-XY-12?",
+            "Yes, please do that for me",
+            "Sim, por favor",
+        ] {
+            assert!(asks_for_a_note(said), "{said}");
+        }
+        for said in [
+            "My sister has a new job.",
+            "It rained all morning.",
+            "Tom is turning forty this year.",
+        ] {
+            assert!(!asks_for_a_note(said), "{said}");
+        }
+        let vault = Vault::new();
+        let asked = json!({"title": "New job", "text": "My sister has a new job."});
+        let result = save_note(&vault.0, "My sister has a new job.", &asked, None);
+        assert!(result.is_error && result.content.starts_with("Nothing was saved"));
+        assert!(!vault.0.join(FOLDER).exists());
     }
 }

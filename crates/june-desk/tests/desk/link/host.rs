@@ -112,6 +112,7 @@ pub struct Host {
     runtime: Runtime,
     server: Option<RunningServer>,
     place: Place,
+    #[cfg_attr(not(unix), allow(dead_code))] // Only `keys` reads it.
     pub secrets: Arc<Folder>,
     pub endpoint: Endpoint,
     pub catalog: Arc<Catalog>,

@@ -18,6 +18,8 @@ use june_agent::{ToolDef, ToolEffect, ToolResult};
 use june_core::{civil_date, parse_date};
 use serde_json::{Value, json};
 
+use super::claims::is_in;
+use super::notes::{is_same, plain};
 use super::{Run, done, iso, line, past_day, past_days, today, tool};
 use crate::clock::weekday;
 use crate::readiness::{Level, Need};
@@ -97,6 +99,9 @@ fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Too
         Ok(entry) => entry,
         Err(why) => return ToolResult::error(&format!("Nothing was saved. {why}")),
     };
+    if entry.amount.is_none() && is_of_another(root, said, &entry.habit) {
+        return ToolResult::error(ANOTHERS);
+    }
     match append(root, &entry) {
         Ok(()) => done(
             &format!(
@@ -142,6 +147,12 @@ fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Entry, String>
         detail = format!("{hour} {unit} {detail}").trim_end().to_owned();
     }
     let mut unit = unit;
+    // A small model fills in a number and a unit that nobody said.
+    let said_none = || plain(said).split(' ').any(|word| is_in(word, NONE));
+    if unit == "none" || (amount == Some(0.0) && !said_none()) {
+        amount = amount.filter(|amount| *amount != 0.0);
+        unit.clear();
+    }
     if let Some(time) = amount.and_then(|amount| time_of_day(said, amount, &unit)) {
         amount = None;
         unit.clear();
@@ -288,6 +299,38 @@ fn told(entries: &[Entry]) -> String {
 /// Whether `unit` makes its number a time of day, which does not add up.
 fn is_time(unit: &str) -> bool {
     ["am", "pm", "a.m.", "p.m."].contains(&unit.to_lowercase().as_str())
+}
+
+/// Words that say a zero.
+const NONE: &str = "0 didnt no none not without zero";
+/// First words of a sentence about someone or something else, unless it goes
+/// on with an I.
+const OTHERS: &str = "he her his it my our she that the their there they this your";
+const BEING: &str = "are got had has is was were will";
+const OWN: &str = "i id im ive we weve";
+/// Habits that also stand after such a word, as in "my lunch was soup".
+const USUAL: &str = "bed breakfast coffee cycle dinner drink exercise focus gym lunch meal medicine \
+     nap read reading run sleep snack stretch study swim training walk water weight work workout \
+     yoga";
+/// What the model reads then. It asks nothing: habits are the person's own.
+const ANOTHERS: &str = "Nothing was saved, since this is not something they did. They only tell you \
+     about it. Say in one short sentence what you think of it, or ask about it.";
+
+/// Whether `said` tells of another person or of a thing, so that `habit` is no
+/// habit of theirs. After a few saves a small model writes "my sister has a new
+/// job" into their habits. One of the usual habits, or one they have saved
+/// before, is theirs.
+fn is_of_another(root: &Path, said: &str, habit: &str) -> bool {
+    let words = plain(said);
+    let words: Vec<&str> = words.split(' ').collect();
+    let told = match words[..] {
+        [first, next, ..] => is_in(first, OTHERS) || is_in(next, BEING),
+        _ => false,
+    };
+    let usual = |word: &str| USUAL.split(' ').any(|usual| is_same(usual, word));
+    told && !words.iter().any(|word| is_in(word, OWN))
+        && !habit.split(' ').any(usual)
+        && !names(root).contains(habit)
 }
 
 /// The time of day in what the person `said` that `amount` was taken from, as
@@ -656,5 +699,44 @@ mod tests {
             "{}",
             saved.content
         );
+    }
+    #[test]
+    fn what_others_did_is_no_habit_of_theirs() {
+        let vault = Vault::new();
+        let today = parse_date("2026-12-22");
+        let save = |said: &str, asked: Value| save_habit(&vault.0, said, &asked, today);
+        for (said, habit) in [
+            ("It rained all morning.", "rain"),
+            ("My sister has a new job.", "sister"),
+            ("Tom is turning forty this year.", "tom"),
+            ("My train was late again.", "train"),
+        ] {
+            let result = save(said, json!({"habit": habit, "detail": said}));
+            assert!(result.is_error && result.content.contains("not something they did"));
+        }
+        for (said, habit) in [
+            ("I meditated today.", "meditate"),
+            ("Did my stretches", "stretch"),
+            ("My lunch was soup", "meal"),
+            ("My walk was lovely", "walk"),
+        ] {
+            assert!(!save(said, json!({"habit": habit})).is_error, "{said}");
+        }
+        // With a number it is counted, and so is a habit they have saved.
+        let chess = json!({"habit": "chess", "amount": 2, "unit": "games"});
+        assert!(!save("My chess tonight: 2 games", chess).is_error);
+        assert!(!save("My chess was fun", json!({"habit": "chess"})).is_error);
+    }
+
+    #[test]
+    fn a_zero_that_nobody_said_is_left_out() {
+        let vault = Vault::new();
+        let today = parse_date("2026-12-22");
+        let soup = json!({"habit": "meal", "amount": 0, "unit": "none", "detail": "soup"});
+        let saved = save_habit(&vault.0, "Had soup for dinner.", &soup, today).content;
+        assert!(saved.ends_with("meal: soup"), "{saved}");
+        let none = json!({"habit": "coffee", "amount": 0, "unit": "cups"});
+        let saved = save_habit(&vault.0, "No coffee today!", &none, today).content;
+        assert!(saved.ends_with("coffee: 0 cups"), "{saved}");
     }
 }

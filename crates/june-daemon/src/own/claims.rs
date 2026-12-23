@@ -21,7 +21,7 @@ const ASKS_FOR_TEXT: &str = "draft rewrite summarise summarize translate write";
 /// Words of an answer to what June said or did, which name no new thing.
 const NODS: &str = "alright awesome cool fine great nice okay perfect right super wonderful";
 /// First words that take up an offer.
-const TAKES: &str = "yes yeah yep yup sure please do go";
+pub(super) const TAKES: &str = "yes yeah yep yup sure please do go";
 
 const DONE: &str = "saved noted recorded logged stored";
 const DOING: &str = "saving noting recording logging storing";
@@ -74,7 +74,7 @@ pub(super) fn quiet(entries: &mut [Entry]) {
     }
 }
 
-fn is_in(word: &str, list: &str) -> bool {
+pub(super) fn is_in(word: &str, list: &str) -> bool {
     list.split(' ').any(|other| other == word)
 }
 

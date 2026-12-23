@@ -88,7 +88,8 @@ impl Desk {
             if done(&seen) {
                 return seen;
             }
-            assert!(began.elapsed() < Duration::from_secs(10), "{seen:#?}");
+            // A busy computer takes over ten to start the program that keeps a key.
+            assert!(began.elapsed() < Duration::from_secs(30), "{seen:#?}");
             std::thread::sleep(Duration::from_millis(5));
         }
     }

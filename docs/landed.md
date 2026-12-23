@@ -68,6 +68,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F13** What June says is what June did: a reply that claims a save no tool
   made gets a line that says so and is asked for once more without it, and
   "slept at 1am" is saved as a time, not as one hour.
+- **F14** Only what is theirs: June keeps a note only when asked, and otherwise
+  asks; another person's news is no habit; and it answers from what it knows,
+  such as how a boiler works.
 
 ## Journal, daemon and receipts
 
