@@ -49,8 +49,14 @@ decides which earlier work a model may see.
   not on the task path yet; its summaries must carry scope.
 - "Am I walking more than last week?" can get a wrong comparison: the local
   model picks the dates itself. June does not know how much a local model reads
-  at once, and says so; Ollama tells it for a loaded one (`/api/ps`,
-  `context_length`).
+  at once, and says so.
+- **Ollama can shrink its context without a word.** June sends no size and does
+  not look. On 2026-12-23 a start on a busy computer found no graphics card in
+  its 30 s and gave every model 4,096 tokens where it gives 32,768. Recommended,
+  as an entry in the readiness list: once the model is loaded, read
+  `context_length` from Ollama's `/api/ps`; use it as the task's context limit,
+  and below what June's own request needs, say so and offer to start Ollama
+  again. It also answers "how much can you read at once?".
 - Only macOS confines a program June did not write.
 - The desk lacks Markdown in replies, a list of conversations, times of day
   (they need the system's time zone) and screen readers (they need more

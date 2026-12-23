@@ -1,27 +1,45 @@
 # June
 
-**A personal AI agentic system built on five pillars: privacy, alignment, efficiency, performance and customisation.**
+<p align="center">
+  <img src="docs/eye.png" width="720" alt="June's eye, a dark lens with a small amber light, above a chat window drawn as plain shapes that fade into the dark">
+</p>
 
-June is a local-first personal assistant for people juggling study, work
-and everyday routines. The goal is one assistant that can change how it
-works with you, from a brief look at your day to a specialist task.
-See the [feature map](docs/features.md) for the longer-term vision.
+**Work in progress.** This is a preview for testing only, not ready for daily use.
 
-## Status
+June is a personal assistant that runs on your own computer. It is built on
+five pillars: privacy, alignment, efficiency, performance and customisation.
 
-The Rust daemon serves a local vault and runs the tool loop inside tasks.
-`june chat --vault DIR` uses Ollama's `qwen3:8b` by default. Add
-`--resume` to continue the last conversation. Visible turns go to Markdown
-and model requests have verifiable receipts. The native desk
-(`june-desk`) goes on with the last conversation. `june doctor` says what
-June needs, whether it has it and how to repair what is missing.
+## What works today
 
-Start with the [handoff](PLAN.md#handoff) and [next step](PLAN.md#next-in-order).
-The [architecture](docs/architecture.md) describes the nine crates.
-The [harness contract](docs/harness-development.md#starting-a-task)
-explains how clients, routines and specialist hosts share one engine.
-The [alignment register](docs/alignment.md) distinguishes active and
-planned checks.
+- **A conversation in its own window**, or in the terminal, with a model on your
+  computer through [Ollama](https://ollama.com), or with a provider for which
+  you have a key.
+- **Habits, notes and reminders** that you mention in plain English. They are
+  Markdown files in a folder you choose, and any editor opens them. "Undo"
+  stands beside each line that June saved.
+- **Receipts.** June writes one before each request to a model, and the window
+  shows which requests left your computer.
+- **Plain words when something is missing.** June says what it needs, keeps your
+  message, and answers it after the repair.
+
+Reminders are told only while June runs, and not on Windows yet. Checks on what
+the model says and saves read English only, and a small local model still makes
+mistakes.
+
+**Planned:** reminders with the window closed, getting to know you, your own
+skills and tools, and a calendar. The [plan](PLAN.md#next-in-order) has the
+order, the [feature map](docs/features.md) the longer view.
+
+## Try it
+
+You need Rust and Ollama with `qwen3:8b` (`ollama pull qwen3:8b`).
+
+```sh
+cargo build --release -p june-daemon -p june-desk
+target/release/june-desk                     # the window
+target/release/june chat --vault DIR         # the terminal; --resume goes on
+target/release/june doctor                   # what June needs, and how to repair it
+```
 
 ## Develop
 
@@ -34,7 +52,9 @@ cargo test --workspace --locked         # engine and contracts
 cargo run -p june-daemon -- serve       # daemon on loopback
 ```
 
-See the [crate map](docs/architecture.md#shape) and [Rust conventions](docs/rust.md).
+See the [crate map](docs/architecture.md#shape), the
+[harness contract](docs/harness-development.md#starting-a-task), the
+[alignment register](docs/alignment.md) and the [Rust conventions](docs/rust.md).
 Shared format fixtures live in `tests/fixtures/`. The last TypeScript
 build is tagged `workspace-final`.
 
