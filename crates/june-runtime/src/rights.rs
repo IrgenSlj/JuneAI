@@ -5,7 +5,9 @@
 //! Elsewhere than on Unix nothing is looked at or changed: a folder there has
 //! the rights of the one it lies in.
 
-use std::fs::{self, DirBuilder, OpenOptions};
+#[cfg(unix)]
+use std::fs;
+use std::fs::{DirBuilder, OpenOptions};
 use std::io;
 use std::path::Path;
 
@@ -20,10 +22,14 @@ pub fn make_folder(path: &Path) -> io::Result<()> {
 
 /// Options for a file that is its owner's alone if it is made.
 pub fn options() -> OpenOptions {
-    let mut options = OpenOptions::new();
     #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    options
+    {
+        let mut options = OpenOptions::new();
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        options
+    }
+    #[cfg(not(unix))]
+    OpenOptions::new()
 }
 
 /// Whether another account on this computer can look into the folder at

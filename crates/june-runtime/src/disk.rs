@@ -1,7 +1,7 @@
 //! The journal on disk: one JSON Lines file per conversation, its tasks one
 //! after another, and one writer.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 
@@ -155,10 +155,11 @@ impl Journal for Disk {
 /// this one is open; readers are let in.
 #[cfg(not(windows))]
 fn writer(options: &mut OpenOptions, path: &Path) -> io::Result<File> {
+    use std::fs::TryLockError;
     let file = options.read(true).write(true).open(path)?;
     file.try_lock().map_err(|error| match error {
-        fs::TryLockError::WouldBlock => held(),
-        fs::TryLockError::Error(error) => error,
+        TryLockError::WouldBlock => held(),
+        TryLockError::Error(error) => error,
     })?;
     Ok(file)
 }
