@@ -136,7 +136,7 @@ one chain of ifs, and F5, F6 and U2 add more.
    answer without a terminal.
 6. **J1** The [`.june` file](docs/june-file.md#steps) with set-up and skills, by command; it
    needs no lock and may go before F5. **J2** its window. **J3** memories and conversations
-   under a pass phrase, after F5.
+   under a pass phrase, after F5. *Done when* each step's line on that page holds.
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
 as the first outside connection, health, recall, consolidation and a model router.
