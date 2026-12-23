@@ -18,7 +18,8 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F15** in [Next, in order](#next-in-order). Try the desk with
+**Start with F12** in [Next, in order](#next-in-order), or with F15 once the
+founder has answered its questions. Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
 the last conversation.
@@ -66,22 +67,28 @@ time (founder, 2026-12-22).
 1. **F15** A fixed help line (founder, 2026-12-23, through the Agora session).
    *Done when* a message with signs of danger to someone gets a line with 112
    from June's code, beside the answer and also without a model; June never says
-   that it called anyone; and "I am so tired today" gets none. Still open: which
-   signs, a helpline besides 112, and numbers outside the EU.
-2. **F11b** Reminders with the window closed. F11a tells them only while June
-   runs. *Done when* a reminder reaches the person with the window closed. June
-   must run in the background for this: at the first reminder it says so and
-   shows one button, and the person can switch it off again (founder,
-   2026-12-22). A Mac notification needs an app bundle: a small one made with
-   `osacompile` is the idea, and whether a click on it opens June needs one try
-   on the founder's Mac, with their permission. Then an undo beside each line
-   June saved.
-3. **F12** Open Ollama. *Done when* June, stopped because Ollama is closed,
+   that it called anyone; and "I am so tired today" gets none. It goes first as
+   soon as the founder answers what is open: which signs, a helpline besides
+   112, numbers outside the EU, and the exact words. Until then F12 is next.
+2. **F12** Open Ollama. *Done when* June, stopped because Ollama is closed,
    shows one button that starts it and then answers the message it kept, and
-   nothing but the person's press ever starts it.
-4. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
+   nothing but the person's press ever starts it. Ollama comes as an app or as
+   a command alone (Homebrew); the button starts either.
+3. **F4** June knows itself ([below](#june-knows-itself)). *Done when* June
    answers "what can you do?", "which model are you?" and "why did you refuse
    that?" from its live configuration, with no false claim in 20 answers.
+4. **F11b** Reminders with the window closed, in three steps; the first two need
+   no try on the founder's Mac.
+   - **F11b1** An undo beside each line June saved. *Done when* one press takes
+     the line out of its file, and only that line.
+   - **F11b2** June in the background. *Done when*, at the first reminder, June
+     says that it must run in the background for it and shows one button, a
+     reminder's time is met with the window closed, and the person can switch it
+     off again (founder, 2026-12-22).
+   - **F11b3** The Mac notification. *Done when* a reminder reaches the person
+     with the window closed. It needs an app bundle: a small one made with
+     `osacompile` is the idea, and whether a click on it opens June needs one
+     try on the founder's Mac, with their permission.
 5. **F5** Getting to know the person ([below](#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a
    quoted, translated or invented text, and Forget leaves no trace in `me/`.
