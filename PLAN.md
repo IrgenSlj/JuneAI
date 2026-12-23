@@ -18,7 +18,8 @@ is in [architecture](docs/architecture.md), the finished work in
 
 ### Handoff
 
-**Start with F5** in [Next, in order](#next-in-order); F11b3 comes first when the
+**Start with the talk about the harness's segments** ([open
+questions](#open-questions-for-the-founder)), then F5 in [Next, in order](#next-in-order); F11b3 comes first when the
 founder is at their Mac. Try the desk with
 `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for
@@ -408,6 +409,11 @@ Waiting on the founder, later:
 Brainstorms the founder will lead, later:
 
 - Which tools and skill packs ship with June.
+- **First, next session:** does the harness have clear segments for the agent
+  loop, context, tools, memory, permissions and verification (2026-12-23)? The
+  loop and tools do; context and permissions are spread over several modules;
+  verification is thin and memory is not built. Only to think about: no code
+  before the founder decides. Memory's edges come before F5.
 - Fonts, all together; OFL only (2026-12-16), with round 5's teletext
   font and font review questions.
 - The main pages and which personal cell ships first, once June's use of
