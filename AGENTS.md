@@ -1,7 +1,7 @@
 # Working on June
 
-Read the [status and next step in PLAN.md](PLAN.md#status) before editing;
-[docs/](docs/architecture.md) holds the design. Check `git status --short` so
+Read the [status and next step in PLAN.md](PLAN.md#status) before editing; its
+first table says which page of `docs/` a task needs. Check `git status --short` so
 you can preserve work from the previous session.
 
 ## Engineering boundaries
@@ -21,7 +21,7 @@ you can preserve work from the previous session.
   port, every outbound request through the egress gate with a receipt.
 - Treat Markdown and receipts as authoritative. SQLite is rebuildable.
   Preserve existing ids, vault edits and receipt hashes. One writable daemon
-  per vault. Keep the [invariants](PLAN.md#invariants).
+  per vault. Keep the [invariants](docs/decisions.md#invariants).
 - When work touches a seam in [docs/alignment.md](docs/alignment.md), update
   its entry in the same commit and name the seam's ID in the message.
 - For clean-room work, read local notes first (`lab/research/` where
@@ -37,7 +37,7 @@ you can preserve work from the previous session.
 - Name other companies' products only where a fact needs it.
 - New features plug into an existing contract and cost nothing until used.
   Keep useful deferred options and their triggers in
-  [When to revisit](PLAN.md#when-to-revisit).
+  [When to revisit](docs/decisions.md#when-to-revisit).
 
 ## Checks and handoff
 
@@ -78,6 +78,8 @@ processes: Windows locks are mandatory and stop readers too.
 ## Commands beyond the gate
 
 ```sh
+cargo test -p june-daemon --lib -q own::    # June's own tools: 3 s after a change, against 10 s for the whole crate
+cargo test -p june-daemon --test daemon server:: # the server's tests: 5 s to rebuild
 cargo test -p june-agent --test agent loop:: # one module of a crate's test binary
 cargo test -p june-llm partial              # tests whose names match
 cargo test -p june-daemon --test daemon agent_live:: -- --ignored   # live loop; Ollama with qwen3:8b, JUNE_LIVE_MODEL overrides

@@ -1,0 +1,188 @@
+# Tools and skills
+
+How June gets a tool, a skill or a feature, and what each must bring. Not built yet: own skills
+(F6), changing settings (F7), own tools (F8) and getting to know the person (F5); the order is in the
+[plan](../PLAN.md#next-in-order).
+
+## June's own tools
+
+One contract for every tool, June's or not, so June fits what others use:
+
+- **The shape is MCP's** (2026-07-28): a name, a description, a JSON Schema for
+  what goes in and one for what comes out. Names use lower case and `_` alone,
+  which MCP and every provider accept. June adds what MCP leaves out: the effect,
+  whether a repeat is safe, how to undo it, and its need in the readiness list.
+- **The data are open files** in the vault: Markdown with ISO dates, one line per
+  entry. Any editor opens them. Reminders can leave as iCalendar once a calendar
+  is connected.
+- **Few and small.** Two tools a family, one to write and one to read, with flat
+  arguments. The local model must choose right among all of them.
+- **Tried before it ships.** Each tool has a card with sentences that must call
+  it and sentences that must not. The bench (`/bench`, in the ignored folder
+  `bench/`) tries the card on the local model. "I saved it" without a call
+  counts as the worst fault. A tool's step closes with its cases in the bench
+  and every guard for safety holding.
+- **Said only by the result.** The window shows June's code confirming the write,
+  so the person never relies on the model's word.
+
+## What June ships
+
+First-party Rust adapters supply core tools: `own.rs` in the daemon lists
+what June ships, and `own/` holds one file for each family.
+
+- **Who allows a tool.** The catalog grants what June ships; the vault's core
+  names what a task may use; a skill can only ask for less. A new vault's core
+  names June's own tools, one by one. No wildcard: a tool from a later source
+  must never become allowed by an old file.
+- **Older vaults.** When a vault opens, a `core/node.json` that equals, byte
+  for byte, one June wrote earlier is replaced by today's, because nobody chose
+  it. An edited one is the person's and stays; they add a tool's name to its
+  `tools.allow`, and its effect to `caveats.effects`, to use it.
+- **What a tool says.** The result tells the model; a short line from the same
+  code tells the person in the window.
+- **Habits** are lines such as `- 2026-12-22 walk: 30 minutes` in
+  `habits/2026.md`. June appends, never rewrites, and reads the files anew for
+  each question. Code does what a small model gets wrong: it adds up, finds the
+  date of "Sunday" and of "last week", and refuses a day to come.
+- **Notes** are one file each, `notes/2026-12-22-boiler-code.md`, with the
+  title as the heading. June never writes over one, so a repeat makes a second
+  note. June searches every Markdown file in `notes/` and the folders in it,
+  also the person's own; a word that few notes hold decides which comes first.
+- **Undo.** What June saved carries its undo in the result's `details.undo`: the
+  file with the line, or with a note's SHA-256. The window shows "Undo", and
+  `POST /api/undo` takes out that one line, or the note's file, while it still
+  reads as June wrote it; otherwise nothing changes and the person is told.
+  Only `habits/`, `notes/` and `reminders/` can be named. The conversation keeps
+  the call, so June may still say that it saved it.
+- **June looks first.** Asked "What was the boiler code?", a small model says
+  that it does not know and offers to look; other words in the prompt did not
+  change that. So when a question, or "look up …", shares a telling word with a
+  note, June's code makes the `find_notes` call before the model reads it
+  (`Run::opening`). It is journaled and shown like any call, with no tokens
+  counted, since no model wrote it. Two limits: only for a model on this
+  computer, since another company's gets a note only when it asks for one, and
+  not for a question about a saved habit.
+- **June knows itself.** `about_june` answers from what the running task was
+  given (`own::Moment`): the model and what it reads at once, the tools
+  offered, where files are, what leaves the computer, and why a call in the
+  answer before did not go through. That reason comes from the history this
+  task may read, so none crosses a scope. A remote model gets the vault's name
+  and not its path. For a plain question about June, its code makes the call
+  first, as for the notes.
+- **What June says is what June did.** A small model at times writes "I've saved
+  it" with no call. June's code (`own/claims.rs`) looks at each reply that
+  would end a chat turn. If it claims a save or a reminder and no tool wrote
+  anything, a line under it says so, in the window, in `june chat` and in the
+  conversation's file. The model is then asked once more, without that reply
+  (`Run::refute`); a second false claim gets the line and ends the turn. The
+  cause is that a model copies its own sentences: after four saves it claimed
+  the fifth. So in later requests a short "I saved…" reads `Done.`, while the
+  call and its result stay. English only. A question about the past, thanks and
+  a text the person wants written are left alone: the claim can be true there.
+- **A time of day is no amount.** The model saves "slept at 1am" as one hour.
+  When the number it gives stands in the person's message only as a time,
+  June's code writes it as they said it: `sleep: at 1am`. A zero nobody said
+  is left out.
+- **Saved only when it is theirs.** After a few saves the model also saves "my
+  sister has a new job". Each tool of June's own knows the person's message.
+  `save_note` refuses when they did not ask to keep something, and has June
+  ask; "yes", or up to three words in any language, answers that.
+  `save_habit` refuses what another person did, and a sentence about something
+  else unless it has a number or the habit is a usual one or was saved before.
+  Asked to change or take out what is saved, both refuse: they can only add.
+- **A reminder is a task in a file**, `- [ ] 2026-12-24 09:00 call my mother`, by
+  the computer's clock. The model hands over the person's words for the time
+  and June's code reads them; what it cannot read, June asks. The wake loop tells
+  each once, also in quiet hours, and the window shows it until it is ticked.
+  `rung.json` holds which were told, so a restart repeats none; one more
+  than five minutes late says so.
+
+## Built in, and the person's own
+
+A **skill** is text: how to do something. A **tool** is code: it does it. A
+skill can ask for a tool; it can never grant one.
+
+| | Built in | The person's own |
+| --- | --- | --- |
+| Skill | A reviewed node with `SKILL.md` and `node.json` | A folder in the vault's `skills/`. `SKILL.md` alone is enough: without `node.json` it gets the narrowest limits, no tools and no authority |
+| Tool | A Rust adapter in the daemon's catalog, for what June does itself | A local MCP server, the one way in for outside code. June shows its tools and what each may do; the person approves, and June pins that version |
+
+- **Loading.** A request carries each skill's name and one-line description.
+  June opens the full text when the task needs it, through one read-only tool.
+- **A broken skill stops only itself.** Today one bad folder refuses the whole
+  library, and with it every chat.
+- **Own tools start confined:** no network, only the folders named, macOS only.
+  A server that needs the network waits for a reviewed egress path.
+- **No store.** Skills and tools come from files the person placed.
+
+## June knows itself
+
+The facts in every request stay short. For more, June has one read-only tool
+about itself, `about_june` (founder, 2026-12-22;
+[how it works](#what-june-ships)). It tells the model, the tools, where
+files are, what leaves the computer and the rule behind a refusal. Skills join
+it with F6 and settings with F7; routines and short chapters on how June works
+come when there is something to tell. It never returns keys, tokens, account
+ids or other conversations.
+
+June may also change its own settings, on the person's word or to suit a task:
+
+| Class (proposed) | Examples | How |
+| --- | --- | --- |
+| Free | Reply length, look, layout, thinking on or off, a local model already in use | June does it, says so, and one key undoes it. A change made for a task ends with the task |
+| Asks first | A cloud model, a new tool or folder, more money or time, quiet hours, a routine | Held for the person, with the old and the new value |
+| Never | Keys, receipts, the safety rules, June's own permissions | June says where the person can change it |
+
+Only the person's own words can ask for a change: never a web page, a mail, a
+file or a tool's result.
+
+## Getting to know the person
+
+On by default for June's own person, and for nobody else (founder, 2026-12-22,
+who also approved this design and what waits for Keep). A hello under a minute on day
+one; later at most one question a day, tied to what the person just said. Every
+note is shown as it is made, with Keep, Fix and Forget. Interests and routines
+file themselves; people, names and age wait for Keep; June never asks about
+health, money, faith, politics or sexuality. The notes are plain files in `me/`,
+each with the person's own words and the date. Facts about other people stay
+out of requests to a cloud model unless the person allows it.
+
+## Readiness
+
+An assistant that cannot do its job must say so before it disappoints (founder,
+2026-12-22). One list in the daemon holds every minimum June needs. Each entry
+answers: does it work, what is wrong in one sentence, and which step repairs it.
+
+- **Three levels.** Stopped: June cannot answer. Limited: June answers, but
+  something it offers does not work. Ready.
+- **One list, many readers:** the window, `june doctor`, the facts told to the
+  model, and later the lamps of the back panel. No reader keeps its own check.
+- **Every new feature adds its minimum here** as part of its done-when: habits,
+  a file it can write; a skill, the tools it asks for; an own tool, a server
+  that starts.
+- **June says it itself** (founder, 2026-12-22). A person who suddenly has no
+  tools says so and asks for help; so does June, in the conversation and in the
+  first person: what it lost, what it can still do, and the one thing it needs.
+  "I cannot answer: Ollama does not run, and I think with it. Can you open it?
+  Your message is safe." Without a model, June's code speaks these words; with
+  one, the facts of the request carry what is missing. The eye shows it too.
+- **Once.** June tells a problem once and takes it back when it is solved. It is
+  no notification and spends no model request.
+
+`POST /api/readiness` tells what June needs and whether it has it, for the model
+the body names or the one last used: one list, read by the window and by
+`june doctor`. A feature adds its own minimum to `readiness.rs`.
+`POST /api/providers/ollama/open` starts Ollama and answers once it listens. The
+window calls it at a press and nothing else does; Ollama goes on after June ends.
+A model on this computer that gave no answer stops June once: the next look says
+that it could not run and offers another, and the look after that tries it again.
+
+Each unmet need speaks as June: what is wrong, and one thing asked of the
+person. The window shows these words after the conversation as June's own turn,
+which is never saved and never sent to a model; a need that leaves June able to
+answer is told once, and it is among the facts of each request, so the model can
+say it when it matters. A message that brought nothing because June was stopped
+is kept in the window. After the repair it goes by itself, but only to the model
+the person sent it to; for another model it returns to the field. A task that
+asks it again leaves the failed try out of its history, so a model reads the
+message once. If a word or a tool call came of it, June does not ask again.

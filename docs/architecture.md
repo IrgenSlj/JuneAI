@@ -1,9 +1,11 @@
 # June architecture
 
-This page describes the target design. See [current
-status](../PLAN.md#status) for what runs today, [features](features.md) for product scope,
-[Rust patterns](rust.md) for implementation and the [alignment
-register](alignment.md) for enforcement and gaps.
+The design of June. A line in italics under each heading says how much of it is
+built (2026-12-23); a step that builds more changes that line. See also: [plan and
+status](../PLAN.md#status), [tools and skills](tools-and-skills.md), [the
+desk](desk.md), [decisions and invariants](decisions.md), [Rust
+patterns](rust.md), and the [alignment register](alignment.md) for safety checks
+and their gaps.
 
 ## Principles
 
@@ -27,6 +29,8 @@ register](alignment.md) for enforcement and gaps.
    Confustudio and Ludwig can embed the same crates or talk to the daemon.
 
 ## One assistant, one task path
+
+*Built. No routine ships yet, and a held proposal reaches only fake writers.*
 
 A profile changes how June approaches a job. A thread stays readable
 across those changes. The model receives a scoped selection of evidence.
@@ -58,6 +62,8 @@ This is the flow of work. The layers below describe code ownership.
 boundary between daemon and engine.
 
 ## Shape
+
+*Built, except Telegram, the terminal screen and other apps as clients.*
 
 ```
 clients   desk (native Rust) · Telegram · CLI · TUI later · other apps
@@ -97,6 +103,8 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 
 ## Model layer (`june-llm`)
 
+*Built. A real Anthropic turn is still to be tried (E1).*
+
 - One stream vocabulary for every provider: start, text, thinking, tool
   call (arguments streamed as partial JSON), usage, stop. Stop reasons:
   `stop`, `length`, `tool_use`, `refusal`, `error`, `aborted`. A refusal
@@ -129,6 +137,8 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 - A faux provider with scripted replies drives every engine test.
 
 ## The loop (`june-agent`)
+
+*Built.*
 
 ```rust
 impl Run {
@@ -203,6 +213,8 @@ the host. Keep schedule events outside the loop.
 
 ## Journal and durability (`june-agent` entries, `june-runtime` store)
 
+*Built, except the draft checkpoint, the SQLite index, and the restore point before June edits its own files.*
+
 - One linear journal per conversation records execution. Preserve IDs
   across replay and branch creation. See [continuation and recovery](harness-development.md#continuation-and-recovery)
   for scope records, legacy histories and corrections to Markdown.
@@ -230,6 +242,8 @@ the host. Keep schedule events outside the loop.
   checkpoint the user can restore.
 
 ## Kernel (`june-runtime`)
+
+*Built, except file access through `Env`, limits for a whole call, and confinement outside macOS.*
 
 - **Effects.** The executor takes the loop's effects and performs them:
   persist, call a model through the egress gate, run tools through `Env`,
@@ -262,6 +276,8 @@ the host. Keep schedule events outside the loop.
 
 ## Context engine (`june-harness`)
 
+*Partly built: within a run. Not yet: compaction between runs, a skills catalog, a memory index, spills to disk.*
+
 - [Agent profiles](harness-development.md#agent-profiles) constrain
   compilation. Keep the requested target, its mandatory steps and its
   checks. Filter history by current permissions before compaction.
@@ -289,6 +305,8 @@ the host. Keep schedule events outside the loop.
 - Untrusted content (mail, web, messages) enters wrapped as data.
 
 ## Tools (`june-agent` registry, `june-runtime` execution)
+
+*Built, except deferred search.*
 
 - A result has three channels: `content` for the model (terse), `details`
   for clients (rendered as a card, zero tokens), and `structured` for
@@ -322,75 +340,10 @@ the host. Keep schedule events outside the loop.
 
 ## Skills, routines and extensions
 
-First-party Rust adapters supply core tools: `own.rs` in the daemon lists
-what June ships, and `own/` holds one file for each family.
+*Partly built: June's own tools and the machinery for routines and MCP. Not yet: a shipped routine, a person's own skills (F6) and tools (F8).*
 
-- **Who allows a tool.** The catalog grants what June ships; the vault's core
-  names what a task may use; a skill can only ask for less. A new vault's core
-  names June's own tools, one by one. No wildcard: a tool from a later source
-  must never become allowed by an old file.
-- **Older vaults.** When a vault opens, a `core/node.json` that equals, byte
-  for byte, one June wrote earlier is replaced by today's, because nobody chose
-  it. An edited one is the person's and stays; they add a tool's name to its
-  `tools.allow`, and its effect to `caveats.effects`, to use it.
-- **What a tool says.** The result tells the model; a short line from the same
-  code tells the person in the window.
-- **Habits** are lines such as `- 2026-12-22 walk: 30 minutes` in
-  `habits/2026.md`. June appends, never rewrites, and reads the files anew for
-  each question. Code does what a small model gets wrong: it adds up, finds the
-  date of "Sunday" and of "last week", and refuses a day to come.
-- **Notes** are one file each, `notes/2026-12-22-boiler-code.md`, with the
-  title as the heading. June never writes over one, so a repeat makes a second
-  note. June searches every Markdown file in `notes/` and the folders in it,
-  also the person's own; a word that few notes hold decides which comes first.
-- **Undo.** What June saved carries its undo in the result's `details.undo`: the
-  file with the line, or with a note's SHA-256. The window shows "Undo", and
-  `POST /api/undo` takes out that one line, or the note's file, while it still
-  reads as June wrote it; otherwise nothing changes and the person is told.
-  Only `habits/`, `notes/` and `reminders/` can be named. The conversation keeps
-  the call, so June may still say that it saved it.
-- **June looks first.** Asked "What was the boiler code?", a small model says
-  that it does not know and offers to look; other words in the prompt did not
-  change that. So when a question, or "look up …", shares a telling word with a
-  note, June's code makes the `find_notes` call before the model reads it
-  (`Run::opening`). It is journaled and shown like any call, with no tokens
-  counted, since no model wrote it. Two limits: only for a model on this
-  computer, since another company's gets a note only when it asks for one, and
-  not for a question about a saved habit.
-- **June knows itself.** `about_june` answers from what the running task was
-  given (`own::Moment`): the model and what it reads at once, the tools
-  offered, where files are, what leaves the computer, and why a call in the
-  answer before did not go through. That reason comes from the history this
-  task may read, so none crosses a scope. A remote model gets the vault's name
-  and not its path. For a plain question about June, its code makes the call
-  first, as for the notes.
-- **What June says is what June did.** A small model at times writes "I've saved
-  it" with no call. June's code (`own/claims.rs`) looks at each reply that
-  would end a chat turn. If it claims a save or a reminder and no tool wrote
-  anything, a line under it says so, in the window, in `june chat` and in the
-  conversation's file. The model is then asked once more, without that reply
-  (`Run::refute`); a second false claim gets the line and ends the turn. The
-  cause is that a model copies its own sentences: after four saves it claimed
-  the fifth. So in later requests a short "I saved…" reads `Done.`, while the
-  call and its result stay. English only. A question about the past, thanks and
-  a text the person wants written are left alone: the claim can be true there.
-- **A time of day is no amount.** The model saves "slept at 1am" as one hour.
-  When the number it gives stands in the person's message only as a time,
-  June's code writes it as they said it: `sleep: at 1am`. A zero nobody said
-  is left out.
-- **Saved only when it is theirs.** After a few saves the model also saves "my
-  sister has a new job". Each tool of June's own knows the person's message.
-  `save_note` refuses when they did not ask to keep something, and has June
-  ask; "yes", or up to three words in any language, answers that.
-  `save_habit` refuses what another person did, and a sentence about something
-  else unless it has a number or the habit is a usual one or was saved before.
-  Asked to change or take out what is saved, both refuse: they can only add.
-- **A reminder is a task in a file**, `- [ ] 2026-12-24 09:00 call my mother`, by
-  the computer's clock. The model hands over the person's words for the time
-  and June's code reads them; what it cannot read, June asks. The wake loop tells
-  each once, also in quiet hours, and the window shows it until it is ticked.
-  `rung.json` holds which were told, so a restart repeats none; one more
-  than five minutes late says so.
+June's own tools, what each does and who allows it are in
+[tools and skills](tools-and-skills.md#what-june-ships).
 
 Local Agent Skills provide
 selected `SKILL.md` procedures with `node.json` metadata. A later skill
@@ -402,6 +355,8 @@ workflow. See [capability wiring](harness-development.md#capability-wiring)
 for the transport, approvals and conformance cases.
 
 ## Memory
+
+*Not built. F5 is its first part.*
 
 - `me/` holds readable user memory. Filter the capped `me/MEMORY.md`
   index and topic files by the same scope as other evidence. Load only
@@ -415,6 +370,8 @@ for the transport, approvals and conformance cases.
 
 ## Connectors and the outbox
 
+*The outbox is built and tested with fake writers. No connector is built.*
+
 Core connectors (calendar, mail, contacts, health, files) sync into local
 copies under `data/`. June reads the local copy: fast, cheap, offline and
 private. A change becomes an event that can wake a routine. Writes (send,
@@ -425,6 +382,8 @@ long tail.
 
 ## Channels
 
+*Not built (E5).*
+
 Telegram is the first planned external channel, scheduled last in the
 [plan](../PLAN.md#last). Use the Bot API over HTTPS with long polling, so June needs no
 open port and no server. The bot answers only its paired owner; replies go
@@ -433,6 +392,8 @@ encrypted, so every message is an egress receipt with a label saying so.
 Photos (meals), voice notes and documents come later in the same adapter.
 
 ## Proactivity
+
+*Built, except the local classifier and budgets for a routine and a day.*
 
 An event or a scheduled slot wakes a routine. Check for new work,
 active hours and remaining budget before any inference. A local
@@ -470,23 +431,8 @@ until June may speak first. The person sets how many times a day that is
 and the quiet hours. One telling covers all that has gathered, and it is
 counted in the vault before June speaks, so a restart gives no second
 allowance. Nothing is dropped, and approvals wait like the rest.
-`POST /api/readiness` tells what June needs and whether it has it, for the model
-the body names or the one last used: one list, read by the window and by
-`june doctor`. A feature adds its own minimum to `readiness.rs`.
-`POST /api/providers/ollama/open` starts Ollama and answers once it listens. The
-window calls it at a press and nothing else does; Ollama goes on after June ends.
-A model on this computer that gave no answer stops June once: the next look says
-that it could not run and offers another, and the look after that tries it again.
-
-Each unmet need speaks as June: what is wrong, and one thing asked of the
-person. The window shows these words after the conversation as June's own turn,
-which is never saved and never sent to a model; a need that leaves June able to
-answer is told once, and it is among the facts of each request, so the model can
-say it when it matters. A message that brought nothing because June was stopped
-is kept in the window. After the repair it goes by itself, but only to the model
-the person sent it to; for another model it returns to the field. A task that
-asks it again leaves the failed try out of its history, so a model reads the
-message once. If a word or a tool call came of it, June does not ask again.
+What June needs before it can answer, and how it says that something is
+missing, is in [readiness](tools-and-skills.md#readiness).
 
 `GET /api/news` lists the reminders told and not ticked, which
 `POST /api/reminders/done` ticks, and what the person has not seen and whether
@@ -494,6 +440,8 @@ June has told it; `GET /api/news/events` streams what June has told, the whole l
 each time it changes; `POST /api/threads/{id}/seen` takes one off.
 
 ## Policy seam
+
+*Built for grants, profiles and approvals. No rules by person, amount or command yet.*
 
 Apply the intersection of procedure limits, caller permissions, profile
 restrictions and current grants. A decision about a specific preview
@@ -504,6 +452,8 @@ matching and non-matching examples. Use the [register](alignment.md) to
 track which checks run today.
 
 ## Protocol and clients
+
+*Built for the window and the console.*
 
 The console uses `POST /tasks`. The streaming `POST /turns` adapter
 selects the same chat node, compiler, owner and receipt gate. Its label
@@ -532,81 +482,9 @@ following the journal file as tasks commit. The console uses authenticated
 loopback HTTP. Future headless clients can add JSON-RPC over stdio, print and JSON output, or
 an editor adapter when a consumer needs one. Keep the same task path.
 
-## The desk
-
-A native Rust client drawn with egui and egui-wgpu, no web engine. It
-attaches to the running daemon, or starts one as a child and holds its
-stdin open, so that daemon exits with it. `june serve` writes its port,
-token and protocol to `endpoint.json` in June's config folder, readable by
-its owner alone, and holds `endpoint.lock` beside it; a client believes the
-file only while the lock is held, and waits while the lock is held with no
-file: that daemon starts or ends. The desk's link is a thread with a
-blocking HTTP client of its own: it passes on each event once and in order,
-and when the stream is cut it looks for the daemon again and resumes after
-the last event. `june-screen`'s `Conversation` turns the events into items.
-The desk never calls a model or touches the vault: what it shows comes from protocol
-v1, and what it changes goes back as a protocol call. `june-screen` holds
-everything it decides (the eye, colour, layout); `june-desk` only draws.
-
-The conversation is one column on the stage, at most 640 points wide, that
-stays at its foot while words arrive. Only the blocks in view are laid out;
-the rest are known by their height. It opens on the last 200 blocks, and a
-step back adds 200 without moving the words in view. A tool call is one line
-with its state, and its result under it folds to three rows. Until the fonts
-are chosen, the desk reads the platform's own: PT Sans and PT Mono on macOS.
-
-The screen is a stage and a rail. The stage shows what the task needs:
-mostly one clean view, split only while several outputs run. The rail is a
-row of tiles along the bottom or top, or a column on a side; every tile has
-the same grammar (a label, one value, one line, a dot where there is
-meaning), and pane heads use it too. The eye has its own rail cell, or sits
-in a stage corner or the centre.
-
-| From the loop | On the desk |
-| --- | --- |
-| Cues | The eye's state: idle, listening, thinking, working (open tool calls), waiting on the person, held (count), error (code), quiet; a passed check shows confident for 0.9 s |
-| Text items and live text | The conversation |
-| Tool calls and results | Cards drawn from the result's `details` |
-| Held items | The rail's held cell, where the person releases or drops each |
-| Receipts | The receipts drawer, read from the log with `GET /api/receipts?thread={id}`, and the console. Protocol v1's `receipt` item stays unused: the log is the one record |
-| Layout proposals | Shown only after `june-screen`'s solver accepts them |
-| News | The newest above the field, and how many more, with a button that opens its conversation in place of the open one; "Back" returns. It is seen once its conversation shows how it ended and nothing in it waits for the person |
-| Notices | A line on the stage |
-
-Three eye inputs belong to the desk: typing shows listening, privacy is
-the person closing the eye, and sleep the machine sleeping; sleep wins
-over privacy, and privacy over typing. A confident moment they hide is
-lost, and a catch-up replay never shows one. The eye never shows a state
-the loop is not in.
-
-June arranges the screen. Rules in `june-screen` pick the rail's edge from
-the screen's shape and the content: the bottom by default; the leading
-side for tall content or a screen wider than 2:1; the top when the
-content's controls sit along its bottom. The stage keeps at least 80 × 24
-cells; where no edge leaves that, the rail folds to the eye alone. June
-moves the rail only when the content changes, never during input, at most
-once every 2 minutes, and never off an edge the person pinned; a loop's
-layout proposal passes the same rules. Each change shows a cue on the
-rail's layout cell for 10 s; Cmd+Z or the cue undoes it, and the layout
-history keeps it after the cue fades. These specifics are platform
-defaults until the founder's UI studies.
-
-Colour is the everyday look: three palette families by time of day
-(ceramic, smoked amber, observatory), with text at WCAG 4.5:1 and graphics
-at 3:1. Ink follows a lightness rule, secondary ink mixes toward its tile
-as far as 4.5:1 allows, and the meaning colours (accent, accent 2, cool,
-held, now) are fitted to each surface by lightness alone. The eye merges
-with its ground: housing, blades and interior are lightness steps on the
-ground's colour, and only the iris carries colour, at 3:1 against
-everything it touches. Its hues stay between 47° and 328°, so it is never
-red, and its chroma at 0.07 or as much as sRGB allows, so it is never
-white. By default it is warm, its hues 47° to 100°: the states differ by
-expression, and error's low chroma makes it the cream-white one; June may
-choose the design file's green, teal and blue instead. Black (night), the console, the split stage and the period screens
-are moments with a trigger. Only the eye and a showing cue animate, and
-nothing does while the desk is hidden or settled.
-
 ## Integrating specialist hosts
+
+*Tried in tests against both writers. No app is connected.*
 
 June owns the user conversation and delegates specialist work. Hosts own
 their open documents, native commands and manual workflows; see
@@ -619,30 +497,35 @@ their open documents, native commands and manual workflows; see
 
 ## Data layout
 
-Target vault layout. Keep personal data outside the repository. Durable
+*Partly built: the lines marked (planned) do not exist yet.*
+
+Keep personal data outside the repository. Durable
 approval and recovery records must survive deletion of derived state.
 
 ```
 ~/June/
-  me/            MEMORY.md index and topic files
-  june/          character.md, principles.md, log/YYYY-MM-DD.md
+  me/            MEMORY.md index and topic files (planned)
+  june/          character.md, principles.md, log/YYYY-MM-DD.md (planned)
   threads/       visible conversations as Markdown (existing format)
   journals/      machine record per conversation, append-only JSONL
   skills/        library nodes: each folder a SKILL.md and node.json
-  routines/      routine files
-  notes/ plans/  as before
-  outbox/        outward actions awaiting human release
+  routines/      routine files (planned)
+  notes/         one Markdown file per note
+  habits/        one Markdown file per year, a line per entry
+  reminders/     one Markdown file per year; rung.json holds which were told
   receipts/      YYYY-MM.jsonl hash chain (existing)
   salts/         one per conversation, binding its receipts' bodies
   news/          one per routine result the person has not seen
   told.json      how often June spoke first today
   erasures.json  durable conversation ids fenced before erasure
-  data/          connector copies: calendar, mail, contacts, health
+  data/          connector copies: calendar, mail, contacts, health (planned)
   .june/         derived indexes and disposable caches
   .june/daemon.lock  held by the daemon serving the vault
 ```
 
 ## Infrastructure
+
+*Built, except the virtual machine and the release.*
 
 - **On the Mac.** `june background on` has launchd run June from login to
   logout, so routines wake with the window closed; `off` ends that. It is

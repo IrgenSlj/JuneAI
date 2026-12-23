@@ -179,7 +179,7 @@ All the same size and weight; none is the default.
 
 ## Product decisions
 
-[PLAN.md](../PLAN.md#product-decisions) records the founder's decisions.
+[Decisions](decisions.md#product-decisions) records what the founder decided.
 Keep coding as one skill pack among many. A paired Telegram bot uses long
-polling. Explain its privacy limits at pairing. The [later options](../PLAN.md#when-to-revisit)
+polling. Explain its privacy limits at pairing. The [later options](decisions.md#when-to-revisit)
 cover delegation, extensibility and reuse by independent hosts.

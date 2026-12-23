@@ -43,7 +43,8 @@ Both HTTP adapters and `june chat` use
 [shared preparation](../crates/june-daemon/src/tasks/prepare.rs)
 and [one owner](../crates/june-daemon/src/owner.rs). One
 [catalog](../crates/june-daemon/src/catalog.rs) gives the compiler its
-tools and checks and each task its router. The shipped catalog is empty;
+tools and checks and each task its router. It ships [June's own
+tools](tools-and-skills.md#what-june-ships) and no routine;
 [server tests](../crates/june-daemon/tests/daemon/server/catalog.rs) supply a
 synthetic agenda and routines.
 
@@ -53,8 +54,8 @@ synthetic agenda and routines.
    continue; it cannot provide its own grants or checks.
 2. Reviewed nodes, model facts and current permissions are resolved. The
    compiler's view and the scoped router both come from the catalog, which
-   rejects a duplicate name. A new vault's tool allowlist is empty, and
-   existing user edits stay.
+   rejects a duplicate name. A new vault's core names June's own tools one by
+   one, and existing user edits stay.
 3. The procedure is compiled. The owner is held while history is resolved
    and work starts, so the preview and the run share one plan, evidence,
    destination and limits. If one changes, the preview and any affected
