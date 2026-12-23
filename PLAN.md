@@ -38,8 +38,11 @@ decides which earlier work a model may see.
 - With the window closed, June in the background keeps a reminder's time, but
   the person sees it only when they open the window (F11b3). June asks to run
   there at the vault's first reminder only; a vault that had one before shows
-  the switch in the list of models. The new card and that switch have not been
-  looked at on a screen yet. A reminder cannot
+  the switch in the list of models, and so does one whose first reminder was set
+  in `june chat`. The new card and that switch have not been looked at on a
+  screen yet, nor tried against the real launchd from the window. After an
+  update, a June in the background stays the old one until the next login or
+  until it is switched off and on; the window does not say so. A reminder cannot
   repeat, and only the person can take one out: a press on "Undo", or a tick.
 - After an undo the conversation still says "Saved", and the model reads that.
 - June misses quiet words of danger, such as "I can't see the point in going

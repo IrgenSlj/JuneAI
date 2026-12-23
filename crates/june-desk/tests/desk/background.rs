@@ -2,15 +2,18 @@
 //! and one press switches that on, another off again. A script stands in for
 //! `june background`, so nothing here reaches launchd.
 
+use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
+use std::process::Stdio;
 
 use eframe::egui::{Key, Modifiers};
 use june_daemon::catalog::Catalog;
+use june_desk::link::daemon::find as find_daemon;
 use june_protocol::Endpoint;
 use serde_json::json;
 
 use crate::composer::{Desk, shows};
-use crate::link::host::{Host, Reply, TempDir, says, scripted};
+use crate::link::host::{self, Host, Reply, TempDir, says, scripted};
 use crate::talk::is_idle;
 use crate::window::find;
 
@@ -19,20 +22,37 @@ const STOP: &str = "Stop running in the background";
 
 /// Puts a `june` in `root` that is on while the file `on` is there, and
 /// writes down each change it is asked for. It refuses while `broken` is
-/// there.
+/// there, waits while `slow` is, and with `halfway` it fails once the change
+/// is made. To switch off ends the daemon that `pid` names, as launchd does.
+/// To serve runs the test [`child_daemon`].
 fn stand_in(root: &TempDir) {
     let folder = root.0.display();
     let runs = Endpoint::IN_BACKGROUND;
+    let serves = host::script("background::child_daemon", root);
     let script = format!(
-        "#!/bin/sh\ncd '{folder}'\n[ \"$1\" = background ] || exit 9\n\
-         [ -f broken ] && {{ echo 'launchd did not take June on' >&2; exit 1; }}\n\
-         case \"$2\" in\n\
-         on) echo \"$*\" >> asked; touch on ;;\n\
-         off) echo \"$*\" >> asked; rm on ;;\n\
-         *) if [ -f on ]; then echo '{runs}'; else echo 'It does not.'; fi ;;\nesac\n"
+        r#"#!/bin/sh
+cd '{folder}'
+[ "$1" = serve ] && {{ {serves}; }}
+[ "$1" = background ] || exit 9
+[ -f broken ] && {{ echo 'launchd did not take June on' >&2; exit 1; }}
+while [ -f slow ]; do sleep 0.02; done
+case "$2" in
+on) echo "$*" >> asked; touch on ;;
+off) echo "$*" >> asked; rm on; [ -f pid ] && kill "$(cat pid)" ;;
+*) if [ -f on ]; then echo '{runs}'; else echo 'It does not.'; fi ;;
+esac
+[ "$2" ] && [ -f halfway ] && {{ echo 'half done' >&2; exit 1; }}
+exit 0
+"#
     );
     std::fs::write(root.june(), script).unwrap();
     std::fs::set_permissions(root.june(), PermissionsExt::from_mode(0o700)).unwrap();
+}
+
+/// The body of the daemon that the window starts for itself.
+#[test]
+fn child_daemon() {
+    host::serve_as_child();
 }
 
 fn reminds(text: &str) -> Reply {
@@ -77,7 +97,7 @@ fn june_asks_at_the_first_reminder_and_one_press_switches_it_on_and_off() {
     // One that fails says why, and can be pressed again.
     std::fs::write(root.0.join("broken"), "").unwrap();
     desk.press(find(&seen, START).at.center());
-    let seen = desk.until(|seen| shows(seen, "launchd did not take June on"));
+    let seen = desk.until(|seen| shows(seen, "launchd did not take June on") && shows(seen, START));
     std::fs::remove_file(root.0.join("broken")).unwrap();
     desk.press(find(&seen, START).at.center());
     let seen = desk.until(|seen| shows(seen, "I run in the background now"));
@@ -119,4 +139,72 @@ fn a_june_that_runs_in_the_background_or_cannot_does_not_ask() {
         let seen = desk.frame(Vec::new());
         assert!(!shows(&seen, "in the background"), "{seen:#?}");
     }
+}
+
+#[test]
+fn a_switch_that_fails_halfway_shows_how_june_stands_now() {
+    let root = TempDir::new();
+    stand_in(&root);
+    for file in ["on", "halfway"] {
+        std::fs::write(root.0.join(file), "").unwrap();
+    }
+    // However many models there are, the switch stays in reach.
+    let mut models = vec!["qwen3:8b"];
+    models.extend(["a", "b", "c", "d", "e", "f", "g", "h", "i"]);
+    let model = host::provider(&models, Vec::new());
+    let _host = Host::new(&root, Some(model), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    desk.press(find(&seen, "June · AI").at.center());
+    let seen = desk.until(|seen| shows(seen, STOP));
+    desk.press(find(&seen, STOP).at.center());
+    let seen = desk.until(|seen| shows(seen, START));
+    assert!(shows(&seen, "half done"));
+}
+
+#[test]
+fn who_types_on_while_june_is_switched_on_still_hears_of_it() {
+    let root = TempDir::new();
+    stand_in(&root);
+    let script = vec![reminds("tea"), says(&["One."]), says(&["Two."])];
+    let _host = Host::new(&root, Some(scripted(script)), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    say(&mut desk, "Remind me in 3000 minutes of tea.", "One.");
+    let seen = desk.until(|seen| shows(seen, START));
+    let slow = root.0.join("slow");
+    std::fs::write(&slow, "").unwrap();
+    desk.press(find(&seen, START).at.center());
+    say(&mut desk, "Thank you.", "Two.");
+    std::fs::remove_file(&slow).unwrap();
+    desk.until(|seen| shows(seen, "I run in the background now"));
+}
+
+/// The June in the background is the one this window talks to, and ends as
+/// it is switched off. The window starts its own and goes on.
+#[test]
+fn switching_off_the_june_that_serves_the_window_leaves_it_one_of_its_own() {
+    let root = TempDir::new();
+    stand_in(&root);
+    std::fs::write(root.0.join("on"), "").unwrap();
+    let mut behind = host::child("background::child_daemon", &root.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::fs::write(root.0.join("pid"), behind.id().to_string()).unwrap();
+    // It has its folder only once it says so.
+    let mut lines = BufReader::new(behind.stdout.take().unwrap()).lines();
+    assert!(lines.any(|line| line.unwrap().starts_with(Endpoint::READY)));
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    desk.press(find(&seen, "June · AI").at.center());
+    let seen = desk.until(|seen| shows(seen, STOP));
+    let first = find_daemon(&root.config()).unwrap();
+    desk.press(find(&seen, STOP).at.center());
+    desk.until(|seen| shows(seen, START));
+    assert!(!behind.wait().unwrap().success(), "ended from outside");
+    let own = |found: Endpoint| found.token != first.token;
+    desk.until(|_| find_daemon(&root.config()).is_some_and(own));
+    desk.until(|seen| shows(seen, "June · AI"));
 }

@@ -109,15 +109,11 @@ impl Stage {
         let origin = ui.min_rect().min;
         let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
         let mut top = Pos2::new(left, origin.y + 2.0 * PAD.y);
+        // First, for the lists below can be long.
+        self.background(ui, shown, &mut top, width);
         self.say(ui, INTRO, self.look.body(On::Tile), &mut top, width);
         let mut note = offers.note.as_ref();
-        let mut here = true;
         for offer in &offers.list {
-            // It stands with what is on this computer: the lists after that
-            // are long.
-            if offer.away && std::mem::take(&mut here) {
-                self.background(ui, shown, &mut top, width);
-            }
             top.y += GAP;
             // How to read the prices, before the first of them.
             if let Some(note) = note.take_if(|_| offer.away) {
@@ -125,9 +121,6 @@ impl Stage {
                 top.y += GAP;
             }
             self.offer(ui, offer, shown, &mut top, width);
-        }
-        if here {
-            self.background(ui, shown, &mut top, width);
         }
         ui.expand_to_include_y(top.y + PAD.y);
     }
@@ -141,7 +134,6 @@ impl Stage {
             true => (RUNS_ON, "Stop running in the background"),
             false => (STOPS, Act::RunInBackground.words()),
         };
-        top.y += GAP;
         self.say(ui, CLOSED_WINDOW, self.look.body(On::Tile), top, width);
         self.say(ui, says, self.look.aside(), top, width);
         let weight = if can { Weight::Outlined } else { Weight::Off };
@@ -149,7 +141,7 @@ impl Stage {
         if switch.show(ui, ui.scope_id().with("background"), *top) {
             shown.asked = Some(Ask::Background(!on));
         }
-        top.y += Button::HEIGHT + GAP / 2.0;
+        top.y += Button::HEIGHT + GAP;
     }
 
     /// One provider, from `top` down, which moves past it.

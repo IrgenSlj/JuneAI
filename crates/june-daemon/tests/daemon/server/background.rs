@@ -102,7 +102,7 @@ fn launchd_is_told_to_run_june_again_only_after_a_failure() {
 #[test]
 fn june_in_the_background_is_replaced_and_removed_whole() {
     let session = Session::new();
-    let june = Path::new("/usr/local/bin/june");
+    let june = Path::new(env!("CARGO_BIN_EXE_june"));
     assert_eq!(session.agent.is_on(), Ok(false));
     session.agent.off().unwrap();
     assert!(session.calls().is_empty(), "nothing to stop");
@@ -120,6 +120,23 @@ fn june_in_the_background_is_replaced_and_removed_whole() {
     session.agent.off().unwrap();
     assert_eq!(session.agent.is_on(), Ok(false));
     assert_eq!(session.calls(), ["bootout"]);
+    assert!(!session.list().exists());
+}
+
+/// launchd goes on knowing a June that was moved or thrown away.
+#[test]
+fn a_june_whose_program_is_gone_is_not_said_to_run() {
+    let session = Session::new();
+    let june = session.root.path.join("<June> & co");
+    std::fs::write(&june, "").unwrap();
+    session.agent.on(&june, None).unwrap();
+    assert_eq!(session.agent.is_on(), Ok(true));
+    std::fs::remove_file(&june).unwrap();
+    assert_eq!(session.agent.is_on(), Ok(false));
+
+    session.calls();
+    session.agent.off().unwrap();
+    assert_eq!(session.calls(), ["bootout"], "launchd still knew it");
     assert!(!session.list().exists());
 }
 

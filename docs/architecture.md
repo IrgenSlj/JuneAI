@@ -648,14 +648,16 @@ approval and recovery records must survive deletion of derived state.
 - **On the Mac.** `june background on` has launchd run June from login to
   logout, so routines wake with the window closed; `off` ends that. It is
   the person's choice and off until then: the window asks once, at the vault's
-  first reminder (`details.offer` of the result), and keeps the switch in the list
-  of models. It runs that command itself, for the daemon it switches off may be
-  the one it talks to. launchd starts June again after a
+  first reminder (`details.offer` of the result), and keeps the switch at the top
+  of the list of models. It runs that command itself, for the daemon it switches
+  off may be the one it talks to. launchd starts June again after a
   failure, at most once a minute, and leaves it after a clean stop. One
   writable daemon per vault, held by an OS lock. A daemon takes
   `endpoint.lock` before it opens the vault and frees it after the vault has
   closed; the one launchd starts waits for that lock, so it takes over from
   a window's daemon when the window closes. Keys in the Keychain.
+  [What stays on the Mac](../README.md#take-june-off-a-mac). Asleep, it runs
+  nothing: a reminder is told within a minute of waking, late after five.
 - **Development.** One Cargo workspace and lockfile. Follow the
   [gate and CI matrix](../AGENTS.md#gate).
 - **Testing.** Unit tests beside the code, shared fixtures in

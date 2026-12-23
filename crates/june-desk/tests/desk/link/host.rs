@@ -466,14 +466,19 @@ const ARGUMENTS: &str = "JUNE_DESK_TEST_ARGUMENTS";
 #[cfg(unix)]
 pub fn install(name: &str, root: &TempDir) {
     use std::os::unix::fs::PermissionsExt;
-    let (own, folder) = (std::env::current_exe().unwrap(), root.0.display());
-    let script = format!(
-        "#!/bin/sh\n{ARGUMENTS}=\"$*\" {CHILD}='{folder}' exec '{}' --exact {name} --nocapture\n",
-        own.display()
-    );
     let june = root.june();
-    std::fs::write(&june, script).unwrap();
+    std::fs::write(&june, format!("#!/bin/sh\n{}\n", script(name, root))).unwrap();
     std::fs::set_permissions(&june, PermissionsExt::from_mode(0o700)).unwrap();
+}
+
+/// The shell's line that becomes the test `name` of this program, in `root`.
+#[cfg(unix)]
+pub fn script(name: &str, root: &TempDir) -> String {
+    let (own, folder) = (std::env::current_exe().unwrap(), root.0.display());
+    format!(
+        "{ARGUMENTS}=\"$*\" {CHILD}='{folder}' exec '{}' --exact {name} --nocapture",
+        own.display()
+    )
 }
 
 /// What `june key` does, with the keys in a [`Folder`].
@@ -558,7 +563,9 @@ pub fn serve_as_child() {
         std::process::exit(1);
     }
     let root = std::mem::ManuallyDrop::new(TempDir(PathBuf::from(root)));
-    let host = Host::new(&root, None, Catalog::default());
+    // A model of its own: the one this computer may run is none of the tests'.
+    let model = Some(scripted(Vec::new()));
+    let host = Host::new(&root, model, Catalog::default());
     // On a line of its own: the test runner has begun one.
     println!("\n{}{{}}", Endpoint::READY);
     let _ = std::io::stdin().read_to_end(&mut Vec::new());

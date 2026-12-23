@@ -347,12 +347,14 @@ async fn launch(
                 .map(Some),
         };
         // What a routine ended with waits until the person has seen it.
-        if routine && matches!(saved, Ok(Some(_))) {
-            if let Err(error) = handle.block_on(news::hold(&root, &id)) {
-                crate::note!("june: the news of conversation {id} was not kept: {error}");
-            }
-            catalog.nudge();
+        if routine
+            && matches!(saved, Ok(Some(_)))
+            && let Err(error) = handle.block_on(news::hold(&root, &id))
+        {
+            crate::note!("june: the news of conversation {id} was not kept: {error}");
         }
+        // That, or a reminder it set, whose time may come within the minute.
+        catalog.nudge();
         running.end(&id);
         drop(conversation);
         drop(reservation);

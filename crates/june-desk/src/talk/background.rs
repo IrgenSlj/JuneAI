@@ -33,9 +33,12 @@ enum Says {
 }
 
 impl Background {
-    /// The person has gone on.
+    /// The person has gone on. What they pressed and have not heard of yet
+    /// stays.
     pub(super) fn quiet(&mut self) {
-        self.says = None;
+        if !self.busy {
+            self.says = None;
+        }
     }
 }
 
@@ -95,9 +98,13 @@ impl Talk {
     pub(super) fn hear_background(&mut self, on: Result<bool, String>, turn: Option<bool>) {
         self.background.busy = false;
         match (on, turn) {
-            (Err(why), Some(_)) => self.note = Some(why),
+            (Err(why), Some(_)) => {
+                self.note = Some(why);
+                // It may have failed halfway.
+                self.look_at_background();
+            }
             (on, turn) => {
-                self.background.on = on.ok();
+                self.background.on = on.ok().or(self.background.on);
                 if turn == Some(true) && self.background.says.is_some() {
                     self.background.says = Some(Says::Done);
                 }

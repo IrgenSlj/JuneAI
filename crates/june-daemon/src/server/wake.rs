@@ -1,10 +1,9 @@
 //! The wake loop. Each wake reads the wall clock, tells each reminder whose
 //! time has come, at once and also in quiet hours, for the person set it, and
-//! starts every
-//! routine whose slot is open through the shared task path, tells the
-//! person what earlier ones ended with if June may speak now, then sleeps
+//! starts every routine whose slot is open through the shared task path, tells
+//! the person what earlier ones ended with if June may speak now, then sleeps
 //! until the next launch window opens, a minute at most, or until a source
-//! changes or a routine's task ends. A sleep decides only when to look again: after a
+//! changes or a task ends. A sleep decides only when to look again: after a
 //! suspend or a clock change the next wake starts a slot only while its
 //! window is still open, and never one already claimed. A routine that
 //! waits for a source starts in the open slot only when that source's last

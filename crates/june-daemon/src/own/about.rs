@@ -294,6 +294,12 @@ fn files(now: &Moment) -> String {
 }
 
 fn work(now: &Moment) -> String {
+    let unless = if cfg!(target_os = "macos") {
+        ", unless you let me run in the background: the switch is in the window, in the list of \
+         models"
+    } else {
+        ""
+    };
     let leaves = if now.route.leaves_device {
         format!(
             "Each message goes to {} over the internet, with this conversation, for the model runs \
@@ -309,8 +315,7 @@ fn work(now: &Moment) -> String {
          checks the call and does it, or refuses.\n\
          - Each request to a model leaves a receipt, which you can open in the window.\n\
          - I see this conversation only, and no key or password.\n\
-         - With my window closed I do nothing, unless you let me run in the background: the switch \
-         is in the window, in the list of models."
+         - With my window closed I do nothing{unless}."
     )
 }
 
@@ -410,6 +415,9 @@ mod tests {
             assert!(told(&now, "model").contains("36864 tokens"));
             assert_eq!(told(&now, "files").contains(&folder), !away, "{name}");
             let work = told(&now, "work");
+            assert!(work.contains("With my window closed I do nothing"));
+            let can = cfg!(target_os = "macos");
+            assert_eq!(work.contains("run in the background"), can);
             assert_eq!(work.contains(name) && work.contains("internet"), away);
         }
     }

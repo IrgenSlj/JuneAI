@@ -53,8 +53,15 @@ impl Agent {
         &self.log
     }
 
-    /// Whether launchd keeps June running.
+    /// Whether launchd keeps June running. One whose program was moved or
+    /// thrown away it knows still, and cannot start.
     pub fn is_on(&self) -> Result<bool, String> {
+        let list = std::fs::read_to_string(&self.list).unwrap_or_default();
+        let gone = program(&list).is_some_and(|june| !Path::new(&june).exists());
+        Ok(!gone && self.is_known()?)
+    }
+
+    fn is_known(&self) -> Result<bool, String> {
         self.launchctl(&["print", &self.service()])
             .map(|said| said.is_ok())
     }
@@ -93,13 +100,13 @@ impl Agent {
 
     /// Returns once launchd no longer knows June, which is after June ended.
     fn unload(&self) -> Result<(), String> {
-        if !self.is_on()? {
+        if !self.is_known()? {
             return Ok(());
         }
         // It may answer before June has ended, and calls that a failure.
         let said = self.launchctl(&["bootout", &self.service()])?;
         let began = Instant::now();
-        while self.is_on()? {
+        while self.is_known()? {
             if began.elapsed() > STOPPING + Duration::from_secs(5) {
                 let why = said.err().unwrap_or("it still runs".to_owned());
                 return Err(format!("launchd did not stop June: {why}"));
@@ -171,6 +178,16 @@ impl Agent {
 fn text(path: &Path) -> Result<&str, String> {
     path.to_str()
         .ok_or_else(|| format!("launchd cannot be given the path {}", path.display()))
+}
+
+/// The program that the property list `list` names, the first of its
+/// arguments.
+fn program(list: &str) -> Option<String> {
+    let (_, arguments) = list.split_once("<array>")?;
+    let (_, june) = arguments.split_once("<string>")?;
+    let (june, _) = june.split_once("</string>")?;
+    let plain = june.replace("&lt;", "<").replace("&gt;", ">");
+    Some(plain.replace("&amp;", "&"))
 }
 
 fn escaped(text: &str) -> String {

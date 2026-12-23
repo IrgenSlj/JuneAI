@@ -118,6 +118,27 @@ async fn a_running_daemon_is_found_and_a_stopped_or_killed_one_is_not() {
     assert!(!file.exists() && !held(&config));
 }
 
+/// As at logout, or by hand: the window still holds the other end of its
+/// standard input.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_daemon_told_to_stop_ends_though_its_parent_is_still_there() {
+    let root = TempDir::new();
+    let mut child = serve(&root.path);
+    let parent = child.0.stdin.take();
+    published(&root.path.join("config")).await;
+    let id = child.0.id().to_string();
+    assert!(
+        Command::new("/bin/kill")
+            .arg(id)
+            .status()
+            .unwrap()
+            .success()
+    );
+    assert!(exit(&mut child).await.success());
+    drop(parent);
+}
+
 /// Between the lock and the new file a client would otherwise read where the
 /// killed daemon was. A start that cannot write its file stops in between.
 #[test]

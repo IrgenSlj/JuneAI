@@ -21,11 +21,11 @@ const EARLIER: &str = r#"{
 }
 "#;
 
-fn says(text: &str) -> (Value, &'static str) {
+pub(super) fn says(text: &str) -> (Value, &'static str) {
     (json!({ "content": text }), "stop")
 }
 
-fn calls(name: &str, arguments: Value) -> (Value, &'static str) {
+pub(super) fn calls(name: &str, arguments: Value) -> (Value, &'static str) {
     let function = json!({"name": name, "arguments": arguments.to_string()});
     let call = json!({"index": 0, "id": "c1", "type": "function", "function": function});
     (json!({ "tool_calls": [call] }), "tool_calls")

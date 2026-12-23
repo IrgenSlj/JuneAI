@@ -28,7 +28,7 @@ a trait.
 
 | Planned location | Boundary |
 | --- | --- |
-| `june-daemon/src/tasks/` | Split today's `tasks.rs` as it grows. Parse transport requests in the adapter, resolve a typed intent in `prepare.rs` and drive the owner in `execute.rs`. Keep HTTP errors out of the engine. |
+| `june-daemon/src/tasks/` | Split `tasks.rs` further as it grows. Transport requests are parsed in the adapter, `prepare.rs` resolves a typed intent, `turn.rs` streams the owner's answer. Keep HTTP errors out of the engine. |
 | `june-daemon/src/capabilities.rs` | Register reviewed definitions, lazy handlers and checks together. Use the same names at compilation and dispatch. |
 | `june-harness/src/profile.rs` | Validate agent settings and narrow inputs to the existing node compiler. Keep provider facts under `model/`. |
 | `june-harness/src/context.rs` | Select permitted exchanges and evidence from host-supplied data before fitting a request. No vault reads. |

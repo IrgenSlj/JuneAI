@@ -42,6 +42,16 @@ target/release/june chat --vault DIR         # the terminal; --resume goes on
 target/release/june doctor                   # what June needs, and how to repair it
 ```
 
+## Take June off a Mac
+
+First stop it in the background: the button at the top of the list of models, or
+`june background off`. If June is gone already, run
+`launchctl bootout gui/$(id -u)/ai.june.app.daemon` and delete
+`~/Library/LaunchAgents/ai.june.app.daemon.plist`, or macOS goes on trying to
+start it. What else stays: the log `~/Library/Logs/ai.june.app.daemon.log`, the
+settings in `~/Library/Application Support/ai.june.app`, your keys in the Keychain
+(`june key remove <route>`), and your vault, which is yours.
+
 ## Develop
 
 Use the pinned Rust toolchain, rustfmt, Clippy and cargo-deny. Node 26

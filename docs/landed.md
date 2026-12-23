@@ -84,11 +84,11 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   what leaves the computer and why something was not done, from the running task.
 - **F11b1** "Undo" beside each line June saved takes that line, or the note, out
   of its file, and leaves what the person has changed since.
+- **F11b2** June asks at the first reminder to run in the background; one press
+  switches it on, another in the list of models off again.
 
 ## Journal, daemon and receipts
 
-- **F11b2** June asks at the first reminder to run in the background; one press
-  switches it on, another in the list of models off again.
 - **R0** Driver: group commit takes five syncs for the brief and three for a
   quiet day; a failed commit runs nothing.
 - **R1** Journal file: 43 fixture lines pin format 1; a cut at any byte keeps
@@ -127,7 +127,7 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **E6b2** Attention: news waits for the allowance and the quiet hours, and a
   restart gives no second allowance.
 - **E6c** In the background: launchd restarts a killed June within the minute,
-  and `off` leaves nothing. Passed on a CI Mac and on the founder's.
+  and `off` leaves only the log. Passed on a CI Mac and on the founder's.
 - **E7a** Confined children (macOS): of 25 things a child tries, the 18 that
   lead out fail. A start takes 22 ms against 4 ms.
 - **E7b** What acts outside waits: a call that sends, spends, deletes or

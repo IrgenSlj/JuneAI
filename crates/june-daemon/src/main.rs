@@ -39,7 +39,6 @@ use june_daemon::{
     start,
 };
 use june_protocol::Endpoint;
-use tokio::io::AsyncReadExt;
 use tokio::sync::mpsc;
 
 const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june doctor [--config-dir DIR]\n       june key set <route> | june key remove <route>\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune doctor says what June needs, whether it has it and how to repair what is missing.\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
@@ -245,20 +244,13 @@ async fn run() -> Result<(), String> {
     // A parent that has stopped reading does not stop June.
     let _ = writeln!(std::io::stdout(), "{}{ready}\n{running}", Endpoint::READY);
 
-    let stdin_stop = stop.clone();
-    let mut stdin_task = None;
     if exit_with_stdin {
-        stdin_task = Some(tokio::spawn(async move {
-            let mut stdin = tokio::io::stdin();
-            let mut buffer = [0_u8; 1024];
-            loop {
-                match stdin.read(&mut buffer).await {
-                    Ok(0) | Err(_) => break,
-                    Ok(_) => {}
-                }
-            }
-            stdin_stop.notify_one();
-        }));
+        let stop = stop.clone();
+        // On a thread of its own, which does not hold up a June told to stop.
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+            stop.notify_one();
+        });
     }
 
     stop.notified().await;
@@ -267,9 +259,6 @@ async fn run() -> Result<(), String> {
     }
     server.close().await;
     drop(place);
-    if let Some(task) = stdin_task {
-        task.abort();
-    }
     signal_task.abort();
     Ok(())
 }
