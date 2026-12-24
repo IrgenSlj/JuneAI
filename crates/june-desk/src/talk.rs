@@ -115,6 +115,8 @@ enum Told {
         thread: String,
         withheld: u64,
     },
+    /// The skipped routine runs in this conversation.
+    Ran(String),
     /// The task that runs has read the message.
     Read,
     NotSent(String),
@@ -548,6 +550,7 @@ impl Talk {
                     self.listen(thread);
                 }
             }
+            Told::Ran(thread) => self.open_news(&thread),
             Told::Read => self.taken(),
             Told::NotSent(why) => {
                 if let Some(sent) = self.sent.take() {

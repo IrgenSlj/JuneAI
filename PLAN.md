@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 864 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 886 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
@@ -104,39 +104,29 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 ### Features
 
-1. **M2** Local models to choose from (founder, 2026-12-24). One bench for June's own work,
-   the same for each: right tool, true words, briefs, seconds an answer, memory in use.
-   First qwen3:8b, qwen3.5:9b, gemma4 e4b, e2b and 12b. June then offers the best two or
-   three free ones that fit this computer, and says why. She also keeps the computer
-   usable (M2b, M2d). The ranking and the offer are done (M2c): gemma4:e4b won and is the
-   default where memory allows; a model already chosen stays (founder, 2026-12-24).
-   **M2e** A routine skipped for want of a calm moment says so in one quiet line, with the
-   reason and a button to run it now (founder, 2026-12-24).
-   *Done when* the ranking comes from saved runs, each limit has a test, and a computer
-   too small for a model is never offered it.
-2. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
+1. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a quoted,
    translated or invented text, and Forget leaves no trace in `me/`. What June is not sure
    of it leaves out (founder, 2026-12-24). The edges of memory
    are set in the [contracts](docs/architecture.md#six-contracts).
    Then **J3**, memories and conversations in the [`.june` file](docs/june-file.md#steps)
    under a pass phrase. *Done when* its line on that page holds.
-3. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
+2. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
    *Done when* a skill folder dropped into the vault works in the next message. A broken
    one is named while chat goes on already (F6a).
-4. **F7** June adjusts itself, within the [three
+3. **F7** June adjusts itself, within the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
    nothing.
-5. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+4. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
-6. **U3e** The colours in the settings: by the time of day, or one family always, and still
+5. **U3e** The colours in the settings: by the time of day, or one family always, and still
    or moving. Today the window opens in the day's colours at every hour. *Done when* the
    window changes by the clock on a test's time, and a choice holds after it closes.
-7. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
+6. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
    (founder, 2026-12-24). *Done when* the words the person changed are the ones saved, and
    the receipt shows both.
-8. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
+7. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar

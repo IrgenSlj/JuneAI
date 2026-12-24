@@ -3,7 +3,9 @@
 //! that says so to a client once June may speak. Each
 //! conversation has one small file at `news/{conversation}` that says
 //! whether June has told the person; seeing it, or erasing the
-//! conversation, removes the file. `told.json` counts the day's tellings
+//! conversation, removes the file. A routine that found no calm moment has
+//! such a file too, with the reason, under the conversation it would have
+//! begun. `told.json` counts the day's tellings
 //! and is written before June speaks, so no crash or restart gives a
 //! second allowance.
 
@@ -37,6 +39,53 @@ pub(crate) async fn hold(root: &Path, id: &str) -> io::Result<()> {
     vault::write_file(root, &format!("{DIR}/{id}"), HELD).await
 }
 
+/// Holds that the routine `title`, named `routine`, was not started in
+/// conversation `id`, and `why`. It stands for its earlier ones.
+pub(crate) async fn skip(
+    root: &Path,
+    id: &str,
+    routine: &str,
+    title: &str,
+    why: &str,
+) -> io::Result<()> {
+    started(root, routine).await?;
+    let _guard = LOCK.lock().await;
+    let skipped = json!({ "skipped": routine, "title": title, "why": why, "told": false });
+    vault::write_file(root, &format!("{DIR}/{id}"), &skipped.to_string()).await
+}
+
+/// `routine` has started, so that it was skipped before is no news.
+/// Returns whether it was any.
+pub(crate) async fn started(root: &Path, routine: &str) -> io::Result<bool> {
+    let _guard = LOCK.lock().await;
+    let mut any = false;
+    for (id, item) in read(root).await? {
+        if matches!(item, Item::Skipped(skipped) if skipped["skipped"] == routine) {
+            tokio::fs::remove_file(root.join(DIR).join(id)).await?;
+            any = true;
+        }
+    }
+    Ok(any)
+}
+
+/// The routine that was skipped in conversation `id`.
+pub(crate) async fn skipped(root: &Path, id: &str) -> io::Result<Option<String>> {
+    let news = read(root).await?;
+    Ok(match news.get(id) {
+        Some(Item::Skipped(skipped)) => skipped["skipped"].as_str().map(str::to_owned),
+        _ => None,
+    })
+}
+
+/// The skipped routine of conversation `id` runs after all. What it has
+/// ended with already stays.
+pub(crate) async fn ran(root: &Path, id: &str) -> io::Result<()> {
+    if skipped(root, id).await?.is_some() {
+        seen(root, id).await?;
+    }
+    Ok(())
+}
+
 /// The person has seen conversation `id`.
 pub(crate) async fn seen(root: &Path, id: &str) -> io::Result<()> {
     let _guard = LOCK.lock().await;
@@ -46,27 +95,34 @@ pub(crate) async fn seen(root: &Path, id: &str) -> io::Result<()> {
     }
 }
 
-/// Each reminder that June has told and the person has not ticked, then the
-/// summary of each conversation they have not seen, newest first, and whether
-/// June has told of it.
+/// Each reminder that June has told and the person has not ticked, then each
+/// routine that was skipped, then the summary of each conversation they have
+/// not seen, newest first, and whether June has told of it.
 pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
     let news = read(root).await?;
-    let mut threads = Vec::new();
-    for id in news.keys() {
+    let (mut threads, mut skipped) = (Vec::new(), Vec::new());
+    for (id, item) in &news {
+        if let Item::Skipped(item) = item {
+            let mut item = item.clone();
+            item["skipped"] = id.as_str().into();
+            skipped.insert(0, item);
+            continue;
+        }
         // One whose thread was removed by hand has nothing to show.
         threads.extend(vault::find_thread(root, id).await);
     }
     let summaries = vault::list(&threads, usize::MAX, None, None, None);
     let item = |summary| {
         let mut item = vault::summary_json(summary);
-        item["told"] = news[&summary.id].into();
+        item["told"] = news[&summary.id].is_told().into();
         item
     };
     let root = root.to_owned();
     let told = tokio::task::spawn_blocking(move || reminders::told(&root)).await;
-    let mut news = told.map_err(io::Error::other)??;
-    news.extend(summaries.iter().map(item));
-    Ok(news)
+    let mut listed = told.map_err(io::Error::other)??;
+    listed.extend(skipped);
+    listed.extend(summaries.iter().map(item));
+    Ok(listed)
 }
 
 /// Streams the news June has told in the vault served now: the whole list
@@ -115,9 +171,27 @@ async fn send(vault: Arc<VaultState>, mut changed: watch::Receiver<()>, sender: 
     }
 }
 
-/// Each conversation the person has not seen, and whether June has told it.
-/// One seen or erased meanwhile is left out.
-async fn read(root: &Path) -> io::Result<BTreeMap<String, bool>> {
+/// What a file in the folder says.
+enum Item {
+    /// A routine ended here, and whether June has told it.
+    Ended(bool),
+    /// A routine was skipped: `skipped` names it, with `title`, `why` and
+    /// `told`.
+    Skipped(Value),
+}
+
+impl Item {
+    fn is_told(&self) -> bool {
+        match self {
+            Self::Ended(told) => *told,
+            Self::Skipped(skipped) => skipped["told"] == true,
+        }
+    }
+}
+
+/// Each conversation the person has not seen. One seen or erased meanwhile
+/// is left out.
+async fn read(root: &Path) -> io::Result<BTreeMap<String, Item>> {
     let mut news = BTreeMap::new();
     let mut files = match tokio::fs::read_dir(root.join(DIR)).await {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(news),
@@ -130,7 +204,11 @@ async fn read(root: &Path) -> io::Result<BTreeMap<String, bool>> {
                 Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
                 said => said?,
             };
-            news.insert(id.to_owned(), said == TOLD.as_bytes());
+            let item = match serde_json::from_slice::<Value>(&said) {
+                Ok(skipped) if skipped["skipped"].is_string() => Item::Skipped(skipped),
+                _ => Item::Ended(said == TOLD.as_bytes()),
+            };
+            news.insert(id.to_owned(), item);
         }
     }
     Ok(news)
@@ -144,7 +222,7 @@ pub(crate) async fn tell(
 ) -> io::Result<bool> {
     let _guard = LOCK.lock().await;
     let mut held = read(root).await?;
-    held.retain(|_, told| !*told);
+    held.retain(|_, item| !item.is_told());
     if held.is_empty() {
         return Ok(false);
     }
@@ -153,8 +231,15 @@ pub(crate) async fn tell(
     };
     let count = json!({ "version": 1, "day": spent.day, "count": spent.count });
     vault::write_file(root, SPENT, &count.to_string()).await?;
-    for id in held.keys() {
-        vault::write_file(root, &format!("{DIR}/{id}"), TOLD).await?;
+    for (id, item) in held {
+        let told = match item {
+            Item::Ended(_) => TOLD.to_owned(),
+            Item::Skipped(mut skipped) => {
+                skipped["told"] = true.into();
+                skipped.to_string()
+            }
+        };
+        vault::write_file(root, &format!("{DIR}/{id}"), &told).await?;
     }
     Ok(true)
 }

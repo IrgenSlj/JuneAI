@@ -113,6 +113,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   frees her model after each answer. The numbers are in `computer.rs`.
 - **M2c** June names up to three free models that leave the computer half its memory, with
   size and one line why, best first by her own tests, and starts with the best one there.
+- **M2e** A routine that found no calm moment says so in one line, with the reason, "Run now"
+  and "Leave it".
 - **F6a** A skill that does not load stops only itself; June names it and
   goes on. Before, one such folder in `skills/` stopped every chat.
 - **B5** Six contracts: where to look, who may call and which test holds, for the

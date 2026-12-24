@@ -178,25 +178,65 @@ pub async fn wake(
     root: PathBuf,
     routine: &Routine,
     slot: Slot,
-) -> Result<bool, HttpError> {
+) -> Result<Woken, HttpError> {
     let claimed = Conversation::claimed(&root, &slot).await;
     if claimed.map_err(HttpError::internal)? {
-        return Ok(false);
+        return Ok(Woken::Before);
     }
     // It never stands before the person's message: a task that ends wakes it.
     // Nor does it add to what strains the computer: the loop looks again
     // within a minute.
-    if chat.preset(&routine.route)?.route.is_local()
-        && (chat.load.is_taken() || !chat.look().await.is_at_ease())
-    {
-        return Ok(false);
+    if chat.preset(&routine.route)?.route.is_local() {
+        if chat.load.is_taken() {
+            return Ok(Woken::Waits("June was busy with something else"));
+        }
+        if let Some(why) = chat.look().await.strain() {
+            return Ok(Woken::Waits(why));
+        }
     }
     let id = slot.conversation().to_owned();
     let start = Start::routine(routine, slot);
     match launch(chat, running, hub, root, id, start, None).await {
-        Err(refused) if refused.status == 409 || refused.status == TOO_BIG => Ok(false),
-        started => started.map(|started| started.is_some()),
+        Err(refused) if refused.status == 409 => {
+            Ok(Woken::Waits("June was busy with something else"))
+        }
+        Err(refused) if refused.status == TOO_BIG => {
+            Ok(Woken::Waits("its model did not fit in the memory"))
+        }
+        started => started.map(|started| match started {
+            Some(_) => Woken::Started,
+            None => Woken::Before,
+        }),
     }
+}
+
+/// What came of waking a routine.
+pub enum Woken {
+    Started,
+    /// Its slot started a task before.
+    Before,
+    /// It may start later in its slot; until then, this is why it did not.
+    Waits(&'static str),
+}
+
+/// Starts the routine that was skipped in conversation `id`, now that the
+/// person asks for it: with the same rights, but whatever strains the
+/// computer.
+pub async fn run_skipped(
+    chat: &Arc<Chat>,
+    running: Arc<Running>,
+    hub: Arc<Hub>,
+    root: PathBuf,
+    id: &str,
+) -> Result<(), HttpError> {
+    let gone = || HttpError::new(404, "no routine waits here to be run");
+    let skipped = news::skipped(&root, id).await;
+    let routine = skipped.map_err(HttpError::internal)?.ok_or_else(gone)?;
+    let mut routines = chat.catalog.routines();
+    let routine = routines.find(|known| known.id == routine);
+    let start = Start::routine(routine.ok_or_else(gone)?, Slot::named(id).ok_or_else(gone)?);
+    launch(chat, running, hub, root.clone(), id.to_owned(), start, None).await?;
+    news::ran(&root, id).await.map_err(HttpError::internal)
 }
 
 /// The status of a task whose model does not fit in the memory.

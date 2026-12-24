@@ -12,7 +12,7 @@ use june_screen::palette::Family;
 use crate::ink::{
     self, BODY_LINE, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
-use crate::link::News;
+use crate::link::{Kind, News};
 use crate::talk::{Drawer, Model, Phase, Sent, Talk};
 use crate::turn::Card;
 
@@ -92,11 +92,13 @@ impl Composer {
         if let Some(newest) = newest {
             let more = talk.news().count() - 1;
             let at = Pos2::new(left, foot - GAP);
-            let (top, pressed) = self.news(ui, at, width, &newest, more, talk.can_turn());
-            if pressed && newest.is_reminder {
-                talk.tick(&newest.thread);
-            } else if pressed {
-                talk.open_news(&newest.thread);
+            let (top, pressed, left) = self.news(ui, at, width, &newest, more, talk.can_turn());
+            match newest.kind {
+                _ if left => talk.leave(&newest.thread),
+                _ if !pressed => {}
+                Kind::Reminder => talk.tick(&newest.thread),
+                Kind::Skipped => talk.run_skipped(&newest.thread),
+                Kind::Ended => talk.open_news(&newest.thread),
             }
             foot = top;
         }
@@ -170,9 +172,9 @@ impl Composer {
     }
 
     /// The newest thing June has told of, and how many `more` there are, in
-    /// a card that ends at `foot` with a button that opens it or, for a
-    /// reminder, says that it is done. Returns its top, and whether the
-    /// button was pressed.
+    /// a card that ends at `foot` with a button that opens it, runs it or, for
+    /// a reminder, says that it is done. Returns its top, whether the button
+    /// was pressed, and whether the one that leaves a skipped routine was.
     fn news(
         &self,
         ui: &Ui,
@@ -181,13 +183,16 @@ impl Composer {
         told: &News,
         more: usize,
         on: bool,
-    ) -> (f32, bool) {
-        let (word, on, rows) = match told.is_reminder {
-            true => ("Done", true, 4),
-            false => ("Open", on, 1),
+    ) -> (f32, bool, bool) {
+        let (word, on, rows) = match told.kind {
+            Kind::Reminder => ("Done", true, 4),
+            Kind::Skipped => ("Run now", on, 4),
+            Kind::Ended => ("Open", on, 1),
         };
         let weight = if on { Weight::Outlined } else { Weight::Off };
         let open = Button::new(ui, &self.look, On::June, weight, word);
+        let leave = (told.kind == Kind::Skipped)
+            .then(|| Button::new(ui, &self.look, On::June, Weight::Quiet, "Leave it"));
         let more = match more {
             0 => String::new(),
             more => format!("and {more} more"),
@@ -195,13 +200,18 @@ impl Composer {
         let more = lay_out(ui, &more, self.look.small(On::June), f32::INFINITY, 1);
         let from = foot.x + PAD.x;
         let across = foot.x + width - PAD.x - open.size().x;
-        let room = across - from - more.size().x - 2.0 * GAP;
+        let apart = leave.as_ref().map_or(0.0, |leave| leave.size().x + GAP);
+        let room = across - apart - from - more.size().x - 2.0 * GAP;
         let title = lay_out(ui, &told.title, self.look.body(On::June), room, rows);
         let tall = title.size().y.max(Button::HEIGHT) + 2.0 * PAD.y;
         let card = above(foot, Vec2::new(width, tall));
         ui.painter()
             .rect_filled(card, CARD_RADIUS, colour(self.look.june));
         let at = Pos2::new(across, card.center().y - open.size().y / 2.0);
+        let left = leave.is_some_and(|leave| {
+            let at = Pos2::new(across - apart, at.y);
+            leave.show(ui, Id::unique("leave"), at)
+        });
         let beside = from + title.size().x + GAP;
         for (x, words, ink) in [
             (from, title, self.look.ink),
@@ -211,7 +221,7 @@ impl Composer {
             ui.painter()
                 .galley(Pos2::new(x, down), words, ink[On::June as usize]);
         }
-        (card.min.y, open.show(ui, Id::unique("news"), at))
+        (card.min.y, open.show(ui, Id::unique("news"), at), left)
     }
 
     /// Words in `format` that end at `foot`. Returns their top.

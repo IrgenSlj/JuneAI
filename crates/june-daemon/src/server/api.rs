@@ -162,6 +162,14 @@ impl App {
                 self.news.send_replace(());
                 ok(&json!({ "thread": id }))
             }
+            OnThread::Run => {
+                let running = Arc::clone(&self.running);
+                let hub = Arc::clone(&self.live);
+                tasks::run_skipped(&self.chat, running, hub, self.root()?, id).await?;
+                self.news.send_replace(());
+                let started = json!({ "thread": id });
+                Ok(web::json_response(StatusCode::ACCEPTED, &started))
+            }
             OnThread::Interrupt => {
                 self.running.interrupt(id)?;
                 let asked = json!({ "thread": id });

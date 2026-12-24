@@ -515,6 +515,10 @@ missing, is in [readiness](tools-and-skills.md#readiness).
 `POST /api/reminders/done` ticks, and what the person has not seen and whether
 June has told it; `GET /api/news/events` streams what June has told, the whole list
 each time it changes; `POST /api/threads/{id}/seen` takes one off.
+A scheduled routine that found no calm moment before its slot closed is news too,
+with the reason. `POST /api/threads/{id}/run` starts it in that slot's conversation,
+so it runs once at most, with the same rights and whatever strains the computer. Its next
+start, or its next skipped slot, replaces the line. A restart forgets a wait.
 
 ## Policy seam
 

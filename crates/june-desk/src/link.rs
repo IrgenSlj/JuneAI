@@ -43,13 +43,24 @@ pub enum Update {
     Ended(String),
 }
 
-/// What a routine ended with, or a reminder whose time has come.
+/// One thing June tells first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct News {
     /// Its conversation, or for a reminder what names it to June.
     pub thread: String,
     pub title: String,
-    pub is_reminder: bool,
+    pub kind: Kind,
+}
+
+/// What kind of news it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kind {
+    /// What a routine ended with.
+    Ended,
+    /// A reminder whose time has come.
+    Reminder,
+    /// A routine that found no calm moment; its conversation is not begun.
+    Skipped,
 }
 
 /// A followed stream. Dropping it ends its thread.
@@ -288,11 +299,19 @@ fn read_news(data: &str) -> serde_json::Result<Update> {
     let listed: Vec<Value> = serde_json::from_str(data)?;
     let text = |item: &Value, key: &str| item[key].as_str().unwrap_or_default().to_owned();
     let news = listed.iter().map(|item| {
-        let is_reminder = item["reminder"].is_string();
+        let title = text(item, "title");
+        let (kind, key, title) = if item["reminder"].is_string() {
+            (Kind::Reminder, "reminder", title)
+        } else if item["skipped"].is_string() {
+            let words = format!("I skipped “{title}”: {}.", text(item, "why"));
+            (Kind::Skipped, "skipped", words)
+        } else {
+            (Kind::Ended, "id", title)
+        };
         News {
-            thread: text(item, if is_reminder { "reminder" } else { "id" }),
-            title: text(item, "title"),
-            is_reminder,
+            thread: text(item, key),
+            title,
+            kind,
         }
     });
     Ok(Update::News(news.collect()))

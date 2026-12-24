@@ -45,6 +45,7 @@ pub(super) enum OnThread {
     Events,
     StartTask,
     Seen,
+    Run,
     Interrupt,
     Steer,
     Turn,
@@ -96,6 +97,7 @@ const TABLE: &[(&str, &str, Route)] = &[
         Route::Thread(OnThread::StartTask),
     ),
     ("POST", "threads/*/seen", Route::Thread(OnThread::Seen)),
+    ("POST", "threads/*/run", Route::Thread(OnThread::Run)),
     (
         "POST",
         "threads/*/interrupt",

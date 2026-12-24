@@ -1,6 +1,7 @@
 //! What June's routines ended with, once June may speak: the person opens it
 //! in place of the conversation and comes back to that one after. A reminder
-//! stays until they say that it is done.
+//! stays until they say that it is done, and a skipped routine until they
+//! run it or leave it.
 
 use june_protocol::ItemKind;
 use june_screen::page;
@@ -59,6 +60,24 @@ impl Talk {
             http::call(at, "/api/reminders/done", Some(&asked))?;
             Ok(())
         });
+    }
+
+    /// Runs the routine that was skipped in the conversation `thread`, which
+    /// opens once it has begun.
+    pub fn run_skipped(&mut self, thread: &str) {
+        self.news.told.retain(|news| news.thread != thread);
+        let thread = thread.to_owned();
+        self.line.run(Told::Failed, move |at, tell| {
+            http::call(at, &format!("/api/threads/{thread}/run"), Some(&json!({})))?;
+            tell(Told::Ran(thread));
+            Ok(())
+        });
+    }
+
+    /// Tells June that the news of the conversation `thread` can go.
+    pub fn leave(&mut self, thread: &str) {
+        self.news.told.retain(|news| news.thread != thread);
+        self.tell_seen(thread.to_owned());
     }
 
     /// Goes back to the conversation the person last left for the news.
@@ -120,12 +139,14 @@ impl Talk {
             return;
         }
         self.news.seen.clone_from(&self.thread);
-        let path = self
-            .thread
-            .as_ref()
-            .map(|open| format!("/api/threads/{open}/seen"));
+        if let Some(open) = self.thread.clone() {
+            self.tell_seen(open);
+        }
+    }
+
+    fn tell_seen(&self, thread: String) {
         self.line.run(Told::Failed, move |at, _| {
-            http::call(at, &path.unwrap_or_default(), Some(&json!({})))?;
+            http::call(at, &format!("/api/threads/{thread}/seen"), Some(&json!({})))?;
             Ok(())
         });
     }

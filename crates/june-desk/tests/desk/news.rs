@@ -1,14 +1,17 @@
 //! What a routine ended with, on a desk that is open: it comes once June may
 //! speak, is read in place of the conversation, and leads back to it.
 
+use june_core::{IdKind, format_id};
 use june_daemon::clock;
 use june_desk::link::http;
 use june_desk::talk::Talk;
 use june_screen::page;
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use crate::composer::{Desk, shows};
 use crate::link::host::{self, Host, Note, TempDir, calls, says, scripted};
 use crate::talk::{held, is_idle, is_ready, messages, say, talk, until};
+use crate::window::find;
 
 /// The titles of the news on the desk.
 fn titles(talk: &Talk) -> Vec<&str> {
@@ -157,4 +160,37 @@ fn a_routine_that_failed_says_so_and_is_seen() {
     until(&mut talk, |_| listed(&host) == (0, 0));
     let why = page::doing(talk.conversation()).unwrap();
     assert_eq!(why, "There was nothing to ask the model");
+}
+
+#[test]
+fn a_skipped_routine_says_why_and_runs_or_is_left_with_a_press() {
+    let root = TempDir::new();
+    root.library("calendar.list", "outbox");
+    root.brief("calendar.list");
+    let model = scripted(vec![says(&["Two notes."])]);
+    let folder = root.0.join("vault/news");
+    std::fs::create_dir_all(&folder).unwrap();
+    for (at, routine, title) in [
+        (1, "calendar", "Morning brief"),
+        (2, "mail", "Evening notes"),
+    ] {
+        let id = format_id(IdKind::Thread, clock::now_ms() + at, 7);
+        let why = "the computer was too hot";
+        let skipped = json!({ "skipped": routine, "title": title, "why": why, "told": true });
+        std::fs::write(folder.join(id), skipped.to_string()).unwrap();
+    }
+    let host = Host::new(&root, Some(model), host::routines(host::calendar(), 9));
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, "I skipped “Evening notes”"));
+    let words = find(&seen, "the computer was too hot.").at;
+    let (run, leave) = (find(&seen, "Run now").at, find(&seen, "Leave it").at);
+    assert!(words.max.x < leave.min.x && leave.max.x < run.min.x);
+    find(&seen, "and 1 more");
+
+    desk.press(run.center());
+    let seen = desk.until(|seen| shows(seen, "Two notes.") && shows(seen, "Morning brief"));
+    assert!(!shows(&seen, "Evening notes") && !shows(&seen, "more"));
+    desk.press(find(&seen, "Leave it").at.center());
+    desk.until(|seen| !shows(seen, "Morning brief"));
+    desk.until(|_| listed(&host) == (0, 0));
 }

@@ -133,7 +133,7 @@ impl Home {
             .await
     }
 
-    async fn start_on(
+    pub(super) async fn start_on(
         &self,
         url: &str,
         catalog: Arc<Catalog>,
@@ -357,7 +357,13 @@ async fn a_routine_gives_way_to_the_persons_message_and_starts_after_it() {
 
 /// A computer whose state the test changes.
 #[derive(Default)]
-struct Told(Mutex<Facts>);
+pub(super) struct Told(Mutex<Facts>);
+
+impl Told {
+    pub(super) fn set(&self, facts: Facts) {
+        *self.0.lock().unwrap() = facts;
+    }
+}
 
 impl Computer for Told {
     fn look(&self) -> Facts {

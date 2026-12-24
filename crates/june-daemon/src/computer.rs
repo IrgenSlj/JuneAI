@@ -34,11 +34,17 @@ impl Facts {
         self.pressure.is_some_and(|level| level >= SHORT)
     }
 
-    /// Whether work that nobody waits for goes ahead now.
-    pub(crate) fn is_at_ease(&self) -> bool {
-        let hot = self.heat.is_some_and(|level| level >= HOT);
-        let low = self.battery.is_some_and(|left| left < BATTERY);
-        !(self.is_short() || hot || low)
+    /// Why work that nobody waits for does not go ahead now, as said later.
+    pub(crate) fn strain(&self) -> Option<&'static str> {
+        if self.heat.is_some_and(|level| level >= HOT) {
+            Some("the computer was too hot")
+        } else if self.is_short() {
+            Some("the computer was short of memory")
+        } else if self.battery.is_some_and(|left| left < BATTERY) {
+            Some("the battery was low")
+        } else {
+            None
+        }
     }
 
     /// Whether a model of `size` bytes fits.
@@ -145,8 +151,8 @@ mod tests {
                 ..calm
             },
         ];
-        assert!(calm.is_at_ease() && Facts::default().is_at_ease());
-        assert!(strained.iter().all(|facts| !facts.is_at_ease()));
+        assert!(calm.strain().is_none() && Facts::default().strain().is_none());
+        assert!(strained.iter().all(|facts| facts.strain().is_some()));
         assert!(calm.fits(12 << 30) && !calm.fits((12 << 30) + 1));
         assert!(
             Facts::default().fits(u64::MAX),

@@ -25,14 +25,14 @@ fn hourly() -> Schedule {
 }
 
 /// The conversation of the slot `hour` hours after the first.
-fn slot(hour: i64) -> String {
+pub(super) fn slot(hour: i64) -> String {
     let slot = hourly().due("brief", FIRST_MS + hour * HOUR_MS, 0).unwrap();
     slot.conversation().to_owned()
 }
 
 /// A brief on `agenda` each hour. June may speak twice a day, from 08:00 to
 /// 22:00.
-fn briefs(agenda: Value) -> Arc<Catalog> {
+pub(super) fn briefs(agenda: Value) -> Arc<Catalog> {
     let agenda = Arc::new(Mutex::new(agenda));
     let mut catalog = catalog(agenda, Arc::new(AtomicUsize::new(0)));
     let brief = routine("brief", "morning-brief", When::Schedule(hourly()));
@@ -45,7 +45,7 @@ fn briefs(agenda: Value) -> Arc<Catalog> {
     Arc::new(catalog)
 }
 
-async fn upstream(replies: usize) -> String {
+pub(super) async fn upstream(replies: usize) -> String {
     let reply = || ScriptedTurn {
         chunks: vec!["09:00 Stand-up [e1]. 15:00 Design review [e2]. Rain after 14:00.".into()],
         complete: true,

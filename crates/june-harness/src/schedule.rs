@@ -2,7 +2,7 @@
 //! and judge when June may tell what came of it. A slot is only a candidate.
 //! The owner must claim it before starting a task.
 
-use june_core::{IdKind, canonical_json, format_id, sha256_hex};
+use june_core::{IdKind, canonical_json, format_id, id_time, is_thread_id, sha256_hex};
 use serde_json::{Value, json};
 
 mod attention;
@@ -72,6 +72,15 @@ impl Slot {
         Some(Self {
             at_ms,
             conversation: format_id(IdKind::Thread, at_ms, entropy),
+        })
+    }
+
+    /// The start that opens `conversation`, as an earlier slot named it.
+    pub fn named(conversation: &str) -> Option<Self> {
+        let at_ms = id_time(conversation).filter(|_| is_thread_id(conversation))?;
+        Some(Self {
+            at_ms,
+            conversation: conversation.to_owned(),
         })
     }
 
@@ -222,6 +231,8 @@ mod tests {
             .find_map(|now| schedule.due("brief", now, 0))
             .unwrap();
         assert_eq!(slot.at_ms(), 1_000);
+        assert_eq!(Slot::named(slot.conversation()).as_ref(), Some(&slot));
+        assert_eq!(Slot::named("elsewhere"), None);
         assert_eq!(schedule.due("brief", 1_029, 0), Some(slot));
         assert!(schedule.due("brief", 999, 0).is_none());
         assert!(schedule.due("brief", 1_030, 0).is_none());
