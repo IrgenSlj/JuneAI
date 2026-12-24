@@ -28,7 +28,7 @@ pub(super) fn listen(
     model: &str,
 ) -> io::Result<()> {
     me::pass(root, id)?;
-    let Some(source) = heard::source(message) else {
+    let (Some(day), Some(source)) = (heard::day(), heard::source(message)) else {
         return Ok(());
     };
     let request = heard::request(model, &source);
@@ -39,5 +39,5 @@ pub(super) fn listen(
     if reply.failure.is_some() {
         return Ok(());
     }
-    heard::keep(root, id, &reply.text(), &source)
+    heard::keep(root, id, day, &reply.text(), &source)
 }

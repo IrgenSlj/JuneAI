@@ -15,6 +15,7 @@ mod egress;
 mod endpoint;
 mod erasure;
 mod events;
+#[cfg(unix)]
 mod facts;
 mod held;
 mod http;

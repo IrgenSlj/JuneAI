@@ -1,5 +1,5 @@
 //! What a message tells of the person: found after the answer, shown, and
-//! kept or forgotten at their word.
+//! kept or forgotten at their word. Only where June knows the date.
 
 use std::path::Path;
 

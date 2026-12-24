@@ -126,6 +126,12 @@ pub(crate) fn source(message: &str) -> Option<String> {
     kept.iter().any(|one| is_own(one)).then(|| kept.join(" "))
 }
 
+/// The day a fact heard now will name. None where June does not know the time
+/// zone: then it asks for no facts.
+pub(crate) fn day() -> Option<i64> {
+    today()
+}
+
 /// Asks `model` which facts `source` tells.
 pub(crate) fn request(model: &str, source: &str) -> Request {
     Request {
@@ -140,11 +146,7 @@ pub(crate) fn request(model: &str, source: &str) -> Request {
 
 /// Files or shows the facts a model `said` that `source` tells, from
 /// conversation `id` in the vault at `root`.
-pub(crate) fn keep(root: &Path, id: &str, said: &str, source: &str) -> io::Result<()> {
-    // Without the date a fact could not name its day.
-    let Some(day) = today() else {
-        return Ok(());
-    };
+pub(crate) fn keep(root: &Path, id: &str, day: i64, said: &str, source: &str) -> io::Result<()> {
     me::hear(root, id, day, facts(said, source)).map(drop)
 }
 

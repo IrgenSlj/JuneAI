@@ -43,7 +43,8 @@ conversation.
 
 - A push tests Linux only. Windows and macOS follow each night that `main` changed,
   so a session reads last night's run at its start.
-- On Windows nobody has looked at who else can read the vault.
+- On Windows nobody has looked at who else can read the vault, and June does not know the
+  local date there: it notes no facts and refuses a habit.
 - Only macOS confines a program June did not write.
 - June misses quiet words of danger, such as "I can't see the point in going on"
   (F15).
