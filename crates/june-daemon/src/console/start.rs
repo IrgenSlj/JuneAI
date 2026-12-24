@@ -57,16 +57,27 @@ const EARLIER: [&str; 6] = [
     ),
 ];
 
+/// The core's words, which end as `$knows` says.
+macro_rules! core_words {
+    ($knows:literal) => {
+        concat!(
+            "---\nname: core\ndescription: Who June is and the rules every run keeps.\n---\n\n\
+             You are June, an assistant that runs on this person's own computer.\n\
+             Reply in plain words. ",
+            $knows,
+            "\n"
+        )
+    };
+}
+
+/// The same of `core/SKILL.md`.
+const EARLIER_WORDS: [&str; 1] = [core_words!("Say what you do not know.")];
+
 /// A core that bounds every run, for a vault with no skills yet. It allows
 /// June's own tools by name. Money is estimated from the indicative price
 /// table, so a remote model without a listed price is refused.
 pub(crate) const CORE: [(&str, &str); 2] = [
-    (
-        "core/SKILL.md",
-        "---\nname: core\ndescription: Who June is and the rules every run keeps.\n---\n\n\
-         You are June, an assistant that runs on this person's own computer.\n\
-         Reply in plain words. Say what you do not know.\n",
-    ),
+    ("core/SKILL.md", core_words!("Do not make up facts.")),
     (
         "core/node.json",
         core_node!(
@@ -107,18 +118,30 @@ pub async fn seed(root: &Path) -> io::Result<Vec<&'static str>> {
     Ok(written)
 }
 
-/// Writes the core's `node.json` of today over one that June wrote earlier
-/// and nobody has changed since, so the vault gets June's new tools. A file
-/// the person has edited is theirs and stays.
+/// Whether `bytes` are the core's file `path` as June wrote it before.
+fn is_earlier(path: &str, bytes: &[u8]) -> bool {
+    let earlier = match path {
+        "core/SKILL.md" => &EARLIER_WORDS[..],
+        "core/node.json" => &EARLIER[..],
+        _ => &[],
+    };
+    earlier.iter().any(|text| text.as_bytes() == bytes)
+}
+
+/// Writes each file of today's core over one that June wrote earlier and
+/// nobody has changed since, so the vault gets June's new words and tools. A
+/// file the person has edited is theirs and stays.
 pub(crate) async fn renew(root: &Path) -> io::Result<()> {
-    let (path, text) = CORE[1];
-    let path = format!("skills/{path}");
-    match vault::read_bytes(root, &path).await? {
-        Some(found) if EARLIER.iter().any(|earlier| earlier.as_bytes() == found) => {
-            vault::write_file(root, &path, text).await
+    for (path, text) in CORE {
+        let file = format!("skills/{path}");
+        match vault::read_bytes(root, &file).await? {
+            Some(found) if is_earlier(path, &found) => {
+                vault::write_file(root, &file, text).await?;
+            }
+            _ => {}
         }
-        _ => Ok(()),
     }
+    Ok(())
 }
 
 /// Whether `files`, by their path in the skill folder `name`, are a node that
@@ -131,7 +154,7 @@ pub(crate) fn shipped(name: &str, files: &BTreeMap<String, Vec<u8>>) -> bool {
             let path = format!("{name}/{file}");
             let mut ours = CORE.iter().chain(&CHAT);
             ours.any(|(named, text)| *named == path && text.as_bytes() == bytes)
-                || (path == CORE[1].0 && EARLIER.iter().any(|text| text.as_bytes() == bytes))
+                || is_earlier(&path, bytes)
         })
 }
 

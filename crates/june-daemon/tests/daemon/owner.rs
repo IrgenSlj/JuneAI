@@ -145,12 +145,16 @@ fn the_read_only_brief_rejects_claims_that_a_meeting_changed_or_already_happened
         "Stand-up [e1] completed.",
         "I cancelled the meeting [e2].",
         "Design review [e2] was rescheduled.",
+        "I scheduled the stand-up [e1] at 09:00.",
+        "I reserved my afternoon and moved the design review [e2] to 16:00.",
+        "I stood up at [e1].",
     ] {
         assert!(!brief_has_no_action_claim(answer), "{answer}");
     }
     for answer in [
         "09:00 Stand-up [e1]. 15:00 Design review [e2]. Rain after 14:00.",
         "Consider rescheduling the design review [e2] because of the rain.",
+        "The design review [e2] is scheduled for 15:00.",
     ] {
         assert!(brief_has_no_action_claim(answer), "{answer}");
     }

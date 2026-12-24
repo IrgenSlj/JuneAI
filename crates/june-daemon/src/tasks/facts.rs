@@ -37,10 +37,10 @@ fn text(local_ms: Option<i64>, tools: bool, limits: &[Need]) -> String {
         |ms| format!("Today is {}.", date(ms.div_euclid(DAY_MS))),
     );
     let able = if tools {
-        "You can act only through the tools listed here. When the person asks you to do \
-         something else, say first that you cannot do it yet, then offer what you can do in \
-         words. Questions need no tool when they are about the world, how something works or how \
-         to do it: answer them from what you know.\n- When a tool here fits, call it in this same reply, before any words. Never write \
+        "You know a great deal about the world, how things work and how to do them. Answer such \
+         questions from what you know, without a tool.\n- You can act only through the tools listed \
+         here. When the person asks you to do something else, say first that you cannot do it yet, \
+         then offer what you can do in words.\n- When a tool here fits, call it in this same reply, before any words. Never write \
          that you saved, noted, set or checked something, or that you will, unless you call the \
          tool: words alone do nothing. Do not call a tool for something the person only plans, \
          wishes or asks about in general."
@@ -96,7 +96,7 @@ mod tests {
         let able = text(Some(20_809 * DAY_MS), true, &[]);
         assert!(!able.contains("You have no tools here."));
         assert!(able.contains("words alone do nothing"));
-        assert!(able.contains("answer them from what you know"));
+        assert!(able.contains("from what you know, without a tool"));
         assert!(!bare.contains("does not work"));
     }
 

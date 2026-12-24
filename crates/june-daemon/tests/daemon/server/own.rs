@@ -172,6 +172,23 @@ async fn a_core_june_wrote_gets_the_new_tools_and_an_edited_one_stays() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_core_june_wrote_gets_the_new_words_and_an_edited_one_stays() {
+    let vault = TempDir::new();
+    seed(&vault.path).await.unwrap();
+    let core = vault.path.join("skills/core/SKILL.md");
+    let now = std::fs::read_to_string(&core).unwrap();
+    let before = now.replace("Do not make up facts.", "Say what you do not know.");
+    assert_ne!(before, now);
+    let edited = before.replace("plain words", "rhymes");
+    for (written, after) in [(&before, &now), (&edited, &edited)] {
+        std::fs::write(&core, written).unwrap();
+        let said = say(Some(&vault.path), "Hello", vec![says("Hello.")]).await;
+        assert_eq!(&std::fs::read_to_string(&core).unwrap(), after);
+        said.june.server.close().await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_save_that_did_not_happen_is_told_and_asked_for_once_more() {
     let swim = json!({"habit": "swim", "day": "2026-12-20"});
     let script = vec![
