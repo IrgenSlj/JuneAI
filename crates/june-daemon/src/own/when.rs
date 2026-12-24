@@ -73,12 +73,46 @@ pub(super) fn when(text: &str, now: Minute) -> Result<Minute, String> {
     })?;
     let at = told.after(now).ok_or(NO_TIME)?;
     if at <= now {
-        return Err(format!(
-            "`{text}` has passed: it is {} now. Ask which time they mean.",
-            time(now)
-        ));
+        return Err(passed(text, now));
     }
     Ok(at)
+}
+
+/// The time that `text` moves a reminder to that is set for `from`: where it
+/// names no day or no time of day, that of `from` stays.
+pub(super) fn moved(text: &str, from: Minute, now: Minute) -> Result<Minute, String> {
+    let words = words(text);
+    let today = now.div_euclid(DAY);
+    let Some(mut told) = Told::read(&words, today).filter(|_| !words.is_empty()) else {
+        return when(text, now);
+    };
+    let is_none = told.day.is_none() && told.clock.is_none() && told.part.is_none();
+    if told.span.is_some() || is_none {
+        return when(text, now);
+    }
+    let day = from.div_euclid(DAY);
+    if told.day.is_none() && day >= today {
+        told.day = Some((day, 0));
+    }
+    if told.clock.is_none() && told.part.is_none() {
+        let of_day = from.rem_euclid(DAY);
+        told.clock = Some(Clock {
+            hour: of_day / 60,
+            minute: of_day % 60,
+            whole_day: true,
+        });
+    }
+    match told.after(now) {
+        Some(at) if at > now => Ok(at),
+        _ => Err(passed(text, now)),
+    }
+}
+
+fn passed(text: &str, now: Minute) -> String {
+    format!(
+        "`{text}` has passed: it is {} now. Ask which time they mean.",
+        time(now)
+    )
 }
 
 /// The time of day of `at`, on a clock of 24 hours.

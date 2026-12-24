@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::notes::{asks_for, is_same, telling};
 use super::when::{DAY, Minute, time, when};
-use super::{Run, add_line, can_add, files, iso, kept, line, tool, undo};
+use super::{Run, add_line, can_add, change, files, iso, kept, line, tool, undo};
 use crate::clock::{self, weekday};
 use crate::readiness::Need;
 use crate::vault;
@@ -53,9 +53,9 @@ const WHILE_OPEN: &str = "June tells it while its window is open, or else when i
 pub(super) static LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Reminder {
-    at: Minute,
-    text: String,
+pub(super) struct Reminder {
+    pub(super) at: Minute,
+    pub(super) text: String,
 }
 
 /// One line of a file, as far as it is a task.
@@ -70,7 +70,8 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
     let set = tool(
         SET,
         "Remind the person of something at a time. Call it when they ask to be reminded and gave \
-         a day or a time. If they gave neither, ask when, and do not call it.",
+         a day or a time. If they gave neither, ask when, and do not call it. When they ask to \
+         move or change a reminder, call it with its text and the new time.",
         ToolEffect::Write,
         json!({
             "text": {"type": "string", "description": "What to remind them of, short"},
@@ -108,7 +109,7 @@ fn now() -> Option<Minute> {
 }
 
 /// The file of the year in which `day` falls.
-fn file(day: i64) -> String {
+pub(super) fn file(day: i64) -> String {
     format!("{FOLDER}/{:04}.md", civil_date(day).0)
 }
 
@@ -122,6 +123,17 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
         Ok(text) => text,
         Err(why) => return refused(&why),
     };
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    match change::wish(said, false) {
+        Some(change::Wish::Out) => return ToolResult::error(change::CALL_OUT),
+        Some(_) => {
+            let to = asked["at"].as_str().unwrap_or_default();
+            if let Some(changed) = change::reminder(root, said, &text, to, now) {
+                return changed;
+            }
+        }
+        None => {}
+    }
     // What June asked for may be a time alone, for a thing they said before.
     let is_told = || !telling(&text).is_disjoint(&telling(said));
     if !asks_for(said, ASKING) && is_told() {
@@ -132,7 +144,6 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
         Err(why) => return refused(&why),
     };
     let reminder = Reminder { at, text };
-    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let set = open(root).and_then(|(open, _)| {
         if open.iter().any(|(_, told)| *told == reminder) {
             return Ok(None);
@@ -160,19 +171,23 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
 }
 
 /// `at` as the person reads it: "Thursday 2026-12-24 at 09:00".
-fn on(at: Minute) -> String {
+pub(super) fn on(at: Minute) -> String {
     let day = at.div_euclid(DAY);
     format!("{} {} at {}", weekday(day), iso(day), time(at))
 }
 
 fn append(root: &Path, reminder: &Reminder) -> io::Result<()> {
     let day = reminder.at.div_euclid(DAY);
-    let head = format!(
+    add_line(root, &file(day), &head(day), &reminder.line())
+}
+
+/// How the file of `day`'s year begins.
+pub(super) fn head(day: i64) -> String {
+    format!(
         "# Reminders {}\n\nOne line for each reminder, `[ ]` still to come and `[x]` done. \
          Correct, add, tick or delete any line: June reads this file each time.",
         civil_date(day).0
-    );
-    add_line(root, &file(day), &head, &reminder.line())
+    )
 }
 
 fn list_reminders(root: &Path, asked: &Value, now: Option<Minute>) -> ToolResult {
@@ -208,8 +223,8 @@ fn list_reminders(root: &Path, asked: &Value, now: Option<Minute>) -> ToolResult
         lines.push("No reminder is set.".to_owned());
     } else {
         lines.push(format!(
-            "To take one out or change it, they tick, delete or correct its line in the folder \
-             {FOLDER} of the vault. June cannot do that for them yet."
+            "They can ask June to change one or take it out, tick it in the window, or correct its \
+             line in the folder {FOLDER} of the vault."
         ));
     }
     if found.len() > LISTED {
@@ -234,7 +249,7 @@ impl Reminder {
     }
 
     /// Its line in the file, still to come.
-    fn line(&self) -> String {
+    pub(super) fn line(&self) -> String {
         format!("- [ ] {}", self.key())
     }
 
@@ -263,20 +278,32 @@ fn task(line: &str) -> Option<Task> {
     Some(Reminder::parse(rest.trim()).map_or(Task::Unread, Task::Open))
 }
 
-/// Where a box stands: its file, and the byte between the brackets.
-type Place = (PathBuf, u64);
+/// Where a box stands.
+pub(super) struct Place {
+    pub(super) path: PathBuf,
+    /// The byte between the brackets.
+    byte: u64,
+    /// The whole line, without its end.
+    pub(super) line: String,
+}
 
 /// Every reminder that is not ticked, and how many list lines are none.
-fn open(root: &Path) -> io::Result<(Vec<(Place, Reminder)>, usize)> {
+pub(super) fn open(root: &Path) -> io::Result<(Vec<(Place, Reminder)>, usize)> {
     let (mut open, mut unread) = (Vec::new(), 0);
     for (path, bytes) in files(root, FOLDER)? {
         let mut start = 0;
         for line in bytes.split_inclusive(|byte| *byte == b'\n') {
-            match task(&String::from_utf8_lossy(line)) {
+            let whole = String::from_utf8_lossy(line);
+            match task(&whole) {
                 Some(Task::Open(reminder)) => {
-                    let place = line.windows(3).position(|box_of| box_of == b"[ ]");
-                    let place = start + place.unwrap_or_default() + 1;
-                    open.push(((path.clone(), place as u64), reminder));
+                    let byte = line.windows(3).position(|box_of| box_of == b"[ ]");
+                    let byte = start + byte.unwrap_or_default() + 1;
+                    let place = Place {
+                        path: path.clone(),
+                        byte: byte as u64,
+                        line: whole.trim_end_matches(['\r', '\n']).to_owned(),
+                    };
+                    open.push((place, reminder));
                 }
                 Some(Task::Unread) => unread += 1,
                 Some(Task::Done) | None => {}
@@ -356,11 +383,11 @@ fn said(reminder: &Reminder, told: Minute) -> String {
 pub(crate) fn tick(root: &Path, key: &str) -> io::Result<bool> {
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let mut ticked = false;
-    for ((path, place), reminder) in open(root)?.0 {
+    for (place, reminder) in open(root)?.0 {
         if reminder.key() == key {
             // One byte changes, so nothing else in their file can be lost.
-            let mut file = std::fs::OpenOptions::new().write(true).open(path)?;
-            file.seek(SeekFrom::Start(place))?;
+            let mut file = std::fs::OpenOptions::new().write(true).open(place.path)?;
+            file.seek(SeekFrom::Start(place.byte))?;
             file.write_all(b"x")?;
             file.sync_all()?;
             ticked = true;
@@ -615,7 +642,7 @@ mod tests {
             "- Wednesday 2026-12-23 at 15:00: water plants (told, not ticked yet)"
         );
         assert_eq!(lines[1], "- Sunday 2026-12-27 at 18:30: call the dentist");
-        assert!(lines[2].contains("tick, delete or correct"));
+        assert!(lines[2].contains("ask June to change one or take it out"));
         assert!(!list(json!({"about": "dentist"})).contains("plants"));
         assert!(list(json!({"about": "taxes"})).contains("plants"));
         let empty = list_reminders(&Vault::new().0, &json!({}), None).content;

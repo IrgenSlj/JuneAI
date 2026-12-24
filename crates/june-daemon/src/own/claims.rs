@@ -7,12 +7,14 @@ use std::collections::BTreeSet;
 use june_agent::{Entry, Refute};
 use june_llm::Part;
 
+use super::change;
 use super::notes::{ASKING, plain, telling};
 use super::reminders::SET;
 
 /// What the person reads under such a reply.
 const UNSAVED: &str = "Nothing was saved with this answer.";
 const UNSET: &str = "No reminder was set with this answer.";
+const UNCHANGED: &str = "Nothing was changed with this answer.";
 
 /// First words of a question that a true "I've saved it" can answer, beside
 /// [`ASKING`].
@@ -27,13 +29,20 @@ pub(super) const TAKES: &str = "yes yeah yep yup sure please do go";
 const DONE: &str = "saved noted recorded logged stored";
 const DOING: &str = "saving noting recording logging storing";
 const TO_DO: &str = "save note record log store";
+/// The same of a change, which a reply claims only where one was asked for.
+const CHANGED: &str = "cancelled canceled changed corrected deleted edited erased fixed moved \
+     postponed removed replaced rescheduled taken ticked updated";
+const CHANGING: &str = "cancelling canceling changing correcting deleting moving removing taking \
+     updating";
+const TO_CHANGE: &str = "cancel change correct delete move remove take update";
 const BETWEEN: &str = "just also now then successfully";
 
 /// What finds a false claim in a reply to `message`, given the tools that
 /// `write`. A claim is false when none that could make it true has written in
 /// this run.
 pub(super) fn refute(message: &str, write: BTreeSet<String>) -> Option<Refute> {
-    if !may_ask_to_save(message) {
+    let changes = change::wish(message, true).is_some();
+    if !changes && !may_ask_to_save(message) {
         return None;
     }
     Some(Box::new(move |entries| {
@@ -48,7 +57,7 @@ pub(super) fn refute(message: &str, write: BTreeSet<String>) -> Option<Refute> {
             return None;
         };
         let mut said = parts.iter().filter_map(|part| match part {
-            Part::Text(text) => claimed(text).filter(|claim| !wrote(claim)),
+            Part::Text(text) => claimed(text, changes).filter(|claim| !wrote(claim)),
             _ => None,
         });
         said.next().map(str::to_owned)
@@ -68,7 +77,7 @@ pub(super) fn quiet(entries: &mut [Entry]) {
         for part in parts {
             if let Part::Text(text) = part
                 && text.chars().count() <= LONG
-                && claimed(text).is_some()
+                && claimed(text, true).is_some()
             {
                 "Done.".clone_into(text);
             }
@@ -91,12 +100,12 @@ fn may_ask_to_save(message: &str) -> bool {
         return false;
     }
     let names = telling(message).iter().any(|word| !is_in(word, NODS));
-    (names || is_in(first, TAKES)) && claimed(message).is_none()
+    (names || is_in(first, TAKES)) && claimed(message, false).is_none()
 }
 
 /// What to tell the person if `reply` says that June has saved something, or
-/// does it now.
-fn claimed(reply: &str) -> Option<&'static str> {
+/// does it now; or, with `changes`, that it has changed something.
+fn claimed(reply: &str, changes: bool) -> Option<&'static str> {
     if plain(reply) == "done" {
         return Some(UNSAVED);
     }
@@ -109,12 +118,12 @@ fn claimed(reply: &str) -> Option<&'static str> {
         if sentence.contains('?') || words.iter().any(|word| offers.contains(word)) {
             return None;
         }
-        (0..words.len()).find_map(|at| claim_at(&words[at..], at == 0))
+        (0..words.len()).find_map(|at| claim_at(&words[at..], at == 0, changes))
     })
 }
 
 /// The claim that `words` begin with, at the `start` of a sentence or not.
-fn claim_at(words: &[&str], start: bool) -> Option<&'static str> {
+fn claim_at(words: &[&str], start: bool, changes: bool) -> Option<&'static str> {
     let (said, rest) = match words {
         ["ive", rest @ ..] | ["i" | "has" | "have", "have" | "been", rest @ ..] => (DONE, rest),
         ["ill", rest @ ..] | ["i", "will", rest @ ..] | ["let", "me", rest @ ..] => (TO_DO, rest),
@@ -127,9 +136,18 @@ fn claim_at(words: &[&str], start: bool) -> Option<&'static str> {
     match &rest[skipped..] {
         [_, "nothing" | "no", ..] => None,
         [verb, ..] if is_in(verb, said) => Some(UNSAVED),
+        [verb, ..] if changes && is_in(verb, change_of(said)) => Some(UNCHANGED),
         ["remind", "you", ..] if said == TO_DO => Some(UNSET),
         ["set", rest @ ..] if rest.iter().take(3).any(|word| *word == "reminder") => Some(UNSET),
         _ => None,
+    }
+}
+
+fn change_of(said: &str) -> &'static str {
+    match said {
+        DONE => CHANGED,
+        DOING => CHANGING,
+        _ => TO_CHANGE,
     }
 }
 
@@ -191,13 +209,13 @@ mod tests {
             "Noted! The bins go out on Thursday.",
             "Done.",
         ] {
-            assert_eq!(claimed(said), Some(UNSAVED), "{said}");
+            assert_eq!(claimed(said, false), Some(UNSAVED), "{said}");
         }
         for said in [
             "I'll remind you tomorrow at 9.",
             "I've set a reminder for tomorrow.",
         ] {
-            assert_eq!(claimed(said), Some(UNSET), "{said}");
+            assert_eq!(claimed(said, false), Some(UNSET), "{said}");
         }
         for said in [
             "I have not saved anything.",
@@ -208,7 +226,7 @@ mod tests {
             "I can't set reminders yet.",
             "Would you like me to save this?",
         ] {
-            assert_eq!(claimed(said), None, "{said}");
+            assert_eq!(claimed(said, false), None, "{said}");
         }
     }
 
@@ -244,6 +262,25 @@ mod tests {
             "Write to Tom that I've saved the file.",
         ] {
             assert!(refute(message, write()).is_none(), "{message}");
+        }
+    }
+
+    #[test]
+    fn a_claimed_change_counts_only_where_one_was_asked_for() {
+        for said in [
+            "I've changed your walk to 45 minutes.",
+            "Your dentist reminder has been moved to 10:00.",
+            "Deleted!",
+            "I'll remove that note.",
+        ] {
+            assert_eq!(claimed(said, true), Some(UNCHANGED), "{said}");
+            assert_eq!(claimed(said, false), None, "{said}");
+        }
+        for said in ["I couldn't change it.", "Shall I delete it?", "Which walk?"] {
+            assert_eq!(claimed(said, true), None, "{said}");
+        }
+        for asked in ["Delete it", "Change my walk to 45 minutes"] {
+            assert!(refute(asked, BTreeSet::new()).is_some(), "{asked}");
         }
     }
 }

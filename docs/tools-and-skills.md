@@ -41,17 +41,24 @@ what June ships, and `own/` holds one file for each family.
 - **What a tool says.** The result tells the model; a short line from the same
   code tells the person in the window.
 - **Habits** are lines such as `- 2026-12-22 walk: 30 minutes` in
-  `habits/2026.md`. June appends, never rewrites, and reads the files anew for
-  each question. Code does what a small model gets wrong: it adds up, finds the
+  `habits/2026.md`. June appends, changes a line only when asked, and reads the
+  files anew for each question. Code does what a small model gets wrong: it adds up, finds the
   date of "Sunday" and of "last week", and refuses a day to come.
 - **Notes** are one file each, `notes/2026-12-22-boiler-code.md`, with the
-  title as the heading. June never writes over one, so a repeat makes a second
-  note. June searches every Markdown file in `notes/` and the folders in it,
+  title as the heading. A repeat makes a second note; June writes over one only
+  when asked to change it, and only while it has one line. June searches every Markdown file in `notes/` and the folders in it,
   also the person's own; a word that few notes hold decides which comes first.
+- **Changing and taking out** (`own/change.rs`, `own/out.rs`). When the person's
+  own words ask for a change, the tool that saves such a thing puts the new line
+  where the old one was; what they left out stays. `take_out` removes one entry,
+  reminder or note, or ticks a reminder. June's code picks the old line; when more
+  than one fits, or none, nothing changes and June asks. Every write is read back
+  from the file before June says that it is done, and a claim to have changed
+  something with no such call is caught like a claimed save.
 - **Undo.** What June saved carries its undo in the result's `details.undo`: the
   file with the line, or with a note's SHA-256. The window shows "Undo", and
-  `POST /api/undo` takes out that one line, or the note's file, while it still
-  reads as June wrote it; otherwise nothing changes and the person is told.
+  `POST /api/undo` takes out that one line, or the note's file, or puts back how it
+  was before (`details.undo.was`), while it still reads as June left it; otherwise nothing changes and the person is told.
   Only `habits/`, `notes/` and `reminders/` can be named. The conversation keeps
   the call, so June may still say that it saved it.
 - **June looks first.** Asked "What was the boiler code?", a small model says
@@ -89,7 +96,7 @@ what June ships, and `own/` holds one file for each family.
   ask; "yes", or up to three words in any language, answers that.
   `save_habit` refuses what another person did, and a sentence about something
   else unless it has a number or the habit is a usual one or was saved before.
-  Asked to change or take out what is saved, both refuse: they can only add.
+  Words for a change inside a longer sentence make June ask.
 - **A reminder is a task in a file**, `- [ ] 2026-12-24 09:00 call my mother`, by
   the computer's clock. The model hands over the person's words for the time
   and June's code reads them; what it cannot read, June asks. The wake loop tells

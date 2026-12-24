@@ -50,8 +50,7 @@ conversation.
 
 **What is saved**
 
-- June's tools only add. Asked to change, move or delete something saved, June says
-  that the person can: "Undo", a tick, or the file in the vault (B4).
+- June changes a note only while it has one line, and takes out one thing at a time.
 - After an undo the conversation still says "Saved", and the model reads that.
 - The local model can still save a number nobody said. The window shows each saved
   line, and the person can correct the files. June's checks on what the model claims

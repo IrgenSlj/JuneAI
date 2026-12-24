@@ -4,7 +4,7 @@
 //! says when to call it, and a flat JSON Schema for its arguments. Its data
 //! are Markdown files in the vault that any editor opens. A family has two
 //! tools, one that writes and one that reads, and a need in
-//! [`readiness`](crate::readiness). What a call did is told by its result
+//! [`readiness`](crate::readiness); one tool takes out of them all. What a call did is told by its result
 //! and shown to the person in words from here, never from the model.
 
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -22,11 +22,13 @@ use crate::readiness::{Level, Need};
 use crate::vault;
 
 mod about;
+mod change;
 mod claims;
 pub(crate) mod habits;
 pub(crate) mod notes;
 #[cfg(test)]
 mod odd;
+mod out;
 pub(crate) mod reminders;
 mod undo;
 mod when;
@@ -43,7 +45,11 @@ pub(crate) type Run = fn(&Path, &str, &Call) -> ToolResult;
 /// together.
 pub(crate) fn tools() -> Vec<(ToolDef, Run)> {
     let families = [habits::tools(), notes::tools(), reminders::tools()];
-    families.into_iter().flatten().collect()
+    families
+        .into_iter()
+        .flatten()
+        .chain([out::tool()])
+        .collect()
 }
 
 /// The tool in which June tells of itself, and what performs a call to it.
@@ -87,38 +93,6 @@ pub(crate) fn quiet(mut entries: Vec<Entry>) -> Vec<Entry> {
     entries
 }
 
-/// What the model reads when the person wants something changed or out: the
-/// tools only add, and a second line would count beside the first.
-const CANNOT_CHANGE: &str = "Nothing was saved, changed or taken out. June cannot change or take out \
-     what is saved yet. Tell the person so, and that they can press \"Undo\" beside that line in \
-     June's window, or correct the file in the vault, and then tell you the right one.";
-/// Words before a request that say nothing of it.
-const POLITE: &str = "actually also and can could hey june no now ok okay oops please sorry will would \
-     you";
-const CHANGES: &str = "cancel change correct delete edit erase fix remove replace undo update";
-const WHICH: &str = "all it last my one that the them this today todays what yesterday yesterdays";
-
-/// Whether the person asks in `said` to change something or to take it out: as
-/// what they begin with, or, when a line may only add up, `anywhere` in it. A
-/// line refused is told to them, and one too many is not.
-fn corrects(said: &str, anywhere: bool) -> bool {
-    let words = notes::plain(said);
-    let words: Vec<&str> = words.split(' ').collect();
-    let begins = words.iter().position(|word| !claims::is_in(word, POLITE));
-    let asks = |at: usize| match &words[..at] {
-        _ if begins == Some(at) => true,
-        // "I walked to change the bulb" asks nothing.
-        [.., wish, "to"] => anywhere && claims::is_in(wish, "like want"),
-        _ => anywhere,
-    };
-    let is_change = |at: usize| match words[at..] {
-        ["take", "it" | "that" | "them" | "this", "out", ..] => true,
-        [change, which, ..] => claims::is_in(change, CHANGES) && claims::is_in(which, WHICH),
-        _ => false,
-    };
-    (0..words.len()).any(|at| is_change(at) && asks(at)) || anywhere && words.contains(&"mistake")
-}
-
 /// The tool `name`, with its arguments as JSON Schema properties.
 fn tool(
     name: &str,
@@ -153,6 +127,11 @@ fn line(text: &str, most: usize) -> Result<String, String> {
 /// `head` when it is new.
 fn add_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
     let _guard = undo::FILES.lock().unwrap_or_else(PoisonError::into_inner);
+    put_line(root, name, head, line)
+}
+
+/// The same for who holds the lock of the files.
+fn put_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
     let path = root.join(name);
     let folder = path.parent().unwrap_or(root);
     rights::make_folder(folder)?;
@@ -163,7 +142,9 @@ fn add_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
         .open(&path)?;
     let mut text = String::new();
     if file.seek(SeekFrom::End(0))? == 0 {
-        text = format!("{head}\n\n");
+        if !head.is_empty() {
+            text = format!("{head}\n\n");
+        }
     } else {
         file.seek(SeekFrom::End(-1))?;
         let mut last = [0];
@@ -177,7 +158,7 @@ fn add_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
     vault::sync_dir_now(folder);
-    Ok(())
+    undo::is_held(std::fs::read(&path)?.ends_with(text.as_bytes()))
 }
 
 /// The Markdown files in the `folder` of the vault at `root`, as the person
@@ -367,7 +348,7 @@ mod tests {
     }
 
     #[test]
-    fn who_wants_something_changed_or_out_gets_no_further_line() {
+    fn who_wants_something_changed_or_out_gets_no_further_line_when_nothing_fits() {
         let vault = Vault::new();
         let run = |said: &str, name: &str, asked: Value| {
             let (_, run) = tools()
@@ -406,10 +387,17 @@ mod tests {
             // Also before June asks which day it was.
             let told = walk(said, "someday");
             assert!(told.is_error, "{said}: {}", told.content);
+            assert!(told.content.starts_with("Nothing was"), "{}", told.content);
+        }
+        assert!(!vault.0.join(habits::FOLDER).exists());
+        // Words for a change inside a sentence: June asks, and guesses nothing.
+        for said in [
+            "I helped replace the tyre and walked 45 minutes",
+            "By mistake I walked 45",
+        ] {
             assert!(
-                told.content.contains("cannot change or take out"),
-                "{}",
-                told.content
+                walk(said, "").content.contains("another one saved?"),
+                "{said}"
             );
         }
         for said in [

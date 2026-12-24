@@ -80,6 +80,7 @@ async fn a_habit_is_counted_through_a_restart_and_the_persons_own_correction() {
         "save_habit",
         "save_note",
         "set_reminder",
+        "take_out",
     ];
     assert_eq!(offered(&first.asked[0]), tools);
     assert!(result(&first.asked[1]).starts_with("Saved in the habits file"));
@@ -151,12 +152,14 @@ async fn a_core_june_wrote_gets_the_new_tools_and_an_edited_one_stays() {
     let reminders = notes
         .replace("\"read_habits\"", "\"list_reminders\", \"read_habits\"")
         .replace("\"save_note\"", "\"save_note\", \"set_reminder\"");
+    let about = reminders.replace("\"find_notes\"", "\"about_june\", \"find_notes\"");
     let edited = EARLIER.replace("\"turns\": 8", "\"turns\": 6");
     for (written, tools) in [
-        (EARLIER, 7),
-        (&habits[..], 7),
-        (&notes[..], 7),
-        (&reminders[..], 7),
+        (EARLIER, 8),
+        (&habits[..], 8),
+        (&notes[..], 8),
+        (&reminders[..], 8),
+        (&about[..], 8),
         (&edited[..], 0),
     ] {
         std::fs::write(&core, written).unwrap();
@@ -260,5 +263,39 @@ async fn what_june_saved_can_be_taken_back_once_and_nothing_else() {
     assert_eq!(json(&again), json!({"undone": false}));
     let core = json!({"file": "core.md", "line": "x"}).to_string();
     assert_eq!(post(port, "/api/undo", &core).await.status, 400);
+    said.june.server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_walk_changed_by_word_is_one_line_and_undo_brings_the_old_one_back() {
+    let walk = json!({"habit": "walk", "amount": 30, "unit": "minutes", "day": "2026-12-20"});
+    let first = say(
+        None,
+        "I walked 30 minutes.",
+        vec![calls("save_habit", walk), says("Saved.")],
+    )
+    .await;
+    let file = first.root.join("habits/2026.md");
+    let before = std::fs::read_to_string(&file).unwrap();
+    first.june.server.close().await;
+
+    let to = json!({"habit": "walk", "amount": 45});
+    let script = vec![calls("save_habit", to), says("Changed.")];
+    let said = say(Some(&first.root), "Change my walk to 45 minutes", script).await;
+    let told = result(&said.asked[1]);
+    assert!(told.starts_with("Changed in the habits file"), "{told}");
+    let after = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(after, before.replace("30 minutes", "45 minutes"));
+    let undo = json!({
+        "file": "habits/2026.md",
+        "line": "- 2026-12-20 walk: 45 minutes",
+        "was": {"file": "habits/2026.md", "line": "- 2026-12-20 walk: 30 minutes"},
+    });
+    let (port, undo) = (said.june.port(), undo.to_string());
+    let answer = post(port, "/api/undo", &undo).await;
+    assert_eq!(json(&answer), json!({"undone": true}));
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
+    let again = post(port, "/api/undo", &undo).await;
+    assert_eq!(json(&again), json!({"undone": false}));
     said.june.server.close().await;
 }

@@ -7,7 +7,7 @@
 //!
 //! The person may correct, add or delete any line; June reads the files
 //! anew for each question and adds up in code. A repeated save adds a second
-//! line, and deleting a line undoes it.
+//! line, unless they ask to change one.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -21,11 +21,12 @@ use serde_json::{Value, json};
 use super::claims::is_in;
 use super::notes::{is_same, plain};
 use super::{
-    CANNOT_CHANGE, Run, add_line, can_add, corrects, done, files, iso, kept, line, past_day,
-    past_days, today, tool, undo,
+    Run, add_line, can_add, change, done, files, iso, kept, line, past_day, past_days, today, tool,
+    undo,
 };
 use crate::clock::weekday;
 use crate::readiness::Need;
+use crate::vault;
 
 pub(super) const FOLDER: &str = "habits";
 pub(super) const SAVE: &str = "save_habit";
@@ -42,7 +43,8 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
         "Save one thing the person did, on today or another day: how long they slept, a walk or \
          workout, focused work, a meal, water, or a habit with their own name. A plain statement \
          is enough, such as \"slept six hours\" or \"had soup\": save it without asking. Not for \
-         plans, wishes, questions or other people.",
+         plans, wishes, questions or other people. When they ask to change an entry saved before, \
+         call it with what is right.",
         ToolEffect::Write,
         json!({
             "habit": {"type": "string", "description": "One lower-case word or two, such as walk, sleep, water, focused work"},
@@ -82,8 +84,11 @@ pub(crate) fn need(root: &Path) -> Need {
 }
 
 fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
-    if corrects(said, true) {
-        return ToolResult::error(CANNOT_CHANGE);
+    match change::wish(said, true) {
+        Some(change::Wish::Change) => return change::habit(root, said, asked, today),
+        Some(change::Wish::Out) => return ToolResult::error(change::CALL_OUT),
+        Some(change::Wish::Unclear) => return ToolResult::error(change::UNCLEAR),
+        None => {}
     }
     let entry = match entry(said, asked, today) {
         Ok(entry) => entry,
@@ -109,7 +114,7 @@ fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Too
 }
 
 /// The entry that `asked` describes, or what is wrong with it.
-fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Entry, String> {
+pub(super) fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Entry, String> {
     let text = |key: &str, most| line(asked[key].as_str().unwrap_or_default(), most);
     // The line's own signs would make the file read back otherwise.
     let habit = line(
@@ -165,12 +170,21 @@ fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Entry, String>
 
 /// Adds `entry` to its year's file.
 fn append(root: &Path, entry: &Entry) -> io::Result<()> {
-    let head = format!(
+    add_line(
+        root,
+        &file(entry.day),
+        &head(entry.day),
+        &format!("- {entry}"),
+    )
+}
+
+/// How the file of `day`'s year begins.
+pub(super) fn head(day: i64) -> String {
+    format!(
         "# Habits {}\n\nOne line for each entry. Correct, add or delete any line: June reads this \
          file each time.",
-        civil_date(entry.day).0
-    );
-    add_line(root, &file(entry.day), &head, &format!("- {entry}"))
+        civil_date(day).0
+    )
 }
 
 fn read_habits(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
@@ -227,7 +241,7 @@ fn read_habits(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
 
 /// Whether a question about `asked` means `habit`: walk and walking are one,
 /// and no name means all.
-fn is_named(habit: &str, asked: &str) -> bool {
+pub(super) fn is_named(habit: &str, asked: &str) -> bool {
     habit.starts_with(asked) || asked.starts_with(habit)
 }
 
@@ -413,14 +427,25 @@ pub(super) fn names(root: &Path) -> BTreeSet<String> {
 
 /// Every entry in the vault, and how many list lines are none.
 fn saved(root: &Path) -> io::Result<(Vec<Entry>, usize)> {
+    let (lines, unread) = lines(root)?;
+    let entries = lines.into_iter().map(|(_, entry)| entry);
+    Ok((entries.collect(), unread))
+}
+
+/// Where a line stands: its file, from the vault's folder, and how it reads.
+pub(super) type Place = (String, String);
+
+/// Every entry in the vault with its line, and how many list lines are none.
+pub(super) fn lines(root: &Path) -> io::Result<(Vec<(Place, Entry)>, usize)> {
     let (mut entries, mut unread) = (Vec::new(), 0);
-    for (_, bytes) in files(root, FOLDER)? {
-        for line in String::from_utf8_lossy(&bytes).lines() {
-            let Some(line) = line.trim().strip_prefix(['-', '*']) else {
+    for (path, bytes) in files(root, FOLDER)? {
+        let file = vault::relative_path(root, &path);
+        for whole in String::from_utf8_lossy(&bytes).lines() {
+            let Some(line) = whole.trim().strip_prefix(['-', '*']) else {
                 continue;
             };
             match Entry::parse(line.trim()) {
-                Some(entry) => entries.push(entry),
+                Some(entry) => entries.push(((file.clone(), whole.to_owned()), entry)),
                 None => unread += 1,
             }
         }
@@ -429,18 +454,18 @@ fn saved(root: &Path) -> io::Result<(Vec<Entry>, usize)> {
 }
 
 /// The file of `day`'s year, from the vault's folder.
-fn file(day: i64) -> String {
+pub(super) fn file(day: i64) -> String {
     format!("{FOLDER}/{:04}.md", civil_date(day).0)
 }
 
 /// One thing the person did.
 #[derive(Clone, Debug, PartialEq)]
-struct Entry {
-    day: i64,
-    habit: String,
-    amount: Option<f64>,
-    unit: String,
-    detail: String,
+pub(super) struct Entry {
+    pub(super) day: i64,
+    pub(super) habit: String,
+    pub(super) amount: Option<f64>,
+    pub(super) unit: String,
+    pub(super) detail: String,
 }
 
 impl Entry {

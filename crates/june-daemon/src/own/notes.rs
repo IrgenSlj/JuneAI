@@ -8,9 +8,8 @@
 //! ```
 //!
 //! The person may edit, rename, move into folders or delete them, and add
-//! their own; June reads the files anew for each search. June never writes
-//! over a file: a repeated save makes a second note, and deleting the file
-//! undoes it.
+//! their own; June reads the files anew for each search. A repeated save makes
+//! a second note; June writes over one only when they ask to change it.
 
 use std::collections::BTreeSet;
 use std::io::{self, Write};
@@ -22,7 +21,7 @@ use june_runtime::rights;
 use serde_json::{Value, json};
 
 use super::claims::{TAKES, is_in};
-use super::{CANNOT_CHANGE, Run, corrects, done, iso, kept, line, today, tool, undo};
+use super::{Run, change, done, iso, kept, line, today, tool, undo};
 use crate::readiness::{Level, Need};
 use crate::vault;
 
@@ -71,7 +70,8 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
         "Save a note the person can open later. Only when they ask you to note, write down, keep, \
          remember or not lose something, such as \"remember that…\". You remember nothing after \
          this conversation unless you call it. Not for what they merely tell you, not for habits, \
-         and not for reminders with a time.",
+         and not for reminders with a time. When they ask to change a note, call it with its title \
+         and the whole new text.",
         ToolEffect::Write,
         json!({
             "title": {"type": "string", "description": "A few words that name the note"},
@@ -121,11 +121,12 @@ pub(crate) fn need(root: &Path) -> Need {
 }
 
 fn save_note(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
-    if !asks_for(said, KEEPING) {
-        return ToolResult::error(UNASKED);
+    let wish = change::wish(said, false);
+    if wish == Some(change::Wish::Out) {
+        return ToolResult::error(change::CALL_OUT);
     }
-    if corrects(said, false) {
-        return ToolResult::error(CANNOT_CHANGE);
+    if wish.is_none() && !asks_for(said, KEEPING) {
+        return ToolResult::error(UNASKED);
     }
     let text = asked["text"].as_str().unwrap_or_default().trim();
     let title = match line(asked["title"].as_str().unwrap_or_default(), TITLE) {
@@ -137,6 +138,9 @@ fn save_note(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Tool
     }
     if text.chars().count() > TEXT {
         return ToolResult::error("Nothing was saved. The note is too long; save it in parts.");
+    }
+    if wish.is_some() {
+        return change::note(root, said, &title, text);
     }
     match write(root, &title, text, today) {
         Ok(file) => kept(
@@ -162,7 +166,7 @@ pub(super) fn asks_for(said: &str, asking: &str) -> bool {
 }
 
 /// The first line of `text`, cut for one row of the window.
-fn start(text: &str) -> String {
+pub(super) fn start(text: &str) -> String {
     let line = text.lines().next().unwrap_or_default();
     let shown: String = line.chars().take(ROW).collect();
     let more = if shown.len() < text.len() { "…" } else { "" };
@@ -195,7 +199,8 @@ fn write(root: &Path, title: &str, text: &str, today: Option<i64>) -> io::Result
         };
         let written = file
             .write_all(whole(title, text).as_bytes())
-            .and_then(|()| file.sync_all());
+            .and_then(|()| file.sync_all())
+            .and_then(|()| undo::is_held(std::fs::read(&path)? == whole(title, text).as_bytes()));
         if let Err(error) = written {
             // Half a note must not be found later as a whole one.
             let _ = std::fs::remove_file(&path);
@@ -401,10 +406,10 @@ pub(super) fn is_same(a: &str, b: &str) -> bool {
     letters > 2 && long.starts_with(short) && long.chars().count() - letters < 3
 }
 
-struct Note {
+pub(super) struct Note {
     /// From the vault's folder, with `/` between folders.
-    file: String,
-    text: String,
+    pub(super) file: String,
+    pub(super) text: String,
     /// The name and the text, to search in.
     plain: String,
     changed: SystemTime,
@@ -412,7 +417,7 @@ struct Note {
 
 impl Note {
     /// The file's name and the first heading in the text.
-    fn title(&self) -> String {
+    pub(super) fn title(&self) -> String {
         let name = self.file.rsplit('/').next().unwrap_or_default();
         let name = name.trim_end_matches(".md").replace('-', " ");
         let heading = self.text.lines().find_map(|line| line.strip_prefix('#'));
@@ -422,7 +427,7 @@ impl Note {
 
 /// Every Markdown file in the notes and the folders in them. A hidden file
 /// is no note, and a link is not followed.
-fn read(root: &Path) -> io::Result<Vec<Note>> {
+pub(super) fn read(root: &Path) -> io::Result<Vec<Note>> {
     let mut notes = Vec::new();
     let mut folders: Vec<PathBuf> = vec![root.join(FOLDER)];
     while let Some(folder) = folders.pop() {

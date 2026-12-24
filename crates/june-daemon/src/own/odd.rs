@@ -12,7 +12,7 @@ use june_llm::{Part, StopReason};
 use serde_json::{Map, Value, json};
 
 use super::tests::Vault;
-use super::{about, claims, habits, notes, reminders, undo, when};
+use super::{about, change, claims, habits, notes, out, reminders, undo, when};
 
 const WORDS: &str = "1 2 30 0 99999999999999999999 -1 1,000 1.5 1,5 9.30 9:30 25:61 2026-12-24 2026-02-30 \
     9999-12-31 0000-01-01 T09:00 am pm 1am é 🙂 İ ß ﬀ ’ ' - – : , . ! ? ( [ - [x] # \\ in at on next last every \
@@ -126,6 +126,8 @@ fn odd_words_end_nothing() {
             let (text, other) = (odd.text(), odd.text());
             let now = [0, 29_830_000, -5, 1_000_000_000][odd.below(4)];
             odd.holds("when", &text, || when::when(&text, now));
+            odd.holds("moved", &text, || when::moved(&text, now + 900, now));
+            odd.holds("wish", &text, || change::wish(&text, true));
             let others = [other.clone()];
             odd.holds("about", &text, || about::first_look(&text, &others));
             let input = format!("{text:?} answered {other:?}");
@@ -150,6 +152,7 @@ fn odd_files_and_arguments_end_nothing() {
         .into_iter()
         .chain(notes::tools())
         .chain(reminders::tools())
+        .chain([out::tool()])
         .collect();
     let mut round = 0;
     while odd.goes_on() {
@@ -189,6 +192,10 @@ fn odd_files_and_arguments_end_nothing() {
         });
         let taken = json!({ "file": file, "line": said });
         odd.holds("undo", &input, || undo::take_back(root, &taken));
+        let was = json!({ "file": file, "line": said, "after": odd.value(), "left": 0 });
+        odd.holds("undo", &input, || {
+            undo::take_back(root, &json!({ "was": was }))
+        });
     }
     drop(vault);
     odd.end();

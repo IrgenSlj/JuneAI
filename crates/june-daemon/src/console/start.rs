@@ -29,7 +29,7 @@ macro_rules! core_node {
 }
 
 /// Every `core/node.json` June wrote before this one.
-const EARLIER: [&str; 5] = [
+const EARLIER: [&str; 6] = [
     core_node!("", "\"read\"", 250000),
     core_node!("", "\"read\"", 1000000),
     core_node!(
@@ -45,6 +45,12 @@ const EARLIER: [&str; 5] = [
     core_node!(
         "\"find_notes\", \"list_reminders\", \"read_habits\", \"save_habit\", \"save_note\", \
          \"set_reminder\"",
+        "\"read\", \"write\"",
+        1000000
+    ),
+    core_node!(
+        "\"about_june\", \"find_notes\", \"list_reminders\", \"read_habits\", \"save_habit\", \
+         \"save_note\", \"set_reminder\"",
         "\"read\", \"write\"",
         1000000
     ),
@@ -64,7 +70,7 @@ pub(crate) const CORE: [(&str, &str); 2] = [
         "core/node.json",
         core_node!(
             "\"about_june\", \"find_notes\", \"list_reminders\", \"read_habits\", \"save_habit\", \
-             \"save_note\", \"set_reminder\"",
+             \"save_note\", \"set_reminder\", \"take_out\"",
             "\"read\", \"write\"",
             1000000
         ),

@@ -9,7 +9,7 @@ use june_agent::{Call, Entry, Origin, ToolDef, ToolEffect, ToolResult};
 use serde_json::json;
 
 use super::notes::plain;
-use super::{done, habits, notes, reminders, tool};
+use super::{done, habits, notes, out, reminders, tool};
 use crate::providers::{Route, short};
 
 pub(super) const ABOUT: &str = "about_june";
@@ -206,6 +206,7 @@ fn does(tool: &str) -> Option<&'static str> {
              it opens next"
         }
         reminders::LIST => "tell you which reminders are set",
+        out::TAKE_OUT => "change or take out one of these when you ask, and you can undo it",
         _ => return None,
     })
 }
