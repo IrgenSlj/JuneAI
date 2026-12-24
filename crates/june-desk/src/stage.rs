@@ -8,8 +8,8 @@ use std::time::Duration;
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
-    self, Color32, Context, Galley, Label, Pos2, Rect, ScrollArea, Sense, Shadow, Stroke,
-    StrokeKind, Ui, UiBuilder, Vec2,
+    self, Color32, Context, Galley, Label, Pos2, Rect, Role, ScrollArea, Sense, Shadow, Stroke,
+    StrokeKind, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use june_protocol::{ItemId, ItemStatus, OutboxId};
 use june_screen::Conversation;
@@ -295,6 +295,7 @@ impl Stage {
                     // After the line, which folds at a press elsewhere.
                     let link =
                         ui.interact(at, ui.scope_id().with((&block.id.0, UNDO)), Sense::click());
+                    link.widget_info(|| WidgetInfo::labeled(Role::Button, true, UNDO));
                     if link
                         .on_hover_cursor(egui::CursorIcon::PointingHand)
                         .clicked()
@@ -403,6 +404,7 @@ impl Stage {
         let rect = Rect::from_min_size(at, galley.size());
         ui.painter().galley(at, galley, self.look.faint[0]);
         let press = ui.interact(rect, ui.scope_id().with("earlier"), Sense::click());
+        press.widget_info(|| WidgetInfo::labeled(Role::Button, true, &words));
         if press
             .on_hover_cursor(egui::CursorIcon::PointingHand)
             .clicked()
@@ -602,6 +604,8 @@ impl Stage {
         let card = laid.card.translate(to);
         if laid.folds {
             let press = ui.interact(card, ui.scope_id().with(&id.0), Sense::click());
+            let words = laid.texts.last().map_or("", |(_, words)| words.text());
+            press.widget_info(|| WidgetInfo::labeled(Role::Button, true, words));
             if press
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()

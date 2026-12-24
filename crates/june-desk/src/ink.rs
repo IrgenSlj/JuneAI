@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
-    Color32, CursorIcon, FontFamily, FontId, Galley, Id, Pos2, Rect, Sense, Stroke, StrokeKind, Ui,
-    Vec2,
+    Color32, CursorIcon, FontFamily, FontId, Galley, Id, Pos2, Rect, Role, Sense, Stroke,
+    StrokeKind, Ui, Vec2, WidgetInfo,
 };
 use june_screen::colour::Rgb;
 use june_screen::palette::{Family, Kind, Meaning, Surface};
@@ -209,11 +209,15 @@ impl Button {
         let painter = ui.painter();
         painter.rect(body, radius, self.fill, self.edge, StrokeKind::Inside);
         let words = body.center() - self.words.size() / 2.0;
+        let name = self.words.text().to_owned();
         painter.galley(words, self.words, self.ink);
-        if self.weight == Weight::Off {
+        let live = self.weight != Weight::Off;
+        let sense = if live { Sense::click() } else { Sense::hover() };
+        let press = ui.interact(body, id, sense);
+        press.widget_info(|| WidgetInfo::labeled(Role::Button, live, &name));
+        if !live {
             return false;
         }
-        let press = ui.interact(body, id, Sense::click());
         if press.has_focus() {
             let ring = Stroke::new(2.0, self.ring);
             painter.rect_stroke(body.expand(3.0), radius + 3.0, ring, StrokeKind::Inside);

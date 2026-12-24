@@ -1,20 +1,24 @@
 //! `june-desk [RECORDING] [--route ROUTE --model MODEL] [--family
 //! day|evening|night] [--spectrum] [--reduce-motion] [--stats] [--shot FILE]
-//! [--at SECONDS]`: opens the desk on the person's last conversation, and
-//! starts June's daemon if none runs. `--route` and `--model` pick the model
-//! that answers. With a RECORDING it plays that
-//! protocol v1 stream instead, one cue a beat. The iris is warm unless
-//! `--spectrum` gives it the design file's hues. `--shot` saves a picture of
-//! the desk after `--at` seconds, by default one, and closes it.
+//! [--at SECONDS] [--size WIDTHxHEIGHT] [--press NAME] [--type WORDS]`: opens
+//! the desk on the person's last conversation, and starts June's daemon if
+//! none runs. `--route` and `--model` pick the model that answers. With a
+//! RECORDING it plays that protocol v1 stream instead, one cue a beat. The
+//! iris is warm unless `--spectrum` gives it the design file's hues.
+//!
+//! `--shot` saves a picture of the desk after `--at` seconds, by default one,
+//! without opening a window, and prints what stands there. `--press` a
+//! control by its name and `--type` words first, in turn, as often as needed.
 
 use june_desk::app::{Desk, Opens, Options};
 use june_desk::link::daemon::{Daemon, serve};
 use june_desk::replay::Replay;
-use june_desk::shot::Shot;
+use june_desk::shot::{Deed, Shot};
 use june_desk::talk::Choice;
 use june_protocol::Endpoint;
 use june_screen::iris::Hues;
 use june_screen::palette::Family;
+use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
@@ -38,9 +42,9 @@ fn run(started: Instant) -> Result<(), String> {
         reduce_motion: false,
         seed: 1,
         stats: None,
-        shot: None,
     };
     let (mut shot, mut at) = (None, 1.0);
+    let (mut size, mut deeds) = ([1200.0, 720.0], VecDeque::new());
     let (mut route, mut model) = (None, None);
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
@@ -53,6 +57,16 @@ fn run(started: Instant) -> Result<(), String> {
                 let seconds = args.next().and_then(|s| s.parse().ok());
                 at = seconds.ok_or("--at needs a number of seconds")?;
             }
+            "--size" => {
+                let given = args.next().unwrap_or_default();
+                let sides = given.split_once('x').map(|(w, h)| (w.parse(), h.parse()));
+                let Some((Ok(wide), Ok(tall))) = sides else {
+                    return Err("--size needs WIDTHxHEIGHT".into());
+                };
+                size = [wide, tall];
+            }
+            "--press" => deeds.push_back(Deed::Press(args.next().ok_or("--press needs a name")?)),
+            "--type" => deeds.push_back(Deed::Type(args.next().ok_or("--type needs words")?)),
             "--route" => route = Some(args.next().ok_or("--route needs a name")?),
             "--model" => model = Some(args.next().ok_or("--model needs a name")?),
             "--family" => {
@@ -67,7 +81,6 @@ fn run(started: Instant) -> Result<(), String> {
             _ => recording = Some(arg),
         }
     }
-    options.shot = shot.map(|file| Shot::new(file.into(), at));
     let asked = match (route, model) {
         (Some(route), Some(model)) => Some(Choice { route, model }),
         (None, None) => None,
@@ -80,10 +93,19 @@ fn run(started: Instant) -> Result<(), String> {
         }
         None => Opens::Live(Box::new(daemon()?), asked),
     };
+    if let Some(to) = shot {
+        let shot = Shot {
+            to: to.into(),
+            at,
+            size: size.into(),
+            deeds,
+        };
+        return shot.take(opens, options);
+    }
     let native = eframe::NativeOptions {
         viewport: eframe::egui::ViewportBuilder::default()
             .with_title("June")
-            .with_inner_size([1200.0, 720.0])
+            .with_inner_size(size)
             .with_min_inner_size([720.0, 450.0]),
         ..Default::default()
     };

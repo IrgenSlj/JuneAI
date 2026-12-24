@@ -9,7 +9,6 @@ use crate::link::daemon::Daemon;
 use crate::look::{self, Target};
 use crate::pace::{self, MAX_STEP, Motion, Pace, Repaint};
 use crate::replay::Replay;
-use crate::shot::Shot;
 use crate::stage::Stage;
 use crate::system::System;
 use crate::talk::{Choice, Talk};
@@ -60,7 +59,6 @@ pub struct Options {
     /// Print the first frame's time, every change between drawing and
     /// still with the frames drawn so far, and any frame drawn while still.
     pub stats: Option<Instant>,
-    pub shot: Option<Shot>,
 }
 
 pub struct Desk {
@@ -84,7 +82,6 @@ pub struct Desk {
     churn: f64,
     hidden: bool,
     stats: Option<Stats>,
-    shot: Option<Shot>,
     system: System,
 }
 
@@ -138,7 +135,6 @@ impl Desk {
                 frames: 0,
                 still: false,
             }),
-            shot: options.shot,
             system: System::new(),
         }
     }
@@ -184,7 +180,7 @@ impl Desk {
         self.frame = self.eye.tick(dt);
         self.churn += (self.frame.churn_phase - phase).rem_euclid(1.0);
         let mut want = self.frame.placement;
-        if !self.feed.conversation().items().is_empty() {
+        if self.typing || !self.feed.conversation().items().is_empty() {
             want = want.beside_words(self.room);
         }
         self.at = self.placer.place(want, now);
@@ -261,10 +257,8 @@ impl Desk {
                 tile(painter, points(grid, at), rail_colour);
             }
         }
-        let stage = points(grid, arrangement.stage).shrink(GUTTER);
-        let (left, width) = ink::column(stage.min.x, stage.max.x);
-        let corner = points(grid, arrangement.eye_box(Placement::Corner));
-        self.room = left + width <= corner.min.x;
+        let Room { stage, beside, .. } = Room::of(grid, &arrangement);
+        self.room = beside;
         self.draw_words(ui, stage);
         self.draw_eye(ui, grid, &arrangement);
     }
@@ -342,9 +336,6 @@ impl eframe::App for Desk {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         self.draw(ui);
         self.pace_next(ui.ctx());
-        if let Some(shot) = &mut self.shot {
-            shot.step(ui.ctx(), self.last);
-        }
     }
 }
 
@@ -363,8 +354,37 @@ fn is_input(event: &egui::Event) -> bool {
     )
 }
 
+/// Where the words go, in points.
+#[derive(Debug)]
+pub struct Room {
+    pub stage: egui::Rect,
+    /// The column of words in the stage.
+    pub words: egui::Rect,
+    /// Whether the eye fits in the corner beside them.
+    pub beside: bool,
+}
+
+impl Room {
+    /// With no room for a rail its eye stands on the stage: the words then
+    /// begin beside it.
+    pub fn of(grid: Pos2, arrangement: &Arrangement) -> Room {
+        let mut stage = points(grid, arrangement.stage).shrink(GUTTER);
+        if arrangement.folded {
+            stage.min.x = stage.min.x.max(points(grid, arrangement.rail).max.x);
+        }
+        let (left, width) = ink::column(stage.min.x, stage.max.x);
+        let corner = points(grid, arrangement.eye_box(Placement::Corner));
+        let words = egui::Rect::from_x_y_ranges(left..=left + width, stage.y_range());
+        Room {
+            stage,
+            words,
+            beside: words.max.x <= corner.min.x,
+        }
+    }
+}
+
 /// A cell rectangle in points from the grid's corner.
-fn points(grid: Pos2, r: Rect) -> egui::Rect {
+pub fn points(grid: Pos2, r: Rect) -> egui::Rect {
     let (w, h) = (CELL_PX.0 as f32, CELL_PX.1 as f32);
     egui::Rect::from_min_size(
         grid + Vec2::new(r.col as f32 * w, r.row as f32 * h),

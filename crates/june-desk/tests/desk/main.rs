@@ -13,6 +13,7 @@ mod look;
 mod news;
 #[cfg(unix)]
 mod reminders;
+mod room;
 mod settings;
 mod setup;
 mod stage;

@@ -89,7 +89,7 @@ cargo test -p june-daemon --test daemon owner:: -- --ignored --nocapture   # the
 cargo run -p june-daemon -- serve --memory-secrets          # daemon on loopback, keys in memory only
 cargo build --release -p june-daemon -p june-desk && target/release/june-desk   # the live desk; it starts the `june` beside it
 cargo run -p june-desk --release -- tests/fixtures/journal/v1.events.jsonl --stats   # the desk on a recording
-cargo run -p june-desk --release -- tests/fixtures/desk/day.events.jsonl --at 15 --shot FILE.bmp   # a picture of it
+cargo run -p june-desk --release -- tests/fixtures/desk/day.events.jsonl --at 15 --shot FILE.bmp   # a picture of it, without a window; also --size 720x450, --press NAME, --type WORDS
 ```
 
 Never run `--ignored` workspace-wide: a `secrets.rs` test writes to the real

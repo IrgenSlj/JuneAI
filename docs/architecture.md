@@ -99,7 +99,7 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 | `june-screen` | All the desk decides: the eye, colour and palette, the rail and panes with one guard and one undo, a conversation's items and blocks, its receipts in words, and what can answer the person, with prices |
 | `june-runtime` | The driver with group commit, the journal file, the receipt gate, the tool router that rechecks grants, the `script` tool, the `Env` process port and its confined form, MCP over stdio, and the projection of records into items and cues |
 | `june-daemon` | The server, vault, receipts, chat, secrets, catalog, wake loop and the owner that drives one conversation's tasks |
-| `june-desk` | The window: the renderer and its pacing, the link that finds or starts the daemon, the session that talks to it, the field and the drawers; `--shot FILE` saves a picture |
+| `june-desk` | The window: the renderer and its pacing, the link that finds or starts the daemon, the session that talks to it, the field and the drawers; `--shot FILE` draws it without a window, saves a picture and prints what stands there |
 
 Inside `june-daemon`, modules use each other downward only; Cargo checks this between crates, not inside one.
 Small words that many need have a module of their own: `route` (where words go), `need` (what a feature needs),
