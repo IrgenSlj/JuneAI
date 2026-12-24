@@ -17,7 +17,7 @@ pub async fn read_config(dir: &Path) -> Map<String, Value> {
 
 /// The config for updating: empty only when the file is missing, so an update
 /// never writes over settings it could not read.
-async fn load_config(dir: &Path) -> std::io::Result<Map<String, Value>> {
+pub(crate) async fn load_config(dir: &Path) -> std::io::Result<Map<String, Value>> {
     let text = match tokio::fs::read_to_string(dir.join("config.json")).await {
         Ok(text) => text,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Map::new()),

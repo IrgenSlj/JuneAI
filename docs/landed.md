@@ -98,6 +98,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   that only said "not available yet" are gone.
 - **B4c** A day may be written out, "Thursday, 24 December 2026", as gemma4:e2b
   hands it over; a weekday that does not fit its date is refused.
+- **J1** `june export` and `june import`: set-up and skills in one [`.june`
+  file](june-file.md), without keys or paths of the computer. Skills arrive
+  switched off.
 - **B5** Six contracts: where to look, who may call and which test holds, for the
   loop, context, tools, memory, permissions and verification.
 - **B6** One list of what the model reads: who wrote each part, why, its size and

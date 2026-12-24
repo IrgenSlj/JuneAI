@@ -23,6 +23,7 @@ use crate::net::{HttpClient, HttpResponse};
 
 mod decide;
 mod start;
+pub(crate) use start::shipped;
 pub(crate) use start::{CHAT, CORE, renew};
 pub use start::{last_conversation, last_seq, seed};
 

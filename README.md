@@ -40,6 +40,7 @@ cargo build --release -p june-daemon -p june-desk
 target/release/june-desk                     # the window
 target/release/june chat --vault DIR         # the terminal; --resume goes on
 target/release/june doctor                   # what June needs, and how to repair it
+target/release/june export my.june           # set-up and skills in one file; import opens it
 ```
 
 ## Take June off a Mac

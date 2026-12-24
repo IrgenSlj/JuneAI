@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 841 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 852 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
@@ -104,9 +104,9 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 ### Features
 
-1. **J1** The [`.june` file](docs/june-file.md#steps) with set-up and skills, by command.
-   **J2** its window. **J3** memories and conversations under a pass phrase comes after F5.
-   *Done when* each step's line on that page holds.
+1. **J2** The window of the [`.june` file](docs/june-file.md#steps). **J3** memories and
+   conversations under a pass phrase comes after F5. *Done when* each step's line on that
+   page holds.
 2. **M2** Local models to choose from (founder, 2026-12-24). One bench for June's own work,
    the same for each: right tool, true words, briefs, seconds an answer, memory in use.
    First qwen3:8b, qwen3.5:9b, gemma4 e4b, e2b and 12b. June then offers the best two or
@@ -148,7 +148,7 @@ not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 - Nothing uses `path_for` (`vault.rs`) and `is_ours` (`link/daemon.rs`); 27 more public items
   are used by tests alone, 18 of them in `june-screen`.
 - Two types are named `Origin` (`june-agent/src/entry.rs`, `june-harness/src/compaction.rs`).
-- Test files near the 1,000 lines: `server.rs` 987, `loop.rs` 972. Split by subject.
+- A test file near the 1,000 lines: `loop.rs` 972. Split by subject.
 
 ## Later
 

@@ -1,7 +1,7 @@
 # The `.june` file
 
-*Designed 2026-12-23, not built. The founder decided what it may hold; the rest is this page's
-proposal. The steps are in the [plan](../PLAN.md).*
+*Designed 2026-12-23. Built: set-up and skills, by command (J1, `carry.rs` in the daemon). The founder
+decided what it may hold; the rest is this page's proposal. The steps are in the [plan](../PLAN.md).*
 
 One file that carries June to another computer, to a backup or to a friend. Whoever makes it
 ticks what goes in, and whoever opens it ticks what comes out. A person does so in a window, an
@@ -11,8 +11,8 @@ agent with the same words on the command line.
 
 | Part | Holds | Lock | Ticked at first |
 | --- | --- | --- | --- |
-| `setup` | the last model chosen, June's settings, the names of the providers in use | no | yes |
-| `skills` | `skills/`, `routines/` | no | yes |
+| `setup` | the last model chosen, with its provider's name, and June's settings | no | yes |
+| `skills` | the person's skills, on or off; later `routines/`. June's own nodes go only once changed | no | yes |
 | `memories` | `me/`, `notes/`, `habits/`, `reminders/` | yes | no |
 | `conversations` | `threads/`, `journals/` | yes | no |
 | `files` | `data/`: copies from calendars, mail and the like | yes | no |
@@ -20,6 +20,8 @@ agent with the same words on the command line.
 - **Never in it:** keys and tokens, the path of the vault, the computer's name, receipts and salts
   (they prove what *this* June sent), locks, `.june/`. A setting goes in only if it is on a list, so
   a new one stays out until someone adds it.
+- June looks for keys and for paths of this computer in what goes in, and makes no file that holds
+  one: she names the file and the line. She knows the common beginnings of keys, not every secret.
 - Before writing, the window shows each part with its count and size, and a skill's text can be
   read: a person may have written something private in a skill.
 - One private part locks the whole file. A friend's copy and a backup are two files.
@@ -28,8 +30,9 @@ agent with the same words on the command line.
 
 The shape shared with the owner's other products: a plain zip without compression. `mimetype` comes
 first, then `manifest.json` (kind, `formatVersion`, `minReader`, each part with its files, sizes and
-digests), then the files as they lie in the vault. Same content, same bytes. A reader checks names,
-sizes and digests before it writes anything, and refuses the file with a sentence.
+digests), then the files as they lie in the vault. Same content, same bytes. A reader checks names
+and versions, then writes the file again from what it read and compares every byte, before it writes
+anything here; otherwise it refuses the file with a sentence. The most is 64 MB and 4,096 files.
 
 **The lock** is [age, version 1](https://c2sp.org/age), with a pass phrase: the zip is encrypted as a
 whole, so even the names of the notes are hidden. It is a published format with a public set of test
@@ -52,7 +55,7 @@ phrase, and the window says so before it writes.
 | Habit line, reminder | Same line: once. Otherwise added. A reminder whose time has passed comes in as told. |
 | Conversation | By its ID: the same one is left alone, a longer one replaces its own beginning, one that parted ways comes in under a new ID. |
 | Something erased here | Stays erased (`erasures.json`), and June says how many it left out. |
-| Skill, routine | Arrives **switched off**. It is text that steers June, so the person reads it and switches it on. |
+| Skill, routine | Arrives **switched off**, in `skills-off/`, where June loads nothing. It is text that steers June, so the person reads it and moves its folder to `skills/`. Beside another of its name it is called "(from file)". |
 
 What comes from a file is marked as imported. A memory from it never counts as the person's own
 word until the person confirms it.
@@ -64,8 +67,8 @@ write one with the model in use, and says how many and what it costs; otherwise 
 ## By command
 
 ```
-june export FILE [--parts setup,skills,...]     setup and skills, if nothing is said
-june import FILE [--parts ...] [--compact] [--dry-run]
+june export FILE [--parts setup,skills]     both, if nothing is said
+june import FILE [--parts ...] [--use-settings] [--dry-run]     later --compact
 ```
 
 `--dry-run` prints step 3 as JSON. The phrase is asked in the terminal or read from standard input,
@@ -74,10 +77,9 @@ or an import, but the person presses the button: both cross the edge of the vaul
 
 ## Steps
 
-1. **J1, without a lock.** Container, `setup` and `skills`, both commands. *Done when* a set-up
-   moves to an empty vault and back with the same bytes; a file with a key, a path or an unlisted
-   setting cannot be made; torn, newer and hostile files are refused; skills arrive switched off.
-2. **J2, the window.** *Done when* the first-day trial exports and imports without a terminal.
+1. **J1, without a lock.** Done.
+2. **J2, the window,** with the switch for a skill that arrived and the "Undo". *Done when* the
+   first-day trial exports and imports without a terminal.
 3. **J3, the lock and the private parts,** after F5, when the shape of `me/` is settled. *Done when*
    the public age test files pass, every rule of the table has a test, and random pairs of vaults
    merge twice with the same result as once.

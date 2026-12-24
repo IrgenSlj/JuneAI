@@ -35,13 +35,13 @@ use june_daemon::lock::LockError;
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::{self, MemorySecrets, Secrets};
 use june_daemon::{
-    RunningServer, ServerOptions, clock, doctor, endpoint, key, note, paths, providers, random,
-    start,
+    RunningServer, ServerOptions, carry, clock, doctor, endpoint, key, note, paths, providers,
+    random, start,
 };
 use june_protocol::Endpoint;
 use tokio::sync::mpsc;
 
-const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june doctor [--config-dir DIR]\n       june key set <route> | june key remove <route>\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune doctor says what June needs, whether it has it and how to repair what is missing.\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
+const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june doctor [--config-dir DIR]\n       june key set <route> | june key remove <route>\n       june export FILE | june import FILE\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune doctor says what June needs, whether it has it and how to repair what is missing.\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\njune export puts June's set-up and your skills in one .june file, without keys or private things; june import opens one, and its skills arrive switched off. Both take --help.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -66,12 +66,17 @@ async fn run() -> Result<(), String> {
     let mut turn: Option<String> = None;
     let mut memory_secrets = false;
     let mut key_args: Vec<String> = Vec::new();
+    let mut carry_args: Vec<String> = Vec::new();
     let mut vault: Option<String> = None;
     let mut route = "ollama".to_owned();
     let mut model = "qwen3:8b".to_owned();
 
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
+        if matches!(command.as_deref(), Some("export" | "import")) {
+            carry_args.push(argument);
+            continue;
+        }
         // After `key`, every argument is kept for the key command and never
         // echoed: one of them may be a key typed in the wrong place.
         if command.as_deref() == Some("key") {
@@ -136,6 +141,16 @@ async fn run() -> Result<(), String> {
     }
 
     let command = command.unwrap_or_else(|| "serve".to_string());
+    if command == "export" || command == "import" {
+        if carry_args.iter().any(|one| one == "-h" || one == "--help") {
+            println!("{}", carry::command::USAGE);
+            return Ok(());
+        }
+        let told = carry::command::run(&command, &carry_args, &paths::home_dir()).await?;
+        // The work is done, whether or not anyone reads of it.
+        let _ = writeln!(std::io::stdout(), "{told}");
+        return Ok(());
+    }
     if command == "key" {
         return run_key(&key_args, memory_secrets).await;
     }

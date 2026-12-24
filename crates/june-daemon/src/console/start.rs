@@ -1,6 +1,7 @@
 //! What a chat needs before its first line: the vault's nodes and, to
 //! resume, its last conversation and where that conversation's events end.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::path::Path;
 
@@ -118,6 +119,20 @@ pub(crate) async fn renew(root: &Path) -> io::Result<()> {
         }
         _ => Ok(()),
     }
+}
+
+/// Whether `files`, by their path in the skill folder `name`, are a node that
+/// June ships and nobody has changed.
+pub(crate) fn shipped(name: &str, files: &BTreeMap<String, Vec<u8>>) -> bool {
+    let is_core = name == "core" && files.len() == CORE.len();
+    let is_chat = name == NODE && files.len() == CHAT.len();
+    (is_core || is_chat)
+        && files.iter().all(|(file, bytes)| {
+            let path = format!("{name}/{file}");
+            let mut ours = CORE.iter().chain(&CHAT);
+            ours.any(|(named, text)| *named == path && text.as_bytes() == bytes)
+                || (path == CORE[1].0 && EARLIER.iter().any(|text| text.as_bytes() == bytes))
+        })
 }
 
 async fn has_folders(dir: &Path) -> io::Result<bool> {
