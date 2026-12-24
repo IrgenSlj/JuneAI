@@ -32,8 +32,10 @@ use tokio::sync::{oneshot, watch};
 
 use crate::live::Hub;
 use crate::own::Hold;
-use crate::providers::{HttpClient, Provider, Route};
+use crate::providers::{HttpClient, Provider};
 use crate::receipts;
+use crate::route::Route;
+use crate::vault;
 
 mod outbox;
 mod scheduled;
@@ -68,7 +70,7 @@ pub struct ProviderModel {
     provider: Provider,
     interrupt: Option<watch::Receiver<bool>>,
     stream: Option<(Arc<Hub>, String)>,
-    pub(crate) frames: Option<crate::tasks::Frames>,
+    pub(crate) frames: Option<crate::frames::Frames>,
     failed: Option<Arc<Failed>>,
     holds: bool,
 }
@@ -326,11 +328,6 @@ pub enum Stopped {
     Parked(Approval),
 }
 
-/// The journal of conversation `id` in the vault at `root`.
-pub fn journal_path(root: &Path, id: &str) -> PathBuf {
-    root.join("journals").join(format!("{id}.jsonl"))
-}
-
 /// One conversation's journal, held for as long as the value lives.
 pub struct Conversation {
     id: String,
@@ -351,12 +348,12 @@ impl Conversation {
     /// Takes conversation `id`, creating its journal on first use. Another
     /// owner holding it is a `WouldBlock` error.
     pub fn open(root: &Path, id: &str) -> io::Result<Self> {
-        crate::erasure::Fence::load(root)?.check(id)?;
+        crate::fence::Fence::load(root)?.check(id)?;
         let Opened {
             mut disk,
             mut records,
             dropped,
-        } = take(&journal_path(root, id)).map_err(|error| match error.kind() {
+        } = take(&vault::journal_path(root, id)).map_err(|error| match error.kind() {
             io::ErrorKind::WouldBlock => {
                 let message = format!("conversation {id} already has an owner");
                 io::Error::new(io::ErrorKind::WouldBlock, message)

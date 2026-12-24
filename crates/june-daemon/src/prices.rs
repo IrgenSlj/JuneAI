@@ -16,7 +16,7 @@ use june_harness::task::Pricing;
 use june_llm::{Price, Rates};
 use serde_json::{Value, json};
 
-use crate::providers::Route;
+use crate::route::Route;
 
 /// Shown beside every price.
 pub(crate) const NOTE: &str = "Indicative only: copied from the provider's public pricing page on the date checked. Prices change, and your account may pay other rates; check the prices that apply to you.";

@@ -8,7 +8,7 @@ use std::path::Path;
 use june_core::is_thread_id;
 use serde::{Deserialize, Serialize};
 
-use crate::vault;
+use crate::disk;
 
 pub(crate) const FILE: &str = "erasures.json";
 
@@ -121,7 +121,7 @@ impl Fence {
         }
         let mut bytes = serde_json::to_vec(self).map_err(io::Error::other)?;
         bytes.push(b'\n');
-        vault::write_bytes(root, FILE, &bytes).await
+        disk::write_bytes(root, FILE, &bytes).await
     }
 
     pub(crate) fn contains(&self, id: &str) -> bool {

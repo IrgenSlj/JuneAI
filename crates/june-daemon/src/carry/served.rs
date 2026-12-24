@@ -3,7 +3,7 @@
 //! A file opens only as it was shown, and one press takes it back.
 
 use super::*;
-use crate::tasks;
+use crate::skills;
 
 /// The most of a skill's text that is shown, in characters.
 const SHOWN: usize = 20_000;
@@ -212,7 +212,7 @@ pub(crate) async fn switch(root: PathBuf, name: String, on: bool) -> Result<(), 
                 (format!("{base}/{path}"), text)
             };
             let files = folder(&from)?.into_iter().map(named).collect();
-            let wrong = tasks::misfit(&root, base, files).map_err(|error| error.to_string())?;
+            let wrong = skills::misfit(&root, base, files).map_err(|error| error.to_string())?;
             if !wrong.is_empty() {
                 let wrong: Vec<_> = wrong.iter().map(ToString::to_string).collect();
                 return Err(format!(

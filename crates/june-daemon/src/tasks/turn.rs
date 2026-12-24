@@ -4,21 +4,22 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use bytes::Bytes;
 use june_core::{
     ReceiptDraft, Role, Thread, is_imported, label_parts, next_turn_id, serialize_thread, utf16_len,
 };
 use june_harness::task::{Effect, Input};
-use june_llm::{Event, Input as Wire, Message, Part, Request, StopReason, Usage};
+use june_llm::{Input as Wire, Part, Request};
 use june_runtime::{Follow, Gate};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
-use tokio::sync::mpsc;
 
-use super::reads::{self, Line};
+use super::reads;
 use super::{Chat, HttpError, ReceiptLog, Start};
-use crate::owner::{SendGate, journal_path};
-use crate::providers::{self, Route};
+use crate::disk;
+use crate::frames::Frames;
+use crate::owner::SendGate;
+use crate::part::Line;
+use crate::route::Route;
 use crate::{clock, config, receipts, vault};
 
 /// Run just the pure first step. No owner, credential, journal creation or send.
@@ -40,7 +41,7 @@ pub(crate) async fn preview(
         )
         .await?;
     let records = if let (Some(root), Some(thread)) = (root, thread) {
-        let path = journal_path(root, &thread.id);
+        let path = vault::journal_path(root, &thread.id);
         tokio::task::spawn_blocking(move || match Follow::open(&path) {
             Ok(mut reader) => reader.read(),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
@@ -120,65 +121,6 @@ fn label(
     })
 }
 
-#[derive(Clone)]
-pub(crate) struct Frames {
-    sender: mpsc::Sender<Bytes>,
-    pub(super) usage: Usage,
-    pub(super) error: Option<String>,
-}
-
-impl Frames {
-    pub(super) fn channel() -> (Self, mpsc::Receiver<Bytes>) {
-        let (sender, receiver) = mpsc::channel(64);
-        (
-            Self {
-                sender,
-                usage: Usage::default(),
-                error: None,
-            },
-            receiver,
-        )
-    }
-
-    async fn emit(&self, frame: Value) {
-        let _ = self
-            .sender
-            .send(Bytes::from(format!("data: {frame}\n\n")))
-            .await;
-    }
-
-    pub(crate) async fn observe(&self, event: &Event) {
-        let frame = match event {
-            Event::Text { delta, .. } => json!({"type":"text","text":delta}),
-            Event::Usage(usage) => {
-                let mut frame = providers::usage_json(*usage);
-                frame["type"] = json!("usage");
-                frame
-            }
-            _ => return,
-        };
-        self.emit(frame).await;
-    }
-
-    pub(crate) fn completed(&mut self, route: &Route, reply: &Message) {
-        self.usage = reply.usage;
-        self.error = match reply.stop {
-            StopReason::Refusal => Some(format!(
-                "{} declined to answer this. No reply was saved.",
-                route.name
-            )),
-            StopReason::Aborted => Some("the reply was interrupted".into()),
-            _ => reply.failure.as_ref().map(ToString::to_string),
-        };
-    }
-
-    pub(super) async fn failure(&self, stage: &str, message: &str) {
-        self.emit(json!({"type":"error","stage":stage,"message":message}))
-            .await;
-        self.emit(json!({"type":"done"})).await;
-    }
-}
-
 pub(super) struct Turn {
     pub frames: Frames,
     file: (String, String, Thread),
@@ -216,7 +158,7 @@ impl Turn {
         self.frames
             .emit(json!({"type":"label","label":label(route,request,Some(thread),&self.list)}))
             .await;
-        if vault::read_file(root, path).await.as_ref() != Some(snapshot) {
+        if disk::read_file(root, path).await.as_ref() != Some(snapshot) {
             return Err(io::Error::other(
                 "the thread changed while preparing the message",
             ));
@@ -249,10 +191,10 @@ impl Turn {
             ),
             text: std::mem::take(&mut self.text),
         });
-        let saved = if vault::read_file(root, path).await.as_ref() != Some(snapshot) {
+        let saved = if disk::read_file(root, path).await.as_ref() != Some(snapshot) {
             Err(io::Error::other("the thread changed before save"))
         } else {
-            vault::write_file(root, path, &serialize_thread(thread)).await
+            disk::write_file(root, path, &serialize_thread(thread)).await
         };
         if let Err(error) = saved {
             let reason = "user-turn-write-failed";

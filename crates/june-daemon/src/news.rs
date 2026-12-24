@@ -21,6 +21,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::sync::watch;
 
+use crate::disk;
 use crate::own::{me, reminders};
 use crate::vault::{self, VaultState};
 use crate::web;
@@ -36,7 +37,7 @@ static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Holds what conversation `id` ended with until June may tell it.
 pub(crate) async fn hold(root: &Path, id: &str) -> io::Result<()> {
     let _guard = LOCK.lock().await;
-    vault::write_file(root, &format!("{DIR}/{id}"), HELD).await
+    disk::write_file(root, &format!("{DIR}/{id}"), HELD).await
 }
 
 /// Holds that the routine `title`, named `routine`, was not started in
@@ -51,7 +52,7 @@ pub(crate) async fn skip(
     started(root, routine).await?;
     let _guard = LOCK.lock().await;
     let skipped = json!({ "skipped": routine, "title": title, "why": why, "told": false });
-    vault::write_file(root, &format!("{DIR}/{id}"), &skipped.to_string()).await
+    disk::write_file(root, &format!("{DIR}/{id}"), &skipped.to_string()).await
 }
 
 /// `routine` has started, so that it was skipped before is no news.
@@ -235,7 +236,7 @@ pub(crate) async fn tell(
         return Ok(false);
     };
     let count = json!({ "version": 1, "day": spent.day, "count": spent.count });
-    vault::write_file(root, SPENT, &count.to_string()).await?;
+    disk::write_file(root, SPENT, &count.to_string()).await?;
     for (id, item) in held {
         let told = match item {
             Item::Ended(_) => TOLD.to_owned(),
@@ -244,7 +245,7 @@ pub(crate) async fn tell(
                 skipped.to_string()
             }
         };
-        vault::write_file(root, &format!("{DIR}/{id}"), &told).await?;
+        disk::write_file(root, &format!("{DIR}/{id}"), &told).await?;
     }
     Ok(true)
 }
@@ -252,7 +253,7 @@ pub(crate) async fn tell(
 /// The tellings counted so far. A count that cannot be read holds June's
 /// tongue until it is repaired or removed.
 async fn spent(root: &Path) -> io::Result<Option<Spent>> {
-    let Some(bytes) = vault::read_bytes(root, SPENT).await? else {
+    let Some(bytes) = disk::read_bytes(root, SPENT).await? else {
         return Ok(None);
     };
     let spent = serde_json::from_slice::<Value>(&bytes)

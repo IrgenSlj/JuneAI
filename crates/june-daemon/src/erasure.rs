@@ -7,12 +7,10 @@ use std::path::{Path, PathBuf};
 
 use june_core::{is_thread_id, parse_thread};
 
-use crate::{owner, vault, web::HttpError};
+use crate::{vault, web::HttpError};
 
 mod cleanup;
-mod fence;
 pub(crate) use cleanup::{erase, recover};
-pub(crate) use fence::Fence;
 
 pub(crate) async fn preview(root: PathBuf, id: String) -> Result<BTreeSet<String>, HttpError> {
     tokio::task::spawn_blocking(move || affected(&root, &id))
@@ -77,7 +75,7 @@ fn affected(root: &Path, id: &str) -> io::Result<Option<BTreeSet<String>>> {
 }
 
 fn has_journal(root: &Path, id: &str) -> io::Result<bool> {
-    match std::fs::symlink_metadata(owner::journal_path(root, id)) {
+    match std::fs::symlink_metadata(vault::journal_path(root, id)) {
         Ok(metadata) if metadata.is_file() => Ok(true),
         Ok(_) => Err(io::Error::other("journal must be a regular file")),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),

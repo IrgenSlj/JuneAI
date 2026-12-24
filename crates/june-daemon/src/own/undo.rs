@@ -17,7 +17,7 @@ use june_runtime::rights;
 use serde_json::{Value, json};
 
 use super::{habits, me, notes, put_line, reminders};
-use crate::vault;
+use crate::disk;
 
 /// Held while a file of June's changes, so none loses a line to another.
 pub(super) static FILES: Mutex<()> = Mutex::new(());
@@ -132,7 +132,7 @@ pub(super) fn change_note(
     };
     let Some(to) = to else {
         std::fs::remove_file(&path)?;
-        vault::sync_dir_now(path.parent().unwrap_or(root));
+        disk::sync_dir_now(path.parent().unwrap_or(root));
         return Ok(Some(json!({ "was": { "file": file, "text": text } })));
     };
     write(&path, to.as_bytes())?;
@@ -205,7 +205,7 @@ fn read(root: &Path, file: &str) -> io::Result<Option<(PathBuf, Vec<u8>)>> {
 
 /// Writes `text` as the file at `path`, and looks whether it holds that.
 fn write(path: &Path, text: &[u8]) -> io::Result<()> {
-    vault::replace(path, text)?;
+    disk::replace(path, text)?;
     is_held(std::fs::read(path)? == text)
 }
 

@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use june_core::{GENESIS_HASH, Receipt, ReceiptDraft, VerifyResult, is_thread_id, make_receipt};
 use serde_json::Value;
 
-use crate::providers::Route;
+use crate::disk;
+use crate::route::Route;
 use crate::{clock, random, vault};
 
 static RECEIPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -59,14 +60,14 @@ async fn repair_torn_tail(root: &Path, file: &str, contents: &[u8]) -> io::Resul
     if parse_tail(fragment).is_ok() {
         let mut repaired = contents.to_vec();
         repaired.push(b'\n');
-        vault::write_bytes(root, file, &repaired).await?;
+        disk::write_bytes(root, file, &repaired).await?;
         crate::note!("june: restored the missing newline on the last receipt in {file}");
         return Ok(Some(repaired));
     }
     let kept = &contents[..contents.len() - fragment.len()];
     quarantine(root, file, fragment).await?;
     let repaired = kept.to_vec();
-    vault::write_bytes(root, file, &repaired).await?;
+    disk::write_bytes(root, file, &repaired).await?;
     Ok(Some(repaired))
 }
 
@@ -85,7 +86,7 @@ async fn quarantine(root: &Path, file: &str, fragment: &[u8]) -> io::Result<()> 
     // Forward slashes on every OS: `vault::join` drops any part holding a
     // backslash, so a Windows-style name would resolve to the vault root.
     let relative = vault::relative_path(root, &path);
-    vault::write_bytes(root, &relative, fragment).await?;
+    disk::write_bytes(root, &relative, fragment).await?;
     crate::note!(
         "june: recovered a torn receipt tail in {file}; the partial last line was moved to {relative}",
     );
@@ -98,7 +99,7 @@ async fn quarantine(root: &Path, file: &str, fragment: &[u8]) -> io::Result<()> 
 /// onto an older month would fork the sequence.
 async fn tail(root: &Path) -> io::Result<(u64, String)> {
     for file in vault::receipt_files(root)?.into_iter().rev() {
-        let Some(mut contents) = vault::read_bytes(root, &file).await? else {
+        let Some(mut contents) = disk::read_bytes(root, &file).await? else {
             continue;
         };
         if !contents.ends_with(b"\n")
@@ -129,14 +130,12 @@ async fn tail(root: &Path) -> io::Result<(u64, String)> {
 pub async fn append(root: &Path, draft: ReceiptDraft) -> io::Result<Receipt> {
     let _guard = RECEIPT_LOCK.lock().await;
     let conversation = draft.targets.first().map_or("", String::as_str);
-    crate::erasure::Fence::read(root)
-        .await?
-        .check(conversation)?;
+    crate::fence::Fence::read(root).await?.check(conversation)?;
     let salt = match salt(root, conversation).await? {
         Some(salt) => salt,
         None => {
             let salt = random::bytes();
-            vault::write_bytes(root, &salt_file(conversation)?, &salt).await?;
+            disk::write_bytes(root, &salt_file(conversation)?, &salt).await?;
             salt
         }
     };
@@ -198,7 +197,7 @@ pub(crate) async fn tombstone(root: &Path, conversations: &BTreeSet<String>) -> 
 /// Reads the whole log, so it runs only while an erasure job is pending.
 async fn has_tombstone(root: &Path, targets: &[String]) -> io::Result<bool> {
     for file in vault::receipt_files(root)? {
-        let Some(contents) = vault::read_bytes(root, &file).await? else {
+        let Some(contents) = disk::read_bytes(root, &file).await? else {
             continue;
         };
         for line in contents.split(|byte| *byte == b'\n') {
@@ -226,13 +225,13 @@ async fn chain(root: &Path, drafts: &[ReceiptDraft], salt: &[u8; 32]) -> io::Res
         prev.clone_from(&receipt.hash);
         receipts.push(receipt);
     }
-    vault::append_file(root, &format!("receipts/{}.jsonl", &at[..7]), &lines).await?;
+    disk::append_file(root, &format!("receipts/{}.jsonl", &at[..7]), &lines).await?;
     Ok(receipts)
 }
 
 /// The salt binding the receipts of `conversation`, while it is kept.
 pub async fn salt(root: &Path, conversation: &str) -> io::Result<Option<[u8; 32]>> {
-    let Some(bytes) = vault::read_bytes(root, &salt_file(conversation)?).await? else {
+    let Some(bytes) = disk::read_bytes(root, &salt_file(conversation)?).await? else {
         return Ok(None);
     };
     let salt = bytes.try_into().map_err(|_| {
@@ -278,7 +277,7 @@ async fn select(
 ) -> io::Result<Vec<Value>> {
     let mut out = Vec::new();
     for file in vault::receipt_files(root)? {
-        let Some(contents) = vault::read_bytes(root, &file).await? else {
+        let Some(contents) = disk::read_bytes(root, &file).await? else {
             continue;
         };
         let contents = String::from_utf8_lossy(&contents);
@@ -304,7 +303,7 @@ async fn select(
 pub async fn verify(root: &Path) -> io::Result<VerifyResult> {
     let mut files = Vec::new();
     for file in vault::receipt_files(root)? {
-        let Some(bytes) = vault::read_bytes(root, &file).await? else {
+        let Some(bytes) = disk::read_bytes(root, &file).await? else {
             continue;
         };
         let contents = String::from_utf8_lossy(&bytes).into_owned();

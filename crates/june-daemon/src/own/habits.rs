@@ -25,7 +25,7 @@ use super::{
     undo,
 };
 use crate::clock::weekday;
-use crate::readiness::Need;
+use crate::need::Need;
 use crate::vault;
 
 pub(super) const FOLDER: &str = "habits";
@@ -742,7 +742,7 @@ mod tests {
     #[cfg(unix)] // Elsewhere June does not know today, so no year's file.
     #[test]
     fn june_says_that_it_cannot_write_the_file() {
-        use crate::readiness::Level;
+        use crate::need::Level;
 
         let vault = Vault::new();
         assert_eq!(need(&vault.0).level, Level::Ready);

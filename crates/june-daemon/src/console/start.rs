@@ -9,8 +9,8 @@ use june_protocol::ThreadId;
 use june_runtime::{Follow, Projection};
 
 use super::NODE;
-use crate::owner::journal_path;
-use crate::vault;
+use crate::disk;
+use crate::vault::journal_path;
 
 /// The core's `node.json` as June writes it: the tools and effects it allows
 /// and the money of one run.
@@ -134,9 +134,9 @@ fn is_earlier(path: &str, bytes: &[u8]) -> bool {
 pub(crate) async fn renew(root: &Path) -> io::Result<()> {
     for (path, text) in CORE {
         let file = format!("skills/{path}");
-        match vault::read_bytes(root, &file).await? {
+        match disk::read_bytes(root, &file).await? {
             Some(found) if is_earlier(path, &found) => {
-                vault::write_file(root, &file, text).await?;
+                disk::write_file(root, &file, text).await?;
             }
             _ => {}
         }
@@ -174,7 +174,7 @@ async fn has_folders(dir: &Path) -> io::Result<bool> {
 
 async fn write(root: &Path, files: &[(&str, &str)]) -> io::Result<()> {
     for (path, text) in files {
-        vault::write_bytes(root, &format!("skills/{path}"), text.as_bytes()).await?;
+        disk::write_bytes(root, &format!("skills/{path}"), text.as_bytes()).await?;
     }
     Ok(())
 }
@@ -186,7 +186,7 @@ pub async fn last_conversation(root: &Path) -> io::Result<Option<String>> {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
         entries => entries?,
     };
-    let fence = crate::erasure::Fence::read(root).await?;
+    let fence = crate::fence::Fence::read(root).await?;
     let mut last = None;
     while let Some(entry) = entries.next_entry().await? {
         let name = entry.file_name();
@@ -208,7 +208,7 @@ pub async fn last_conversation(root: &Path) -> io::Result<Option<String>> {
 /// The seq of the last event of conversation `id` in the vault at `root`,
 /// if it has any: a console resuming it shows only what comes later.
 pub async fn last_seq(root: &Path, id: &str) -> io::Result<Option<u64>> {
-    crate::erasure::Fence::read(root).await?.check(id)?;
+    crate::fence::Fence::read(root).await?.check(id)?;
     let path = journal_path(root, id);
     let records = tokio::task::spawn_blocking(move || Follow::open(&path)?.read())
         .await

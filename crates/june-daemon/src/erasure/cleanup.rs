@@ -9,10 +9,10 @@ use std::path::{Path, PathBuf};
 
 use june_core::parse_thread;
 
-use super::Fence;
-use super::fence::FILE;
+use crate::disk;
+use crate::fence::{FILE, Fence};
 use crate::own::me;
-use crate::{news, owner, receipts, vault};
+use crate::{news, receipts, vault};
 
 /// Folders with a file for each conversation. Atomic writes leave their
 /// temporary copies beside the target.
@@ -68,17 +68,17 @@ fn remove(root: &Path, conversations: &BTreeSet<String>) -> io::Result<()> {
     for id in conversations {
         remove_file(&salts.join(id))?;
     }
-    vault::sync_dir_now(&salts);
+    disk::sync_dir_now(&salts);
     for id in conversations {
-        remove_file(&owner::journal_path(root, id))?;
+        remove_file(&vault::journal_path(root, id))?;
     }
-    vault::sync_dir_now(&root.join("journals"));
+    disk::sync_dir_now(&root.join("journals"));
     let news = root.join(news::DIR);
     for id in conversations {
         remove_file(&news.join(id))?;
         me::erase(root, id)?;
     }
-    vault::sync_dir_now(&news);
+    disk::sync_dir_now(&news);
 
     // Front matter owns the id, so every record is read.
     let mut touched = BTreeSet::new();
@@ -89,7 +89,7 @@ fn remove(root: &Path, conversations: &BTreeSet<String>) -> io::Result<()> {
         }
     }
     for dir in touched.into_iter().flatten() {
-        vault::sync_dir_now(&dir);
+        disk::sync_dir_now(&dir);
     }
     // A record that cannot be read may belong to the job, so the job stays
     // pending until every record reads as another conversation.
@@ -139,7 +139,7 @@ fn sweep(root: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// The name `vault::write_bytes` gives a copy before renaming it.
+/// The name `disk::write_bytes` gives a copy before renaming it.
 fn is_temporary(name: &std::ffi::OsStr) -> bool {
     name.to_str()
         .and_then(|name| name.strip_prefix(".june-"))

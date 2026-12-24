@@ -5,7 +5,7 @@
 use june_core::civil_date;
 
 use crate::clock::{self, weekday};
-use crate::readiness::Need;
+use crate::need::Need;
 
 /// Heads the facts of the person that June has filed.
 const KNOWN: &str = "\n- What the person told you of themselves before. Use a fact only where it changes the \

@@ -13,7 +13,8 @@ use june_runtime::rights;
 use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
-use crate::{config, console, vault};
+use crate::disk;
+use crate::{config, console};
 
 pub mod command;
 mod private;
@@ -532,7 +533,7 @@ fn arrive(root: &Path, skills: &BTreeMap<String, Folder>) -> io::Result<Vec<Path
             for (path, bytes) in files {
                 let target = made.join(name).join(path);
                 rights::make_folder(target.parent().unwrap_or(&made))?;
-                vault::replace(&target, bytes)?;
+                disk::replace(&target, bytes)?;
             }
         }
         rights::make_folder(&root.join(OFF))?;

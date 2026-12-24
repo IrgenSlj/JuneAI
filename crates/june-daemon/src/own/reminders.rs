@@ -27,8 +27,8 @@ use super::notes::{asks_for, is_same, plain, telling};
 use super::when::{DAY, Minute, names_time, time, when};
 use super::{Run, add_line, can_add, change, files, iso, kept, line, tool, undo};
 use crate::clock::weekday;
-use crate::readiness::Need;
-use crate::vault;
+use crate::disk;
+use crate::need::Need;
 
 pub(crate) const SET: &str = "set_reminder";
 pub(super) const LIST: &str = "list_reminders";
@@ -355,7 +355,7 @@ pub(crate) fn ring(root: &Path, now: Minute) -> io::Result<(bool, Option<Minute>
         return Ok((false, next));
     }
     let text = json!({ "version": 1, "rung": told }).to_string();
-    vault::replace(&root.join(RUNG), text.as_bytes())?;
+    disk::replace(&root.join(RUNG), text.as_bytes())?;
     Ok((true, next))
 }
 

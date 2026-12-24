@@ -10,11 +10,10 @@ use std::time::{Duration, Instant};
 use june_agent::{Entry, ToolResult};
 use june_core::{IdKind, format_id, payload_mac};
 use june_daemon::net::HttpClient;
-use june_daemon::owner::{
-    Conversation, Model, Ports, ProviderModel, ReceiptLog, Stopped, journal_path,
-};
+use june_daemon::owner::{Conversation, Model, Ports, ProviderModel, ReceiptLog, Stopped};
 use june_daemon::providers::{self, Provider};
 use june_daemon::receipts;
+use june_daemon::vault::journal_path;
 use june_harness::node::{Host, Library, Model as Profile, compile};
 use june_harness::task::{Checks, Meter, Open, Outcome, Pricing, Record, Task};
 use june_llm::{Event, FauxProvider, Message, Part, Protocol, Request, Script, StopReason, Usage};

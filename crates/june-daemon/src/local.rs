@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::computer::Facts;
-use crate::providers::OLLAMA;
+use crate::route::OLLAMA;
 
 struct Known {
     id: &'static str,

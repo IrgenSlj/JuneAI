@@ -10,8 +10,8 @@ use serde_json::json;
 
 use super::notes::plain;
 use super::{done, habits, notes, out, reminders, tool};
-use crate::providers::{Route, short};
-use crate::tasks::Line;
+use crate::part::Line;
+use crate::route::{Route, short};
 
 pub(super) const ABOUT: &str = "about_june";
 /// The most reasons one answer gives, the newest last.

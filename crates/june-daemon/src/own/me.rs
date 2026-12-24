@@ -17,7 +17,8 @@ use serde_json::{Value, json};
 use super::claims::is_in;
 use super::heard::{Fact, holds_any, words};
 use super::{add_line, files, iso, line, undo};
-use crate::{owner, vault};
+use crate::disk;
+use crate::vault;
 
 pub(crate) const FOLDER: &str = "me";
 pub(crate) const HEARD: &str = "heard";
@@ -83,7 +84,7 @@ fn head(file: &str) -> &'static str {
 pub(super) fn hear(root: &Path, id: &str, day: i64, facts: Vec<Fact>) -> io::Result<bool> {
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     // An erasure takes the journal first, then what is shown.
-    if !owner::journal_path(root, id).exists() {
+    if !vault::journal_path(root, id).exists() {
         return Ok(false);
     }
     let mut shown = read(root, id)?;
@@ -228,12 +229,12 @@ fn write(root: &Path, id: &str, shown: &[Value]) -> io::Result<()> {
     if shown.is_empty() {
         match std::fs::remove_file(&path) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
-            _ => vault::sync_dir_now(&folder),
+            _ => disk::sync_dir_now(&folder),
         }
         return Ok(());
     }
     rights::make_folder(&folder)?;
-    vault::replace(&path, serde_json::to_string(shown)?.as_bytes())
+    disk::replace(&path, serde_json::to_string(shown)?.as_bytes())
 }
 
 #[cfg(test)]
@@ -257,7 +258,7 @@ mod tests {
     fn talked() -> Vault {
         let vault = Vault::new();
         std::fs::create_dir(vault.0.join("journals")).unwrap();
-        std::fs::write(owner::journal_path(&vault.0, ID), "").unwrap();
+        std::fs::write(vault::journal_path(&vault.0, ID), "").unwrap();
         vault
     }
 
@@ -391,7 +392,7 @@ mod tests {
         let root = vault.0.as_path();
         let plays = || vec![fact("I play chess", "The person plays chess.", "me")];
         assert!(hear(root, ID, DAY, plays()).unwrap());
-        std::fs::remove_file(owner::journal_path(root, ID)).unwrap();
+        std::fs::remove_file(vault::journal_path(root, ID)).unwrap();
         erase(root, ID).unwrap();
         assert!(shown(root).unwrap().is_empty());
         assert!(held(&vault, "me/interests.md").contains("chess"));

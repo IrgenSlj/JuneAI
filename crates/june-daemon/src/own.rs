@@ -18,8 +18,8 @@ use june_runtime::rights;
 use serde_json::{Value, json};
 
 use crate::clock::{self, weekday};
-use crate::readiness::{Level, Need};
-use crate::vault;
+use crate::disk;
+use crate::need::{Level, Need};
 
 mod about;
 mod change;
@@ -171,7 +171,7 @@ fn put_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
     text.push('\n');
     file.write_all(text.as_bytes())?;
     file.sync_all()?;
-    vault::sync_dir_now(folder);
+    disk::sync_dir_now(folder);
     undo::is_held(std::fs::read(&path)?.ends_with(text.as_bytes()))
 }
 
@@ -331,7 +331,7 @@ mod tests {
 
     /// What a task runs with that is offered every tool, those of the habits
     /// first.
-    pub(super) fn moment(root: &Path, said: &str, route: crate::providers::Route) -> Moment {
+    pub(super) fn moment(root: &Path, said: &str, route: crate::route::Route) -> Moment {
         let offered = tools().into_iter().map(|(def, _)| def);
         Moment {
             root: root.to_owned(),

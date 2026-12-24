@@ -11,83 +11,14 @@ use std::path::{Path, PathBuf};
 
 use june_harness::node::LibraryError;
 use june_runtime::rights;
-use serde::Serialize;
 use serde_json::Value;
 
 use crate::chat::Chat;
+use crate::disk;
+use crate::need::{Level, Need, Offer};
 use crate::owner::Fault;
 use crate::web::HttpError;
-use crate::{clock, config, own, prices, providers, tasks, vault};
-
-/// What June can do with a need as it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Level {
-    Ready,
-    /// June answers, but something it offers does not work.
-    Limited,
-    /// June cannot answer.
-    Stopped,
-}
-
-/// The place in June's window where the person can repair a need.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Offer {
-    /// Choose another model.
-    Model,
-    /// Add the provider's key.
-    Key,
-    /// Start the program that runs the model.
-    Open,
-    /// Let nobody else into June's folders.
-    Close,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-pub struct Need {
-    pub id: &'static str,
-    pub level: Level,
-    /// What is wrong, and what still works if June can answer.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub wrong: Option<String>,
-    /// The step that repairs it, asked of the person in one sentence.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repair: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub offer: Option<Offer>,
-}
-
-impl Need {
-    pub(crate) fn met(id: &'static str) -> Self {
-        Self {
-            id,
-            level: Level::Ready,
-            wrong: None,
-            repair: None,
-            offer: None,
-        }
-    }
-
-    pub(crate) fn unmet(id: &'static str, level: Level, wrong: String, repair: &str) -> Self {
-        Self {
-            id,
-            level,
-            wrong: Some(wrong),
-            repair: Some(repair.to_owned()),
-            offer: None,
-        }
-    }
-
-    /// All that June says of it; none when it is met.
-    pub fn words(&self) -> Option<String> {
-        Some(format!(
-            "{} {}",
-            self.wrong.as_ref()?,
-            self.repair.as_ref()?
-        ))
-    }
-}
+use crate::{clock, config, own, prices, route, skills};
 
 /// Every need, for an answer from the model that `asked` names as `route`
 /// and `model`, or else from the one the settings remember. Without a folder
@@ -112,8 +43,8 @@ pub(crate) async fn needs(
     } else {
         last
     };
-    let skills = tasks::library(Some(&root), true).await?;
-    let route = choice["route"].as_str().unwrap_or(providers::OLLAMA);
+    let skills = skills::library(Some(&root), true).await?;
+    let route = choice["route"].as_str().unwrap_or(route::OLLAMA);
     let infos = chat.provider_infos(Some(route)).await;
     let named = choice["model"].as_str();
     let mut model = model(route, infos.first(), named);
@@ -176,7 +107,7 @@ fn no_folder(remembered: Option<&Path>) -> Need {
 /// of a full or a read-only disk.
 async fn folder(root: &Path) -> Need {
     let name = format!(".june-{}.look", crate::random::hex::<16>());
-    let written = vault::write_bytes(root, &name, b"June looks whether it can write here.\n").await;
+    let written = disk::write_bytes(root, &name, b"June looks whether it can write here.\n").await;
     let _ = tokio::fs::remove_file(root.join(&name)).await;
     match written {
         Ok(()) => Need::met("vault"),
@@ -268,7 +199,7 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
         return other(wrong, "Can you choose another model?");
     };
     let name = info["route"]["name"].as_str().unwrap_or(route);
-    let name = providers::short(name);
+    let name = route::short(name);
     if info["route"]["kind"] != "local" {
         let priced = model.is_none_or(|id| prices::find(route, id).is_some());
         return if info["needsKey"] == true && info["ready"] == false {
@@ -300,7 +231,7 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
                 false => Offer::Model,
             };
             let wrong = format!("I cannot answer: {name} does not answer me, and I think with it.");
-            let repair = match route == providers::OLLAMA {
+            let repair = match route == route::OLLAMA {
                 true => "Can you open Ollama, or choose another model?",
                 false => "Can you open it, or choose another model?",
             };

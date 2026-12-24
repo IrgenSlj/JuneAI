@@ -25,6 +25,7 @@ use tokio::sync::{Notify, oneshot, watch};
 
 use crate::catalog::Routine;
 use crate::chat::Chat;
+use crate::frames::Frames;
 use crate::live::Hub;
 use crate::owner::{Conversation, Fault, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
 use crate::web::HttpError;
@@ -147,9 +148,7 @@ mod reads;
 mod turn;
 pub(crate) use outbox::decide;
 use prepare::Start;
-pub(crate) use prepare::{library, misfit};
-pub(crate) use reads::Line;
-pub(crate) use turn::{Frames, preview};
+pub(crate) use turn::preview;
 /// Starts a task on conversation `id` in the vault at `root`. It returns
 /// once the conversation is held and its switch registered, so a second
 /// start gets 409 and an interrupt reaches the task. The model of a task

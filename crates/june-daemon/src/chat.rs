@@ -10,13 +10,14 @@ use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
 use crate::computer::{Computer, Facts};
+use crate::disk;
 use crate::held::{self, Kept};
 use crate::load::Load;
 use crate::net::HttpClient;
 use crate::owner::{Failed, Fault};
 use crate::providers::{self, ListError, Preset, Provider};
 use crate::secrets::Secrets;
-use crate::{clock, key, local, opening, prices, vault, web};
+use crate::{clock, key, local, opening, prices, route, vault, web};
 
 /// What a provider's listing gave for one model.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -206,7 +207,7 @@ impl Chat {
     /// runs elsewhere. One that may be asked is looked at once.
     pub(crate) async fn unfit(&self, route_id: &str, model: &str) -> Option<Fault> {
         let preset = self.preset(route_id).ok()?;
-        if held::is_elsewhere(route_id, model) {
+        if route::is_elsewhere(route_id, model) {
             return Some(Fault::Elsewhere);
         }
         let known = self.load.is_known_to_fit(&preset.base_url, model);
@@ -250,7 +251,7 @@ impl Chat {
             providers::provider_infos(&self.http, &presets, &self.secrets, vault.as_deref()).await;
         let ollama = infos
             .iter_mut()
-            .find(|info| info["route"]["id"] == providers::OLLAMA);
+            .find(|info| info["route"]["id"] == route::OLLAMA);
         if let Some(ollama) = ollama {
             let facts = self.look().await;
             let there = ollama["models"].as_array().into_iter().flatten();
@@ -272,7 +273,7 @@ impl Chat {
         let address = preset.address().ok_or_else(|| {
             web::HttpError::new(500, format!("{} is no address", preset.base_url))
         })?;
-        let name = providers::short(preset.route.name);
+        let name = route::short(preset.route.name);
         let _one = self.opening.lock().await;
         let opened = opening::open(name, &preset.openers, &address).await;
         opened.map_err(|why| web::HttpError::new(502, why))
@@ -376,13 +377,13 @@ impl Chat {
             turns: Vec::new(),
         };
         let path = thread_path(&thread);
-        if vault::read_file(&root, &path).await.is_some() {
+        if disk::read_file(&root, &path).await.is_some() {
             return Err(web::HttpError::new(
                 500,
                 format!("a thread already exists at {path}"),
             ));
         }
-        vault::write_file(&root, &path, &serialize_thread(&thread))
+        disk::write_file(&root, &path, &serialize_thread(&thread))
             .await
             .map_err(web::HttpError::internal)?;
         Ok(vault::created_json(&thread))
@@ -420,7 +421,7 @@ impl Chat {
             turns: source.turns[..=index].to_vec(),
         };
         let path = thread_path(&thread);
-        vault::write_file(&root, &path, &serialize_thread(&thread))
+        disk::write_file(&root, &path, &serialize_thread(&thread))
             .await
             .map_err(web::HttpError::internal)?;
         Ok(vault::created_json(&thread))

@@ -10,7 +10,7 @@ use tokio::sync::watch;
 
 use crate::load::Load;
 use crate::net::{HttpClient, HttpResponse};
-use crate::providers::{LOCAL_ANSWER, OLLAMA, Provider};
+use crate::providers::{LOCAL_ANSWER, Provider};
 use crate::receipts::{self, Attempt};
 
 const LOADED: &str = "/api/ps";
@@ -60,14 +60,6 @@ pub(crate) enum Kept {
     Here(u64),
     /// Its maker's computers: the runtime passes on all it is asked.
     Elsewhere,
-}
-
-/// Whether the name of `model` on `route` says that Ollama's own computers run
-/// it. The list that other programs read marks such a model no other way.
-pub(crate) fn is_elsewhere(route: &str, model: &str) -> bool {
-    let tag = model.rsplit_once(':').map(|(_, tag)| tag);
-    let tag = tag.unwrap_or_default().to_ascii_lowercase();
-    route == OLLAMA && (tag == "cloud" || tag.ends_with("-cloud"))
 }
 
 /// Where `model` answers from, if its runtime tells.
@@ -182,20 +174,7 @@ mod tests {
     }
 
     #[test]
-    fn a_model_that_answers_from_elsewhere_is_told_by_its_name_or_the_list() {
-        for name in ["kimi-k2.5:cloud", "gpt-oss:120b-cloud", "x/y:7b-Cloud"] {
-            assert!(is_elsewhere(OLLAMA, name), "{name}");
-            assert!(!is_elsewhere("openrouter", name), "{name}");
-        }
-        for name in [
-            "qwen3:8b",
-            "cloud",
-            "my-cloud",
-            "cloud:8b",
-            "a-cloud:latest",
-        ] {
-            assert!(!is_elsewhere(OLLAMA, name), "{name}");
-        }
+    fn a_model_that_answers_from_elsewhere_is_told_by_the_list() {
         let list = json!({ "models": [
             { "name": "mine:latest", "size": 384, "remote_host": "https://ollama.com:443" },
             { "name": "hers:latest", "size": 384, "remote_model": "gpt-oss:120b" },

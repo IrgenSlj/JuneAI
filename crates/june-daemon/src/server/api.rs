@@ -17,7 +17,7 @@ use super::{App, renew};
 use crate::carry::{self, served};
 use crate::lock::{LockError, VaultLock};
 use crate::own::{self, reminders};
-use crate::{config, events, news, owner, paths, readiness, receipts, tasks, vault, web};
+use crate::{config, events, news, paths, readiness, receipts, tasks, vault, web};
 
 type Answer = Result<web::Resp, web::HttpError>;
 
@@ -140,7 +140,7 @@ impl App {
                 ok(&json!({ "conversations": conversations }))
             }
             OnThread::Events => {
-                let path = owner::journal_path(&self.root()?, id);
+                let path = vault::journal_path(&self.root()?, id);
                 let last = headers.get("last-event-id");
                 let hub = Arc::clone(&self.live);
                 Ok(web::sse_response(
@@ -403,7 +403,7 @@ impl App {
                 "the conversations to erase have changed; preview again",
             ));
         }
-        crate::erasure::Fence::add(&root, id, &scope)
+        crate::fence::Fence::add(&root, id, &scope)
             .await
             .map_err(web::HttpError::internal)?;
         self.live.close(&scope);
@@ -574,7 +574,7 @@ fn decode_component(raw: &str) -> String {
 
 /// A conversation fenced for erasure is gone to every thread request.
 async fn refuse_fenced(root: &Path, id: &str) -> Result<(), web::HttpError> {
-    let fence = crate::erasure::Fence::read(root)
+    let fence = crate::fence::Fence::read(root)
         .await
         .map_err(web::HttpError::internal)?;
     if fence.contains(id) {

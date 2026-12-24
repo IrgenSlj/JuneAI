@@ -16,58 +16,15 @@ use std::time::Duration;
 use http_body_util::BodyExt;
 use june_llm::{Event, Failure, Message, ModelInfo, Protocol, StopReason, Usage};
 use serde::Serialize;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
-use crate::held;
 use crate::net::{Credential, describe};
 pub use crate::net::{HttpClient, HttpResponse};
 use crate::opening::{self, Opener};
 use crate::prices;
 use crate::receipts::{self, Attempt};
+use crate::route::{DataSource, Route, is_elsewhere};
 use crate::secrets::{Account, Secret, Secrets};
-
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct DataSource {
-    pub url: &'static str,
-    pub checked: &'static str,
-}
-
-/// The facts the UI shows before a send.
-#[derive(Clone, Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Route {
-    pub id: &'static str,
-    pub name: &'static str,
-    pub kind: &'static str,
-    pub host: String,
-    pub leaves_device: bool,
-    pub billing: &'static str,
-    pub data_note: &'static str,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub data_note_source: Option<DataSource>,
-    /// Where the provider's own guide sends a person for a key.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub key_page: Option<&'static str>,
-}
-
-impl Route {
-    /// Where a request goes, as its receipt records it.
-    pub(crate) fn destination(&self) -> Map<String, Value> {
-        [
-            ("route", self.id.into()),
-            ("host", self.host.as_str().into()),
-            ("leavesDevice", self.leaves_device.into()),
-        ]
-        .map(|(key, value): (&str, Value)| (key.to_owned(), value))
-        .into_iter()
-        .collect()
-    }
-
-    pub(crate) fn is_local(&self) -> bool {
-        self.kind == "local"
-    }
-}
 
 #[derive(Clone, Debug)]
 pub struct Preset {
@@ -88,11 +45,6 @@ impl Preset {
         let (host, port) = split_authority(rest.split('/').next()?)?;
         Some(format!("{host}:{}", port.unwrap_or(80)))
     }
-}
-
-/// The name of a route without the place it adds: "Ollama (this Mac)".
-pub(crate) fn short(name: &str) -> &str {
-    name.split(" (").next().unwrap_or(name)
 }
 
 const CHECKED: &str = "2026-11-15";
@@ -436,8 +388,6 @@ async fn has_key(secrets: &Arc<dyn Secrets>, route: &Route) -> bool {
     )
 }
 
-/// The route of the runtime June asks first.
-pub(crate) const OLLAMA: &str = "ollama";
 /// The longest model list read, in bytes.
 const MAX_LIST: usize = 16 * 1024 * 1024;
 /// Every local runtime answers this without loading a model.
@@ -462,7 +412,7 @@ async fn probe(http: &HttpClient, preset: &Preset) -> Option<Vec<Offered>> {
     // One that answers with something else runs, and offers nothing.
     let page = june_llm::parse_models(preset.protocol, &list.ok()??);
     let models = page.map(|page| page.models).unwrap_or_default();
-    let here = |model: &ModelInfo| !held::is_elsewhere(preset.route.id, &model.id);
+    let here = |model: &ModelInfo| !is_elsewhere(preset.route.id, &model.id);
     let offered = |model: ModelInfo| Offered {
         id: model.id,
         price: None,
@@ -609,7 +559,7 @@ impl Provider {
                 describe(http.list_timeout())
             ))));
         }
-        models.retain(|model| !held::is_elsewhere(self.route.id, &model.id));
+        models.retain(|model| !is_elsewhere(self.route.id, &model.id));
         models.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(models)
     }

@@ -22,6 +22,7 @@ use june_protocol::{EventBody, ItemKind, ItemStatus, ThreadId};
 use june_runtime::Projection;
 use serde_json::{Map, Value, json};
 
+use crate::disk;
 use crate::{clock, console, own, vault};
 
 /// One message or reply as the journal holds it.
@@ -369,7 +370,7 @@ pub(crate) async fn write(
         return Ok(thread);
     }
     thread.projected = Some(total);
-    vault::write_file(root, &path, &serialize_thread(&thread)).await?;
+    disk::write_file(root, &path, &serialize_thread(&thread)).await?;
     Ok(thread)
 }
 

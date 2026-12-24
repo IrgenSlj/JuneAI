@@ -346,7 +346,7 @@ async fn turn_streams_and_persists_only_after_saved() {
         &messages[1..],
         &[serde_json::json!({"role":"user","content":"hello"})]
     );
-    let path = june_daemon::owner::journal_path(&vault, &id);
+    let path = june_daemon::vault::journal_path(&vault, &id);
     let records = june_runtime::Follow::open(&path).unwrap().read().unwrap();
     assert!(
         matches!(records.first(), Some(june_harness::task::Record::Started { target, .. }) if target == "chat")

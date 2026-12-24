@@ -22,7 +22,8 @@ use serde_json::{Value, json};
 
 use super::claims::{TAKES, is_in};
 use super::{Run, change, done, iso, kept, line, today, tool, undo};
-use crate::readiness::{Level, Need};
+use crate::disk;
+use crate::need::{Level, Need};
 use crate::vault;
 
 pub(super) const FOLDER: &str = "notes";
@@ -206,7 +207,7 @@ fn write(root: &Path, title: &str, text: &str, today: Option<i64>) -> io::Result
             let _ = std::fs::remove_file(&path);
             return Err(error);
         }
-        vault::sync_dir_now(&folder);
+        disk::sync_dir_now(&folder);
         return Ok(format!("{FOLDER}/{name}"));
     }
 }

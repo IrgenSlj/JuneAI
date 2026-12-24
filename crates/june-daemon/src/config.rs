@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::vault;
+use crate::disk;
 
 static CONFIG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -121,7 +121,7 @@ async fn write_config(dir: &Path, config: &Map<String, Value>) -> std::io::Resul
     let mut text = serde_json::to_string_pretty(&Value::Object(config.clone()))
         .map_err(std::io::Error::other)?;
     text.push('\n');
-    vault::write_file(dir, "config.json", &text).await
+    disk::write_file(dir, "config.json", &text).await
 }
 
 #[cfg(test)]

@@ -11,7 +11,8 @@ use tokio::sync::watch;
 use super::prepare::Start;
 use super::{Reach, Running, not_opened};
 use crate::chat::{Chat, Limits};
-use crate::owner::{Conversation, Word, journal_path};
+use crate::owner::{Conversation, Word};
+use crate::vault;
 use crate::web::HttpError;
 
 /// Delivers the person's word on the preview `outbox` of conversation `id`
@@ -37,7 +38,7 @@ pub(crate) async fn decide(
     let reservation = chat.reserve_turn(&id)?;
     let (held_root, held_id) = (root.clone(), id.clone());
     let conversation = tokio::task::spawn_blocking(move || {
-        let known = journal_path(&held_root, &held_id).exists();
+        let known = vault::journal_path(&held_root, &held_id).exists();
         known
             .then(|| Conversation::open(&held_root, &held_id))
             .transpose()
