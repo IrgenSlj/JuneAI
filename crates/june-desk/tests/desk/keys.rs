@@ -48,6 +48,8 @@ fn a_typed_key_is_kept_checked_and_never_shown() {
     let host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
     let mut desk = open(&root);
     desk.reach(|seen| under(seen, "OpenAI", "Add your key"));
+    // The settings glide to the field.
+    desk.rest();
     let seen = desk.frame(Vec::new());
     find(&seen, "sends it to localhost:9 alone");
 
