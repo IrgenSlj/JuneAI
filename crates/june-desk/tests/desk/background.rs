@@ -16,7 +16,7 @@ use serde_json::json;
 use crate::composer::{Desk, TILE, shows};
 use crate::link::host::{self, Host, Reply, TempDir, says, scripted};
 use crate::talk::is_idle;
-use crate::window::find;
+use crate::window::{Seen, find};
 
 const START: &str = "Run in the background";
 const STOP: &str = "Stop running in the background";
@@ -80,6 +80,17 @@ fn asked(root: &TempDir) -> Vec<String> {
     asked.lines().map(str::to_owned).collect()
 }
 
+/// Opens the settings from the mark in `seen`, until the switch can be
+/// pressed: June looks first how it stands.
+fn to_the_switch(desk: &mut Desk, seen: &[Seen]) -> Vec<Seen> {
+    desk.press(find(seen, "June · AI").at.center());
+    desk.until(|seen| shows(seen, STOP));
+    while desk.talk.is_asking_of_background() {
+        desk.frame(Vec::new());
+    }
+    desk.frame(Vec::new())
+}
+
 #[test]
 fn june_asks_at_the_first_reminder_and_one_press_switches_it_on_and_off() {
     let root = TempDir::new();
@@ -115,8 +126,7 @@ fn june_asks_at_the_first_reminder_and_one_press_switches_it_on_and_off() {
     let seen = desk.frame(Vec::new());
     assert!(!shows(&seen, "in the background"), "{seen:#?}");
 
-    desk.press(find(&seen, "June · AI").at.center());
-    let seen = desk.until(|seen| shows(seen, STOP));
+    let seen = to_the_switch(&mut desk, &seen);
     desk.press(find(&seen, STOP).at.center());
     let seen = desk.until(|seen| shows(seen, START));
     let off = format!("background off --config-dir {folder}");
@@ -159,8 +169,7 @@ fn a_switch_that_fails_halfway_shows_how_june_stands_now() {
     let _host = Host::new(&root, Some(model), Catalog::shipped());
     let mut desk = Desk::new(&root);
     let seen = desk.ready();
-    desk.press(find(&seen, "June · AI").at.center());
-    let seen = desk.until(|seen| shows(seen, STOP));
+    let seen = to_the_switch(&mut desk, &seen);
     desk.press(find(&seen, STOP).at.center());
     let seen = desk.until(|seen| shows(seen, START));
     assert!(shows(&seen, "half done"));
@@ -246,8 +255,7 @@ fn a_june_of_an_older_build_says_so_and_one_press_replaces_it() {
     desk.until(|_| find_daemon(&root.config()).is_some_and(new));
 
     let seen = desk.until(|seen| shows(seen, "June · AI"));
-    desk.press(find(&seen, "June · AI").at.center());
-    let seen = desk.until(|seen| shows(seen, STOP));
+    let seen = to_the_switch(&mut desk, &seen);
     assert!(!shows(&seen, AGAIN));
 }
 
@@ -265,8 +273,7 @@ fn the_list_of_models_shows_an_older_june_too() {
     say(&mut desk, "Hello.", "One.");
     let seen = desk.frame(Vec::new());
     assert!(!shows(&seen, AGAIN), "said once: {seen:#?}");
-    desk.press(find(&seen, "June · AI").at.center());
-    let seen = desk.until(|seen| shows(seen, STOP));
+    let seen = to_the_switch(&mut desk, &seen);
     assert!(shows(&seen, "from before the last update") && shows(&seen, AGAIN));
 }
 
@@ -278,8 +285,7 @@ fn switching_off_the_june_that_serves_the_window_leaves_it_one_of_its_own() {
     let mut behind = behind(&root);
     let mut desk = Desk::new(&root);
     let seen = desk.ready();
-    desk.press(find(&seen, "June · AI").at.center());
-    let seen = desk.until(|seen| shows(seen, STOP));
+    let seen = to_the_switch(&mut desk, &seen);
     let first = find_daemon(&root.config()).unwrap();
     desk.press(find(&seen, STOP).at.center());
     desk.until(|seen| shows(seen, START));

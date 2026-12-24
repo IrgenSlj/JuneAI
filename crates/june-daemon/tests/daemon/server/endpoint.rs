@@ -226,9 +226,14 @@ async fn a_waiting_daemon_takes_over_with_the_vault_and_a_plain_one_is_refused()
 
     let mut waiting = wait_and_serve(&root.path);
     // What the waiting one does, without the time its program takes to start.
-    let next = std::thread::spawn({
+    // Either can be first; nobody waits for this one, which may come last.
+    let (send, first) = std::sync::mpsc::channel();
+    std::thread::spawn({
         let (config, vault) = (config.clone(), vault.clone());
-        move || Place::wait(&config).map(|_place| VaultLock::acquire(&vault).map(drop))
+        move || {
+            let _place = Place::wait(&config);
+            let _ = send.send(VaultLock::acquire(&vault).map(drop));
+        }
     });
     assert_eq!(published(&config).await, found, "the window's still serves");
     // The window's June has looked for reminders and now sleeps. It ends
@@ -242,9 +247,10 @@ async fn a_waiting_daemon_takes_over_with_the_vault_and_a_plain_one_is_refused()
     }
     drop(window.0.stdin.take());
     assert!(exit(&mut window).await.success());
-    let free = next.join().unwrap().unwrap();
-    assert!(free.is_ok(), "{free:?}");
     let next = published(&config).await;
+    if let Ok(free) = first.try_recv() {
+        assert!(free.is_ok(), "{free:?}");
+    }
     assert_ne!(next.token, found.token);
     let served = call(
         next.port,
