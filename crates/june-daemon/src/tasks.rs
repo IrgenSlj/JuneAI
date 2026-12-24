@@ -327,7 +327,8 @@ async fn launch(
     let new = file.is_none().then(|| start.title.clone());
     let (offered, sources) = (reads.spec.config.tools.clone(), reads.spec.sources.clone());
     let message = start.request.as_deref();
-    let refute = message.and_then(|message| own::refute(&offered, message));
+    let refute = message.map(|message| own::refute(&offered, message));
+    let asks_again = reads.bare.is_some();
     // Only the person tells June of themselves, and a fact is a thing saved.
     let told = message.filter(|_| !routine && start.hears(&offered));
     let told = told.map(str::to_owned);
@@ -384,6 +385,7 @@ async fn launch(
         let mut model = ProviderModel::new(handle.clone(), http, provider)
             .interruptible(interrupt)
             .telling(Arc::clone(&failed))
+            .holding(asks_again)
             .streaming(hub, id.clone());
         model.frames = gate.turn.as_ref().map(|t| t.frames.clone());
         let ports = Ports {

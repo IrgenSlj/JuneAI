@@ -252,6 +252,7 @@ fn every_shape() -> Vec<Record> {
     records.push(Record::Run(Entry::Refuted {
         text: s("Nothing was saved."),
     }));
+    records.push(Record::Run(Entry::Withdrawn));
     records
 }
 

@@ -86,6 +86,14 @@ what June ships, and `own/` holds one file for each family.
   the fifth. So in later requests a short "I saved…" reads `Done.`, while the
   call and its result stay. English only. A question about the past, thanks and
   a text the person wants written are left alone: the claim can be true there.
+- **A refusal is asked for once more.** Offered tools, a small model takes "How
+  long do I boil an egg?" for a task that lacks one, and says so. When a chat
+  reply on this computer refuses in its first sentence and no tool was tried,
+  June withdraws it and asks once more, with no tools and its words for a talk
+  without them (`own/refusals.rs`, `Run::bare`). The second reply stands, so
+  "I cannot send messages" is still said. The person never sees the first: June
+  keeps a sentence that begins like a refusal until it ends. The journal keeps
+  both. English only.
 - **A time of day is no amount.** The model saves "slept at 1am" as one hour.
   When the number it gives stands in the person's message only as a time,
   June's code writes it as they said it: `sleep: at 1am`. A zero nobody said

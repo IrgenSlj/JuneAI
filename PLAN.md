@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 902 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 908 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
@@ -72,10 +72,9 @@ conversation.
 
 **The local model**
 
-- Gemma 4 E4B, the default, gets about a third of easy questions wrong, mostly by refusing:
-  "How long do I boil an egg?", "I do not have a tool for that". 29 of 44 right, and 33 with
-  facts of the person (2026-12-24, 22 questions twice); the 28 of 30 of M2c was too kind. A
-  clearer sentence did not help (30 of 44). Next to mend, before F5e.
+- June asks once more, without tools, when a small model refuses a question (M2f). That adds
+  about 2 s where June truly cannot do a thing, and to about a fifth of the good answers,
+  which hesitate in their first sentence. It knows English refusals only.
 - June asks Ollama how much the loaded model holds before it answers a message, and sums
   up in time; a routine does not ask yet. Its own first request takes about 1,310 tokens
   (measured 2026-12-23), so also Ollama's smallest usual size, 4,096, carries a short talk.

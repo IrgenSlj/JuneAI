@@ -316,6 +316,7 @@ pub struct Task {
     opening: Vec<Call>,
     /// What the host knows to be untrue in a reply.
     refute: Option<Refute>,
+    bare: Option<String>,
     variables: BTreeMap<String, Value>,
     request: Option<String>,
     /// What the person said before the model step began.
@@ -384,6 +385,7 @@ impl Task {
             history: Vec::new(),
             opening: Vec::new(),
             refute: None,
+            bare: None,
             variables: BTreeMap::new(),
             request: None,
             steers: Vec::new(),
@@ -433,6 +435,13 @@ impl Task {
     /// [`Run::refute`]).
     pub fn refute(mut self, refute: Refute) -> Self {
         self.refute = Some(refute);
+        self
+    }
+
+    /// Lets the first model run ask once more without tools, by the text
+    /// `system` (see [`Run::bare`]).
+    pub fn bare(mut self, system: String) -> Self {
+        self.bare = Some(system);
         self
     }
 

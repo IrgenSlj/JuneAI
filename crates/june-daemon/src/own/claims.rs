@@ -4,7 +4,7 @@
 
 use std::collections::BTreeSet;
 
-use june_agent::{Entry, Refute};
+use june_agent::Entry;
 use june_llm::Part;
 
 use super::change;
@@ -37,10 +37,14 @@ const CHANGING: &str = "cancelling canceling changing correcting deleting moving
 const TO_CHANGE: &str = "cancel change correct delete move remove take update";
 const BETWEEN: &str = "just also now then successfully";
 
+/// Looks at a run's own entries, and returns what the person reads under the
+/// last reply when it is not true.
+pub(super) type Untrue = Box<dyn Fn(&[Entry]) -> Option<String> + Send>;
+
 /// What finds a false claim in a reply to `message`, given the tools that
 /// `write`. A claim is false when none that could make it true has written in
 /// this run.
-pub(super) fn refute(message: &str, write: BTreeSet<String>) -> Option<Refute> {
+pub(super) fn refute(message: &str, write: BTreeSet<String>) -> Option<Untrue> {
     let changes = change::wish(message, true).is_some();
     if !changes && !may_ask_to_save(message) {
         return None;

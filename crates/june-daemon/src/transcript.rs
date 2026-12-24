@@ -48,8 +48,15 @@ fn project(projection: &mut Projection, records: &[Record]) -> Vec<Said> {
     let mut order: Vec<String> = Vec::new();
     let mut last: HashMap<String, Said> = HashMap::new();
     for event in events {
-        let EventBody::Upsert { item } = event.body else {
-            continue;
+        let item = match event.body {
+            EventBody::Upsert { item } => item,
+            // June withdrew the reply, and the next one stands for it.
+            EventBody::Remove { item } => {
+                last.remove(&item.0);
+                order.retain(|id| *id != item.0);
+                continue;
+            }
+            _ => continue,
         };
         let (role, text) = match item.kind {
             ItemKind::UserText { text } => (Role::User, text),

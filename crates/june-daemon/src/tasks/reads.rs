@@ -84,13 +84,16 @@ impl Line {
 /// The parts of a task's first request, in the order the model reads them.
 pub(super) struct Reads {
     pub(super) spec: RunSpec,
+    /// The system text for asking once more without tools.
+    pub(super) bare: Option<String>,
     lines: Vec<Line>,
 }
 
 impl Reads {
     /// The compiled instructions of `spec`, then June's `facts` of now, and
-    /// the tools it offers.
-    pub(super) fn new(mut spec: RunSpec, facts: &str) -> Self {
+    /// the tools it offers. With the facts of June without tools, `bare`, the
+    /// task may ask once more so.
+    pub(super) fn new(mut spec: RunSpec, facts: &str, bare: Option<&str>) -> Self {
         let mut lines = Vec::new();
         let alone = |system: Option<String>| Config {
             system,
@@ -114,8 +117,9 @@ impl Reads {
         if !system.is_empty() {
             system.push_str("\n\n");
         }
+        let bare = bare.map(|facts| format!("{system}{facts}"));
         system.push_str(facts);
-        Self { spec, lines }
+        Self { spec, bare, lines }
     }
 
     /// The task that starts from these parts, the conversation's `earlier`
@@ -126,14 +130,18 @@ impl Reads {
         earlier: Vec<Entry>,
         message: Option<&str>,
     ) -> (Task, Vec<Line>) {
-        let Self { spec, mut lines } = self;
-        let bare = Config {
+        let Self {
+            spec,
+            bare,
+            mut lines,
+        } = self;
+        let alone = Config {
             system: None,
             tools: Vec::new(),
             ..spec.config.clone()
         };
         let mut add = |part, entries: &[Entry]| {
-            let tokens = estimate(&build_request(&bare, entries));
+            let tokens = estimate(&build_request(&alone, entries));
             lines.extend((tokens > 0).then_some(Line { part, tokens }));
         };
         add(Part::Earlier, &earlier);
@@ -142,7 +150,11 @@ impl Reads {
             origin: Origin::Prompt,
         });
         add(Part::Message, message.as_slice());
-        (Task::new(spec, meter).continuing(earlier), lines)
+        let mut task = Task::new(spec, meter).continuing(earlier);
+        if let Some(system) = bare {
+            task = task.bare(system);
+        }
+        (task, lines)
     }
 }
 

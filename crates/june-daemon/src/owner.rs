@@ -31,6 +31,7 @@ use tokio::runtime::Handle;
 use tokio::sync::{oneshot, watch};
 
 use crate::live::Hub;
+use crate::own::Hold;
 use crate::providers::{HttpClient, Provider, Route};
 use crate::receipts;
 
@@ -69,6 +70,7 @@ pub struct ProviderModel {
     stream: Option<(Arc<Hub>, String)>,
     pub(crate) frames: Option<crate::tasks::Frames>,
     failed: Option<Arc<Failed>>,
+    holds: bool,
 }
 
 /// The route and model on this computer whose last request got no answer.
@@ -113,12 +115,20 @@ impl ProviderModel {
             stream: None,
             frames: None,
             failed: None,
+            holds: false,
         }
     }
 
     /// Has `failed` hold a model on this computer that cannot run.
     pub(crate) fn telling(mut self, failed: Arc<Failed>) -> Self {
         self.failed = Some(failed);
+        self
+    }
+
+    /// Keeps a reply that refuses from those who watch, when a run `asks` once
+    /// more for it.
+    pub(crate) fn holding(mut self, asks: bool) -> Self {
+        self.holds = asks;
         self
     }
 
@@ -171,14 +181,24 @@ impl Model for ProviderModel {
         if let (Some((hub, thread)), Some(base)) = (stream, live) {
             hub.begin(thread, base);
         }
+        let asked = matches!(request.messages.last(), Some(june_llm::Input::User(_)));
+        let holds = self.holds && asked && !request.tools.is_empty();
+        let mut hold = holds.then(Hold::default);
         let observe = async |event: &june_llm::Event| {
-            if let Some((hub, thread)) = stream {
-                if let june_llm::Event::Text { index, delta } = event {
+            let mut event = event.clone();
+            if let june_llm::Event::Text { index, delta } = &mut event {
+                if let Some(hold) = &mut hold {
+                    *delta = hold.pass(delta).into_owned();
+                }
+                if delta.is_empty() {
+                    return;
+                }
+                if let Some((hub, thread)) = stream {
                     hub.push(thread, *index, delta);
                 }
-                if let Some(frames) = &self.frames {
-                    frames.observe(event).await;
-                }
+            }
+            if let (Some(_), Some(frames)) = (stream, &self.frames) {
+                frames.observe(&event).await;
             }
         };
         let reply = self.provider.complete(&self.http, request, stop, observe);
@@ -199,6 +219,11 @@ impl Model for ProviderModel {
         if live.is_some()
             && let Some(frames) = &mut self.frames
         {
+            // The record shows it to those who follow the conversation.
+            if let Some(delta) = hold.and_then(|hold| hold.rest(&reply.parts)) {
+                let event = june_llm::Event::Text { index: 0, delta };
+                self.handle.block_on(frames.observe(&event));
+            }
             frames.completed(&self.provider.route, &reply);
         }
         if let Some((hub, thread)) = stream {

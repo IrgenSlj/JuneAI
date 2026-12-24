@@ -13,8 +13,9 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use http::HeaderValue;
+use june_agent::Entry;
 use june_harness::task::Record;
-use june_protocol::{Endpoint, Event, ThreadId};
+use june_protocol::{Endpoint, Event, EventBody, ItemId, ThreadId};
 use june_runtime::{Follow, Projection};
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::time::Instant;
@@ -81,6 +82,40 @@ struct Follower {
     held: Option<Held>,
 }
 
+/// The records to send of those just `read`. A reply waits for one more
+/// reading if none follows it yet: what comes at once is its end, or word
+/// that June withdrew it.
+fn settled(waits: &mut Option<Record>, read: Vec<Record>) -> Vec<Record> {
+    let fresh = !read.is_empty();
+    let mut records: Vec<Record> = waits.take().into_iter().chain(read).collect();
+    let is_reply = |record: &mut Record| matches!(record, Record::Run(Entry::Assistant { .. }));
+    if fresh {
+        *waits = records.pop_if(is_reply);
+    }
+    records
+}
+
+/// Drops a withdrawn reply that is still to be sent, and its removal, which
+/// `events` holds from `from` on: June writes both records at once.
+fn unsay(events: &mut Vec<Event>, from: usize) {
+    let gone: Vec<ItemId> = events[from..]
+        .iter()
+        .filter_map(|event| match &event.body {
+            EventBody::Remove { item } => Some(item.clone()),
+            _ => None,
+        })
+        .collect();
+    for id in gone {
+        let shows =
+            |event: &Event| matches!(&event.body, EventBody::Upsert { item } if item.id == id);
+        if events.iter().any(shows) {
+            let removes =
+                |event: &Event| matches!(&event.body, EventBody::Remove { item } if *item == id);
+            events.retain(|event| !shows(event) && !removes(event));
+        }
+    }
+}
+
 /// A live item a client holds: the records before its reply, its change,
 /// and how much of the reply's text the client has, unknown after a
 /// reconnect.
@@ -99,7 +134,11 @@ impl Follower {
             if self.held.take_if(|held| held.base == replaced).is_some() {
                 events.push(self.projection.settle());
             }
+            let from = events.len();
             self.projection.record(record, events);
+            if matches!(record, Record::Run(Entry::Withdrawn)) {
+                unsay(events, from);
+            }
         }
     }
 
@@ -140,6 +179,7 @@ async fn send(
     // The hub outlives this task, so its wake never closes.
     let mut wake = hub.watch();
     let (mut spoke, mut poll) = (Instant::now(), Instant::now() + POLL);
+    let mut waits = None;
     loop {
         if hub.is_closed(&follower.thread) {
             return;
@@ -186,7 +226,7 @@ async fn send(
         let Ok((back, read)) = read else { return };
         follow = back;
         records = match read {
-            Ok(records) => records,
+            Ok(read) => settled(&mut waits, read),
             Err(error) => {
                 crate::note!("june: following a journal stopped: {error}");
                 return;

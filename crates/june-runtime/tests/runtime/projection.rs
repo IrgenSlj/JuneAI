@@ -344,6 +344,23 @@ fn a_live_reply_sorts_between_records_and_leaves_only_what_commits() {
 }
 
 /// The outbox ids and summaries a client shows after `records`.
+#[test]
+fn a_withdrawn_reply_is_taken_away_and_the_next_one_stands() {
+    let said = |text: &str| reply(vec![Part::Text(text.into())], StopReason::Stop);
+    let events = project(&[
+        started("How long do I boil an egg?"),
+        said("I have no tool for that."),
+        Record::Run(Entry::Withdrawn),
+        said("About eight minutes."),
+    ]);
+    assert!(events.is_sorted_by_key(|event| event.seq.0));
+    let shows: Vec<String> = client(&events).items.values().map(shown).collect();
+    let read = shows.join("\n");
+    assert!(read.contains("About eight minutes."), "{read}");
+    assert!(!read.contains("no tool"), "{read}");
+    assert_eq!(shows.len(), 2, "{read}");
+}
+
 fn outbox(records: &[Record]) -> Vec<(String, String)> {
     let held = client(&project(records));
     let held = held.items.into_values().filter_map(|item| match item.kind {

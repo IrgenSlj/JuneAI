@@ -11,7 +11,7 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
-use june_agent::{Call, Entry, Refute, ToolDef, ToolEffect, ToolResult};
+use june_agent::{Call, Doubt, Entry, Refute, ToolDef, ToolEffect, ToolResult};
 use june_core::{civil_date, parse_date};
 use june_llm::ToolSpec;
 use june_runtime::rights;
@@ -31,11 +31,13 @@ pub(crate) mod notes;
 #[cfg(test)]
 mod odd;
 mod out;
+mod refusals;
 pub(crate) mod reminders;
 mod undo;
 mod when;
 
 pub(crate) use about::{Moment, refused};
+pub(crate) use refusals::Hold;
 pub(crate) use undo::take_back;
 
 /// What performs a call on the vault at a folder, for the message that the
@@ -81,11 +83,16 @@ pub(crate) async fn first_look(now: &Moment) -> Option<Call> {
     tokio::task::spawn_blocking(look).await.ok().flatten()
 }
 
-/// What finds a reply to `message` untrue: it says that June saved something,
-/// and no tool among those `offered` did.
-pub(crate) fn refute(offered: &[ToolDef], message: &str) -> Option<Refute> {
+/// What doubts a reply to `message`: it says that June saved something, and
+/// no tool among those `offered` did; or it refuses, and none was tried.
+pub(crate) fn refute(offered: &[ToolDef], message: &str) -> Refute {
     let write = offered.iter().filter(|def| !def.read_only());
-    claims::refute(message, write.map(|def| def.spec().name.clone()).collect())
+    let untrue = claims::refute(message, write.map(|def| def.spec().name.clone()).collect());
+    Box::new(move |entries| {
+        let text = untrue.as_ref().and_then(|untrue| untrue(entries));
+        let refused = || refusals::refused(entries).then_some(Doubt::Refused);
+        text.map(Doubt::Untrue).or_else(refused)
+    })
 }
 
 /// Whether a task offered these tools may save what the person said.

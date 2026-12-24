@@ -51,13 +51,21 @@ async fn say(root: Option<&Path>, text: &str, script: Vec<(Value, &'static str)>
     let talk = chat.talk(&mut said, &mut stops, &mut out);
     talk.await.unwrap();
     let asked = upstream.await.unwrap();
-    Said { june, root, asked }
+    let shown = String::from_utf8(out).unwrap();
+    Said {
+        june,
+        root,
+        asked,
+        shown,
+    }
 }
 
 struct Said {
     june: ProviderFixture,
     root: PathBuf,
     asked: Vec<Value>,
+    /// What the terminal shows.
+    shown: String,
 }
 
 /// The last tool result that `request` carries.
@@ -212,6 +220,39 @@ async fn a_save_that_did_not_happen_is_told_and_asked_for_once_more() {
         "{next}"
     );
     assert!(!next.contains("saved your swim"), "{next}");
+    said.june.server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_is_asked_for_once_more_without_tools_and_never_shown() {
+    let script = vec![
+        says("I do not have a tool for that. However, I can take a note."),
+        says("About eight minutes."),
+        says("I cannot send messages."),
+        says("I cannot send it. I can write it for you."),
+    ];
+    let talk = "How long do I boil an egg?\nText Marta that dinner is at eight.";
+    let said = say(None, talk, script).await;
+    assert!(!said.asked[0]["tools"].as_array().unwrap().is_empty());
+    let again = &said.asked[1];
+    assert!(again.get("tools").is_none(), "{again}");
+    let words = again["messages"].to_string();
+    assert!(words.contains("You have no tools here."), "{words}");
+    assert!(words.contains("You are June") && words.contains("boil an egg"));
+    assert!(!words.contains("However, I can take a note"), "{words}");
+    // A true refusal is told once, in June's words for a talk without tools.
+    let next = said.asked[2]["messages"].to_string();
+    assert!(next.contains("About eight minutes.") && !next.contains("take a note"));
+    let threads = june_threads(&said.root);
+    for (words, stands) in [
+        ("About eight minutes.", true),
+        ("I cannot send it. I can write it for you.", true),
+        ("I do not have a tool", false),
+        ("I cannot send messages.", false),
+    ] {
+        assert_eq!(threads.contains(words), stands, "{words}: {threads}");
+        assert_eq!(said.shown.contains(words), stands, "{}", said.shown);
+    }
     said.june.server.close().await;
 }
 

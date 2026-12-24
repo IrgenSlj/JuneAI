@@ -36,6 +36,10 @@ pub enum Entry {
     /// so in `text`. Later requests leave that reply out, since a model
     /// repeats what it reads; the reply stays in the record.
     Refuted { text: String },
+    /// June asks once more for the reply before it, which refused what needs
+    /// no tool. Clients and later requests leave that reply out; it stays in
+    /// the record.
+    Withdrawn,
     /// The end of a run.
     End(Outcome),
 }

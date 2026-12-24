@@ -30,7 +30,9 @@
 //! - A host may give a run calls of its own ([`Run::opening`]); the first
 //!   request then follows their results.
 //! - A host that can tell an untrue reply says so ([`Run::refute`]). The
-//!   model is asked once more, without that reply.
+//!   model is asked once more, without that reply. One that refuses what
+//!   needs no tool is withdrawn: clients take it away, and the model is
+//!   asked once more with no tools ([`Run::bare`]).
 //! - Inputs that do not fit the state (late `ToolDone`, unknown ids,
 //!   anything after the end) are ignored and produce no effects.
 
@@ -47,5 +49,5 @@ mod tool;
 pub use entry::{Entry, Origin, Outcome, Reason, ToolResult};
 pub use request::{build_request, estimate};
 pub use resume::resume;
-pub use run::{Call, Config, Effect, End, Input, Pending, Refute, Run};
+pub use run::{Call, Config, Doubt, Effect, End, Input, Pending, Refute, Run};
 pub use tool::{ToolDef, ToolEffect};

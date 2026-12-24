@@ -31,6 +31,8 @@
 //! preview waits. The result of the call that made it waits with it, and is
 //! done only once the host has made the change.
 //!
+//! A reply that June withdrew goes again: the next one stands in its place.
+//!
 //! The person's message comes from the start record. The prompt June
 //! composes for a run from it and the task's inputs is left out.
 
@@ -59,6 +61,8 @@ pub struct Projection {
     running: usize,
     /// The model's last tool results, by call: a preview's is its summary.
     results: HashMap<String, Item>,
+    /// The items of the reply that the last record held, if it held one.
+    said: Vec<ItemId>,
     /// The previews whose tasks may still need the person, by record.
     held: BTreeMap<u64, Held>,
     /// The preview of the task that runs or that a decision carries on.
@@ -92,6 +96,7 @@ impl Projection {
             cue: None,
             running: 0,
             results: HashMap::new(),
+            said: Vec::new(),
             held: BTreeMap::new(),
             current: 0,
         }
@@ -162,11 +167,19 @@ impl Projection {
         if matches!(record, Record::Started { .. }) {
             self.turn = Some(TurnId(n.to_string()));
         }
+        let said = std::mem::take(&mut self.said);
         let mut bodies = Vec::new();
+        if matches!(record, Record::Run(Entry::Withdrawn)) {
+            bodies.extend(said.into_iter().map(|item| EventBody::Remove { item }));
+        }
+        let replies = matches!(record, Record::Run(Entry::Assistant { .. }));
         for (k, (status, kind)) in items(record).into_iter().enumerate() {
             let item = self.item(format!("{n}.{k}"), status, kind);
             if let ItemKind::ToolResult { call, .. } = &item.kind {
                 self.results.insert(call.0.clone(), item.clone());
+            }
+            if replies {
+                self.said.push(item.id.clone());
             }
             bodies.push(EventBody::Upsert { item });
         }

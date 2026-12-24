@@ -106,9 +106,17 @@ struct Tools {
     aborting: bool,
 }
 
-/// Looks at a run's own entries, a reply without calls last, and returns what
-/// the person reads under that reply when it is not true.
-pub type Refute = Box<dyn Fn(&[Entry]) -> Option<String> + Send>;
+/// Why a host will not have a reply stand.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Doubt {
+    /// It is not true; the person reads this text under it.
+    Untrue(String),
+    /// It refuses what may need no tool.
+    Refused,
+}
+
+/// Looks at a run's own entries, a reply without calls last.
+pub type Refute = Box<dyn Fn(&[Entry]) -> Option<Doubt> + Send>;
 
 /// One run of the loop, from the first user message to its end.
 pub struct Run {
@@ -125,6 +133,8 @@ pub struct Run {
     began: usize,
     refute: Option<Refute>,
     refuted: bool,
+    /// The system text for a request without tools.
+    bare: Option<String>,
 }
 
 impl Run {
@@ -144,6 +154,7 @@ impl Run {
             opening: Vec::new(),
             refute: None,
             refuted: false,
+            bare: None,
         }
     }
 
@@ -157,9 +168,17 @@ impl Run {
     }
 
     /// Has `refute` look at each reply that would end the run. The first one
-    /// it finds untrue is asked for again; a second one ends the run.
+    /// it doubts is asked for again; a second one ends the run.
     pub fn refute(mut self, refute: Refute) -> Self {
         self.refute = Some(refute);
+        self
+    }
+
+    /// Lets the run withdraw a refusal ([`Doubt::Refused`]) and ask once more
+    /// with no tools, `system` in place of the system text. A small model
+    /// that is offered tools takes a question for a task that lacks one.
+    pub fn bare(mut self, system: String) -> Self {
+        self.bare = Some(system);
         self
     }
 
@@ -491,11 +510,24 @@ impl Run {
         }
         if calls.is_empty() {
             let own = &self.entries[self.began..];
-            let untrue = self.refute.as_ref().and_then(|refute| refute(own));
-            let again = untrue.is_some() && !self.refuted && !self.is_spent();
-            if let Some(text) = untrue {
-                self.refuted = true;
-                self.append(Entry::Refuted { text }, out);
+            let doubt = self.refute.as_ref().and_then(|refute| refute(own));
+            let may_ask = !self.refuted && !self.is_spent();
+            let mut again = false;
+            match doubt {
+                Some(Doubt::Untrue(text)) => {
+                    again = may_ask;
+                    self.refuted = true;
+                    self.append(Entry::Refuted { text }, out);
+                }
+                Some(Doubt::Refused) if may_ask && !self.steering_queued() => {
+                    if let Some(system) = self.bare.take() {
+                        self.refuted = true;
+                        self.append(Entry::Withdrawn, out);
+                        self.ask_bare(system, out);
+                        return;
+                    }
+                }
+                _ => {}
             }
             if again || self.steering_queued() {
                 self.next_request(out);
@@ -714,6 +746,19 @@ impl Run {
             }
         }
         self.call_model(out);
+    }
+
+    /// Asks again with `system` and no tools. It takes less room than the
+    /// request before it, which fitted.
+    fn ask_bare(&mut self, system: String, out: &mut Vec<Effect>) {
+        let config = Config {
+            system: Some(system),
+            tools: Vec::new(),
+            ..self.config.clone()
+        };
+        self.model_calls += 1;
+        self.state = State::Model { aborting: false };
+        out.push(Effect::CallModel(build_request(&config, &self.entries)));
     }
 
     fn abort(&mut self, out: &mut Vec<Effect>) {

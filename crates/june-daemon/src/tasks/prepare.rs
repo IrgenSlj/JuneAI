@@ -207,15 +207,19 @@ impl Start {
         // What June knows of the person stays on this computer, and with the
         // agents that may save for them.
         let known = self.hears(&spec.config.tools) && !route.leaves_device;
+        // A small model takes a question for a task that lacks a tool.
+        let again = tools && self.request.is_some() && !route.leaves_device;
         let root = root.map(Path::to_owned);
-        let facts = tokio::task::spawn_blocking(move || {
+        let (facts, bare) = tokio::task::spawn_blocking(move || {
             let known = root.as_deref().filter(|_| known).map(own::me::known);
             let limits = readiness::limits(root.as_deref());
-            facts::now(tools, &limits, &known.unwrap_or_default())
+            let known = known.unwrap_or_default();
+            let now = |tools| facts::now(tools, &limits, &known);
+            (now(tools), again.then(|| now(false)))
         })
         .await
         .map_err(HttpError::internal)?;
-        Ok(Reads::new(spec, &facts))
+        Ok(Reads::new(spec, &facts, bare.as_deref()))
     }
 
     /// Whether June may hear and use facts of the person in a task offered

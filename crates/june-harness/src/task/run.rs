@@ -39,6 +39,9 @@ impl Task {
         if let Some(refute) = self.refute.take() {
             run = run.refute(refute);
         }
+        if let Some(bare) = self.bare.take() {
+            run = run.bare(bare);
+        }
         self.state = State::Model(Box::new(run));
         self.drive(RunInput::Prompt(prompt), out);
         for text in std::mem::take(&mut self.steers) {

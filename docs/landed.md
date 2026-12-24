@@ -115,6 +115,11 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   size and one line why, best first by her own tests, and starts with the best one there.
 - **M2e** A routine that found no calm moment says so in one line, with the reason, "Run now"
   and "Leave it".
+- **M2f** Gemma refused easy questions ("How long do I boil an egg?", "I do not have a tool for
+  that") when tools were offered: 9 of 22, and 0 of 22 without them. June withdraws such a
+  refusal and asks once more without tools: 57 of 78 right becomes 73, on the 20 questions
+  not read before 14 and 19; 22 of 22 things June cannot do are still said. Two
+  clearer wordings of the first request made no sure difference.
 - **F5a** to **F5c** June hears facts: code cuts a message to the person's own words, the
   local model names facts, code keeps those said and lasting. Gemma 4 E4B: 78 of 79 facts
   and 0 of 64 traps by the final rules, tuned on these sets; in the real program 20 of 25
