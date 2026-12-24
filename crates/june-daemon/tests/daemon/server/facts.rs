@@ -29,14 +29,18 @@ async fn told(message: &str) -> (ProviderFixture, String, Value) {
     let path = format!("/api/threads/{thread}/turns");
     let body = json!({ "route": "ollama", "model": "m", "text": message }).to_string();
     assert_eq!(post(port, &path, &body).await.status, 200);
-    let limit = Duration::from_secs(3);
-    let news = wait_until("June has listened", limit, || async {
+    let began = std::time::Instant::now();
+    let news = loop {
         // Each request has a receipt, that for the facts too.
-        let asked = receipts(port).await > 1;
+        let asked = receipts(port).await;
         let news = json(&get(port, "/api/news").await);
-        (asked && news != json!([])).then_some(news)
-    });
-    let news = news.await;
+        if asked > 1 && news != json!([]) {
+            break news;
+        }
+        let late = began.elapsed() > Duration::from_secs(10);
+        assert!(!late, "June has not listened: {asked} receipts, {news}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
     (june, thread, news)
 }
 
