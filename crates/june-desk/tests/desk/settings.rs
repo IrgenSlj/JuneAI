@@ -1,0 +1,91 @@
+//! The settings: every choice of the person's in one place, a press away.
+
+use eframe::egui::{Key, Modifiers};
+use june_daemon::catalog::Catalog;
+use serde_json::Value;
+
+use crate::carry::press;
+use crate::composer::{Desk, shows};
+use crate::link::host::{self, Host, TempDir, calls, provider, says, scripted};
+use crate::setup::INTRO;
+use crate::window::{Seen, find};
+
+const STEPS: &str = "How much of June's work shows";
+
+fn open(desk: &mut Desk) -> Vec<Seen> {
+    let seen = desk.until(|seen| shows(seen, "Settings"));
+    desk.press(find(&seen, "Settings").at.center());
+    desk.until(|seen| shows(seen, INTRO))
+}
+
+fn saved(root: &TempDir) -> String {
+    let config = std::fs::read_to_string(root.config().join("config.json")).unwrap();
+    let config: Value = serde_json::from_str(&config).unwrap();
+    config["transparency"].as_str().unwrap_or("").to_owned()
+}
+
+#[test]
+fn one_button_leads_to_every_choice_and_back() {
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    let seen = open(&mut desk);
+    let of = |words: &str| find(&seen, words).at.min.y;
+    assert!(
+        of(STEPS) < of("Skills and the June file") && of("Skills and the June file") < of(INTRO)
+    );
+    assert!(!seen.iter().any(|seen| seen.words == "Settings"));
+
+    // From the skills it leads back to the settings, not out of them.
+    press(&mut desk, "Skills and the June file");
+    desk.until(|seen| shows(seen, "Make the file"));
+    let seen = open(&mut desk);
+    desk.press(find(&seen, "Close settings").at.center());
+    let seen = desk.frame(Vec::new());
+    assert!(!shows(&seen, INTRO) && shows(&seen, "Message June"));
+}
+
+#[test]
+fn how_much_shows_changes_at_a_press_and_is_kept() {
+    let root = TempDir::new();
+    root.skills("calendar.list");
+    let model = scripted(vec![calls("calendar.list"), says(&["One thing today."])]);
+    let _host = Host::new(&root, Some(model), host::calendar());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    desk.write("What is on?");
+    desk.key(Key::Enter, Modifiers::NONE);
+    desk.until(|seen| shows(seen, "One thing today.") && shows(seen, "New conv"));
+    let seen = desk.frame(Vec::new());
+    assert!(shows(&seen, "calendar.list"), "{seen:#?}");
+
+    open(&mut desk);
+    press(&mut desk, "Little");
+    desk.key(Key::Escape, Modifiers::NONE);
+    let seen = desk.until(|seen| shows(seen, "One thing today.") && !shows(seen, "calendar.list"));
+    assert!(shows(&seen, "What is on?"));
+    while saved(&root) != "quiet" {
+        desk.frame(Vec::new());
+    }
+
+    // The next window opens the same way.
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, "One thing today.") && shows(seen, "New conv"));
+    assert!(!shows(&seen, "calendar.list"));
+    open(&mut desk);
+    press(&mut desk, "All");
+    desk.key(Key::Escape, Modifiers::NONE);
+    desk.until(|seen| shows(seen, "calendar.list"));
+}
+
+#[test]
+fn without_a_model_the_models_come_first() {
+    let root = TempDir::new();
+    let nothing = provider(&[], vec![]);
+    let _host = Host::new(&root, Some(nothing), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, INTRO) && shows(seen, "Anthropic"));
+    assert!(find(&seen, INTRO).at.min.y < find(&seen, "Anthropic").at.min.y);
+    assert!(find(&seen, INTRO).at.min.y < find(&seen, STEPS).at.min.y);
+}

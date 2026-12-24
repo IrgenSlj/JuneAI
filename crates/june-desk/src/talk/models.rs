@@ -10,9 +10,11 @@ use super::{Drawer, Model, Phase, Talk, Told};
 use crate::link::http::{self, CallError};
 use crate::link::key;
 
-/// What the models drawer holds. Without `Debug`, as it may hold a key.
+/// What the settings hold of the models. Without `Debug`, as it may hold a key.
 #[derive(Default)]
 pub struct Models {
+    /// They come before the other settings: the person asked for them.
+    pub first: bool,
     /// What the last reading gave, or why it gave nothing.
     pub read: Option<Result<Offers, String>>,
     reading: bool,
@@ -36,23 +38,35 @@ impl Talk {
     /// What can answer, while it shows in place of the conversation.
     pub fn models(&self) -> Option<&Models> {
         match &self.drawer {
-            Some(Drawer::Models(models)) => Some(models),
+            Some(Drawer::Settings(models)) => Some(models),
             _ => None,
         }
     }
 
-    /// Whether the drawer can open: June has the folder it keeps its record
+    /// Whether the settings can open: June has the folder it keeps its record
     /// in, without which it asks nobody.
-    pub fn can_open_models(&self) -> bool {
+    pub fn can_open_settings(&self) -> bool {
         matches!(
             self.phase,
             Phase::Ready(_) | Phase::Waits(..) | Phase::NeedsModel
         )
     }
 
+    pub fn open_settings(&mut self) {
+        self.open_at(false);
+    }
+
+    /// Opens the settings with the models first.
     pub fn open_models(&mut self) {
-        if self.can_open_models() {
-            self.drawer = Some(Drawer::Models(Models::default()));
+        self.open_at(true);
+    }
+
+    fn open_at(&mut self, first: bool) {
+        if self.can_open_settings() {
+            self.drawer = Some(Drawer::Settings(Models {
+                first,
+                ..Models::default()
+            }));
             self.look_again();
             self.look_at_background();
         }
@@ -62,7 +76,7 @@ impl Talk {
     /// it holds stays until then.
     pub fn look_again(&mut self) {
         match &mut self.drawer {
-            Some(Drawer::Models(models)) if !models.reading => models.reading = true,
+            Some(Drawer::Settings(models)) if !models.reading => models.reading = true,
             _ => return,
         }
         self.line.run(
@@ -76,7 +90,7 @@ impl Talk {
     }
 
     pub(super) fn offered(&mut self, read: Result<Offers, String>) {
-        if let Some(Drawer::Models(models)) = &mut self.drawer {
+        if let Some(Drawer::Settings(models)) = &mut self.drawer {
             models.read = Some(read);
             models.reading = false;
         }
@@ -87,7 +101,7 @@ impl Talk {
     /// its models: what is wrong with it shows here, not at a message.
     pub fn change_key(&mut self) {
         let can = self.can_choose();
-        let Some(Drawer::Models(models)) = self.drawer.as_mut().filter(|_| can) else {
+        let Some(Drawer::Settings(models)) = self.drawer.as_mut().filter(|_| can) else {
             return;
         };
         let Some((route, change)) = models.change.take() else {
@@ -129,7 +143,7 @@ impl Talk {
             self.phase = Phase::NeedsModel;
         }
         match &mut self.drawer {
-            Some(Drawer::Models(models)) => {
+            Some(Drawer::Settings(models)) => {
                 models.changing = None;
                 models.said = Some((route, said));
                 // One that runs may have looked for the key before.
@@ -144,7 +158,7 @@ impl Talk {
     /// Whether another model may answer now. One that is at work stays until
     /// it is done, so that the desk says truly where the words go.
     pub fn can_choose(&self) -> bool {
-        self.can_open_models() && !self.is_sending() && !page::is_running(&self.conversation)
+        self.can_open_settings() && !self.is_sending() && !page::is_running(&self.conversation)
     }
 
     /// Has `model` answer from the next message on. June remembers it once it

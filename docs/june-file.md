@@ -79,7 +79,7 @@ or an import, but the person presses the button: both cross the edge of the vaul
 ## Steps
 
 1. **J1, without a lock.** Done.
-2. **J2, the window.** Done. It is behind the models drawer. The window reads and writes the file
+2. **J2, the window.** Done. It is in the settings. The window reads and writes the file
    and hands June its bytes, so June opens no path she is told. A file is dropped on the window or
    found in the downloads; a box to choose one would need another package. A file opens only as it
    was shown: if it or the vault changed meanwhile, June asks to look again. The "Undo" leaves what

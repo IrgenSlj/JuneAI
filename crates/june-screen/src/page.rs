@@ -65,6 +65,49 @@ pub enum ToolState {
     Dropped,
 }
 
+/// How much of its own work June shows between the words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Detail {
+    /// The words, and what needs the person.
+    Little,
+    /// Each step as well, folded.
+    #[default]
+    Some,
+    /// Each step, unfolded.
+    All,
+}
+
+impl Detail {
+    pub const EACH: [Detail; 3] = [Detail::Little, Detail::Some, Detail::All];
+
+    /// The name it is saved under.
+    pub fn name(self) -> &'static str {
+        match self {
+            Detail::Little => "quiet",
+            Detail::Some => "glance",
+            Detail::All => "full",
+        }
+    }
+
+    pub fn read(name: &str) -> Self {
+        let named = Self::EACH.into_iter().find(|one| one.name() == name);
+        named.unwrap_or_default()
+    }
+
+    /// Whether a block shows. A step that went wrong, waits for the person
+    /// or can be taken back always does.
+    pub fn shows(self, block: &Shows<'_>) -> bool {
+        let is_step = match block {
+            Shows::Thought(_) => true,
+            Shows::Tool(tool) => {
+                matches!(tool.state, ToolState::Running | ToolState::Done) && tool.undo.is_none()
+            }
+            _ => false,
+        };
+        self != Detail::Little || !is_step
+    }
+}
+
 /// The blocks of `conversation`, in order. A result joins its call. A
 /// message that a later task asks again, after one that brought nothing,
 /// shows once.

@@ -35,7 +35,7 @@ fn tea(root: &TempDir, place: &str) {
 
 /// Presses the button `word` once it shows, scrolling to it as a person
 /// would, and gives what is seen next.
-fn press(desk: &mut Desk, word: &str) -> Vec<Seen> {
+pub fn press(desk: &mut Desk, word: &str) -> Vec<Seen> {
     let is_it = |seen: &Seen| seen.words == word;
     let mut seen = desk.until(|seen| seen.iter().any(is_it));
     for _ in 0..20 {
@@ -52,7 +52,7 @@ fn press(desk: &mut Desk, word: &str) -> Vec<Seen> {
 
 fn open_drawer(desk: &mut Desk) {
     let seen = desk.ready();
-    desk.press(find(&seen, "June · AI").at.center());
+    desk.press(find(&seen, "Settings").at.center());
     press(desk, "Skills and the June file");
     desk.until(|seen| shows(seen, "Make the file"));
 }

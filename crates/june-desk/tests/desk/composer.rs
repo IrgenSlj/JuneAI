@@ -418,7 +418,7 @@ fn where_the_words_go_is_never_cut_from_the_mark() {
     // The next window goes on with it, and asks a model elsewhere.
     let (route, model) = ("anthropic".to_owned(), "a-model-".repeat(8));
     let mut desk = Desk::asking(&root, Some(Choice { route, model }));
-    let seen = desk.until(|seen| shows(seen, "a-model-") && shows(seen, "New conv"));
+    let seen = desk.until(|seen| shows(seen, "a-model-") && shows(seen, "New"));
     let mark = &find(&seen, "June · AI").shown;
     assert!(
         mark.starts_with("June · AI · outside this computer, at Anthropic · a-"),

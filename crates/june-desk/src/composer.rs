@@ -23,6 +23,11 @@ const ROWS: usize = 6;
 const NEAR: f32 = 6.0;
 
 /// Said wherever a conversation begins (AI Act, Art. 50(1)).
+const BEGIN: &str = "New conversation";
+/// The same where the mark needs the room.
+const BEGIN_SHORT: &str = "New";
+/// The least of a model's name that the mark shows.
+const NAME: &str = "a-name";
 const NOTICE: &str =
     "June is an AI program, not a person. What it says can be wrong: check what matters.";
 /// Said under a message for the task that runs.
@@ -106,17 +111,24 @@ impl Composer {
     }
 
     /// The mark, where June runs and the model that answers, which a press
-    /// opens to choose another; at the end, the ways to the receipts, from
-    /// the models to June in one file, to a new conversation and back from
-    /// the news.
+    /// opens to choose another; at the end, the ways to the receipts, the
+    /// settings, a new conversation and back from the news.
     fn mark(&self, ui: &Ui, at: Pos2, width: f32, talk: &mut Talk) {
-        let mut words = MARK.to_owned();
+        let (mut words, mut place) = (MARK.to_owned(), 0.0);
         if let Phase::Ready(model) | Phase::Waits(model, _) = talk.phase() {
-            words = format!("{words} · {}", runs(model));
+            let runs = format!("{words} · {}", runs(model));
+            words = format!("{runs} · {}", model.choice.model);
+            // Where the words go, and enough of the name to be told by.
+            let least = format!("{runs} · {NAME}");
+            let small = self.look.small(On::Tile);
+            place = lay_out(ui, &least, small, f32::INFINITY, 1).size().x;
         }
         let mut room = width;
         let mut quiet = |words: &str, id| {
-            let button = Button::new(ui, &self.look, On::Tile, Weight::Quiet, words);
+            let mut button = Button::new(ui, &self.look, On::Tile, Weight::Quiet, words);
+            if words == BEGIN && room - button.size().x - GAP < place {
+                button = Button::new(ui, &self.look, On::Tile, Weight::Quiet, BEGIN_SHORT);
+            }
             room -= button.size().x;
             let at = Pos2::new(at.x + room, at.y);
             room -= GAP;
@@ -124,7 +136,7 @@ impl Composer {
         };
         let close = talk.drawer().map(|drawer| match drawer {
             Drawer::Receipts(_) => "Close receipts",
-            Drawer::Models(_) => "Close models",
+            Drawer::Settings(_) => "Close settings",
             Drawer::Carry(_) => "Close file",
         });
         if let Some(close) = close {
@@ -135,16 +147,17 @@ impl Composer {
         } else if !talk.conversation().items().is_empty() && quiet("Receipts", "receipts") {
             talk.open_receipts();
         }
-        if talk.models().is_some() && quiet("Skills and the June file", "carry") {
-            talk.open_carry();
+        let can = talk.can_open_settings() && talk.models().is_none();
+        if can && quiet("Settings", "settings") {
+            talk.open_settings();
         }
-        if talk.can_begin() && quiet("New conversation", "new conversation") {
+        if talk.can_begin() && quiet(BEGIN, "new conversation") {
             talk.begin();
         }
         if talk.has_left() && talk.can_turn() && quiet("Back", "back") {
             talk.go_back();
         }
-        if talk.can_open_models() && talk.models().is_none() {
+        if can {
             let mark = Button::within(ui, &self.look, On::Tile, Weight::Quiet, &words, room);
             if mark.show(ui, Id::unique("mark"), at) {
                 talk.open_models();
@@ -322,13 +335,12 @@ fn above(foot: Pos2, size: Vec2) -> Rect {
     Rect::from_min_size(Pos2::new(foot.x, foot.y - size.y), size)
 }
 
-/// Where the model runs, and its name last: a line too long loses its end.
+/// Where the model runs. Its name comes after: a line too long loses its end.
 fn runs(model: &Model) -> String {
-    let name = &model.choice.model;
     if model.leaves_device {
-        format!("outside this computer, at {} · {name}", model.provider)
+        format!("outside this computer, at {}", model.provider)
     } else {
-        format!("on this computer · {name}")
+        "on this computer".to_owned()
     }
 }
 

@@ -184,7 +184,7 @@ fn the_choice_can_wait_while_the_person_reads_and_opens_again() {
     let mut desk = Desk::new(&root);
     let seen = desk.until(|seen| shows(seen, "Get Ollama"));
     find(&seen, "Look again");
-    desk.press(find(&seen, "Close models").at.center());
+    desk.press(find(&seen, "Close settings").at.center());
     let seen = desk.frame(Vec::new());
     assert!(!shows(&seen, INTRO));
     desk.press(find(&seen, "Choose a model").at.center());

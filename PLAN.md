@@ -111,6 +111,8 @@ the lid once for a real sleep, and update June once to see an older one replaced
    usable. Done: one model of hers in memory at a time, one local task at a time (M2b).
    Open: none that does not fit, and less when the computer is hot, short of memory or on
    battery.
+   If gemma4:e4b wins overall it becomes the default where memory allows; a model already
+   chosen stays (founder, 2026-12-24).
    *Done when* the ranking comes from saved runs, each limit has a test, and a computer
    too small for a model is never offered it.
 2. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
@@ -128,7 +130,13 @@ the lid once for a real sleep, and update June once to see an older one replaced
    nothing.
 5. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
-6. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
+6. **U3e** The colours in the settings: by the time of day, or one family always, and still
+   or moving. Today the window opens in the day's colours at every hour. *Done when* the
+   window changes by the clock on a test's time, and a choice holds after it closes.
+7. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
+   (founder, 2026-12-24). *Done when* the words the person changed are the ones saved, and
+   the receipt shows both.
+8. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
@@ -158,7 +166,8 @@ not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 
 ### Desk
 
-Waiting for the founder's time: the test of the window, the look of U2, U5 and U6.
+Waiting for the founder's time: the test of the window, the look of the settings, U2, U5
+and U6. The settings are plain until then (founder, 2026-12-24).
 
 | Slice | Work | Done when |
 | --- | --- | --- |

@@ -1,160 +1,50 @@
-//! The models drawer: what can answer the person, in place of the
-//! conversation, with a button on each model and the provider's key.
+//! What can answer the person, in the settings: a button on each model and
+//! the provider's key.
 
-use eframe::egui::{Event, OpenUrl, Pos2, Rect, ScrollArea, Ui, UiBuilder};
+use eframe::egui::{OpenUrl, Pos2, Ui};
 use june_screen::models::{Offer, Offers, State};
 
 use super::Stage;
-use crate::ink::{self, Button, GAP, On, PAD, Weight, lay_out};
-use crate::link::background::Runs;
-use crate::talk::{Change, Choice, Model, Models};
-use crate::turn::Act;
+use super::settings::{Ask, Shown};
+use crate::ink::{Button, GAP, On, Weight, lay_out};
+use crate::talk::{Choice, Model};
 
+const LOOKING: &str = "Looking for models";
 const INTRO: &str = "Choose what answers you. A model on this computer keeps your words here. One at a provider gets them with each message, and the provider bills your account there.";
 const SILENT: &str = "Ollama runs models on this computer, and does not run now. Open it, or get it first; June looks again when you come back.";
 const CLOSED: &str = "Ollama runs models on this computer, and does not run now.";
 const EMPTY: &str = "It has no model yet.";
 const NO_KEY: &str = "June needs your key for it.";
-const CLOSED_WINDOW: &str = "With this window closed";
-const RUNS_ON: &str = "June runs in the background, from login to logout.";
-const OLDER: &str =
-    "June runs in the background, and is still the one from before the last update.";
-const STOPS: &str = "June stops when you close this window. In the background it runs from login to logout and keeps the time of your reminders.";
 /// Where a person gets Ollama.
 const GET_OLLAMA: &str = "https://ollama.com/download";
 
-/// What the person asks for in the drawer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum Ask {
-    Choose(Model),
-    /// Make the change to a key that the drawer holds.
-    ChangeKey,
-    OpenOllama,
-    /// Run in the background, or no longer.
-    Background(bool),
-    /// They came back to the window, and may have changed what runs.
-    Look,
-}
-
-/// How June stands while the drawer is open.
-pub(super) struct Now {
-    /// The model that answers at present.
-    pub choice: Option<Choice>,
-    /// Whether another can be chosen.
-    pub can: bool,
-    /// Whether Ollama starts.
-    pub opening: bool,
-    /// How June stands in the background, and whether that can change.
-    pub background: Option<(Runs, bool)>,
-}
-
-/// What the drawer shows beside the offers, and what the person asks there.
-pub(super) struct Shown<'a> {
-    now: Option<&'a Choice>,
-    /// Whether a model or a key can change now.
-    pub can: bool,
-    opening: bool,
-    background: Option<(Runs, bool)>,
-    pub change: &'a mut Option<(String, Change)>,
-    /// The provider whose key changes.
-    pub changing: Option<&'a str>,
-    pub said: Option<&'a (String, String)>,
-    pub asked: Option<Ask>,
-}
-
 impl Stage {
-    /// Draws what can answer in `at`, the part of the tile that the
-    /// conversation leaves to it.
-    pub(super) fn models(
-        &mut self,
+    /// What can answer, from `top` down, which moves past it.
+    pub(super) fn offers(
+        &self,
         ui: &mut Ui,
-        at: Rect,
-        models: &mut Models,
-        now: &Now,
-    ) -> Option<Ask> {
-        // The held changes are out of view meanwhile.
-        self.seen.clear();
-        let mut ui = ui.new_child(UiBuilder::new().max_rect(at));
-        ui.set_clip_rect(at.intersect(ui.clip_rect()));
-        let (left, width) = ink::column(at.min.x, at.max.x);
-        let mut top = Pos2::new(left, at.min.y + 2.0 * PAD.y);
-        let back = |event: &Event| matches!(event, Event::WindowFocused(true));
-        let look = ui.input(|input| input.events.iter().any(back));
-        let look = look.then_some(Ask::Look);
-        let offers = match &models.read {
-            None => {
-                let small = self.look.small(On::Tile);
-                self.say(&ui, "Looking for models", small, &mut top, width);
-                return look;
-            }
-            Some(Err(why)) => {
-                self.say(&ui, why, self.look.body(On::Tile), &mut top, width);
-                return look;
-            }
+        read: Option<&Result<Offers, String>>,
+        shown: &mut Shown,
+        top: &mut Pos2,
+        width: f32,
+    ) {
+        let offers = match read {
+            None => return self.say(ui, LOOKING, self.look.small(On::Tile), top, width),
+            Some(Err(why)) => return self.say(ui, why, self.look.body(On::Tile), top, width),
             Some(Ok(offers)) => offers,
         };
-        let area = ScrollArea::vertical().id_salt("models").auto_shrink(false);
-        let mut shown = Shown {
-            now: now.choice.as_ref(),
-            can: now.can && models.changing.is_none(),
-            opening: now.opening,
-            background: now.background,
-            change: &mut models.change,
-            changing: models.changing.as_deref(),
-            said: models.said.as_ref(),
-            asked: look,
-        };
-        area.show(&mut ui, |ui| self.offers(ui, offers, &mut shown));
-        shown.asked
-    }
-
-    fn offers(&self, ui: &mut Ui, offers: &Offers, shown: &mut Shown) {
-        let origin = ui.min_rect().min;
-        let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
-        let mut top = Pos2::new(left, origin.y + 2.0 * PAD.y);
-        // First, for the lists below can be long.
-        self.background(ui, shown, &mut top, width);
-        self.say(ui, INTRO, self.look.body(On::Tile), &mut top, width);
+        self.say(ui, INTRO, self.look.body(On::Tile), top, width);
         let mut note = offers.note.as_ref();
         for offer in &offers.list {
             top.y += GAP;
             // How to read the prices, before the first of them.
             if let Some(note) = note.take_if(|_| offer.away) {
-                self.say(ui, note, self.look.aside(), &mut top, width);
+                self.say(ui, note, self.look.aside(), top, width);
                 top.y += GAP;
             }
-            self.offer(ui, offer, shown, &mut top, width);
+            self.offer(ui, offer, shown, top, width);
         }
-        ui.expand_to_include_y(top.y + PAD.y);
-    }
-
-    /// Whether June goes on with the window closed, and the switch for it.
-    fn background(&self, ui: &Ui, shown: &mut Shown, top: &mut Pos2, width: f32) {
-        let Some((runs, can)) = shown.background else {
-            return;
-        };
-        let on = runs != Runs::Off;
-        let (says, word) = match runs {
-            Runs::On => (RUNS_ON, "Stop running in the background"),
-            Runs::Older => (OLDER, "Stop running in the background"),
-            Runs::Off => (STOPS, Act::RunInBackground.words()),
-        };
-        self.say(ui, CLOSED_WINDOW, self.look.body(On::Tile), top, width);
-        self.say(ui, says, self.look.aside(), top, width);
-        let weight = if can { Weight::Outlined } else { Weight::Off };
-        if runs == Runs::Older {
-            let words = Act::StartAgain.words();
-            let again = Button::new(ui, &self.look, On::Tile, weight, words);
-            if again.show(ui, ui.scope_id().with("start again"), *top) {
-                shown.asked = Some(Ask::Background(true));
-            }
-            top.y += Button::HEIGHT + GAP;
-        }
-        let switch = Button::new(ui, &self.look, On::Tile, weight, word);
-        if switch.show(ui, ui.scope_id().with("background"), *top) {
-            shown.asked = Some(Ask::Background(!on));
-        }
-        top.y += Button::HEIGHT + GAP;
+        top.y += GAP;
     }
 
     /// One provider, from `top` down, which moves past it.

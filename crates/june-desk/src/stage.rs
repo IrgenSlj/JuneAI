@@ -14,11 +14,11 @@ use eframe::egui::{
 use june_protocol::{ItemId, ItemStatus, OutboxId};
 use june_screen::Conversation;
 use june_screen::colour::Rgb;
-use june_screen::page::{self, Block, Shows, Tool, ToolState};
+use june_screen::page::{self, Block, Detail, Shows, Tool, ToolState};
 use june_screen::palette::Family;
 use serde_json::Value;
 
-use self::models::{Ask, Now};
+use self::settings::{Ask, Now};
 use crate::ink::{
     self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
@@ -29,6 +29,7 @@ mod carry;
 mod keys;
 mod models;
 mod receipts;
+mod settings;
 
 /// The tile's corner, from the design file.
 const TILE_RADIUS: u8 = 14;
@@ -54,7 +55,10 @@ pub struct Stage {
     asks: bool,
     /// When each held change came into view.
     seen: HashMap<OutboxId, f64>,
-    open: HashSet<ItemId>,
+    /// How much of June's work shows, and what the person has folded or
+    /// unfolded since that was set.
+    detail: Detail,
+    turned: HashSet<ItemId>,
     heights: HashMap<ItemId, Height>,
     shown: usize,
     /// How far down the column the tile begins, in points, and how much is
@@ -120,7 +124,8 @@ impl Stage {
             look: Look::new(family),
             asks: false,
             seen: HashMap::new(),
-            open: HashSet::new(),
+            detail: Detail::default(),
+            turned: HashSet::new(),
             heights: HashMap::new(),
             shown: STEP,
             offset: 0.0,
@@ -141,6 +146,7 @@ impl Stage {
             can: talk.can_choose(),
             opening: talk.is_opening(),
             background: talk.background(),
+            detail: talk.detail(),
         };
         let files: Vec<PathBuf> = ui.input(|input| {
             let files = input.raw.dropped_files.iter();
@@ -149,12 +155,14 @@ impl Stage {
         talk.dropped(&files);
         let undo = talk.can_take_back_file();
         match talk.drawer_mut() {
-            Some(Drawer::Models(models)) => match self.models(ui, at, models, &now) {
+            Some(Drawer::Settings(models)) => match self.settings(ui, at, models, &now) {
                 Some(Ask::Choose(model)) => talk.choose(model),
                 Some(Ask::ChangeKey) => talk.change_key(),
                 Some(Ask::OpenOllama) => talk.open_ollama(),
                 Some(Ask::Look) => talk.look_again(),
                 Some(Ask::Background(on)) => talk.switch_background(on),
+                Some(Ask::Show(detail)) => talk.show(detail),
+                Some(Ask::Carry) => talk.open_carry(),
                 None => {}
             },
             Some(Drawer::Receipts(receipts)) => self.receipts(ui, at, receipts),
@@ -166,6 +174,9 @@ impl Stage {
             None => {
                 self.asks = true;
                 self.undone.clone_from(talk.undone());
+                if std::mem::replace(&mut self.detail, talk.detail()) != talk.detail() {
+                    self.turned.clear();
+                }
                 let turn = talk.turn().filter(|_| talk.turn_joins());
                 let last = turn.as_ref().map(|turn| (talk.kept(), turn));
                 let pressed = self.words(ui, at, talk.conversation(), talk.deciding(), last);
@@ -216,7 +227,8 @@ impl Stage {
         let inside = at.shrink2(Vec2::new(0.0, 1.0));
         let mut ui = ui.new_child(UiBuilder::new().max_rect(inside));
         ui.set_clip_rect(inside.intersect(ui.clip_rect()));
-        let blocks = page::blocks(conversation);
+        let mut blocks = page::blocks(conversation);
+        blocks.retain(|block| self.detail.shows(&block.shows));
         let doing = self.doing(ui.ctx(), conversation);
         let mut area = ScrollArea::vertical()
             .id_salt("conversation")
@@ -271,13 +283,8 @@ impl Stage {
         for block in &blocks[earlier..] {
             let height = self.height(ui, block, width);
             if y <= viewport.max.y && y + height >= viewport.min.y {
-                let laid = self.lay(
-                    ui,
-                    block.id,
-                    &block.shows,
-                    width,
-                    self.open.contains(block.id),
-                );
+                let open = self.is_open(block.id);
+                let laid = self.lay(ui, block.id, &block.shows, width, open);
                 let to = Vec2::new(left, origin.y + y);
                 let card = laid.card.translate(to);
                 let undo = laid.undo.map(|undo| undo.translate(to));
@@ -441,8 +448,12 @@ impl Stage {
             width,
             text,
             more,
-            open: self.open.contains(block.id),
+            open: self.is_open(block.id),
         }
+    }
+
+    fn is_open(&self, id: &ItemId) -> bool {
+        self.turned.contains(id) != (self.detail == Detail::All)
     }
 
     /// Lays a block out in a column `width` wide, from its top left corner.
@@ -592,9 +603,9 @@ impl Stage {
             if press
                 .on_hover_cursor(egui::CursorIcon::PointingHand)
                 .clicked()
-                && !self.open.remove(id)
+                && !self.turned.remove(id)
             {
-                self.open.insert(id.clone());
+                self.turned.insert(id.clone());
             }
         }
         if let Some(fill) = laid.fill {

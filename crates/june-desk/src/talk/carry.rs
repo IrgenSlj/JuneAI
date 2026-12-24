@@ -139,7 +139,7 @@ impl Talk {
     }
 
     pub fn open_carry(&mut self) {
-        if self.can_open_models() {
+        if self.can_open_settings() {
             self.drawer = Some(Drawer::Carry(Carry {
                 mine: None,
                 with: Parts::ALL,
@@ -165,7 +165,7 @@ impl Talk {
         match ours {
             None if files.is_empty() => {}
             None => self.note = Some(ONLY.to_owned()),
-            Some(_) if !self.can_open_models() => self.note = Some(NOT_YET.to_owned()),
+            Some(_) if !self.can_open_settings() => self.note = Some(NOT_YET.to_owned()),
             Some(file) => {
                 if self.carry().is_none() {
                     self.open_carry();
@@ -343,6 +343,9 @@ impl Talk {
             }
             // They left the drawer meanwhile.
             _ => self.note = said.or(self.note.take()),
+        }
+        if looks {
+            self.look_at_detail();
         }
         if chooses && self.can_choose() {
             self.asked = None;

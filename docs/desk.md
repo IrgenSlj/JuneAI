@@ -38,6 +38,7 @@ in a stage corner or the centre.
 | Tool calls and results | Cards drawn from the result's `details` |
 | Held items | The rail's held cell, where the person releases or drops each |
 | Receipts | The receipts drawer, read from the log with `GET /api/receipts?thread={id}`, and the console. Protocol v1's `receipt` item stays unused: the log is the one record |
+| Settings | One place for every choice of the person's, from a button at the foot: the background, how much of June's work shows, skills and the June file, models and keys. How much shows is the daemon's `transparency`; whatever it is, a step that failed, waits for the person or can be undone shows |
 | Layout proposals | Shown only after `june-screen`'s solver accepts them |
 | News | The newest above the field, and how many more, with a button that opens its conversation in place of the open one; "Back" returns. It is seen once its conversation shows how it ended and nothing in it waits for the person |
 | Notices | A line on the stage |

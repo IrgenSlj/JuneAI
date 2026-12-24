@@ -52,9 +52,16 @@ pub fn call(at: &Endpoint, path: &str, body: Option<&Value>) -> Result<Value, Ca
     send(at, path, body.as_deref().map(json), None, Some(ANSWER))?.json()
 }
 
+/// Puts `body` at `path`, and returns the JSON of the answer.
+pub fn put(at: &Endpoint, path: &str, body: &Value) -> Result<Value, CallError> {
+    let body = body.to_string();
+    let body = ("PUT", "application/json", body.as_bytes());
+    send(at, path, Some(body), None, Some(ANSWER))?.json()
+}
+
 /// Hands over `bytes` as they are, and returns the JSON of the answer.
 pub fn hand(at: &Endpoint, path: &str, bytes: &[u8]) -> Result<Value, CallError> {
-    let body = ("application/octet-stream", bytes);
+    let body = ("POST", "application/octet-stream", bytes);
     send(at, path, Some(body), None, Some(ANSWER))?.json()
 }
 
@@ -64,11 +71,11 @@ pub fn fetch(at: &Endpoint, path: &str, most: u64) -> Result<Vec<u8>, CallError>
 }
 
 fn json(body: &str) -> Body<'_> {
-    ("application/json", body.as_bytes())
+    ("POST", "application/json", body.as_bytes())
 }
 
-/// What a request carries: its kind and its bytes.
-type Body<'a> = (&'static str, &'a [u8]);
+/// What a request carries: how it is sent, its kind and its bytes.
+type Body<'a> = (&'static str, &'static str, &'a [u8]);
 
 /// Posts `body` to a call that answers when June gets to it, however long
 /// that takes. A daemon that ends closes the connection.
@@ -128,7 +135,7 @@ fn send(
     stream.set_nodelay(true)?;
     stream.set_read_timeout(silence)?;
     stream.set_write_timeout(silence)?;
-    let method = if body.is_some() { "POST" } else { "GET" };
+    let method = body.map_or("GET", |(method, ..)| method);
     let mut request = format!(
         "{method} {path} HTTP/1.0\r\nHost: 127.0.0.1:{}\r\nx-june-token: {}\r\n",
         at.port, at.token
@@ -136,7 +143,7 @@ fn send(
     if let Some(Seq(last)) = last {
         request.push_str(&format!("Last-Event-ID: {last}\r\n"));
     }
-    if let Some((kind, bytes)) = body {
+    if let Some((_, kind, bytes)) = body {
         let length = bytes.len();
         request.push_str(&format!(
             "Content-Type: {kind}\r\nContent-Length: {length}\r\n"
@@ -144,7 +151,7 @@ fn send(
     }
     request.push_str("\r\n");
     let mut request = request.into_bytes();
-    request.extend_from_slice(body.map_or(&[], |(_, bytes)| bytes));
+    request.extend_from_slice(body.map_or(&[], |(.., bytes)| bytes));
     stream.write_all(&request)?;
 
     let mut body = BufReader::new(stream);

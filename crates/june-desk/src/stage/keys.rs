@@ -1,4 +1,4 @@
-//! A provider's key in the models drawer: a way to add or remove it, and
+//! A provider's key in the settings: a way to add or remove it, and
 //! what came of that.
 
 use eframe::egui::{Frame, Id, Key, OpenUrl, Pos2, Rect, Stroke, StrokeKind};
@@ -6,7 +6,7 @@ use eframe::egui::{TextEdit, Ui, UiBuilder, Vec2};
 use june_screen::models::{Offer, State};
 
 use super::Stage;
-use super::models::{Ask, Shown};
+use super::settings::{Ask, Shown};
 use crate::ink::{self, BODY_LINE, Button, GAP, On, PAD, Weight};
 use crate::talk::Change;
 

@@ -36,8 +36,8 @@ impl Talk {
     }
 
     /// Whether what stops June may be repaired outside the window, so that it
-    /// looks again when the person comes back. The models drawer looks by
-    /// itself.
+    /// looks again when the person comes back. The settings look by
+    /// themselves.
     pub(crate) fn looks_on_return(&self) -> bool {
         matches!(self.phase, Phase::Stuck(_) | Phase::Waits(..))
     }
@@ -105,7 +105,7 @@ impl Talk {
             Act::AddKey => {
                 self.open_models();
                 if let Phase::Waits(model, _) = &self.phase
-                    && let Some(Drawer::Models(models)) = &mut self.drawer
+                    && let Some(Drawer::Settings(models)) = &mut self.drawer
                 {
                     let typed = Change::Keep(String::new());
                     models.change = Some((model.choice.route.clone(), typed));

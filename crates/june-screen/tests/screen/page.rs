@@ -3,7 +3,7 @@
 
 use june_protocol::{Cue, Event, EventBody, Item, ItemKind, ItemStatus, ReleaseMode, Seq};
 use june_screen::Conversation;
-use june_screen::page::{Block, Shows, ToolState, blocks, doing, is_running};
+use june_screen::page::{Block, Detail, Shows, ToolState, blocks, doing, is_running};
 use serde_json::{Value, json};
 
 const V1: &str = include_str!("../../../../tests/fixtures/journal/v1.events.jsonl");
@@ -221,6 +221,55 @@ fn what_the_person_need_not_see_shows_nothing() {
         None,
     );
     assert_eq!(shows(&shown), []);
+}
+
+#[test]
+fn little_leaves_out_junes_steps_and_never_a_fault_or_an_undo() {
+    let mut saved = result(ItemStatus::Done, "saved", "Kept.", false);
+    if let ItemKind::ToolResult { details, .. } = &mut saved.1 {
+        *details = Some(json!({ "undo": { "kind": "line" } }));
+    }
+    let thought = Some("The calendar first.".into());
+    let shown = conversation(
+        vec![
+            (ItemStatus::Done, ItemKind::Thinking { text: thought }),
+            call("read", "notes.search", json!({})),
+            result(ItemStatus::Done, "read", "Two notes.", false),
+            call("saved", "save_habit", json!({})),
+            saved,
+            call("failed", "calendar.list", json!({})),
+            result(ItemStatus::Done, "failed", "No calendar.", true),
+            call("held", "notes.append", json!({})),
+            result(ItemStatus::Waiting, "held", "", false),
+        ],
+        None,
+    );
+    let seen = |detail: Detail| -> Vec<String> {
+        let kept = shows(&shown).into_iter().filter(|one| detail.shows(one));
+        kept.map(|one| match one {
+            Shows::Tool(tool) => tool.name.to_owned(),
+            _ => "a thought".to_owned(),
+        })
+        .collect()
+    };
+    let all = [
+        "a thought",
+        "notes.search",
+        "save_habit",
+        "calendar.list",
+        "notes.append",
+    ];
+    assert_eq!(seen(Detail::Some), all);
+    assert_eq!(seen(Detail::All), all);
+    assert_eq!(seen(Detail::Little), all[2..]);
+}
+
+#[test]
+fn a_detail_is_read_by_the_name_it_is_saved_under() {
+    for detail in Detail::EACH {
+        assert_eq!(Detail::read(detail.name()), detail);
+    }
+    assert_eq!(Detail::read("no such"), Detail::Some);
 }
 
 #[test]
