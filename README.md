@@ -46,7 +46,7 @@ target/release/june export my.june           # set-up and skills in one file; im
 
 ## Take June off a Mac
 
-First stop it in the background: the button at the top of the list of models, or
+First stop it in the background: the button at the top of the settings, or
 `june background off`. If June is gone already, run
 `launchctl bootout gui/$(id -u)/ai.june.app.daemon` and delete
 `~/Library/LaunchAgents/ai.june.app.daemon.plist`, or macOS goes on trying to

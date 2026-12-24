@@ -620,7 +620,7 @@ approval and recovery records must survive deletion of derived state.
   logout, so routines wake with the window closed; `off` ends that. It is
   the person's choice and off until then: the window asks once, at the vault's
   first reminder (`details.offer` of the result), and keeps the switch at the top
-  of the list of models. It runs that command itself, for the daemon it switches
+  of the settings. It runs that command itself, for the daemon it switches
   off may be the one it talks to. launchd starts June again after a
   failure, at most once a minute, and leaves it after a clean stop. One
   writable daemon per vault, held by an OS lock. A daemon takes
@@ -629,7 +629,7 @@ approval and recovery records must survive deletion of derived state.
   a window's daemon when the window closes. `endpoint.json` says when the
   program that serves was last changed (`built`), so `june background` can tell a
   June that runs since before an update; the window then says so, once and in the
-  list of models, and one press replaces it. Keys in the Keychain.
+  settings, and one press replaces it. Keys in the Keychain.
   [What stays on the Mac](../README.md#take-june-off-a-mac).
 - **Development.** One Cargo workspace and lockfile. Follow the
   [gate and CI matrix](../AGENTS.md#gate).

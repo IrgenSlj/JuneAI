@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
 
-use june_core::{Role, Thread, Turn, parse_thread, thread_path};
+use june_core::{Role, Thread, Turn, parse_thread};
 use june_runtime::rights;
 use serde_json::{Map, Value, json};
 
@@ -294,11 +294,6 @@ fn join(root: &Path, relative: &str) -> PathBuf {
         path.push(part);
     }
     path
-}
-
-/// The path a new June thread uses, for the duplicate check before writing.
-pub fn path_for(thread: &Thread) -> String {
-    thread_path(thread)
 }
 
 /// Files under `receipts/`, as vault-relative paths.

@@ -27,12 +27,11 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 
 ### Handoff
 
-1. **The talk about the harness's segments is settled** (founder, 2026-12-23): six short
-   [contracts](docs/architecture.md#six-contracts) inside today's crates (B5, written), one
-   list of all the model reads (B6, built), and every write checks its result (B4, built). The path of one real sentence through the code is in
-   `lab/052-harness-segments.md`.
-2. [Next, in order](#next-in-order), from the features. F5e starts once the founder has tried
-   the build with M2f; F11b3 when they have ten minutes at their Mac.
+1. **The founder tries the build** with M2f (`target/release/june-desk`): an easy question,
+   something June cannot do, a fact about themselves, and the settings, where nobody has
+   pressed each button in a window yet. What they find comes before any new feature.
+2. Then [Next, in order](#next-in-order): F5e. F11b3 comes whenever the founder has ten
+   minutes at their Mac.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -66,7 +65,7 @@ conversation.
 - With the window closed, June in the background keeps a reminder's time, but the
   person sees it only when they open the window (F11b3). A reminder cannot repeat.
 - June asks to run there at the vault's first reminder only; a vault that had one
-  before shows the switch in the list of models, and so does one whose first
+  before shows the switch in the settings, and so does one whose first
   reminder was set in `june chat`. Card and switch have not been looked at on a
   screen yet, nor tried against the real launchd from the window.
 - The background has no entry in the readiness list.
@@ -113,28 +112,30 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 ### Features
 
-1. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
-   June finds, files, shows and uses facts, and Settings has the switch. Left: **F5e** The
-   hello of day one, and at most one question a day. "Fix" comes with the card's third button (U3f); until then the
-   person edits the file.
-   Then **J3**, memories and conversations in the [`.june` file](docs/june-file.md#steps)
-   under a pass phrase. *Done when* its line on that page holds.
-2. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
+1. **F5e** The hello of day one, and at most one question a day, asked by code: the last part of
+   [getting to know the person](docs/tools-and-skills.md#getting-to-know-the-person). *Done
+   when*, on a test's clock, a new vault gets one hello and never a second; a day has one
+   question at most, tied to what the person just said; none touches health, money, faith,
+   politics or sexuality; and none comes with the switch off or while a task runs.
+2. **J3** Memories and conversations in the [`.june` file](docs/june-file.md#steps) under a
+   pass phrase. *Done when* its line on that page holds.
+3. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
    *Done when* a skill folder dropped into the vault works in the next message. A broken
    one is named while chat goes on already (F6a).
-3. **F7** June adjusts itself, within the [three
+4. **F7** June adjusts itself, within the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
    nothing.
-4. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+5. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
-5. **U3e** The colours in the settings: by the time of day, or one family always, and still
+6. **U3e** The colours in the settings: by the time of day, or one family always, and still
    or moving. Today the window opens in the day's colours at every hour. *Done when* the
    window changes by the clock on a test's time, and a choice holds after it closes.
-6. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
-   (founder, 2026-12-24). *Done when* the words the person changed are the ones saved, and
+7. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
+   (founder, 2026-12-24); the fact card gets its "Fix" with it, until then the person edits
+   the file. *Done when* the words the person changed are the ones saved, and
    the receipt shows both.
-7. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
+8. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
@@ -151,10 +152,11 @@ not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 
 ### Tidy when you next touch it
 
-- Nothing uses `path_for` (`vault.rs`) and `is_ours` (`link/daemon.rs`); 27 more public items
-  are used by tests alone, 18 of them in `june-screen`.
+- About 27 public items are used by tests alone, 18 of them in `june-screen` (counted
+  2026-12-23).
 - Two types are named `Origin` (`june-agent/src/entry.rs`, `june-harness/src/compaction.rs`).
-- A test file near the 1,000 lines: `loop.rs` 972. Split by subject.
+- Files near the 1,000 lines: `loop.rs` 918, `providers.rs` 915, `talk.rs` 905. Split by
+  subject.
 
 ## Later
 
@@ -193,9 +195,7 @@ a wider command line (founder, 2026-12-22).
 
 ## Open questions for the founder
 
-The four questions of 2026-12-23 are answered: B4 to B7.
-
-**Later:**
+None holds up the next step. Later:
 
 - The core voice: approve or edit the draft in `lab/017-node-library/`, with the wording for
   curiosity within "western behaviour borders". The agent drafts every node that ships, with
