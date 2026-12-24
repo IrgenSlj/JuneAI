@@ -139,17 +139,19 @@ contract is no crate. `daemon` stands for `crates/june-daemon/src`; a test is na
 | Kind | Is | Home | Written | Gone when |
 | --- | --- | --- | --- | --- |
 | Saved thing | What the person asked to keep, or did on a day: note, habit, reminder | `notes/`, `habits/`, `reminders/` | By its own tool, from this message | They say so (`take_out`), undo it or edit the file |
-| Fact | What stays true of the person from day to day | `me/` (F5) | By June's code, from the person's own words, shown as it is made | Forget, or an edit of the file |
+| Fact | What stays true of the person from day to day | `me/` | By June's code, from the person's own words, shown as it is made | Forget, or an edit of the file |
 | Conversation | What was said | `threads/`, `journals/` | By the owner, after each task | Erased with its branches |
 | Summary | A shorter reading of one run, for the model | Its journal | By the loop, within a run | With its conversation |
 
-- Look: `own::tools` for saved things, `daemon/erasure.rs` for conversations; facts get one module in F5.
+- Look: `own::tools` for saved things, `daemon/erasure.rs` for conversations; `own/heard.rs` (what may be a fact) and
+  `own/me.rs` (its files) for facts.
 - Called by: a tool, for the message in hand, or the person in the window. A routine writes no fact.
 - Promises: a summary, a tool's result, a quoted, pasted or translated text is never the source of a
   fact. A fact names its day and its conversation, so Forget can offer that conversation too: it takes
   the fact out of `me/`, and the words said stay where they were said until that is erased.
 - Memory finds; context decides whether what it found enters a request.
-- Held by: `one_thing_is_taken_out_at_their_word…`, `confirmed_erasure_refuses…`; facts by F5's 48 messages.
+- Held by: `one_thing_is_taken_out_at_their_word…`, `confirmed_erasure_refuses…`; facts by
+  `a_fact_stands_in_the_persons_words…`, `a_close_fact_waits_for_keep`.
 
 **Permissions.** May this happen? The answer is the smallest of all that apply, given where the
 effect is, so no single place can be talked round.
@@ -519,6 +521,9 @@ A scheduled routine that found no calm moment before its slot closed is news too
 with the reason. `POST /api/threads/{id}/run` starts it in that slot's conversation,
 so it runs once at most, with the same rights and whatever strains the computer. Its next
 start, or its next skipped slot, replaces the line. A restart forgets a wait.
+A fact June heard of the person is in the same list, beside the talk, and spends no
+telling: `{heard, line, fact, words, waits}`. `POST /api/facts` with `heard`, `line` and
+`keep` answers it.
 
 ## Policy seam
 
@@ -586,7 +591,7 @@ approval and recovery records must survive deletion of derived state.
 
 ```
 ~/June/
-  me/            MEMORY.md index and topic files (planned)
+  me/            what June knows of the person: about.md, people.md, interests.md
   june/          character.md, principles.md, log/YYYY-MM-DD.md (planned)
   threads/       visible conversations as Markdown (existing format)
   journals/      machine record per conversation, append-only JSONL
@@ -599,6 +604,7 @@ approval and recovery records must survive deletion of derived state.
   receipts/      YYYY-MM.jsonl hash chain (existing)
   salts/         one per conversation, binding its receipts' bodies
   news/          one per routine result the person has not seen
+  heard/         one per conversation with facts the person has not answered
   told.json      how often June spoke first today
   erasures.json  durable conversation ids fenced before erasure
   data/          connector copies: calendar, mail, contacts, health (planned)

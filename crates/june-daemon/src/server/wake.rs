@@ -75,7 +75,7 @@ impl WakeLoop {
                 let wait = next.map_or(CHUNK_MS, |at| (at - now).clamp(1, CHUNK_MS));
                 tokio::select! {
                     () = stopped.notified() => break,
-                    () = app.chat.catalog.nudged() => {}
+                    () = app.chat.catalog.nudged() => app.news.send_replace(()),
                     () = clock.sleep(wait.unsigned_abs()) => {}
                 }
             }

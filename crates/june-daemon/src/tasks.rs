@@ -113,6 +113,7 @@ impl Running {
 const NOTHING_RUNS: &str = "no task is running in this conversation";
 
 mod facts;
+mod listen;
 mod outbox;
 mod prepare;
 mod reads;
@@ -326,6 +327,9 @@ async fn launch(
     let (offered, sources) = (reads.spec.config.tools.clone(), reads.spec.sources.clone());
     let message = start.request.as_deref();
     let refute = message.and_then(|message| own::refute(&offered, message));
+    // Only the person tells June of themselves, and a fact is a thing saved.
+    let told = message.filter(|_| !routine && own::may_save(&offered));
+    let told = told.map(str::to_owned);
     let (task, lines, withheld) = start.task(
         reads,
         provider.protocol,
@@ -362,6 +366,7 @@ async fn launch(
     });
     let first = task.history().is_empty();
     let keeper = Arc::clone(chat);
+    let (line, watched) = (http.clone(), interrupt.clone());
     let handle = Handle::current();
     tokio::task::spawn_blocking(move || {
         let mut conversation = conversation;
@@ -394,6 +399,7 @@ async fn launch(
             ..
         } = start;
         let result = conversation.run(task, variables, request, ports);
+        let well = matches!(result, Ok(Stopped::Done(Outcome::Complete)));
         let oversized = matches!(
             result,
             Ok(Stopped::Done(Outcome::Open(Open::Run(
@@ -436,12 +442,6 @@ async fn launch(
         {
             crate::note!("june: the news of conversation {id} was not kept: {error}");
         }
-        if turn_here.is_some() {
-            handle.block_on(keeper.spare(&used, &root));
-        }
-        drop(turn_here);
-        // That, or a reminder it set, whose time may come within the minute.
-        catalog.nudge();
         running.end(&id);
         drop(conversation);
         drop(reservation);
@@ -459,6 +459,23 @@ async fn launch(
             (_, _, Err(error)) => crate::note!("june: a task in conversation {id} stopped: {error}"),
             _ => {}
         }
+        if turn_here.is_some() {
+            // They have the answer by now, and may write on.
+            if let Some(told) = told.filter(|_| well && !*watched.borrow())
+                && handle.block_on(keeper.look()).strain().is_none()
+            {
+                let (http, provider) = (line, used.clone());
+                let heard = listen::listen(&root, &id, &told, &handle, http, provider, &name);
+                if let Err(error) = heard {
+                    crate::note!("june: a fact from conversation {id} was not kept: {error}");
+                }
+            }
+            handle.block_on(keeper.spare(&used, &root));
+        }
+        drop(turn_here);
+        // That, a fact it told, or a reminder it set, whose time may come
+        // within the minute.
+        catalog.nudge();
     });
     Ok(Some(withheld))
 }

@@ -2,6 +2,7 @@
 //! speak, is read in place of the conversation, and leads back to it.
 
 use june_core::{IdKind, format_id};
+use june_daemon::catalog::Catalog;
 use june_daemon::clock;
 use june_desk::link::http;
 use june_desk::talk::Talk;
@@ -193,4 +194,39 @@ fn a_skipped_routine_says_why_and_runs_or_is_left_with_a_press() {
     desk.press(find(&seen, "Leave it").at.center());
     desk.until(|seen| !shows(seen, "Morning brief"));
     desk.until(|_| listed(&host) == (0, 0));
+}
+
+#[test]
+fn a_fact_june_heard_shows_in_their_words_and_is_kept_or_forgotten_with_a_press() {
+    let root = TempDir::new();
+    let vault = root.0.join("vault");
+    let id = format_id(IdKind::Thread, clock::now_ms(), 7);
+    let item = |words: &str, file: &str, waits: bool| {
+        let line = format!("- A fact. “{words}” (2026-12-24, {id})");
+        json!({ "fact": "A fact.", "words": words, "file": file, "line": line, "waits": waits })
+    };
+    let sister = item("My sister Eva is a vet", "me/people.md", true);
+    let chess = item("I play chess", "me/interests.md", false);
+    for folder in ["heard", "me"] {
+        std::fs::create_dir_all(vault.join(folder)).unwrap();
+    }
+    let filed = format!("{}\n", chess["line"].as_str().unwrap());
+    std::fs::write(vault.join("me/interests.md"), filed).unwrap();
+    std::fs::write(
+        vault.join("heard").join(&id),
+        json!([sister, chess]).to_string(),
+    )
+    .unwrap();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, "May I remember “My sister Eva is a vet”?"));
+    assert!(find(&seen, "Forget").at.max.x < find(&seen, "Keep").at.min.x);
+    find(&seen, "and 1 more");
+    desk.press(find(&seen, "Keep").at.center());
+    let seen = desk.until(|seen| shows(seen, "I noted “I play chess”."));
+    find(&seen, "Good");
+    desk.press(find(&seen, "Forget").at.center());
+    let held = |file: &str| std::fs::read_to_string(vault.join(file)).unwrap_or_default();
+    desk.until(|seen| !shows(seen, "chess") && !held("me/interests.md").contains("chess"));
+    desk.until(|_| held("me/people.md").contains("My sister Eva is a vet"));
 }

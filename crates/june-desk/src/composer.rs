@@ -94,11 +94,15 @@ impl Composer {
             let at = Pos2::new(left, foot - GAP);
             let (top, pressed, left) = self.news(ui, at, width, &newest, more, talk.can_turn());
             match newest.kind {
+                Kind::Fact { .. } if left || pressed => {
+                    talk.answer_fact(&newest.thread, pressed);
+                }
                 _ if left => talk.leave(&newest.thread),
                 _ if !pressed => {}
                 Kind::Reminder => talk.tick(&newest.thread),
                 Kind::Skipped => talk.run_skipped(&newest.thread),
                 Kind::Ended => talk.open_news(&newest.thread),
+                Kind::Fact { .. } => {}
             }
             foot = top;
         }
@@ -172,9 +176,9 @@ impl Composer {
     }
 
     /// The newest thing June has told of, and how many `more` there are, in
-    /// a card that ends at `foot` with a button that opens it, runs it or, for
-    /// a reminder, says that it is done. Returns its top, whether the button
-    /// was pressed, and whether the one that leaves a skipped routine was.
+    /// a card that ends at `foot` with a button that opens it, runs it, keeps
+    /// it or, for a reminder, says that it is done. Returns its top, whether
+    /// the button was pressed, and whether the one that turns it down was.
     fn news(
         &self,
         ui: &Ui,
@@ -187,12 +191,18 @@ impl Composer {
         let (word, on, rows) = match told.kind {
             Kind::Reminder => ("Done", true, 4),
             Kind::Skipped => ("Run now", on, 4),
+            Kind::Fact { waits: true } => ("Keep", true, 4),
+            Kind::Fact { waits: false } => ("Good", true, 4),
             Kind::Ended => ("Open", on, 1),
+        };
+        let other = match told.kind {
+            Kind::Skipped => Some("Leave it"),
+            Kind::Fact { .. } => Some("Forget"),
+            _ => None,
         };
         let weight = if on { Weight::Outlined } else { Weight::Off };
         let open = Button::new(ui, &self.look, On::June, weight, word);
-        let leave = (told.kind == Kind::Skipped)
-            .then(|| Button::new(ui, &self.look, On::June, Weight::Quiet, "Leave it"));
+        let leave = other.map(|words| Button::new(ui, &self.look, On::June, Weight::Quiet, words));
         let more = match more {
             0 => String::new(),
             more => format!("and {more} more"),

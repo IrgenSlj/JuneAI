@@ -1,7 +1,7 @@
 //! What June's routines ended with, once June may speak: the person opens it
 //! in place of the conversation and comes back to that one after. A reminder
 //! stays until they say that it is done, and a skipped routine until they
-//! run it or leave it.
+//! run it or leave it. A fact June heard stays until they keep or forget it.
 
 use june_protocol::ItemKind;
 use june_screen::page;
@@ -78,6 +78,18 @@ impl Talk {
     pub fn leave(&mut self, thread: &str) {
         self.news.told.retain(|news| news.thread != thread);
         self.tell_seen(thread.to_owned());
+    }
+
+    /// Tells June whether to `keep` the fact it names `key`: the conversation
+    /// it was heard in and its line.
+    pub fn answer_fact(&mut self, key: &str, keep: bool) {
+        self.news.told.retain(|news| news.thread != key);
+        let (heard, line) = key.split_once(' ').unwrap_or_default();
+        let asked = json!({ "heard": heard, "line": line, "keep": keep });
+        self.line.run(Told::Failed, move |at, _| {
+            http::call(at, "/api/facts", Some(&asked))?;
+            Ok(())
+        });
     }
 
     /// Goes back to the conversation the person last left for the news.

@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::sync::watch;
 
-use crate::own::reminders;
+use crate::own::{me, reminders};
 use crate::vault::{self, VaultState};
 use crate::web;
 
@@ -96,7 +96,7 @@ pub(crate) async fn seen(root: &Path, id: &str) -> io::Result<()> {
 }
 
 /// Each reminder that June has told and the person has not ticked, then each
-/// routine that was skipped, then the summary of each conversation they have
+/// fact June heard and they have not answered, then each routine that was skipped, then the summary of each conversation they have
 /// not seen, newest first, and whether June has told of it.
 pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
     let news = read(root).await?;
@@ -118,8 +118,13 @@ pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
         item
     };
     let root = root.to_owned();
-    let told = tokio::task::spawn_blocking(move || reminders::told(&root)).await;
-    let mut listed = told.map_err(io::Error::other)??;
+    let told = tokio::task::spawn_blocking(move || {
+        let mut told = reminders::told(&root)?;
+        // Shown beside the talk they were said in, so no telling is spent.
+        told.extend(me::shown(&root)?);
+        io::Result::Ok(told)
+    });
+    let mut listed = told.await.map_err(io::Error::other)??;
     listed.extend(skipped);
     listed.extend(summaries.iter().map(item));
     Ok(listed)

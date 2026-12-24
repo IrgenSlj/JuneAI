@@ -1,0 +1,350 @@
+//! What June knows of its person: one line a fact in `me/`, with their own
+//! words, the day and the conversation. The files are theirs, and an edit
+//! corrects June.
+//!
+//! Each fact is shown as it is made. `heard/{conversation}` holds those the
+//! person has not answered yet, and goes with the conversation: a light fact
+//! is filed already, and a close one waits there for their Keep.
+
+use std::io;
+use std::path::Path;
+use std::sync::{Mutex, PoisonError};
+
+use june_core::is_thread_id;
+use june_runtime::rights;
+use serde_json::{Value, json};
+
+use super::claims::is_in;
+use super::heard::{Fact, holds_any, words};
+use super::{add_line, files, iso, line, undo};
+use crate::{owner, vault};
+
+pub(crate) const FOLDER: &str = "me";
+pub(crate) const HEARD: &str = "heard";
+const MOST: usize = 200;
+
+/// Held across each change in `heard/`.
+static LOCK: Mutex<()> = Mutex::new(());
+
+/// Never filed from talk: the person may ask June to note such a thing.
+const SENSITIVE: &str = "ill illness sick disease cancer diabetes diabetic asthma allergic allergy \
+    allergies depressed depression anxiety therapy therapist medication medicine pills pregnant \
+    disabled disability wheelchair blind deaf surgery hospital diagnosed adhd autism autistic \
+    dementia epilepsy hiv addicted alcoholic salary debt debts loan mortgage bankrupt benefits \
+    income religion religious christian muslim jewish hindu buddhist catholic atheist church \
+    mosque synagogue pray vote voted voter party politics political union gay lesbian bisexual \
+    trans transgender queer sexuality divorce divorced prison arrested";
+const TASTES: &str = "love loves like likes enjoy enjoys play plays hobby hobbies favourite \
+    favorite fan collect collects hate hates learning prefer prefers interested interest sing \
+    sings paint paints garden gardening";
+
+/// Where `fact` is filed, and whether it waits for the person's word. None if
+/// it is of a kind that June files only when asked to.
+fn home(fact: &Fact) -> Option<(&'static str, bool)> {
+    let said = [words(&fact.words), words(&fact.fact)].concat();
+    if said.iter().any(|word| is_in(word, SENSITIVE)) {
+        return None;
+    }
+    if fact.about != "me" {
+        return Some(("me/people.md", true));
+    }
+    let who = [
+        "name",
+        "called",
+        "call me",
+        "years old",
+        "born",
+        "birthday",
+        "age",
+    ];
+    // A number may be an age, however it is said.
+    let is_close = holds_any(&said, &who) || said.iter().any(|word| word.parse::<u32>().is_ok());
+    let is_taste = said.iter().any(|word| is_in(word, TASTES));
+    Some(match (is_close, is_taste) {
+        (true, _) => ("me/about.md", true),
+        (_, true) => ("me/interests.md", false),
+        _ => ("me/about.md", false),
+    })
+}
+
+fn head(file: &str) -> &'static str {
+    match file {
+        "me/people.md" => "# People in your life",
+        "me/interests.md" => "# What you like and do",
+        _ => "# About you",
+    }
+}
+
+/// Files the light ones of `facts`, which the person said in conversation
+/// `id` on `day`, and has all that are new shown. Returns whether any is.
+pub(super) fn hear(root: &Path, id: &str, day: i64, facts: Vec<Fact>) -> io::Result<bool> {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    // An erasure takes the journal first, then what is shown.
+    if !owner::journal_path(root, id).exists() {
+        return Ok(false);
+    }
+    let mut shown = read(root, id)?;
+    let before = shown.len();
+    for fact in facts {
+        let Some((file, waits)) = home(&fact) else {
+            continue;
+        };
+        let (Ok(said), Ok(fact)) = (line(&fact.words, MOST), line(&fact.fact, MOST)) else {
+            continue;
+        };
+        if is_known(root, &fact)? {
+            continue;
+        }
+        let row = format!("- {fact} “{said}” ({}, {id})", iso(day));
+        if !waits {
+            add_line(root, file, head(file), &row)?;
+        }
+        let item =
+            json!({ "fact": fact, "words": said, "file": file, "line": row, "waits": waits });
+        shown.push(item);
+    }
+    if shown.len() == before {
+        return Ok(false);
+    }
+    write(root, id, &shown)?;
+    Ok(true)
+}
+
+/// Shows no longer what is filed from conversation `id`: the person has read
+/// on. What waits for their word stays.
+pub(crate) fn pass(root: &Path, id: &str) -> io::Result<()> {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut shown = read(root, id)?;
+    let before = shown.len();
+    shown.retain(|item| item["waits"] == true);
+    if shown.len() == before {
+        return Ok(());
+    }
+    write(root, id, &shown)
+}
+
+/// Whether `fact` is filed or waits already.
+fn is_known(root: &Path, fact: &str) -> io::Result<bool> {
+    let start = format!("- {fact} ").to_lowercase();
+    for (_, bytes) in files(root, FOLDER)? {
+        let text = String::from_utf8_lossy(&bytes).to_lowercase();
+        if text.lines().any(|line| line.starts_with(&start)) {
+            return Ok(true);
+        }
+    }
+    let same = |item: &Value| {
+        item["fact"]
+            .as_str()
+            .is_some_and(|it| it.eq_ignore_ascii_case(fact))
+    };
+    Ok(shown(root)?.iter().any(same))
+}
+
+/// The facts the person has not answered yet, oldest conversation first,
+/// each with its `heard`, the conversation.
+pub(crate) fn shown(root: &Path) -> io::Result<Vec<Value>> {
+    let entries = match std::fs::read_dir(root.join(HEARD)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let mut ids = Vec::new();
+    for entry in entries {
+        ids.extend(entry?.file_name().into_string().ok());
+    }
+    ids.retain(|id| is_thread_id(id));
+    ids.sort();
+    let mut all = Vec::new();
+    for id in ids {
+        for mut item in read(root, &id)? {
+            item["heard"] = id.as_str().into();
+            item["told"] = true.into();
+            all.push(item);
+        }
+    }
+    Ok(all)
+}
+
+/// The person's word on the fact that `line` tells, heard in conversation
+/// `id`: it stays, or no trace of it does in `me/`. False if none is shown.
+pub(crate) fn decide(root: &Path, id: &str, line: &str, keep: bool) -> io::Result<bool> {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut shown = read(root, id)?;
+    let Some(at) = shown.iter().position(|item| item["line"] == line) else {
+        return Ok(false);
+    };
+    let item = shown.remove(at);
+    let file = item["file"].as_str().unwrap_or("me/about.md");
+    match (keep, item["waits"] == true) {
+        (true, true) => add_line(root, file, head(file), line)?,
+        // One they edited or took out by hand is theirs.
+        (false, false) => _ = undo::change_line(root, file, line, None)?,
+        _ => {}
+    }
+    write(root, id, &shown)?;
+    Ok(true)
+}
+
+/// Nothing said in conversation `id` is shown any more. What is filed stays:
+/// it goes at Forget, or by an edit of its file.
+pub(crate) fn erase(root: &Path, id: &str) -> io::Result<()> {
+    let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    write(root, id, &[])
+}
+
+fn read(root: &Path, id: &str) -> io::Result<Vec<Value>> {
+    match std::fs::read(root.join(HEARD).join(id)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        bytes => Ok(serde_json::from_slice(&bytes?).unwrap_or_default()),
+    }
+}
+
+fn write(root: &Path, id: &str, shown: &[Value]) -> io::Result<()> {
+    let folder = root.join(HEARD);
+    let path = folder.join(id);
+    if shown.is_empty() {
+        match std::fs::remove_file(&path) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => vault::sync_dir_now(&folder),
+        }
+        return Ok(());
+    }
+    rights::make_folder(&folder)?;
+    vault::replace(&path, serde_json::to_string(shown)?.as_bytes())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::Vault;
+    use super::*;
+
+    const ID: &str = "th_01JD3K9V2Q8XN4M6P0R7S5T1WB";
+    const DAY: i64 = 20_811;
+
+    fn fact(words: &str, fact: &str, about: &str) -> Fact {
+        let (words, fact) = (words.to_owned(), fact.to_owned());
+        Fact {
+            words,
+            fact,
+            about: about.to_owned(),
+        }
+    }
+
+    /// A vault in which the conversation is held.
+    fn talked() -> Vault {
+        let vault = Vault::new();
+        std::fs::create_dir(vault.0.join("journals")).unwrap();
+        std::fs::write(owner::journal_path(&vault.0, ID), "").unwrap();
+        vault
+    }
+
+    fn held(vault: &Vault, file: &str) -> String {
+        std::fs::read_to_string(vault.0.as_path().join(file)).unwrap_or_default()
+    }
+
+    #[test]
+    fn a_light_fact_is_filed_at_once_and_forget_leaves_no_trace() {
+        let vault = talked();
+        let root = vault.0.as_path();
+        let plays = || vec![fact("I play chess", "The person plays chess.", "me")];
+        assert!(hear(root, ID, DAY, plays()).unwrap());
+        assert!(!hear(root, ID, DAY, plays()).unwrap(), "known already");
+        let text = held(&vault, "me/interests.md");
+        assert_eq!(text.matches("chess").count(), 2, "{text}");
+        assert!(
+            text.contains("“I play chess”") && text.contains(ID),
+            "{text}"
+        );
+
+        let item = shown(root).unwrap().remove(0);
+        assert_eq!(
+            (&item["heard"], &item["waits"]),
+            (&json!(ID), &json!(false))
+        );
+        let row = item["line"].as_str().unwrap();
+        assert!(decide(root, ID, row, false).unwrap());
+        assert!(!held(&vault, "me/interests.md").contains("chess"));
+        assert!(shown(root).unwrap().is_empty());
+        assert!(!root.join(HEARD).join(ID).exists());
+        assert!(!decide(root, ID, row, true).unwrap(), "answered once");
+        assert!(!held(&vault, "me/interests.md").contains("chess"));
+    }
+
+    #[test]
+    fn a_close_fact_waits_for_keep() {
+        for (words, said, about, file) in [
+            (
+                "My sister Eva is a vet",
+                "Their sister Eva is a vet.",
+                "family",
+                "me/people.md",
+            ),
+            (
+                "Call me Sam",
+                "The person's name is Sam.",
+                "me",
+                "me/about.md",
+            ),
+            ("I'm 24", "The person is 24.", "me", "me/about.md"),
+        ] {
+            for keep in [true, false] {
+                let vault = talked();
+                let root = vault.0.as_path();
+                assert!(hear(root, ID, DAY, vec![fact(words, said, about)]).unwrap());
+                assert!(!root.join(FOLDER).exists(), "{words}");
+                let item = shown(root).unwrap().remove(0);
+                assert!(decide(root, ID, item["line"].as_str().unwrap(), keep).unwrap());
+                assert_eq!(held(&vault, file).contains(words), keep, "{words}");
+                assert!(shown(root).unwrap().is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn health_money_faith_politics_and_sexuality_are_never_filed_from_talk() {
+        let vault = talked();
+        for (words, said) in [
+            ("I'm diabetic", "The person is diabetic."),
+            ("I owe a lot", "The person has debts."),
+            ("I go to church", "The person goes to church."),
+            ("I voted green", "The person voted green."),
+            ("I'm gay", "The person is gay."),
+        ] {
+            let facts = vec![fact(words, said, "me")];
+            assert!(!hear(vault.0.as_path(), ID, DAY, facts).unwrap(), "{words}");
+        }
+        assert!(
+            !vault.0.as_path().join(FOLDER).exists() && !vault.0.as_path().join(HEARD).exists()
+        );
+    }
+
+    #[test]
+    fn a_filed_fact_is_shown_until_the_next_message_and_a_waiting_one_stays() {
+        let vault = talked();
+        let root = vault.0.as_path();
+        let light = fact("I play chess", "The person plays chess.", "me");
+        let close = fact("Call me Sam", "The person's name is Sam.", "me");
+        hear(root, ID, DAY, vec![light, close]).unwrap();
+        pass(root, ID).unwrap();
+        let shown = shown(root).unwrap();
+        assert_eq!(shown.len(), 1);
+        assert_eq!(shown[0]["words"], "Call me Sam");
+        assert!(held(&vault, "me/interests.md").contains("chess"));
+    }
+
+    #[test]
+    fn an_erased_conversation_shows_nothing_and_what_is_filed_stays() {
+        let vault = talked();
+        let root = vault.0.as_path();
+        let plays = || vec![fact("I play chess", "The person plays chess.", "me")];
+        assert!(hear(root, ID, DAY, plays()).unwrap());
+        std::fs::remove_file(owner::journal_path(root, ID)).unwrap();
+        erase(root, ID).unwrap();
+        assert!(shown(root).unwrap().is_empty());
+        assert!(held(&vault, "me/interests.md").contains("chess"));
+        let late = vec![fact("I bake", "The person bakes.", "me")];
+        assert!(
+            !hear(root, ID, DAY, late).unwrap(),
+            "the answer came too late"
+        );
+    }
+}

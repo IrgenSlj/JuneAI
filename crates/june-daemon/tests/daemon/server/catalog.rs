@@ -159,14 +159,32 @@ pub(super) async fn scripted(
     turns: Vec<(Value, &'static str)>,
     asked: impl Fn() + Send + 'static,
 ) -> (String, tokio::task::JoinHandle<Vec<Value>>) {
+    listening(turns, "NONE", asked).await
+}
+
+/// The same, which `tells` of the person when June asks what a message told
+/// of them. That is no turn of the talk, so it is not among the requests.
+pub(super) async fn listening(
+    turns: Vec<(Value, &'static str)>,
+    tells: &'static str,
+    asked: impl Fn() + Send + 'static,
+) -> (String, tokio::task::JoinHandle<Vec<Value>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let port = listener.local_addr().unwrap().port();
     let handle = tokio::spawn(async move {
         let mut seen = Vec::new();
-        for (delta, stop) in turns {
+        let mut turns = turns.into_iter().peekable();
+        while turns.peek().is_some() {
             let (mut socket, _) = listener.accept().await.unwrap();
-            seen.push(read_http_request(&mut socket).await);
-            asked();
+            let request = read_http_request(&mut socket).await;
+            let system = request["messages"][0]["content"].as_str().unwrap_or("");
+            let (delta, stop) = if system.starts_with("You read one message and list") {
+                (json!({ "content": tells }), "stop")
+            } else {
+                seen.push(request);
+                asked();
+                turns.next().unwrap()
+            };
             let end = json!({"choices": [{"delta": {}, "finish_reason": stop}],
                 "usage": {"prompt_tokens": 3, "completion_tokens": 2}});
             let sse = format!(

@@ -1,0 +1,84 @@
+//! What a message tells of the person: found after the answer, shown, and
+//! kept or forgotten at their word.
+
+use std::path::Path;
+
+use serde_json::json;
+
+use super::catalog::{listening, receipts};
+use super::own::says;
+use super::provider::ProviderFixture;
+use super::*;
+
+const TELLS: &str = "My sister Eva is a vet | Their sister Eva is a vet. | family
+I play chess | The person plays chess. | me
+I speak Dutch | The person speaks Dutch. | me";
+const SAID: &str = "My sister Eva is a vet. I play chess. What do we both like?";
+
+/// A June that has answered `message`, the news it shows then, and what was
+/// asked in the talk.
+async fn told(message: &str) -> (ProviderFixture, String, Value) {
+    let script = vec![says("Animals."), says("Nothing more.")];
+    let (url, _upstream) = listening(script, TELLS, || {}).await;
+    let june = ProviderFixture::with_catalog(url, Arc::new(Catalog::shipped())).await;
+    let port = june.server.port;
+    let vault = json!({ "path": june.vault }).to_string();
+    assert_eq!(post(port, "/api/vault/open", &vault).await.status, 200);
+    let made = post(port, "/api/threads", r#"{"title":"Hello"}"#).await;
+    let thread = json(&made)["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/threads/{thread}/turns");
+    let body = json!({ "route": "ollama", "model": "m", "text": message }).to_string();
+    assert_eq!(post(port, &path, &body).await.status, 200);
+    let limit = Duration::from_secs(3);
+    let news = wait_until("June has listened", limit, || async {
+        // Each request has a receipt, that for the facts too.
+        let asked = receipts(port).await > 1;
+        let news = json(&get(port, "/api/news").await);
+        (asked && news != json!([])).then_some(news)
+    });
+    let news = news.await;
+    (june, thread, news)
+}
+
+fn held(root: &Path, file: &str) -> String {
+    std::fs::read_to_string(root.join("me").join(file)).unwrap_or_default()
+}
+
+async fn answer(port: u16, item: &Value, keep: bool) -> Value {
+    let body = json!({ "heard": item["heard"], "line": item["line"], "keep": keep });
+    json(&post(port, "/api/facts", &body.to_string()).await)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_fact_is_shown_as_it_is_made_and_kept_or_forgotten_at_their_word() {
+    let (june, thread, news) = told(SAID).await;
+    let port = june.server.port;
+    let [sister, chess] = &news.as_array().unwrap()[..] else {
+        panic!("two facts, for the third was never said: {news}");
+    };
+    assert_eq!(
+        (&sister["heard"], &sister["waits"]),
+        (&json!(thread), &json!(true))
+    );
+    assert_eq!(
+        (&chess["fact"], &chess["waits"]),
+        (&json!("The person plays chess."), &json!(false))
+    );
+    assert_eq!(held(&june.vault, "people.md"), "", "it waits for Keep");
+    assert!(held(&june.vault, "interests.md").contains("“I play chess”"));
+
+    assert_eq!(answer(port, sister, true).await, json!({ "done": true }));
+    assert!(held(&june.vault, "people.md").contains("“My sister Eva is a vet”"));
+    assert_eq!(answer(port, chess, false).await, json!({ "done": true }));
+    assert!(!held(&june.vault, "interests.md").contains("chess"));
+    assert_eq!(json(&get(port, "/api/news").await), json!([]));
+    assert_eq!(answer(port, chess, true).await, json!({ "done": false }));
+    let odd = post(
+        port,
+        "/api/facts",
+        r#"{"heard":"../me","line":"x","keep":true}"#,
+    )
+    .await;
+    assert_eq!(odd.status, 404, "{}", odd.body);
+    june.server.close().await;
+}

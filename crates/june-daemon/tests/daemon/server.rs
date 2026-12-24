@@ -15,6 +15,7 @@ mod egress;
 mod endpoint;
 mod erasure;
 mod events;
+mod facts;
 mod held;
 mod http;
 mod lock;

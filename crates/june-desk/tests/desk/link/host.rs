@@ -365,6 +365,11 @@ pub fn provider_at(port: u16, models: &[&str], replies: Vec<Reply>) -> String {
                 socket.write_all(answer.as_bytes()).unwrap();
                 continue;
             }
+            // What a message told of the person is no turn of the talk.
+            if asked.contains("You read one message and list") {
+                let _ = stream(&mut socket, says(&["NONE"]));
+                continue;
+            }
             let Some(reply) = replies.next() else { return };
             // It lists its models while it replies, as a real one does. A
             // stopped task closes its side first.
@@ -413,7 +418,7 @@ fn request(socket: &TcpStream) -> String {
     }
     let mut body = vec![0; length];
     reader.read_exact(&mut body).unwrap();
-    head
+    head + &String::from_utf8_lossy(&body)
 }
 
 /// A wire to the daemon at `to` that passes `events` events of each stream

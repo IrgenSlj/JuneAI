@@ -100,6 +100,7 @@ impl App {
                 Ok(web::sse_response(told))
             }
             Route::ReminderDone => self.reminder_done(body).await,
+            Route::Fact => self.fact(body).await,
             Route::Undo => self.undo(body).await,
             Route::Carry
             | Route::CarryFile
@@ -225,6 +226,28 @@ impl App {
         let ticked = ticked.map_err(web::HttpError::internal)?;
         self.news.send_replace(());
         ok(&json!({ "done": ticked }))
+    }
+
+    /// The person's word on a fact that June has shown them.
+    async fn fact(&self, body: Incoming) -> Answer {
+        let root = self.root()?;
+        let request = web::read_json(body, web::MAX_BODY).await?;
+        let id = thread_id(request["heard"].as_str().unwrap_or_default())?.to_owned();
+        let (Some(line), Some(keep)) = (request["line"].as_str(), request["keep"].as_bool()) else {
+            return Err(web::HttpError::new(
+                400,
+                "`line` and `keep` must say which and what",
+            ));
+        };
+        let line = line.to_owned();
+        // An erasure of the conversation waits until this is done.
+        let _admitted = self.erasing.read().await;
+        let decide = move || own::me::decide(&root, &id, &line, keep);
+        let done = tokio::task::spawn_blocking(decide).await;
+        let done = done.map_err(web::HttpError::internal)?;
+        let done = done.map_err(web::HttpError::internal)?;
+        self.news.send_replace(());
+        ok(&json!({ "done": done }))
     }
 
     async fn undo(&self, body: Incoming) -> Answer {

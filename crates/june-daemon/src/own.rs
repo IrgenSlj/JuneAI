@@ -25,6 +25,8 @@ mod about;
 mod change;
 mod claims;
 pub(crate) mod habits;
+pub(crate) mod heard;
+pub(crate) mod me;
 pub(crate) mod notes;
 #[cfg(test)]
 mod odd;
@@ -84,6 +86,11 @@ pub(crate) async fn first_look(now: &Moment) -> Option<Call> {
 pub(crate) fn refute(offered: &[ToolDef], message: &str) -> Option<Refute> {
     let write = offered.iter().filter(|def| !def.read_only());
     claims::refute(message, write.map(|def| def.spec().name.clone()).collect())
+}
+
+/// Whether a task offered these tools may save what the person said.
+pub(crate) fn may_save(offered: &[ToolDef]) -> bool {
+    offered.iter().any(|def| def.spec().name == notes::SAVE)
 }
 
 /// Shortens what June said of its own saves in an earlier exchange, for the

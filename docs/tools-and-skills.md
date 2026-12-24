@@ -159,6 +159,15 @@ health, money, faith, politics or sexuality. The notes are plain files in `me/`,
 each with the person's own words and the date. Facts about other people stay
 out of requests to a cloud model unless the person allows it.
 
+How it works: once June has answered, code cuts the message to the person's own
+sentences, so nothing quoted, pasted, translated or invented is left. If one speaks
+of "I" or "we", the same model on this computer names the facts in it, and code
+keeps those whose words were said and that last: no plan, wish, mood or single day.
+A fact on health, money, faith, politics or sexuality is not filed from talk; June
+can save it as a note when asked. A filed fact shows until the next message, a
+waiting one until it is answered. It needs a model on this computer that is not
+under strain, and a task that may save.
+
 ## Readiness
 
 An assistant that cannot do its job must say so before it disappoints (founder,

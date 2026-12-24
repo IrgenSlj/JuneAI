@@ -16,7 +16,7 @@ use june_core::sha256_hex;
 use june_runtime::rights;
 use serde_json::{Value, json};
 
-use super::{habits, notes, put_line, reminders};
+use super::{habits, me, notes, put_line, reminders};
 use crate::vault;
 
 /// Held while a file of June's changes, so none loses a line to another.
@@ -241,7 +241,7 @@ fn count(text: &[u8], line: &str) -> usize {
 /// Where `file` is, if it is one that June saves in.
 fn place(root: &Path, file: &str) -> Option<PathBuf> {
     let (folder, name) = file.split_once('/')?;
-    let is_junes = [habits::FOLDER, notes::FOLDER, reminders::FOLDER].contains(&folder);
+    let is_junes = [habits::FOLDER, me::FOLDER, notes::FOLDER, reminders::FOLDER].contains(&folder);
     let is_plain = !name.starts_with('.') && !name.contains(['/', '\\', ':']);
     (is_junes && is_plain && name.ends_with(".md")).then(|| root.join(folder).join(name))
 }
