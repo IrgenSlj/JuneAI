@@ -10,12 +10,13 @@ use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
 use crate::computer::{Computer, Facts};
+use crate::held::{self, Kept};
 use crate::load::Load;
 use crate::net::HttpClient;
 use crate::owner::{Failed, Fault};
 use crate::providers::{self, ListError, Preset, Provider};
 use crate::secrets::Secrets;
-use crate::{clock, held, key, local, opening, prices, vault, web};
+use crate::{clock, key, local, opening, prices, vault, web};
 
 /// What a provider's listing gave for one model.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -201,10 +202,13 @@ impl Chat {
         look.await.unwrap_or_default()
     }
 
-    /// Why `model` is not to be loaded on this computer, if it does not fit.
-    /// One that fits is asked about once.
-    pub(crate) async fn too_big(&self, route_id: &str, model: &str) -> Option<Fault> {
+    /// Why `model` is not to be asked on this computer: it does not fit, or it
+    /// runs elsewhere. One that may be asked is looked at once.
+    pub(crate) async fn unfit(&self, route_id: &str, model: &str) -> Option<Fault> {
         let preset = self.preset(route_id).ok()?;
+        if held::is_elsewhere(route_id, model) {
+            return Some(Fault::Elsewhere);
+        }
         let known = self.load.is_known_to_fit(&preset.base_url, model);
         if known || !preset.tells_window {
             return None;
@@ -213,7 +217,10 @@ impl Chat {
             Some(measured) => measured,
             None => {
                 let provider = self.provider(route_id).await.ok()?;
-                held::size(&self.http, &provider, model, &self.root().ok()?).await?
+                match held::kept(&self.http, &provider, model, &self.root().ok()?).await? {
+                    Kept::Here(size) => size,
+                    Kept::Elsewhere => return Some(Fault::Elsewhere),
+                }
             }
         };
         let facts = self.look().await;
@@ -231,12 +238,6 @@ impl Chat {
         if self.look().await.is_short() {
             held::free(&self.http, provider, vault, &self.load).await;
         }
-    }
-
-    pub fn route_exists(&self, route_id: &str) -> bool {
-        self.presets
-            .iter()
-            .any(|preset| preset.route.id == route_id)
     }
 
     /// The state of every route, or only of `route_id`, which then is the

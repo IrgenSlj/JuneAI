@@ -126,7 +126,7 @@ pub(crate) async fn needs(
     }
     if let Some(name) = named
         && model.level == Level::Ready
-        && let Some(fault) = chat.too_big(route, name).await
+        && let Some(fault) = chat.unfit(route, name).await
     {
         model = failed(name, fault);
     }
@@ -341,6 +341,13 @@ pub(crate) fn failed(model: &str, fault: Fault) -> Need {
             ),
             "Can you choose a smaller model?",
         ),
+        Fault::Elsewhere => (
+            format!(
+                "I cannot answer: {model} runs on Ollama's own computers, not on this one, and \
+                 what you write would go there."
+            ),
+            "Can you choose a model that is on this computer?",
+        ),
     };
     Need {
         offer: Some(Offer::Model),
@@ -426,6 +433,7 @@ mod tests {
             model("gone", None, None),
             failed("qwen3:8b", Fault::CannotRun),
             failed("big", Fault::TooBig { size: 1, memory: 1 }),
+            failed("big:cloud", Fault::Elsewhere),
             date(false),
         ];
         for need in unmet {

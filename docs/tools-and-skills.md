@@ -213,6 +213,8 @@ the body names or the one last used: one list, read by the window and by
 window calls it at a press and nothing else does; Ollama goes on after June ends.
 A model on this computer that gave no answer stops June once: the next look says
 that it could not run and offers another, and the look after that tries it again.
+Ollama also lists models that run on its own computers. June does not offer them and
+asks them nothing, for of a model through Ollama she says that nothing is sent anywhere.
 
 Each unmet need speaks as June: what is wrong, and one thing asked of the
 person. The window shows these words after the conversation as June's own turn,

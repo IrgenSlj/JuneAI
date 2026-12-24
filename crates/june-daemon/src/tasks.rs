@@ -231,6 +231,9 @@ pub async fn run_skipped(
     id: &str,
 ) -> Result<(), HttpError> {
     let gone = || HttpError::new(404, "no routine waits here to be run");
+        Err(refused) if refused.status == ELSEWHERE => {
+            Ok(Woken::Waits("its model does not run on this computer"))
+        }
     let skipped = news::skipped(&root, id).await;
     let routine = skipped.map_err(HttpError::internal)?.ok_or_else(gone)?;
     let mut routines = chat.catalog.routines();
@@ -269,7 +272,13 @@ async fn launch(
     let mut reads = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
-    if let Some(fault) = chat.too_big(&start.route, &start.model).await {
+/// The status of a task whose model does not run on this computer.
+const ELSEWHERE: u16 = 403;
+    if let Some(fault) = chat.unfit(&start.route, &start.model).await {
+        let status = match fault {
+            Fault::Elsewhere => ELSEWHERE,
+            _ => TOO_BIG,
+        };
         let words = readiness::failed(&start.model, fault).words();
         return Err(HttpError::new(TOO_BIG, words.unwrap_or_default()));
     }

@@ -53,12 +53,17 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
     let (kind, body) = match &path[..] {
         "/v1/models" => {
             tokio::time::sleep(slow).await;
-            let list = r#"{"data":[{"id":"a-model"},{"id":"big"}]}"#;
+            let list = r#"{"data":[{"id":"a-model"},{"id":"big"},{"id":"far:cloud"}]}"#;
             ("application/json", list.into())
         }
         "/api/tags" => {
             let size = |name, size: u64| serde_json::json!({ "name": name, "size": size });
-            let models = [size("a-model", 5_000_000_000), size("big", BIG)];
+            let mut models = [
+                size("a-model", 5_000_000_000),
+                size("big", BIG),
+                size("mine:latest", 384),
+            ];
+            models[2]["remote_host"] = "https://models.example:443".into();
             let list = serde_json::json!({ "models": models });
             ("application/json", list.to_string())
         }
@@ -274,6 +279,30 @@ async fn a_model_that_does_not_fit_is_said_and_never_loaded() {
     let answered = june.turn(&thread, "a-model", "Hello").await;
     assert_eq!(answered.status, 200, "{}", answered.body);
     assert_eq!(asked(&saw).last().unwrap(), "/v1/chat/completions");
+}
+
+/// Ollama lists models that run on its own computers beside those that are
+/// here, and June says of its route that nothing leaves this computer.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_that_runs_elsewhere_is_not_offered_and_gets_no_word() {
+    let (june, thread, saw) = june(32_768, Duration::ZERO).await;
+    let info = json(&get(june.port(), "/api/providers/ollama").await);
+    let offered = info["models"].as_array().unwrap().iter();
+    let offered: Vec<_> = offered.map(|model| &model["id"]).collect();
+    assert_eq!(offered, ["a-model", "big"]);
+    // One by its name; one that a person named, only by Ollama's own list.
+    for model in ["far:cloud", "mine"] {
+        let refused = june.turn(&thread, model, "My secret").await;
+        assert_eq!(refused.status, 403, "{model}: {}", refused.body);
+        let wrong = format!("{model} runs on Ollama's own computers");
+        assert!(refused.body.contains(&wrong), "{}", refused.body);
+        let need = need_of(&june, model).await;
+        assert_eq!(need["level"], "stopped", "{model}");
+        assert_eq!(need["offer"], "model", "{model}");
+    }
+    assert_eq!(asked(&saw), [""; 0], "nothing was loaded or sent");
+    let answered = june.turn(&thread, "a-model", "Hello").await;
+    assert_eq!(answered.status, 200, "{}", answered.body);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

@@ -18,6 +18,7 @@ use june_llm::{Event, Failure, Message, ModelInfo, Protocol, StopReason, Usage};
 use serde::Serialize;
 use serde_json::{Map, Value};
 
+use crate::held;
 use crate::net::{Credential, describe};
 pub use crate::net::{HttpClient, HttpResponse};
 use crate::opening::{self, Opener};
@@ -461,11 +462,12 @@ async fn probe(http: &HttpClient, preset: &Preset) -> Option<Vec<Offered>> {
     // One that answers with something else runs, and offers nothing.
     let page = june_llm::parse_models(preset.protocol, &list.ok()??);
     let models = page.map(|page| page.models).unwrap_or_default();
+    let here = |model: &ModelInfo| !held::is_elsewhere(preset.route.id, &model.id);
     let offered = |model: ModelInfo| Offered {
         id: model.id,
         price: None,
     };
-    Some(models.into_iter().map(offered).collect())
+    Some(models.into_iter().filter(here).map(offered).collect())
 }
 
 /// Whether a preset's key may go to its base URL; the error is the refusal.
@@ -607,6 +609,7 @@ impl Provider {
                 describe(http.list_timeout())
             ))));
         }
+        models.retain(|model| !held::is_elsewhere(self.route.id, &model.id));
         models.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(models)
     }

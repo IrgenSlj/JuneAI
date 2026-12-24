@@ -85,6 +85,8 @@ pub(crate) enum Fault {
     Holds(u32),
     /// It takes `size` bytes, too many for this much memory.
     TooBig { size: u64, memory: u64 },
+    /// It runs on its maker's computers, though the program here lists it.
+    Elsewhere,
 }
 
 impl Failed {

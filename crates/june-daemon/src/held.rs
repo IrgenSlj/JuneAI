@@ -10,7 +10,7 @@ use tokio::sync::watch;
 
 use crate::load::Load;
 use crate::net::{HttpClient, HttpResponse};
-use crate::providers::{LOCAL_ANSWER, Provider};
+use crate::providers::{LOCAL_ANSWER, OLLAMA, Provider};
 use crate::receipts::{self, Attempt};
 
 const LOADED: &str = "/api/ps";
@@ -53,15 +53,42 @@ pub(crate) async fn window(
     window_of(&list(http, provider, vault, LOADED).await?, model)
 }
 
-/// The bytes of `model` on the disk, if its runtime tells.
-pub(crate) async fn size(
+/// Where a model answers from.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Kept {
+    /// This computer, with this many bytes on its disk.
+    Here(u64),
+    /// Its maker's computers: the runtime passes on all it is asked.
+    Elsewhere,
+}
+
+/// Whether the name of `model` on `route` says that Ollama's own computers run
+/// it. The list that other programs read marks such a model no other way.
+pub(crate) fn is_elsewhere(route: &str, model: &str) -> bool {
+    let tag = model.rsplit_once(':').map(|(_, tag)| tag);
+    let tag = tag.unwrap_or_default().to_ascii_lowercase();
+    route == OLLAMA && (tag == "cloud" || tag.ends_with("-cloud"))
+}
+
+/// Where `model` answers from, if its runtime tells.
+pub(crate) async fn kept(
     http: &HttpClient,
     provider: &Provider,
     model: &str,
     vault: &Path,
-) -> Option<u64> {
-    let all = list(http, provider, vault, SIZES).await?;
-    listed(&all, model)?["size"].as_u64()
+) -> Option<Kept> {
+    kept_in(&list(http, provider, vault, SIZES).await?, model)
+}
+
+/// The same from the `list` of all it has. A model that a person made from one
+/// of Ollama's own computers has a name of theirs, so only the list tells.
+fn kept_in(list: &Value, model: &str) -> Option<Kept> {
+    let found = listed(list, model)?;
+    let away = |field: &str| found[field].as_str().is_some_and(|told| !told.is_empty());
+    if away("remote_host") || away("remote_model") {
+        return Some(Kept::Elsewhere);
+    }
+    found["size"].as_u64().map(Kept::Here)
 }
 
 /// Has the runtime let go of the model that June loaded there, if any.
@@ -152,5 +179,32 @@ mod tests {
         );
         assert_eq!(window_of(&list, "qwen3"), None);
         assert_eq!(window_of(&json!({ "data": [] }), "small"), None);
+    }
+
+    #[test]
+    fn a_model_that_answers_from_elsewhere_is_told_by_its_name_or_the_list() {
+        for name in ["kimi-k2.5:cloud", "gpt-oss:120b-cloud", "x/y:7b-Cloud"] {
+            assert!(is_elsewhere(OLLAMA, name), "{name}");
+            assert!(!is_elsewhere("openrouter", name), "{name}");
+        }
+        for name in [
+            "qwen3:8b",
+            "cloud",
+            "my-cloud",
+            "cloud:8b",
+            "a-cloud:latest",
+        ] {
+            assert!(!is_elsewhere(OLLAMA, name), "{name}");
+        }
+        let list = json!({ "models": [
+            { "name": "mine:latest", "size": 384, "remote_host": "https://ollama.com:443" },
+            { "name": "hers:latest", "size": 384, "remote_model": "gpt-oss:120b" },
+            { "name": "qwen3:8b", "size": 5, "remote_host": "", "remote_model": "" },
+            { "name": "old:1b" },
+        ]});
+        assert_eq!(kept_in(&list, "mine"), Some(Kept::Elsewhere));
+        assert_eq!(kept_in(&list, "hers:latest"), Some(Kept::Elsewhere));
+        assert_eq!(kept_in(&list, "qwen3:8b"), Some(Kept::Here(5)));
+        assert_eq!(kept_in(&list, "old:1b"), None, "it does not tell");
     }
 }
