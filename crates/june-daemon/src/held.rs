@@ -8,6 +8,7 @@ use std::path::Path;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
+use crate::load::Load;
 use crate::net::{HttpClient, HttpResponse};
 use crate::providers::{LOCAL_ANSWER, Provider};
 use crate::receipts::{self, Attempt};
@@ -18,14 +19,15 @@ const LOAD: &str = "/api/generate";
 const MAX: usize = 1024 * 1024;
 
 /// The tokens `model` holds, loading it when it is not in memory: the first
-/// request would do the same. None for a runtime that does not tell, and when
-/// `interrupt` turns on first. Nothing is asked
-/// without a receipt in `vault`.
+/// request would do the same. The one June loaded before leaves the memory
+/// first. None for a runtime that does not tell, and when `interrupt` turns on
+/// first. Nothing is asked without a receipt in `vault`.
 pub(crate) async fn window(
     http: &HttpClient,
     provider: &Provider,
     model: &str,
     vault: &Path,
+    load: &Load,
     mut interrupt: watch::Receiver<bool>,
 ) -> Option<u32> {
     // The part of Ollama's address before the one that other programs share.
@@ -43,17 +45,24 @@ pub(crate) async fn window(
     if let Some(window) = listed(&now, model) {
         return Some(window);
     }
-    admit(vault, provider, "model.load", LOAD).await?;
-    let (url, body) = (format!("{base}{LOAD}"), json!({ "model": model }));
-    let load = async {
-        read(
-            http.post_json(&url, body.to_string().into(), &[], None)
-                .await,
-        )
-        .await
+    let url = format!("{base}{LOAD}");
+    let ask = async |body: Value| {
+        let sent = http.post_json(&url, body.to_string().into(), &[], None);
+        read(sent.await).await
     };
+    if let Some(before) = load.before(base, model)
+        && listed(&now, &before).is_some()
+    {
+        admit(vault, provider, "model.free", LOAD).await?;
+        let free = ask(json!({ "model": before, "keep_alive": 0 }));
+        // One that stays leaves by itself some minutes after its last use.
+        let _ = tokio::time::timeout(LOCAL_ANSWER, free).await;
+    }
+    admit(vault, provider, "model.load", LOAD).await?;
+    load.loaded(base, model);
+    let loading = ask(json!({ "model": model }));
     tokio::select! {
-        answer = tokio::time::timeout(http.idle_timeout(), load) => answer.ok()??,
+        answer = tokio::time::timeout(http.idle_timeout(), loading) => answer.ok()??,
         _ = interrupt.wait_for(|on| *on) => return None,
     };
     listed(&loaded().await?, model)

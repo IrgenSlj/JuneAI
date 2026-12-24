@@ -875,11 +875,12 @@ fn steer(at: &Endpoint, thread: &str, text: &str) -> Result<Option<bool>, CallEr
     }
 }
 
-/// Posts `body`, again while the task before it holds the conversation.
+/// Posts `body`, again while the task before it holds the conversation. A task
+/// in another one may have to end first, however long that takes.
 fn when_free(at: &Endpoint, path: &str, body: &Value) -> Result<Value, CallError> {
     let began = Instant::now();
     loop {
-        match http::call(at, path, Some(body)) {
+        match http::wait(at, path, body) {
             Err(CallError::Refused(409, _)) if began.elapsed() < LET_GO => {
                 std::thread::sleep(RETRY);
             }

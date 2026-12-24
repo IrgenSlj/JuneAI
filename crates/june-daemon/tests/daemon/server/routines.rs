@@ -23,6 +23,7 @@ use tokio::sync::{Semaphore, mpsc};
 
 use super::brief;
 use super::catalog::{catalog, ended, receipts};
+use super::held;
 use super::*;
 
 const DAY_MS: i64 = 86_400_000;
@@ -311,6 +312,33 @@ async fn a_refused_slot_claims_nothing_and_grants_are_read_per_slot() {
     wall.wake_at(next).await;
     assert_eq!(home.journal(&slot(next)), None);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
+    server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_gives_way_to_the_persons_message_and_starts_after_it() {
+    let (url, saw) = held::ollama(32_768, Duration::ZERO).await;
+    held::hold(&saw, true);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let home = Home::new("outbox");
+    let mut wall = Wall::at(FIRST_MS - 10_000);
+    let server = home.start(&url, Arc::new(quiet(&calls)), &wall).await;
+    wall.slept().await;
+    let made = post(server.port, "/api/threads", r#"{"title":"Hello"}"#).await;
+    let thread = json(&made)["id"].as_str().unwrap().to_owned();
+    let path = format!("/api/threads/{thread}/turns");
+    let body = json!({ "route": "ollama", "model": "m", "text": "Hello" }).to_string();
+    let wake = async {
+        held::replying(&saw).await;
+        wall.wake_at(FIRST_MS + 1_000).await;
+        assert_eq!(home.journal(&slot(FIRST_MS)), None, "it claims nothing");
+        held::hold(&saw, false);
+    };
+    let (said, ()) = tokio::join!(post(server.port, &path, &body), wake);
+    assert_eq!(said.status, 200, "{}", said.body);
+    // The clock stands still: the end of the message's task wakes it.
+    let records = ended(&home.vault, &slot(FIRST_MS)).await;
+    assert_eq!(records.last(), Some(&Record::End(Outcome::Silent)));
     server.close().await;
 }
 

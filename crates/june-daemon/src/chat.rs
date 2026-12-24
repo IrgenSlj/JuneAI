@@ -9,6 +9,7 @@ use june_core::{IdKind, IdState, Thread, serialize_thread, thread_path};
 use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
+use crate::load::Load;
 use crate::net::HttpClient;
 use crate::owner::Failed;
 use crate::providers::{self, ListError, Preset, Provider};
@@ -78,6 +79,7 @@ pub struct Chat {
     busy: Mutex<HashSet<String>>,
     /// Held while a program is opened, so that two presses start one.
     opening: tokio::sync::Mutex<()>,
+    pub(crate) load: Load,
     pub(crate) failed: Arc<Failed>,
 }
 
@@ -103,6 +105,7 @@ impl Chat {
             ids: Mutex::new(IdState::new()),
             busy: Mutex::new(HashSet::new()),
             opening: tokio::sync::Mutex::new(()),
+            load: Load::default(),
             failed: Arc::default(),
         }
     }

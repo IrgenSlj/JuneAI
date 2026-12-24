@@ -105,6 +105,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   do, open it, take it back; read a skill and switch it on or off.
 - **M2a** A busy Ollama is waited for, up to 5 s instead of 0.8: June called it
   absent, or sent a request without knowing how much the model holds.
+- **M2b** One task at a time uses a model on this computer, a routine gives way
+  to the person's message, and June frees the model she loaded before another.
+  A message stopped before its request sends none; one in five did.
 - **F6a** A skill that does not load stops only itself; June names it and
   goes on. Before, one such folder in `skills/` stopped every chat.
 - **B5** Six contracts: where to look, who may call and which test holds, for the

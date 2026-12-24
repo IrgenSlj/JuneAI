@@ -6,74 +6,125 @@ use std::sync::Mutex;
 use super::provider::ProviderFixture;
 use super::*;
 
-/// A stand-in for Ollama that loads `a-model` when asked and then holds
-/// `window` tokens; it notes each request, a chat with its system words. Its
-/// lists take `slow`, as on a busy computer.
-async fn ollama(window: u32, slow: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
-    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
-    let noted = Arc::clone(&asked);
-    tokio::spawn(async move {
-        let mut loaded = Vec::new();
-        loop {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let mut line = [0; 40];
-            let read = socket.peek(&mut line).await.unwrap();
-            let line = String::from_utf8_lossy(&line[..read]).into_owned();
-            let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
-            if path != "/v1/models" {
-                noted.lock().unwrap().push(path.clone());
-            }
-            if path == "/v1/models" || path == "/api/ps" {
-                tokio::time::sleep(slow).await;
-            }
-            let (kind, body) = match &path[..] {
-                "/v1/models" => (
-                    "application/json",
-                    r#"{"data":[{"id":"a-model"}]}"#.to_owned(),
-                ),
-                "/api/ps" => (
-                    "application/json",
-                    serde_json::json!({ "models": loaded }).to_string(),
-                ),
-                "/api/generate" => {
-                    let model = read_http_request(&mut socket).await["model"].clone();
-                    loaded = vec![serde_json::json!({ "name": model, "context_length": window })];
-                    ("application/json", r#"{"done":true}"#.to_owned())
-                }
-                _ => {
-                    read_http_request(&mut socket).await;
-                    let said =
-                        r#"{"choices":[{"delta":{"content":"Hi."},"finish_reason":"stop"}]}"#;
-                    (
-                        "text/event-stream",
-                        format!("data: {said}\n\ndata: [DONE]\n\n"),
-                    )
-                }
-            };
-            let head = format!("Content-Type: {kind}\r\nConnection: close");
-            let length = body.len();
-            let answer =
-                format!("HTTP/1.1 200 OK\r\n{head}\r\nContent-Length: {length}\r\n\r\n{body}");
-            let _ = socket.write_all(answer.as_bytes()).await;
-            let _ = socket.shutdown().await;
-            let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
-        }
-    });
-    (url, asked)
+/// What the stand-in saw and holds.
+#[derive(Default)]
+pub(super) struct Seen {
+    /// Each request but the listings; one that frees a model names it.
+    asked: Vec<String>,
+    loaded: Vec<Value>,
+    /// The replies being written now, and the most there were at once.
+    replies: usize,
+    most: usize,
+    /// Replies wait while this is set.
+    held: bool,
 }
 
-/// June with that model, and a conversation in which the person said "Hello".
-async fn hello(window: u32, slow: Duration) -> (ProviderFixture, String, Arc<Mutex<Vec<String>>>) {
-    let (url, asked) = ollama(window, slow).await;
+pub(super) type Saw = Arc<Mutex<Seen>>;
+
+/// A stand-in for Ollama that loads a model when asked and then holds
+/// `window` tokens. Its lists and its replies take `slow`, as on a busy
+/// computer.
+pub(super) async fn ollama(window: u32, slow: Duration) -> (String, Saw) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let saw = Saw::default();
+    let told = Arc::clone(&saw);
+    tokio::spawn(async move {
+        loop {
+            let (socket, _) = listener.accept().await.unwrap();
+            tokio::spawn(answer(socket, window, slow, Arc::clone(&told)));
+        }
+    });
+    (url, saw)
+}
+
+async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, saw: Saw) {
+    let mut line = [0; 40];
+    let read = socket.peek(&mut line).await.unwrap();
+    let line = String::from_utf8_lossy(&line[..read]).into_owned();
+    let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
+    let (kind, body) = match &path[..] {
+        "/v1/models" => {
+            tokio::time::sleep(slow).await;
+            ("application/json", r#"{"data":[{"id":"a-model"}]}"#.into())
+        }
+        "/api/ps" => {
+            saw.lock().unwrap().asked.push(path);
+            tokio::time::sleep(slow).await;
+            let list = serde_json::json!({ "models": saw.lock().unwrap().loaded });
+            ("application/json", list.to_string())
+        }
+        "/api/generate" => {
+            let body = read_http_request(&mut socket).await;
+            let mut saw = saw.lock().unwrap();
+            if body["keep_alive"] == 0 {
+                saw.asked.push(format!("free {}", body["model"]));
+                saw.loaded.retain(|held| held["name"] != body["model"]);
+            } else {
+                saw.asked.push(path);
+                let held = serde_json::json!({ "name": body["model"], "context_length": window });
+                saw.loaded.push(held);
+            }
+            ("application/json", r#"{"done":true}"#.into())
+        }
+        _ => {
+            read_http_request(&mut socket).await;
+            {
+                let mut saw = saw.lock().unwrap();
+                saw.asked.push(path);
+                saw.replies += 1;
+                saw.most = saw.most.max(saw.replies);
+            }
+            tokio::time::sleep(slow).await;
+            while saw.lock().unwrap().held {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            saw.lock().unwrap().replies -= 1;
+            let said = r#"{"choices":[{"delta":{"content":"Hi."},"finish_reason":"stop"}]}"#;
+            let body = format!("data: {said}\n\ndata: [DONE]\n\n");
+            ("text/event-stream", body)
+        }
+    };
+    let head = format!("Content-Type: {kind}\r\nConnection: close");
+    let length = body.len();
+    let answer = format!("HTTP/1.1 200 OK\r\n{head}\r\nContent-Length: {length}\r\n\r\n{body}");
+    let _ = socket.write_all(answer.as_bytes()).await;
+    let _ = socket.shutdown().await;
+    let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
+}
+
+/// June with that model, and a conversation.
+async fn june(window: u32, slow: Duration) -> (ProviderFixture, String, Saw) {
+    let (url, saw) = ollama(window, slow).await;
     let mut presets = chats_at(&url);
     presets[0].tells_window = true;
     let june = ProviderFixture::with_presets(presets, Arc::new(Catalog::shipped())).await;
     june.open_vault().await;
     let thread = june.new_thread().await;
+    (june, thread, saw)
+}
+
+/// The same once the person said "Hello".
+async fn hello(window: u32, slow: Duration) -> (ProviderFixture, String, Saw) {
+    let (june, thread, saw) = june(window, slow).await;
     june.turn(&thread, "a-model", "Hello").await;
-    (june, thread, asked)
+    (june, thread, saw)
+}
+
+fn asked(saw: &Saw) -> Vec<String> {
+    saw.lock().unwrap().asked.clone()
+}
+
+/// Holds the replies back, or lets them go.
+pub(super) fn hold(saw: &Saw, held: bool) {
+    saw.lock().unwrap().held = held;
+}
+
+/// Returns once a reply is being written.
+pub(super) async fn replying(saw: &Saw) {
+    while saw.lock().unwrap().replies == 0 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
 }
 
 async fn model(june: &ProviderFixture) -> Value {
@@ -86,9 +137,9 @@ async fn model(june: &ProviderFixture) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_model_that_holds_too_little_is_said_and_gets_no_request() {
-    let (june, _, asked) = hello(2_048, Duration::ZERO).await;
+    let (june, _, saw) = hello(2_048, Duration::ZERO).await;
     let loaded = ["/api/ps", "/api/generate", "/api/ps"];
-    assert_eq!(*asked.lock().unwrap(), loaded, "no request was cut short");
+    assert_eq!(asked(&saw), loaded, "no request was cut short");
     let need = model(&june).await;
     let wrong = need["wrong"].as_str().unwrap();
     assert!(wrong.contains("a-model holds 2048 tokens"), "{wrong}");
@@ -99,7 +150,7 @@ async fn a_model_that_holds_too_little_is_said_and_gets_no_request() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_model_is_loaded_once_and_asked_again_for_each_message() {
-    let (june, thread, asked) = hello(32_768, Duration::ZERO).await;
+    let (june, thread, saw) = hello(32_768, Duration::ZERO).await;
     june.turn(&thread, "a-model", "And again").await;
     let first = [
         "/api/ps",
@@ -108,16 +159,70 @@ async fn a_model_is_loaded_once_and_asked_again_for_each_message() {
         "/v1/chat/completions",
     ];
     let second = ["/api/ps", "/v1/chat/completions"];
-    assert_eq!(*asked.lock().unwrap(), [&first[..], &second].concat());
+    assert_eq!(asked(&saw), [&first[..], &second].concat());
     assert_eq!(model(&june).await["level"], "ready");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_busy_ollama_is_waited_for_and_not_called_absent() {
-    let (june, _, asked) = hello(2_048, Duration::from_secs(1)).await;
+    let (june, _, saw) = hello(2_048, Duration::from_secs(1)).await;
     let loaded = ["/api/ps", "/api/generate", "/api/ps"];
-    assert_eq!(*asked.lock().unwrap(), loaded, "no request was cut short");
+    assert_eq!(asked(&saw), loaded, "no request was cut short");
     let need = model(&june).await;
     let wrong = need["wrong"].as_str().unwrap();
     assert!(wrong.contains("a-model holds 2048 tokens"), "{wrong}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_frees_her_own_model_before_another_and_leaves_what_others_loaded() {
+    let (june, thread, saw) = june(32_768, Duration::ZERO).await;
+    let theirs = serde_json::json!({ "name": "theirs", "context_length": 4_096 });
+    saw.lock().unwrap().loaded.push(theirs);
+    june.turn(&thread, "a-model", "Hello").await;
+    june.turn(&thread, "b-model", "And you?").await;
+    let freed = |asked: &String| asked.starts_with("free");
+    let freed: Vec<_> = asked(&saw).into_iter().filter(freed).collect();
+    assert_eq!(freed, [r#"free "a-model""#]);
+    let loaded = saw.lock().unwrap().loaded.clone();
+    let names: Vec<_> = loaded.iter().map(|held| &held["name"]).collect();
+    assert_eq!(names, ["theirs", "b-model"]);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn one_task_at_a_time_works_on_this_computer() {
+    let (june, thread, saw) = june(32_768, Duration::from_millis(300)).await;
+    let other = june.new_thread().await;
+    tokio::join!(
+        june.turn(&thread, "a-model", "Hello"),
+        june.turn(&other, "a-model", "Hello")
+    );
+    let chats = asked(&saw)
+        .iter()
+        .filter(|path| path.ends_with("completions"))
+        .count();
+    assert_eq!((chats, saw.lock().unwrap().most), (2, 1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_waits_its_turn_can_be_stopped() {
+    let (june, thread, saw) = june(32_768, Duration::ZERO).await;
+    hold(&saw, true);
+    let other = june.new_thread().await;
+    let stop = async {
+        replying(&saw).await;
+        let path = format!("/api/threads/{other}/interrupt");
+        while post(june.port(), &path, "{}").await.status == 409 {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let second = async {
+        replying(&saw).await;
+        june.turn(&other, "a-model", "Hello").await;
+        assert_eq!(saw.lock().unwrap().replies, 1, "the first goes on");
+        hold(&saw, false);
+    };
+    tokio::join!(june.turn(&thread, "a-model", "Hello"), second, stop);
+    let chats = asked(&saw);
+    let chats = chats.iter().filter(|path| path.ends_with("completions"));
+    assert_eq!(chats.count(), 1);
 }

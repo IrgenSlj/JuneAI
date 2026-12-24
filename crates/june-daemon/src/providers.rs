@@ -63,7 +63,7 @@ impl Route {
         .collect()
     }
 
-    fn is_local(&self) -> bool {
+    pub(crate) fn is_local(&self) -> bool {
         self.kind == "local"
     }
 }
@@ -676,8 +676,10 @@ impl Provider {
             Ok(())
         };
         let read = tokio::select! {
-            read = read => Some(read),
+            // A stop that came before sends nothing.
+            biased;
             () = stop => None,
+            read = read => Some(read),
         };
         match read {
             Some(Ok(())) => decoder.finish(&mut events),

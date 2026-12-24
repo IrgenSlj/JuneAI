@@ -183,6 +183,10 @@ pub async fn wake(
     if claimed.map_err(HttpError::internal)? {
         return Ok(false);
     }
+    // It never stands before the person's message: a task that ends wakes it.
+    if chat.preset(&routine.route)?.route.is_local() && chat.load.is_taken() {
+        return Ok(false);
+    }
     let id = slot.conversation().to_owned();
     let start = Start::routine(routine, slot);
     match launch(chat, running, hub, root, id, start, None).await {
@@ -249,10 +253,17 @@ async fn launch(
     let conversation = conversation.steered(said);
     let steers = Some(steers);
     running.tasks().insert(id.clone(), Reach { switch, steers });
+    let turn_here = match provider.route.is_local() {
+        true => chat.load.turn(interrupt.clone()).await,
+        false => None,
+    };
     // A routine may need no model, and loads none before its first request.
     let asks = start.request.is_some() && chat.preset(&start.route)?.tells_window;
     let window = match asks {
-        true => held::window(&http, &provider, &start.model, &root, interrupt.clone()).await,
+        true => {
+            let (model, stop) = (&start.model, interrupt.clone());
+            held::window(&http, &provider, model, &root, &chat.load, stop).await
+        }
         false => None,
     };
     if let Some(window) = window {
@@ -374,6 +385,7 @@ async fn launch(
             crate::note!("june: the news of conversation {id} was not kept: {error}");
         }
         // That, or a reminder it set, whose time may come within the minute.
+        drop(turn_here);
         catalog.nudge();
         running.end(&id);
         drop(conversation);
