@@ -226,7 +226,7 @@ fn iso(day: i64) -> String {
 }
 
 /// The day that `text` names, looking back from `today`: an ISO date,
-/// `today`, `yesterday` or a weekday, which is the last one. A small model
+/// `today`, `yesterday`, the day before it, or a weekday, which is the last one. A small model
 /// gets the date of a weekday wrong, so it hands over the person's word.
 fn past_day(text: &str, today: Option<i64>) -> Result<i64, String> {
     let text = text.trim();
@@ -236,6 +236,10 @@ fn past_day(text: &str, today: Option<i64>) -> Result<i64, String> {
     let least = i64::from(word != whole);
     if let Some(day) = parse_date(word) {
         return Ok(day);
+    }
+    let before = ["day before yesterday", "the day before yesterday"].contains(&word);
+    if let Some(today) = today.filter(|_| before) {
+        return Ok(today - 2);
     }
     let ago = |ago: &i64| {
         let named = today.is_some_and(|today| weekday(today - ago).to_lowercase() == word);
@@ -321,6 +325,7 @@ mod tests {
             route,
             model: "qwen3:8b".to_owned(),
             context: Some(36_864),
+            reads: Vec::new(),
             offered: offered.chain([about::def()]).collect(),
             refused: Vec::new(),
         }

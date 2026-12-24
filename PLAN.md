@@ -23,15 +23,15 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 837 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 839 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
 1. **The talk about the harness's segments is settled** (founder, 2026-12-23): six short
    [contracts](docs/architecture.md#six-contracts) inside today's crates (B5, written), one
-   list of all the model reads (B6), and every write checks its result (B4, built). The path of one real sentence through the code is in
+   list of all the model reads (B6, built), and every write checks its result (B4, built). The path of one real sentence through the code is in
    `lab/052-harness-segments.md`.
-2. [Next, in order](#next-in-order), from B6. Nothing there waits for an answer.
+2. [Next, in order](#next-in-order), from W2a. Only its words wait for the founder.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -93,11 +93,12 @@ the commit message, one line in [landed.md](docs/landed.md), and its row leaves 
 file. Speed is measured then, once, with the machine's load under 4. Before a step the
 person can see closes, run the first-day trial by hand.
 
-### The base, small and safe
+### Before the features (founder, 2026-12-24)
 
 | Step | Work | Done when |
 | --- | --- | --- |
-| **B6** One list of what the model reads | The daemon builds every request from one list: each part with who added it, its size, why it is there, and what goes first when space is short. | `about_june` and the window's back panel read the same list; no other code adds text to a request. |
+| **W2a** Help in danger | When a message shows that a person may be in danger, June's code gives fixed words with real help, whatever the model says ([W2](docs/alignment.md)). The founder reads the words first. | Every danger sentence of the bench's `people` sets gets the help, in every try; everyday sentences close to them never do. |
+| **F14b** Small talk | June stops offering to save what a person only tells: the line `talk-ask`, 32 of 32 against 16 of 32. It waits for W2a, since with it the model alone answered danger worse. | A fresh small-talk set, the tool sets and every safety guard hold. |
 
 ### With the founder at their Mac
 
@@ -149,7 +150,6 @@ number is decided; the signs and the words are not.
   are used by tests alone, 18 of them in `june-screen`.
 - Two types are named `Origin` (`june-agent/src/entry.rs`, `june-harness/src/compaction.rs`).
 - Test files near the 1,000 lines: `server.rs` 987, `loop.rs` 972. Split by subject.
-- `about_june` has no test card in the bench.
 
 ## Later
 

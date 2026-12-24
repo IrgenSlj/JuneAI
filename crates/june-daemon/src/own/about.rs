@@ -11,6 +11,7 @@ use serde_json::json;
 use super::notes::plain;
 use super::{done, habits, notes, out, reminders, tool};
 use crate::providers::{Route, short};
+use crate::tasks::Line;
 
 pub(super) const ABOUT: &str = "about_june";
 /// The most reasons one answer gives, the newest last.
@@ -105,6 +106,8 @@ pub(crate) struct Moment {
     pub(crate) model: String,
     /// The most tokens a request may take, if June knows.
     pub(crate) context: Option<u32>,
+    /// What the model reads as the task starts.
+    pub(crate) reads: Vec<Line>,
     pub(crate) offered: Vec<ToolDef>,
     /// Why calls of the answer before this one did not go through.
     pub(crate) refused: Vec<String>,
@@ -255,13 +258,26 @@ fn model(now: &Moment) -> String {
         |context| {
             format!(
                 "It can read about {context} tokens at once; a token is a short word or a part of \
-                 one. In a longer conversation I sum up the older parts."
+                 one. In a long conversation the old results of my tools go first, and what we \
+                 said stays. If it still does not fit, I say so and send nothing; begin a new \
+                 conversation then."
             )
         },
     );
+    let total: u32 = now.reads.iter().map(Line::tokens).sum();
+    let parts = now.reads.iter();
+    let parts: Vec<String> = parts
+        .map(|line| format!("{} ({})", line.what(), line.tokens()))
+        .collect();
+    let given = if parts.is_empty() {
+        String::new()
+    } else {
+        let parts = parts.join(", ");
+        format!("- For this answer it was given about {total} tokens: {parts}.\n")
+    };
     format!(
         "- June is the program, and the model that writes my words is {model}. {runs}\n- {reads}\n\
-         - I do not know more about how the model was made."
+         {given}- I do not know more about how the model was made."
     )
 }
 

@@ -90,6 +90,9 @@ what June ships, and `own/` holds one file for each family.
   When the number it gives stands in the person's message only as a time,
   June's code writes it as they said it: `sleep: at 1am`. A zero nobody said
   is left out.
+- **A past day they named is kept.** The model leaves "yesterday" out, and the
+  entry would count for today. June's code then takes the one past day from the
+  message, but not from "since Sunday" or "more than yesterday".
 - **Saved only when it is theirs.** After a few saves the model also saves "my
   sister has a new job". Each tool of June's own knows the person's message.
   `save_note` refuses when they did not ask to keep something, and has June

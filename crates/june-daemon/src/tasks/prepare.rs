@@ -1,4 +1,5 @@
 //! Resolve both chat and explicit tasks from the same vault library.
+use super::reads::{Line, Reads};
 use super::{HttpError, facts, transcript};
 use crate::catalog::{Catalog, Routine};
 use crate::chat::Limits;
@@ -159,8 +160,8 @@ impl Start {
         route: &Route,
         limits: Limits,
         catalog: &Catalog,
-    ) -> Result<RunSpec, HttpError> {
-        let mut spec = self.resolve(root, limits, catalog).await?;
+    ) -> Result<Reads, HttpError> {
+        let spec = self.resolve(root, limits, catalog).await?;
         let (destination, place) = if route.leaves_device {
             (Egress::Remote, "leaves this device")
         } else {
@@ -200,12 +201,7 @@ impl Start {
         })
         .await
         .map_err(HttpError::internal)?;
-        let system = spec.config.system.get_or_insert_default();
-        if !system.is_empty() {
-            system.push_str("\n\n");
-        }
-        system.push_str(&facts);
-        Ok(spec)
+        Ok(Reads::new(spec, &facts))
     }
 
     /// The target compiled from the vault's library under the named profile
@@ -240,21 +236,21 @@ impl Start {
     }
 
     /// The task, scoped to `key_id` when its requests leave the device and
-    /// to its profile when it names one, and how many earlier exchanges it
-    /// leaves out because they ran under another scope. Every remote route
+    /// to its profile when it names one; the list of what its model reads; and
+    /// how many earlier exchanges it leaves out because they ran under another
+    /// scope. Every remote route
     /// needs a key; only the preview, which records nothing, may pass none,
     /// and then shares no exchange.
     pub(super) fn task(
         &self,
-        spec: RunSpec,
+        reads: Reads,
         protocol: Protocol,
         records: &[Record],
         thread: Option<&Thread>,
         route: &Route,
         key_id: Option<&str>,
-    ) -> (Task, usize) {
+    ) -> (Task, Vec<Line>, usize) {
         let price = prices::pricing(route, &self.model);
-        let mut task = Task::new(spec, Meter { protocol, price });
         let local = !route.leaves_device;
         let remote = key_id.filter(|_| !local).map(|account| Remote {
             route: route.id.to_owned(),
@@ -264,9 +260,8 @@ impl Start {
             remote,
             profile: self.profile.clone(),
         });
-        let mut withheld = 0;
+        let (mut history, mut withheld) = (Vec::new(), 0);
         if self.continues {
-            let history;
             (history, withheld) = transcript::select(
                 thread,
                 records,
@@ -275,12 +270,13 @@ impl Start {
                 local,
                 self.request.as_deref(),
             );
-            task = task.continuing(history);
         }
+        let meter = Meter { protocol, price };
+        let (mut task, lines) = reads.task(meter, history, self.request.as_deref());
         if let Some(scope) = scope {
             task = task.scoped(scope);
         }
-        (task, withheld)
+        (task, lines, withheld)
     }
 }
 

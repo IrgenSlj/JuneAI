@@ -222,6 +222,16 @@ async fn june_tells_of_itself_from_the_running_task() {
     let told = result(&first.asked[0]);
     let model = first.asked[0]["model"].as_str().unwrap();
     assert!(told.contains(&format!("my words is {model}.")), "{told}");
+    for part in [
+        "my instructions (",
+        "the list of my tools (",
+        "your message (",
+    ] {
+        assert!(told.contains(part), "{told}");
+    }
+    assert!(!told.contains("before in this conversation"), "{told}");
+    // Only the replies of one long answer are summed up.
+    assert!(!told.contains("sum up"), "{told}");
     first.june.server.close().await;
 
     // The reason is the one that June's code gave in the answer before.
@@ -243,6 +253,71 @@ async fn june_tells_of_itself_from_the_running_task() {
     assert!(told.contains("I can save a note"), "{told}");
     assert!(told.contains("nothing else yet"), "{told}");
     third.june.server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_list_of_what_the_model_reads_is_the_request_that_was_sent() {
+    // The second question makes June's own code look before the model reads it.
+    let texts = ["Good morning!", "Which model are you?"];
+    let script = texts.iter().map(|_| says("Hello.")).collect();
+    let (url, upstream) = scripted(script, || {}).await;
+    let june = ProviderFixture::with_catalog(url, Arc::new(Catalog::shipped())).await;
+    june.open_vault().await;
+    let id = june.new_thread().await;
+    let mut labels = Vec::new();
+    for text in texts {
+        let turn = june.turn(&id, "m", text).await;
+        labels.push(parse_sse_frames(&turn.body)[0]["label"]["reads"].clone());
+    }
+    let whats = |label: &Value| -> Vec<String> {
+        let parts = label.as_array().unwrap().iter();
+        parts
+            .map(|part| part["what"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(whats(&labels[0]).len(), 4, "{}", labels[0]);
+    let second = whats(&labels[1]);
+    assert_eq!(second.len(), 6, "{second:?}");
+    assert_eq!(second[3], "what was said before in this conversation");
+    assert_eq!(second[5], "what I looked up for it");
+
+    let asked = upstream.await.unwrap();
+    for (label, request) in labels.iter().zip(&asked) {
+        let text = |value: &Value| value.as_str().map_or(0, str::len);
+        let messages = request["messages"].as_array().unwrap().iter();
+        let mut bytes: usize = messages
+            .map(|message| {
+                let calls = message["tool_calls"].as_array();
+                let calls = calls.into_iter().flatten().map(|call| {
+                    let function = &call["function"];
+                    text(&call["id"]) + text(&function["name"]) + text(&function["arguments"])
+                });
+                text(&message["content"]) + calls.sum::<usize>()
+            })
+            .sum();
+        for tool in request["tools"].as_array().unwrap() {
+            let tool = &tool["function"];
+            bytes += text(&tool["name"]) + text(&tool["description"]);
+            bytes += tool["parameters"].to_string().len();
+        }
+        let parts = label.as_array().unwrap();
+        let listed: u64 = parts
+            .iter()
+            .map(|part| part["tokens"].as_u64().unwrap())
+            .sum();
+        let sent = bytes as u64 / 3;
+        // Each part is rounded up; a result also counts its call's id and name.
+        assert!(
+            (sent..sent + 30).contains(&listed),
+            "{listed} listed, {sent} sent: {label}"
+        );
+        for part in parts {
+            for key in ["by", "why", "whenShort"] {
+                assert!(!part[key].as_str().unwrap().is_empty(), "{part}");
+            }
+        }
+    }
+    june.server.close().await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -279,9 +354,11 @@ async fn a_walk_changed_by_word_is_one_line_and_undo_brings_the_old_one_back() {
     let before = std::fs::read_to_string(&file).unwrap();
     first.june.server.close().await;
 
-    let to = json!({"habit": "walk", "amount": 45});
+    // Named, since June does not know today on Windows and would ask.
+    let to = json!({"habit": "walk", "amount": 45, "day": "2026-12-20"});
     let script = vec![calls("save_habit", to), says("Changed.")];
-    let said = say(Some(&first.root), "Change my walk to 45 minutes", script).await;
+    let words = "Change my walk of 2026-12-20 to 45 minutes";
+    let said = say(Some(&first.root), words, script).await;
     let told = result(&said.asked[1]);
     assert!(told.starts_with("Changed in the habits file"), "{told}");
     let after = std::fs::read_to_string(&file).unwrap();

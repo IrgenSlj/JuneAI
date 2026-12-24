@@ -123,8 +123,9 @@ contract is no crate. `daemon` stands for `crates/june-daemon/src`; a test is na
 - Promises: nothing from another scope; the latest results and the person's words stay whole; a
   request that still does not fit is not sent.
 - Held by: `an_over_limit_request_clears_the_oldest…`, `the_prompt_id_follows_content…`.
-- To move: five authors write into a request: the compiler, `tasks/facts.rs`, `select` in
-  `transcript.rs`, `own::first_look` and `own::quiet`. They become one list (B6).
+- One list: every part of a first request goes through `Reads` in `daemon/tasks/reads.rs`, with who
+  wrote it, why, its size and what becomes of it when space is short. `about_june` answers from it and
+  the label carries it as `reads`. Held by `the_list_of_what_the_model_reads…`, against the bytes sent.
 
 **Tools.** How a call becomes an effect.
 - Look: `Tools::run` in `june-runtime/src/tools.rs`; what June ships is `own::tools`.
@@ -533,7 +534,8 @@ track which checks run today.
 The console uses `POST /tasks`. The streaming `POST /turns` adapter
 selects the same chat node, compiler, owner and receipt gate. Its label
 reports the selected conversation and draft in `totalChars`, the
-compiled instructions in `systemChars`, and in `withheld` the earlier
+compiled instructions in `systemChars`, every part of the request in
+`reads`, and in `withheld` the earlier
 exchanges left out for another route, key or profile, which `POST /tasks`
 also returns. Both take an optional `profile`, the id of an agent profile
 in the host's catalog: an unknown one is refused, and none keeps the

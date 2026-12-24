@@ -15,6 +15,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 use tokio::sync::mpsc;
 
+use super::reads::{self, Line};
 use super::{Chat, HttpError, ReceiptLog, Start};
 use crate::owner::{SendGate, journal_path};
 use crate::providers::{self, Route};
@@ -29,7 +30,7 @@ pub(crate) async fn preview(
 ) -> Result<Value, HttpError> {
     let start = Start::turn(body)?;
     let preset = chat.preset(&start.route)?;
-    let spec = start
+    let reads = start
         .compile(
             root,
             &preset.route,
@@ -51,8 +52,8 @@ pub(crate) async fn preview(
         Vec::new()
     };
     let key_id = chat.key_id(&preset).await?;
-    let (mut task, withheld) = start.task(
-        spec,
+    let (mut task, lines, withheld) = start.task(
+        reads,
         preset.protocol,
         &records,
         thread,
@@ -68,7 +69,9 @@ pub(crate) async fn preview(
         &mut effects,
     );
     match effects.last() {
-        Some(Effect::CallModel(request)) => Ok(label(&preset.route, request, thread, withheld)),
+        Some(Effect::CallModel(request)) => {
+            Ok(label(&preset.route, request, thread, &(lines, withheld)))
+        }
         _ => Err(HttpError::new(
             409,
             "the chat task did not prepare a model request",
@@ -78,8 +81,14 @@ pub(crate) async fn preview(
 
 /// Both previews describe the actual request. Keep the conversation counts
 /// separate from the compiled instructions so existing clients can read them.
-/// `withheld` counts the earlier exchanges left out for another route or key.
-fn label(route: &Route, request: &Request, thread: Option<&Thread>, withheld: usize) -> Value {
+/// `list` is what the model reads, and how many earlier exchanges were left
+/// out for another route or key.
+fn label(
+    route: &Route,
+    request: &Request,
+    thread: Option<&Thread>,
+    list: &(Vec<Line>, usize),
+) -> Value {
     let mut opening = thread
         .filter(|_| !route.leaves_device)
         .into_iter()
@@ -105,7 +114,8 @@ fn label(route: &Route, request: &Request, thread: Option<&Thread>, withheld: us
         "noteIds": [],
         "totalChars": total,
         "systemChars": request.system.as_deref().map_or(0,utf16_len),
-        "withheld": withheld,
+        "reads": reads::label(&list.0, request),
+        "withheld": list.1,
     })
 }
 
@@ -176,7 +186,7 @@ pub(super) struct Turn {
     pub stage: &'static str,
     user: Option<String>,
     text: String,
-    withheld: usize,
+    list: (Vec<Line>, usize),
 }
 
 impl Turn {
@@ -186,7 +196,7 @@ impl Turn {
         before: usize,
         config_dir: PathBuf,
         text: String,
-        withheld: usize,
+        list: (Vec<Line>, usize),
     ) -> Self {
         Self {
             frames,
@@ -196,14 +206,14 @@ impl Turn {
             stage: "thread",
             user: None,
             text,
-            withheld,
+            list,
         }
     }
 
     async fn check(&mut self, root: &Path, route: &Route, request: &Request) -> io::Result<()> {
         let (path, snapshot, thread) = &self.file;
         self.frames
-            .emit(json!({"type":"label","label":label(route,request,Some(thread),self.withheld)}))
+            .emit(json!({"type":"label","label":label(route,request,Some(thread),&self.list)}))
             .await;
         if vault::read_file(root, path).await.as_ref() != Some(snapshot) {
             return Err(io::Error::other(

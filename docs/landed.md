@@ -91,8 +91,15 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   one back; 28 of 28 in the bench's `change` set on qwen3:8b.
 - **B4a** A reminder needs a day or a time in the person's own message. The model
   made one up in 6 of 6 tries; June's code now sets nothing and asks when.
+- **B4b** "Yesterday I ran 5 km" counts for yesterday when the model leaves the day
+  out, as it did in 2 of 2 tries.
 - **B5** Six contracts: where to look, who may call and which test holds, for the
   loop, context, tools, memory, permissions and verification.
+- **B6** One list of what the model reads: who wrote each part, why, its size and
+  what goes first. `about_june` and the label read it; a sentence added past it
+  fails a test against the bytes sent. June no longer says that it sums up a long
+  conversation: old results go first, the words stay, and what does not fit is
+  not sent.
 - **B7** After an update the window says that the June in the background is the
   old one, and one press replaces it.
 

@@ -115,10 +115,12 @@ const NOTHING_RUNS: &str = "no task is running in this conversation";
 mod facts;
 mod outbox;
 mod prepare;
+mod reads;
 mod turn;
 pub(crate) use outbox::decide;
 use prepare::Start;
 pub(crate) use prepare::library;
+pub(crate) use reads::Line;
 pub(crate) use turn::{Frames, preview};
 /// Starts a task on conversation `id` in the vault at `root`. It returns
 /// once the conversation is held and its switch registered, so a second
@@ -211,7 +213,7 @@ async fn launch(
 ) -> Result<Option<usize>, HttpError> {
     let reservation = chat.reserve_turn(&id)?;
     let (provider, mut limits, http) = chat.task_model(&start.route, &start.model).await?;
-    let mut spec = start
+    let mut reads = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
     let (catalog, failed) = (Arc::clone(&chat.catalog), Arc::clone(&chat.failed));
@@ -255,15 +257,15 @@ async fn launch(
     };
     if let Some(window) = window {
         limits = limits.holding(window);
-        spec.config.context = limits.context;
+        reads.spec.config.context = limits.context;
     }
 
     let new = file.is_none().then(|| start.title.clone());
-    let (offered, sources) = (spec.config.tools.clone(), spec.sources.clone());
+    let (offered, sources) = (reads.spec.config.tools.clone(), reads.spec.sources.clone());
     let message = start.request.as_deref();
     let refute = message.and_then(|message| own::refute(&offered, message));
-    let (task, withheld) = start.task(
-        spec,
+    let (task, lines, withheld) = start.task(
+        reads,
         provider.protocol,
         conversation.records(),
         file.as_ref().map(|(_, _, thread)| thread),
@@ -276,12 +278,13 @@ async fn launch(
         route: provider.route.clone(),
         model: start.model.clone(),
         context: limits.context,
+        reads: lines.clone(),
         offered,
         // Taken from what this task may read, so nothing crosses a scope.
         refused: own::refused(task.history()),
     });
     let mut tools = chat.catalog.router(&sources, &now);
-    let mut task = task.opening(own::first_look(&now).await.into_iter().collect());
+    let mut task = reads::look(task, &now).await;
     if let Some(refute) = refute {
         task = task.refute(refute);
     }
@@ -292,7 +295,7 @@ async fn launch(
             conversation.records().len(),
             chat.config_dir.clone(),
             start.request.clone().unwrap_or_default(),
-            withheld,
+            (lines, withheld),
         )
     });
     let first = task.history().is_empty();

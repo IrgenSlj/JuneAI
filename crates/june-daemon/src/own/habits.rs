@@ -90,10 +90,13 @@ fn save_habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Too
         Some(change::Wish::Unclear) => return ToolResult::error(change::UNCLEAR),
         None => {}
     }
-    let entry = match entry(said, asked, today) {
+    let mut entry = match entry(said, asked, today) {
         Ok(entry) => entry,
         Err(why) => return ToolResult::error(&format!("Nothing was saved. {why}")),
     };
+    if today == Some(entry.day) {
+        entry.day = day_in(said, today).unwrap_or(entry.day);
+    }
     if is_by_another(said) || entry.amount.is_none() && is_of_another(root, said, &entry.habit) {
         return ToolResult::error(ANOTHERS);
     }
@@ -166,6 +169,33 @@ pub(super) fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Ent
         unit,
         detail,
     })
+}
+
+/// The one past day that `said` names, if it does not speak of today too. A
+/// small model leaves "yesterday" out, and the entry would count for today.
+fn day_in(said: &str, today: Option<i64>) -> Option<i64> {
+    const NOW: &str = "now this today tonight";
+    /// Before a day that is only compared with, or not the day of the entry.
+    const BESIDE: &str = "as before by for from like since than till to until";
+    let words = plain(said);
+    let words: Vec<&str> = words.split(' ').collect();
+    if words.iter().any(|word| is_in(word, NOW)) {
+        return None;
+    }
+    let days = words.iter().enumerate().filter_map(|(at, word)| {
+        let before = &words[..at];
+        let name = match (*word, before) {
+            ("yesterday", [.., "day", "before"]) => "day before yesterday".to_owned(),
+            ("yesterday", [.., other]) if is_in(other, BESIDE) => return None,
+            ("yesterday", _) => "yesterday".to_owned(),
+            (day, [.., "last"]) => format!("last {day}"),
+            (day, [] | [.., "on"]) => day.to_owned(),
+            _ => return None,
+        };
+        past_day(&name, today).ok()
+    });
+    let days = BTreeSet::from_iter(days);
+    days.first().copied().filter(|_| days.len() == 1)
 }
 
 /// Adds `entry` to its year's file.
@@ -811,6 +841,43 @@ mod tests {
         ] {
             assert!(!of(said, "sleep").is_error, "{said}");
         }
+    }
+
+    #[test]
+    fn a_past_day_that_they_named_is_never_lost() {
+        let today = parse_date("2026-12-24"); // A Thursday.
+        let day = |said: &str, asked: Value| {
+            let vault = Vault::new();
+            let result = save_habit(&vault.0, said, &asked, today);
+            assert!(!result.is_error, "{said}: {}", result.content);
+            result.content
+        };
+        let run = || json!({"habit": "run", "amount": 5, "unit": "km"});
+        for (said, date) in [
+            ("Yesterday I ran 5 km.", "2026-12-23"),
+            ("Ran 5 km the day before yesterday", "2026-12-22"),
+            ("I ran 5 km on Sunday.", "2026-12-20"),
+            ("Sunday: ran 5 km", "2026-12-20"),
+            ("I ran 5 km last Thursday", "2026-12-17"),
+            // Today, or no one day.
+            ("I ran 5 km.", "2026-12-24"),
+            ("I ran 5 km today, yesterday I rested.", "2026-12-24"),
+            ("Ran 5 km this morning, not like on Sunday", "2026-12-24"),
+            ("Ran 5 km, more than yesterday", "2026-12-24"),
+            ("Ran 5 km, the first time since Sunday", "2026-12-24"),
+            ("Did my Sunday run, 5 km", "2026-12-24"),
+        ] {
+            let told = day(said, run());
+            assert!(told.contains(&format!(": {date} run")), "{said}: {told}");
+        }
+        // The model also fills in today; another day that it read stays.
+        let mut asked = run();
+        asked["day"] = json!("today");
+        assert!(day("Yesterday I ran 5 km.", asked.clone()).contains(": 2026-12-23 run"));
+        asked["day"] = json!("2026-12-01");
+        assert!(day("Yesterday I ran 5 km.", asked.clone()).contains(": 2026-12-01 run"));
+        asked["day"] = json!("the day before yesterday");
+        assert!(day("Ran 5 km two days ago", asked).contains(": 2026-12-22 run"));
     }
 
     #[test]
