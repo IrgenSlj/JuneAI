@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 901 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 902 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
@@ -153,10 +153,6 @@ not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 - Nothing uses `path_for` (`vault.rs`) and `is_ours` (`link/daemon.rs`); 27 more public items
   are used by tests alone, 18 of them in `june-screen`.
 - Two types are named `Origin` (`june-agent/src/entry.rs`, `june-harness/src/compaction.rs`).
-- A June restarted at once on the same folder can find its lock still held for a moment:
-  10 failures in 68 runs of the restart tests in one process, none seen under nextest.
-  Perhaps a program started meanwhile keeps a copy. A second try after some milliseconds
-  would do.
 - A test file near the 1,000 lines: `loop.rs` 972. Split by subject.
 
 ## Later
