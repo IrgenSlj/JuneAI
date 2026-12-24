@@ -13,7 +13,7 @@ use june_desk::link::daemon::find as find_daemon;
 use june_protocol::Endpoint;
 use serde_json::json;
 
-use crate::composer::{Desk, shows};
+use crate::composer::{Desk, TILE, shows};
 use crate::link::host::{self, Host, Reply, TempDir, says, scripted};
 use crate::talk::is_idle;
 use crate::window::find;
@@ -164,6 +164,28 @@ fn a_switch_that_fails_halfway_shows_how_june_stands_now() {
     desk.press(find(&seen, STOP).at.center());
     let seen = desk.until(|seen| shows(seen, START));
     assert!(shows(&seen, "half done"));
+}
+
+#[test]
+fn the_switch_stays_in_reach_when_the_models_are_read_before_it() {
+    let root = TempDir::new();
+    stand_in(&root);
+    std::fs::write(root.0.join("on"), "").unwrap();
+    let slow = root.0.join("slow");
+    std::fs::write(&slow, "").unwrap();
+    let models = ["qwen3:8b", "a", "b", "c", "d", "e", "f", "g", "h", "last"];
+    let model = host::provider(&models, Vec::new());
+    let _host = Host::new(&root, Some(model), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    desk.press(find(&seen, "June · AI").at.center());
+    desk.until(|seen| shows(seen, "last"));
+    std::fs::remove_file(&slow).unwrap();
+    let seen = desk.until(|seen| shows(seen, STOP));
+    let switch = find(&seen, STOP);
+    assert!(TILE.contains_rect(switch.at), "{switch:?}");
+    desk.press(switch.at.center());
+    desk.until(|seen| shows(seen, START));
 }
 
 #[test]

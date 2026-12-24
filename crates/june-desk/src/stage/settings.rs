@@ -98,10 +98,11 @@ impl Stage {
             let origin = ui.min_rect().min;
             let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
             let mut top = Pos2::new(left, origin.y + 2.0 * PAD.y);
+            // However many models there are, the switch stays in reach.
+            self.background(ui, now, &mut shown.asked, &mut top, width);
             if models_first {
                 self.offers(ui, read, &mut shown, &mut top, width);
             }
-            self.background(ui, now, &mut shown.asked, &mut top, width);
             self.steps(ui, now.detail, &mut shown.asked, &mut top, width);
             self.say(ui, SKILLS, self.look.body(On::Tile), &mut top, width);
             self.say(ui, CARRY, self.look.aside(), &mut top, width);

@@ -21,7 +21,7 @@ use june_screen::palette::Family;
 use crate::link::host::{self, Host, Note, TempDir, calls, says, scripted};
 use crate::window::{self, Seen, find};
 
-const TILE: Rect = Rect {
+pub const TILE: Rect = Rect {
     min: Pos2::new(6.0, 5.0),
     max: Pos2::new(1194.0, 661.0),
 };
