@@ -106,8 +106,9 @@ impl Composer {
     }
 
     /// The mark, where June runs and the model that answers, which a press
-    /// opens to choose another; at the end, the ways to the receipts, to a
-    /// new conversation and back from the news.
+    /// opens to choose another; at the end, the ways to the receipts, from
+    /// the models to June in one file, to a new conversation and back from
+    /// the news.
     fn mark(&self, ui: &Ui, at: Pos2, width: f32, talk: &mut Talk) {
         let mut words = MARK.to_owned();
         if let Phase::Ready(model) | Phase::Waits(model, _) = talk.phase() {
@@ -124,6 +125,7 @@ impl Composer {
         let close = talk.drawer().map(|drawer| match drawer {
             Drawer::Receipts(_) => "Close receipts",
             Drawer::Models(_) => "Close models",
+            Drawer::Carry(_) => "Close file",
         });
         if let Some(close) = close {
             let escape = ui.input(|input| input.key_pressed(Key::Escape));
@@ -132,6 +134,9 @@ impl Composer {
             }
         } else if !talk.conversation().items().is_empty() && quiet("Receipts", "receipts") {
             talk.open_receipts();
+        }
+        if talk.models().is_some() && quiet("Skills and the June file", "carry") {
+            talk.open_carry();
         }
         if talk.can_begin() && quiet("New conversation", "new conversation") {
             talk.begin();

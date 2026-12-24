@@ -115,6 +115,17 @@ pub fn json_response(status: StatusCode, body: &serde_json::Value) -> Resp {
     response
 }
 
+/// A file that the window writes where the person wants it.
+pub fn bytes_response(bytes: Vec<u8>) -> Resp {
+    let length = HeaderValue::from(bytes.len());
+    let mut response = Response::new(Full::new(Bytes::from(bytes)).boxed());
+    let kind = HeaderValue::from_static("application/octet-stream");
+    response.headers_mut().insert(CONTENT_TYPE, kind);
+    response.headers_mut().insert(CONTENT_LENGTH, length);
+    security_headers(response.headers_mut(), &[]);
+    response
+}
+
 pub fn error_response(status: StatusCode, message: &str) -> Resp {
     json_response(status, &serde_json::json!({ "error": message }))
 }

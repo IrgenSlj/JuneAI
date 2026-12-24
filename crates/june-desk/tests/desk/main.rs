@@ -3,6 +3,7 @@
 mod asks;
 #[cfg(unix)]
 mod background;
+mod carry;
 mod composer;
 mod feed;
 #[cfg(unix)]

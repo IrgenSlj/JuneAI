@@ -1,9 +1,12 @@
 //! Frames of a window that is never opened, and the words seen in them.
 
 use eframe::egui::epaint::Shape;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
 use eframe::egui::{
-    Context, Event, Modifiers, OutputCommand, PointerButton, Pos2, RawInput, Rect, Ui, Vec2,
-    ViewportId,
+    Context, DroppedFile, Event, Modifiers, OutputCommand, PointerButton, Pos2, RawInput, Rect, Ui,
+    Vec2, ViewportId,
 };
 
 /// Words on the stage, where they are, and how much of them shows.
@@ -39,9 +42,38 @@ pub fn frame_with(
     ctx: &Context,
     time: f64,
     events: Vec<Event>,
+    draw: impl FnMut(&mut Ui),
+) -> (Vec<Seen>, f64, Vec<OutputCommand>) {
+    frame_dropping(ctx, time, events, &[], draw)
+}
+
+/// A file as the system hands it to the window.
+#[derive(Debug)]
+struct Dropped(PathBuf);
+
+impl DroppedFile for Dropped {
+    fn path(&self) -> &Path {
+        &self.0
+    }
+
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
+
+/// The same, with `files` dropped on the window.
+pub fn frame_dropping(
+    ctx: &Context,
+    time: f64,
+    events: Vec<Event>,
+    files: &[PathBuf],
     mut draw: impl FnMut(&mut Ui),
 ) -> (Vec<Seen>, f64, Vec<OutputCommand>) {
+    let files = files
+        .iter()
+        .map(|file| Arc::new(Dropped(file.clone())) as _);
     let input = RawInput {
+        dropped_files: files.collect(),
         screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(1200.0, 720.0))),
         time: Some(time),
         events,

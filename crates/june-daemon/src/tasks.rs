@@ -119,7 +119,7 @@ mod reads;
 mod turn;
 pub(crate) use outbox::decide;
 use prepare::Start;
-pub(crate) use prepare::library;
+pub(crate) use prepare::{library, misfit};
 pub(crate) use reads::Line;
 pub(crate) use turn::{Frames, preview};
 /// Starts a task on conversation `id` in the vault at `root`. It returns

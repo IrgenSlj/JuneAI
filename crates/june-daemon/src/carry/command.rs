@@ -54,7 +54,7 @@ fn parse(args: &[String], home: &Path, imports: bool) -> Result<Asked, String> {
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or_else(|| format!("{arg} needs a value"));
         match arg.as_str() {
-            "--parts" => asked.parts = parts(value()?)?,
+            "--parts" => asked.parts = Part::all_in(value()?)?,
             "--vault" => asked.vault = Some(folder(value()?)),
             "--config-dir" => asked.config_dir = folder(value()?),
             "--use-settings" if imports => asked.use_settings = true,
@@ -69,16 +69,6 @@ fn parse(args: &[String], home: &Path, imports: bool) -> Result<Asked, String> {
         return Err(USAGE.to_owned());
     }
     Ok(asked)
-}
-
-fn parts(names: &str) -> Result<Vec<Part>, String> {
-    let part = |name: &str| {
-        let known = Part::ALL.into_iter().find(|part| part.name() == name);
-        known.ok_or_else(|| {
-            format!("`{name}` is no part of a .june file yet. There are setup and skills.")
-        })
-    };
-    names.split(',').map(|name| part(name.trim())).collect()
 }
 
 async fn export(asked: &Asked, root: &Path, home: &Path) -> Result<String, String> {

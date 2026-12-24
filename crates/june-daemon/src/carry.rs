@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use bytes::Bytes;
 use june_core::{canonical_json, hex};
 use june_runtime::rights;
 use serde_json::{Map, Value, json};
@@ -16,6 +17,7 @@ use crate::{config, console, vault};
 
 pub mod command;
 mod private;
+pub(crate) mod served;
 mod zip;
 
 use zip::Entry;
@@ -26,7 +28,7 @@ const SETUP: &str = "setup.json";
 const ON: &str = "skills";
 const OFF: &str = "skills-off";
 /// The most a file may hold, in bytes and in entries.
-const LARGEST: u64 = 64 * 1024 * 1024;
+pub(crate) const LARGEST: u64 = 64 * 1024 * 1024;
 const MOST: usize = 4_096;
 const TOO_LARGE: &str = "That is more than a .june file holds: 64 MB, or 4,096 files.";
 const ODD: &str = "This is no whole .june file: it is damaged, cut short or changed by another \
@@ -46,6 +48,17 @@ impl Part {
             Self::Setup => "setup",
             Self::Skills => "skills",
         }
+    }
+
+    /// The parts in `names`, with commas between them.
+    fn all_in(names: &str) -> Result<Vec<Self>, String> {
+        let part = |name: &str| {
+            let known = Self::ALL.into_iter().find(|part| part.name() == name);
+            known.ok_or_else(|| {
+                format!("`{name}` is no part of a .june file yet. There are setup and skills.")
+            })
+        };
+        names.split(',').map(|name| part(name.trim())).collect()
     }
 
     /// The part that the entry at `path` belongs to.
@@ -424,11 +437,7 @@ fn place(root: &Path, name: &str, files: &Folder) -> Result<Option<String>, Stri
         return Ok(None);
     }
     for turn in 1..=MOST {
-        let to = match turn {
-            1 => name.to_owned(),
-            2 => format!("{name} (from file)"),
-            _ => format!("{name} (from file {})", turn - 1),
-        };
+        let to = beside(name, turn);
         if is_same(OFF, &to) {
             return Ok(None);
         }
@@ -439,15 +448,32 @@ fn place(root: &Path, name: &str, files: &Folder) -> Result<Option<String>, Stri
     Err(format!("There are too many skills called {name}."))
 }
 
+/// What a skill called `name` is called at its `turn`, where others have
+/// that name.
+fn beside(name: &str, turn: usize) -> String {
+    match turn {
+        1 => name.to_owned(),
+        2 => format!("{name} (from file)"),
+        _ => format!("{name} (from file {})", turn - 1),
+    }
+}
+
 /// Does what [`plan`] told, all of it or nothing. A setting that differs
-/// stays as it is here, unless `use_settings`. The caller holds the vault's lock.
+/// stays as it is here, unless `use_settings`. The caller holds the vault's
+/// lock. Returns what [`served::take_back`] needs to undo it.
 pub async fn open(
     carried: &Carried,
     plan: Plan,
     root: &Path,
     config_dir: &Path,
     use_settings: bool,
-) -> Result<(), String> {
+) -> Result<Value, String> {
+    let marks: Map<String, Value> = plan
+        .arrive
+        .iter()
+        .map(|(name, files)| (name.clone(), mark(files).into()))
+        .collect();
+    let mut set = Map::new();
     let failed = |error: io::Error| format!("Nothing was changed: {error}");
     let vault = root.to_owned();
     let arrive = move || arrive(&vault, &plan.arrive).map(|came| (came, plan.setup.is_some()));
@@ -457,12 +483,15 @@ pub async fn open(
         .flatten()
         .map_err(failed)?;
     let Some(setup) = carried.setup.as_ref().filter(|_| sets) else {
-        return Ok(());
+        return Ok(json!({ "skills": marks, "settings": set }));
     };
     let changed = config::update_config(config_dir, |config| {
         for (name, value) in setup {
             if use_settings || !config.contains_key(name) {
-                config.insert(name.clone(), value.clone());
+                let from = config.insert(name.clone(), value.clone());
+                if from.as_ref() != Some(value) {
+                    set.insert(name.clone(), json!({ "from": from, "to": value }));
+                }
             }
         }
     });
@@ -470,7 +499,14 @@ pub async fn open(
         take_back(&came);
         return Err(failed(error));
     }
-    Ok(())
+    Ok(json!({ "skills": marks, "settings": set }))
+}
+
+/// A digest over the files in `folder` and their names.
+fn mark(folder: &Folder) -> String {
+    let entry = |(path, bytes): (&String, &Vec<u8>)| (format!("{ON}/x/{path}"), bytes.clone());
+    let entries: Vec<Entry> = folder.iter().map(entry).collect();
+    hex(&Sha256::digest(manifest(&entries)))
 }
 
 /// Puts each skill in its folder of `skills-off/`, and returns those folders.

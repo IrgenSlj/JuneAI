@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use super::routes::{self, OnThread, Route};
 use super::{App, renew};
+use crate::carry::{self, served};
 use crate::lock::{LockError, VaultLock};
 use crate::own::{self, reminders};
 use crate::{config, events, news, owner, paths, readiness, receipts, tasks, vault, web};
@@ -100,6 +101,12 @@ impl App {
             }
             Route::ReminderDone => self.reminder_done(body).await,
             Route::Undo => self.undo(body).await,
+            Route::Carry
+            | Route::CarryFile
+            | Route::LookIntoFile
+            | Route::OpenFile
+            | Route::UndoFile
+            | Route::SwitchSkill => self.carry(route, query, body).await,
             Route::Erase => {
                 let id = thread_id(part(0))?;
                 let request = web::read_json(body, web::MAX_BODY).await?;
@@ -225,6 +232,46 @@ impl App {
         // It may have been a reminder.
         self.news.send_replace(());
         ok(&json!({ "undone": undone }))
+    }
+
+    /// The `.june` file and the skills it brings. A refusal is a sentence for
+    /// the person.
+    async fn carry(&self, route: Route, query: Option<&str>, body: Incoming) -> Answer {
+        let (root, config_dir) = (self.root()?, &self.config_dir);
+        let refused = |why: String| web::HttpError::new(409, why);
+        let params = parse_query(query.unwrap_or(""));
+        let param = |name: &str| params.get(name).map_or("", String::as_str);
+        let parts = || served::parts(param("parts")).map_err(|why| web::HttpError::new(400, why));
+        let done = match route {
+            Route::Carry => served::mine(root, config_dir).await,
+            Route::CarryFile => {
+                let made = served::file(root, config_dir, self.home.clone(), parts()?).await;
+                return Ok(web::bytes_response(made.map_err(refused)?));
+            }
+            Route::LookIntoFile => {
+                let bytes = web::read_body(body, carry::LARGEST as usize).await?;
+                served::look(root, config_dir, bytes).await
+            }
+            Route::OpenFile => {
+                let bytes = web::read_body(body, carry::LARGEST as usize).await?;
+                let (seen, parts) = (param("seen"), parts()?);
+                let settings = param("settings") == "file";
+                served::open_seen(root, config_dir, bytes, seen, &parts, settings).await
+            }
+            Route::UndoFile => {
+                let undo = web::read_json(body, web::MAX_BODY).await?;
+                served::take_back(root, config_dir, &undo).await
+            }
+            _ => {
+                let asked = web::read_json(body, web::MAX_BODY).await?;
+                let (Some(name), Some(on)) = (asked["name"].as_str(), asked["on"].as_bool()) else {
+                    return Err(web::HttpError::new(400, "`name` and `on` are required"));
+                };
+                let switched = served::switch(root, name.to_owned(), on).await;
+                switched.map(|()| json!({}))
+            }
+        };
+        ok(&done.map_err(refused)?)
     }
 
     async fn put_settings(&self, body: Incoming) -> Result<web::Resp, web::HttpError> {

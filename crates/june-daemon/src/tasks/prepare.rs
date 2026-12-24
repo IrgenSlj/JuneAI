@@ -316,6 +316,25 @@ pub(crate) async fn library(
     .await
     .map_err(HttpError::internal)?
     .map_err(HttpError::internal)?;
+    Ok(with_own(&files, chat))
+}
+
+/// What would be wrong in chat with one more skill in the folder `name`,
+/// whose `more` files lie under that name.
+pub(crate) fn misfit(
+    root: &Path,
+    name: &str,
+    more: Vec<(String, String)>,
+) -> io::Result<Vec<LibraryError>> {
+    let mut files = skill_files(&root.join("skills"))?;
+    files.extend(more);
+    Ok(match with_own(&files, true) {
+        Ok(mut skills) => skills.aside.remove(name).unwrap_or_default(),
+        Err(errors) => errors,
+    })
+}
+
+fn with_own(files: &[(String, String)], chat: bool) -> Result<Skills, Vec<LibraryError>> {
     let mut files: Vec<_> = files
         .iter()
         .map(|(p, t)| (p.as_str(), t.as_str()))
@@ -328,7 +347,7 @@ pub(crate) async fn library(
             files.extend(console::CHAT);
         }
     }
-    Ok(load(&files, chat))
+    load(&files, chat)
 }
 
 /// Whether this is a core's file, or lies where June keeps hers.

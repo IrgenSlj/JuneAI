@@ -1,6 +1,7 @@
 # The `.june` file
 
-*Designed 2026-12-23. Built: set-up and skills, by command (J1, `carry.rs` in the daemon). The founder
+*Designed 2026-12-23. Built: set-up and skills, by command (J1, `carry.rs` in the daemon) and in
+the window (J2, `talk/carry.rs` in the desk). The founder
 decided what it may hold; the rest is this page's proposal. The steps are in the [plan](../PLAN.md).*
 
 One file that carries June to another computer, to a backup or to a friend. Whoever makes it
@@ -55,7 +56,7 @@ phrase, and the window says so before it writes.
 | Habit line, reminder | Same line: once. Otherwise added. A reminder whose time has passed comes in as told. |
 | Conversation | By its ID: the same one is left alone, a longer one replaces its own beginning, one that parted ways comes in under a new ID. |
 | Something erased here | Stays erased (`erasures.json`), and June says how many it left out. |
-| Skill, routine | Arrives **switched off**, in `skills-off/`, where June loads nothing. It is text that steers June, so the person reads it and moves its folder to `skills/`. Beside another of its name it is called "(from file)". |
+| Skill, routine | Arrives **switched off**, in `skills-off/`, where June loads nothing. It is text that steers June, so the person reads it before they switch it on, in the window or by moving its folder to `skills/`. The window's switch refuses one that June could not use. Beside another of its name it is called "(from file)". |
 
 What comes from a file is marked as imported. A memory from it never counts as the person's own
 word until the person confirms it.
@@ -78,8 +79,11 @@ or an import, but the person presses the button: both cross the edge of the vaul
 ## Steps
 
 1. **J1, without a lock.** Done.
-2. **J2, the window,** with the switch for a skill that arrived and the "Undo". *Done when* the
-   first-day trial exports and imports without a terminal.
+2. **J2, the window.** Done. It is behind the models drawer. The window reads and writes the file
+   and hands June its bytes, so June opens no path she is told. A file is dropped on the window or
+   found in the downloads; a box to choose one would need another package. A file opens only as it
+   was shown: if it or the vault changed meanwhile, June asks to look again. The "Undo" leaves what
+   was changed since and names it; it lasts until the window closes.
 3. **J3, the lock and the private parts,** after F5, when the shape of `me/` is settled. *Done when*
    the public age test files pass, every rule of the table has a test, and random pairs of vaults
    merge twice with the same result as once.

@@ -3,6 +3,7 @@
 //! window never waits and a stop does not queue behind a slow start.
 
 use std::collections::{BTreeSet, HashMap};
+use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
@@ -21,10 +22,12 @@ use crate::turn::Act;
 
 mod asks;
 mod background;
+mod carry;
 mod models;
 mod news;
 mod receipts;
 mod undo;
+pub use carry::{Carry, Looked, Mine, Parts, Skill, Wish};
 pub use models::{Change, Models};
 pub use receipts::Receipts;
 pub use undo::Undo;
@@ -79,6 +82,7 @@ pub enum Phase {
 pub enum Drawer {
     Receipts(Receipts),
     Models(Models),
+    Carry(Carry),
 }
 
 /// A message that has left the field and is not in the conversation yet.
@@ -136,6 +140,8 @@ enum Told {
     Older,
     /// The receipts of a conversation, or why they could not be read.
     Receipts(String, Result<Record, String>),
+    /// What came of a `.june` file or a skill.
+    Carry(carry::News),
     Failed(String),
 }
 
@@ -176,6 +182,10 @@ pub struct Talk {
     deciding: BTreeSet<OutboxId>,
     undone: HashMap<ItemId, Undo>,
     drawer: Option<Drawer>,
+    /// Where a `.june` file goes, and where June looks for one.
+    pub downloads: PathBuf,
+    /// What takes back the `.june` file opened last.
+    came: Option<Value>,
     news: news::Desk,
     /// What came of the person's last act, where nothing else shows it.
     note: Option<String>,
@@ -223,6 +233,8 @@ impl Talk {
             deciding: BTreeSet::new(),
             undone: HashMap::new(),
             drawer: None,
+            downloads: carry::downloads(),
+            came: None,
             news: news::Desk::default(),
             note: None,
             limits: None,
@@ -545,6 +557,7 @@ impl Talk {
             }
             Told::Undone(item, undone) => self.hear_undone(item, undone),
             Told::Receipts(thread, read) => self.read(&thread, read),
+            Told::Carry(news) => self.hear_carry(news),
             Told::Failed(why) => self.note = Some(why),
         }
     }

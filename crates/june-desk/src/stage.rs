@@ -2,6 +2,7 @@
 //! the newest at the bottom, with the line that says what June is doing.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -24,6 +25,7 @@ use crate::ink::{
 use crate::talk::{Drawer, Phase, Talk, Undo};
 use crate::turn::{Act, Card, Turn};
 
+mod carry;
 mod keys;
 mod models;
 mod receipts;
@@ -140,6 +142,12 @@ impl Stage {
             opening: talk.is_opening(),
             background: talk.background(),
         };
+        let files: Vec<PathBuf> = ui.input(|input| {
+            let files = input.raw.dropped_files.iter();
+            files.map(|file| file.path().to_owned()).collect()
+        });
+        talk.dropped(&files);
+        let undo = talk.can_take_back_file();
         match talk.drawer_mut() {
             Some(Drawer::Models(models)) => match self.models(ui, at, models, &now) {
                 Some(Ask::Choose(model)) => talk.choose(model),
@@ -150,6 +158,11 @@ impl Stage {
                 None => {}
             },
             Some(Drawer::Receipts(receipts)) => self.receipts(ui, at, receipts),
+            Some(Drawer::Carry(carry)) => {
+                if let Some(wish) = self.carry(ui, at, carry, undo) {
+                    talk.wish(wish);
+                }
+            }
             None => {
                 self.asks = true;
                 self.undone.clone_from(talk.undone());

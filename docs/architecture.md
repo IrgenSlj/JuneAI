@@ -586,7 +586,7 @@ approval and recovery records must survive deletion of derived state.
   threads/       visible conversations as Markdown (existing format)
   journals/      machine record per conversation, append-only JSONL
   skills/        library nodes: each folder a SKILL.md and node.json
-  skills-off/    skills from a .june file, until the person moves them to skills/
+  skills-off/    skills switched off: where those from a .june file arrive
   routines/      routine files (planned)
   notes/         one Markdown file per note
   habits/        one Markdown file per year, a line per entry

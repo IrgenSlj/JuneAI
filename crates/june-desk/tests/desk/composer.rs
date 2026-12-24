@@ -1,6 +1,7 @@
 //! The foot of the tile, drawn without a window over a real daemon: what the
 //! person sees and types, and what comes of it.
 
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use eframe::egui::{
@@ -66,15 +67,21 @@ impl Desk {
 
     /// One frame, as the window draws it.
     pub fn frame(&mut self, events: Vec<Event>) -> Vec<Seen> {
+        self.frame_dropping(events, &[])
+    }
+
+    /// One frame in which `files` are dropped on the window.
+    pub fn frame_dropping(&mut self, events: Vec<Event>, files: &[PathBuf]) -> Vec<Seen> {
         self.time += 1.0 / 60.0;
         self.talk.step(&mut self.eye, true);
         let (stage, composer, talk) = (&mut self.stage, &mut self.composer, &mut self.talk);
-        let (seen, rest, gave) = window::frame_with(&self.ctx, self.time, events, |ui| {
-            stage.tile(ui, TILE);
-            let foot = composer.show(ui, TILE, talk);
-            let above = TILE.with_max_y(TILE.max.y - foot);
-            stage.live(ui, above, talk);
-        });
+        let (seen, rest, gave) =
+            window::frame_dropping(&self.ctx, self.time, events, files, |ui| {
+                stage.tile(ui, TILE);
+                let foot = composer.show(ui, TILE, talk);
+                let above = TILE.with_max_y(TILE.max.y - foot);
+                stage.live(ui, above, talk);
+            });
         self.rest = rest;
         self.gave.extend(gave);
         seen

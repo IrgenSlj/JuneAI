@@ -48,13 +48,33 @@ impl From<io::Error> for CallError {
 /// Calls `path`: a POST with a `body`, a GET without. Returns the JSON of a
 /// successful answer.
 pub fn call(at: &Endpoint, path: &str, body: Option<&Value>) -> Result<Value, CallError> {
-    send(at, path, body, None, Some(ANSWER))?.json()
+    let body = body.map(Value::to_string);
+    send(at, path, body.as_deref().map(json), None, Some(ANSWER))?.json()
 }
+
+/// Hands over `bytes` as they are, and returns the JSON of the answer.
+pub fn hand(at: &Endpoint, path: &str, bytes: &[u8]) -> Result<Value, CallError> {
+    let body = ("application/octet-stream", bytes);
+    send(at, path, Some(body), None, Some(ANSWER))?.json()
+}
+
+/// Gets the bytes at `path`, at most `most`.
+pub fn fetch(at: &Endpoint, path: &str, most: u64) -> Result<Vec<u8>, CallError> {
+    Ok(send(at, path, None, None, Some(ANSWER))?.bytes(most)?)
+}
+
+fn json(body: &str) -> Body<'_> {
+    ("application/json", body.as_bytes())
+}
+
+/// What a request carries: its kind and its bytes.
+type Body<'a> = (&'static str, &'a [u8]);
 
 /// Posts `body` to a call that answers when June gets to it, however long
 /// that takes. A daemon that ends closes the connection.
 pub fn wait(at: &Endpoint, path: &str, body: &Value) -> Result<Value, CallError> {
-    send(at, path, Some(body), None, None)?.json()
+    let body = body.to_string();
+    send(at, path, Some(json(&body)), None, None)?.json()
 }
 
 /// Opens the event stream at `path`, after the event `last`.
@@ -79,14 +99,19 @@ impl Answer {
     }
 
     fn text(self) -> io::Result<String> {
-        let mut text = String::new();
-        self.body.take(MAX_ANSWER).read_to_string(&mut text)?;
+        let bytes = self.bytes(MAX_ANSWER)?;
+        String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
+    }
+
+    fn bytes(self, most: u64) -> io::Result<Vec<u8>> {
+        let mut bytes = Vec::new();
+        self.body.take(most).read_to_end(&mut bytes)?;
         match self.length {
-            Some(length) if length != text.len() as u64 => Err(io::Error::new(
+            Some(length) if length != bytes.len() as u64 => Err(io::Error::new(
                 io::ErrorKind::UnexpectedEof,
                 "the answer was cut short",
             )),
-            _ => Ok(text),
+            _ => Ok(bytes),
         }
     }
 }
@@ -94,7 +119,7 @@ impl Answer {
 fn send(
     at: &Endpoint,
     path: &str,
-    body: Option<&Value>,
+    body: Option<Body<'_>>,
     last: Option<Seq>,
     silence: Option<Duration>,
 ) -> Result<Answer, CallError> {
@@ -111,17 +136,16 @@ fn send(
     if let Some(Seq(last)) = last {
         request.push_str(&format!("Last-Event-ID: {last}\r\n"));
     }
-    match body {
-        Some(body) => {
-            let body = body.to_string();
-            let length = body.len();
-            request.push_str(&format!(
-                "Content-Type: application/json\r\nContent-Length: {length}\r\n\r\n{body}"
-            ));
-        }
-        None => request.push_str("\r\n"),
+    if let Some((kind, bytes)) = body {
+        let length = bytes.len();
+        request.push_str(&format!(
+            "Content-Type: {kind}\r\nContent-Length: {length}\r\n"
+        ));
     }
-    stream.write_all(request.as_bytes())?;
+    request.push_str("\r\n");
+    let mut request = request.into_bytes();
+    request.extend_from_slice(body.map_or(&[], |(_, bytes)| bytes));
+    stream.write_all(&request)?;
 
     let mut body = BufReader::new(stream);
     let status = line(&mut body)?;

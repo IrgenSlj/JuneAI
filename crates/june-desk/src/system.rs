@@ -5,6 +5,7 @@
 //! does not open.
 
 use std::io::{self, Read, Write};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 use eframe::egui::{Event, OutputCommand};
@@ -125,6 +126,15 @@ fn open(link: &str) -> io::Result<()> {
     }
     if cfg!(target_os = "macos") {
         Command::new("/usr/bin/open").arg(link).status()?;
+    }
+    Ok(())
+}
+
+/// Shows `file` in its folder, without opening it.
+pub fn reveal(file: &Path) -> io::Result<()> {
+    if cfg!(target_os = "macos") {
+        let mut open = Command::new("/usr/bin/open");
+        open.arg("-R").arg(file).status()?;
     }
     Ok(())
 }
