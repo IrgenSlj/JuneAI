@@ -17,6 +17,9 @@ const EMPTY: &str = "It has no model yet.";
 const NO_KEY: &str = "June needs your key for it.";
 /// Where a person gets Ollama.
 const GET_OLLAMA: &str = "https://ollama.com/download";
+/// Where Ollama tells of a model, and how to get it.
+const LIBRARY: &str = "https://ollama.com/library/";
+const SUITED: &str = "Free, and light enough for this computer. June ranks them by her own tests.";
 
 impl Stage {
     /// What can answer, from `top` down, which moves past it.
@@ -110,14 +113,34 @@ impl Stage {
                     leaves_device: offer.away,
                 }));
             }
-            if let Some(price) = &model.price {
-                let room = top.x + width - beside;
-                let price = lay_out(ui, price, self.look.small(On::Tile), room, 1);
-                let down = (Button::HEIGHT - price.size().y) / 2.0;
-                let at = Pos2::new(beside, top.y + down);
-                ui.painter().galley(at, price, self.look.faint[0]);
+            if let Some(words) = &model.words {
+                self.beside(ui, words, beside, *top, width);
             }
             top.y += Button::HEIGHT + GAP / 2.0;
         }
+        if offer.suggested.is_empty() {
+            return;
+        }
+        self.say(ui, SUITED, self.look.aside(), top, width);
+        for model in &offer.suggested {
+            let words = format!("Get {}", model.id);
+            let get = Button::within(ui, &self.look, On::Tile, Weight::Outlined, &words, width);
+            let beside = top.x + get.size().x + GAP;
+            if get.show(ui, ui.scope_id().with(&words), *top) {
+                let page = format!("{LIBRARY}{}", model.id);
+                ui.ctx().open_url(OpenUrl::new_tab(page));
+            }
+            self.beside(ui, &model.words, beside, *top, width);
+            top.y += Button::HEIGHT + GAP / 2.0;
+        }
+    }
+
+    /// Small words from `left` on, beside a button at `top`.
+    fn beside(&self, ui: &Ui, words: &str, left: f32, top: Pos2, width: f32) {
+        let room = top.x + width - left;
+        let words = lay_out(ui, words, self.look.small(On::Tile), room, 1);
+        let down = (Button::HEIGHT - words.size().y) / 2.0;
+        let at = Pos2::new(left, top.y + down);
+        ui.painter().galley(at, words, self.look.faint[0]);
     }
 }

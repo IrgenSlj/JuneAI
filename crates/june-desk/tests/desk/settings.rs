@@ -1,6 +1,6 @@
 //! The settings: every choice of the person's in one place, a press away.
 
-use eframe::egui::{Key, Modifiers};
+use eframe::egui::{Key, Modifiers, OutputCommand};
 use june_daemon::catalog::Catalog;
 use serde_json::Value;
 
@@ -88,4 +88,29 @@ fn without_a_model_the_models_come_first() {
     let seen = desk.until(|seen| shows(seen, INTRO) && shows(seen, "Anthropic"));
     assert!(find(&seen, INTRO).at.min.y < find(&seen, "Anthropic").at.min.y);
     assert!(find(&seen, INTRO).at.min.y < find(&seen, STEPS).at.min.y);
+}
+
+/// The tests' computer does not tell its memory, so June offers one.
+#[test]
+fn a_model_june_recommends_shows_with_its_size_and_opens_its_page() {
+    let root = TempDir::new();
+    let _host = Host::new(
+        &root,
+        Some(provider(&["a-model"], vec![])),
+        Catalog::default(),
+    );
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, "a-model"));
+    desk.press(find(&seen, "June · AI").at.center());
+    let seen = desk.until(|seen| shows(seen, "Get "));
+    assert!(shows(&seen, " GB · "), "{seen:#?}");
+    let get = seen
+        .iter()
+        .find(|seen| seen.words.starts_with("Get gemma4:"));
+    desk.press(get.expect("a model by name").at.center());
+    let page = |gave: &OutputCommand| match gave {
+        OutputCommand::OpenUrl(open) => open.url.starts_with("https://ollama.com/library/gemma4:"),
+        _ => false,
+    };
+    assert!(desk.gave().iter().any(page));
 }

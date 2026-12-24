@@ -15,7 +15,7 @@ use crate::net::HttpClient;
 use crate::owner::{Failed, Fault};
 use crate::providers::{self, ListError, Preset, Provider};
 use crate::secrets::Secrets;
-use crate::{clock, held, key, opening, prices, vault, web};
+use crate::{clock, held, key, local, opening, prices, vault, web};
 
 /// What a provider's listing gave for one model.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -209,8 +209,13 @@ impl Chat {
         if known || !preset.tells_window {
             return None;
         }
-        let provider = self.provider(route_id).await.ok()?;
-        let size = held::size(&self.http, &provider, model, &self.root().ok()?).await?;
+        let size = match local::memory(model) {
+            Some(measured) => measured,
+            None => {
+                let provider = self.provider(route_id).await.ok()?;
+                held::size(&self.http, &provider, model, &self.root().ok()?).await?
+            }
+        };
         let facts = self.look().await;
         if facts.fits(size) {
             self.load.fits(&preset.base_url, model);
@@ -240,7 +245,20 @@ impl Chat {
         let mut presets = self.presets.clone();
         presets.retain(|preset| route_id.is_none_or(|id| preset.route.id == id));
         let vault = self.vault.get();
-        providers::provider_infos(&self.http, &presets, &self.secrets, vault.as_deref()).await
+        let mut infos =
+            providers::provider_infos(&self.http, &presets, &self.secrets, vault.as_deref()).await;
+        let ollama = infos
+            .iter_mut()
+            .find(|info| info["route"]["id"] == providers::OLLAMA);
+        if let Some(ollama) = ollama {
+            let facts = self.look().await;
+            let there = ollama["models"].as_array().into_iter().flatten();
+            let there: Vec<_> = there.filter_map(|model| model["id"].as_str()).collect();
+            let best = local::best(facts, &there).map(str::to_owned);
+            ollama["best"] = json!(best);
+            ollama["suggested"] = Value::Array(local::offers(facts));
+        }
+        infos
     }
 
     /// Opens the program behind a route on this computer, because the person

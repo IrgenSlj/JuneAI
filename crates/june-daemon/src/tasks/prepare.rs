@@ -4,7 +4,7 @@ use super::{HttpError, facts, transcript};
 use crate::catalog::{Catalog, Routine};
 use crate::chat::Limits;
 use crate::providers::Route;
-use crate::{console, prices, readiness, vault};
+use crate::{console, local, prices, readiness, vault};
 use june_core::Thread;
 use june_harness::node::spec::{Autonomy, Egress};
 use june_harness::node::{Library, LibraryError, Model, RunSpec, compile};
@@ -54,7 +54,8 @@ impl Start {
             Some(_) => return Err(HttpError::new(400, "continue must be true or false")),
         };
         let disable_thinking = match body.get("disableThinking") {
-            None | Some(Value::Bool(false)) => false,
+            None => local::answers_at_once(&route, &model),
+            Some(Value::Bool(false)) => false,
             Some(Value::Bool(true)) if route == "ollama" => true,
             Some(Value::Bool(true)) => {
                 return Err(HttpError::new(
@@ -89,15 +90,16 @@ impl Start {
         if model.is_empty() {
             return Err(HttpError::new(400, "model is required"));
         }
+        let route = field("route")?;
         Ok(Self {
-            route: field("route")?,
+            disable_thinking: local::answers_at_once(&route, &model),
+            route,
             model,
             target: console::NODE.into(),
             request: Some(field("text")?),
             variables: BTreeMap::new(),
             profile: profile(body)?,
             continues: true,
-            disable_thinking: false,
             title: vault::UNTITLED.to_owned(),
             slot: None,
         })

@@ -41,7 +41,7 @@ use june_daemon::{
 use june_protocol::Endpoint;
 use tokio::sync::mpsc;
 
-const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june doctor [--config-dir DIR]\n       june key set <route> | june key remove <route>\n       june export FILE | june import FILE\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune doctor says what June needs, whether it has it and how to repair what is missing.\njune chat uses Ollama's qwen3:8b with thinking off by default. Use --thinking default for provider settings.\njune export puts June's set-up and your skills in one .june file, without keys or private things; june import opens one, and its skills arrive switched off. Both take --help.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
+const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june doctor [--config-dir DIR]\n       june key set <route> | june key remove <route>\n       june export FILE | june import FILE\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune doctor says what June needs, whether it has it and how to repair what is missing.\njune chat uses the best model Ollama has here by June's own tests; --model names another. Those June tested answer without thinking first, unless --thinking default.\njune export puts June's set-up and your skills in one .june file, without keys or private things; june import opens one, and its skills arrive switched off. Both take --help.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -69,7 +69,7 @@ async fn run() -> Result<(), String> {
     let mut carry_args: Vec<String> = Vec::new();
     let mut vault: Option<String> = None;
     let mut route = "ollama".to_owned();
-    let mut model = "qwen3:8b".to_owned();
+    let mut model: Option<String> = None;
 
     let mut args = std::env::args().skip(1);
     while let Some(argument) = args.next() {
@@ -111,7 +111,7 @@ async fn run() -> Result<(), String> {
             "--memory-secrets" => memory_secrets = true,
             "--vault" => vault = Some(args.next().ok_or("--vault needs a value")?),
             "--route" => route = args.next().ok_or("--route needs a value")?,
-            "--model" => model = args.next().ok_or("--model needs a value")?,
+            "--model" => model = Some(args.next().ok_or("--model needs a value")?),
             "--thinking" => {
                 disable_thinking = Some(match args.next().as_deref() {
                     Some("default") => false,
@@ -173,8 +173,7 @@ async fn run() -> Result<(), String> {
         let config_dir = config_dir
             .map(|directory| paths::absolute(&directory))
             .unwrap_or_else(|| paths::default_config_dir(&home));
-        let disable_thinking = disable_thinking.unwrap_or(route == "ollama" && model == "qwen3:8b");
-        if disable_thinking && route != "ollama" {
+        if disable_thinking == Some(true) && route != "ollama" {
             return Err("--thinking off requires the Ollama route".into());
         }
         return run_chat(
@@ -363,9 +362,9 @@ async fn run_chat(
     config_dir: PathBuf,
     vault: Option<String>,
     route: String,
-    model: String,
+    model: Option<String>,
     resume: bool,
-    disable_thinking: bool,
+    disable_thinking: Option<bool>,
 ) -> Result<(), String> {
     let (mut server, token) = start_here(home, config_dir, false).await?;
     // Another vault named with --vault can still be opened.
@@ -382,11 +381,18 @@ async fn run_chat(
         token,
         thread: format_id(IdKind::Thread, clock::now_ms(), random),
         route,
-        model,
+        model: model.clone().unwrap_or_default(),
         disable_thinking,
         after: None,
     };
-    let result = chat(&mut console, vault.as_deref(), resume).await;
+    let chosen = match model {
+        Some(_) => Ok(()),
+        None => console.choose().await,
+    };
+    let result = match chosen {
+        Ok(()) => chat(&mut console, vault.as_deref(), resume).await,
+        Err(why) => Err(why),
+    };
     server.close().await;
     result
 }

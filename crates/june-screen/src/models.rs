@@ -32,6 +32,16 @@ pub struct Offer {
     /// Where the person gets a key for it.
     pub key_page: Option<String>,
     pub models: Vec<Model>,
+    /// Free ones that suit this computer and are not on it, the best first.
+    pub suggested: Vec<Suggested>,
+}
+
+/// A model June can recommend from her own tests.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Suggested {
+    pub id: String,
+    /// What there is to download, and why June offers it.
+    pub words: String,
 }
 
 /// Whether a provider can answer now.
@@ -46,7 +56,8 @@ pub enum State {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Model {
     pub id: String,
-    pub price: Option<String>,
+    /// Its price, or why June recommends it.
+    pub words: Option<String>,
 }
 
 impl Offers {
@@ -78,6 +89,7 @@ fn offer(info: &Value) -> Option<Offer> {
         (_, true) => State::NoKey,
         (_, false) => State::Silent,
     };
+    let suggested = || info["suggested"].as_array().into_iter().flatten();
     let offer = Offer {
         route: text("id"),
         name: text("name"),
@@ -89,9 +101,23 @@ fn offer(info: &Value) -> Option<Offer> {
         key_page: route["keyPage"].as_str().map(str::to_owned),
         models: models(info)
             .filter_map(|model| {
+                let known = suggested().find(|known| known["id"] == model["id"]);
+                let why = || Some(known?["why"].as_str()?.to_owned());
                 Some(Model {
                     id: model["id"].as_str()?.to_owned(),
-                    price: price(&model["price"]),
+                    words: price(&model["price"]).or_else(why),
+                })
+            })
+            .collect(),
+        // While it does not run, nobody knows what is there.
+        suggested: suggested()
+            .filter(|known| state == State::Ready && !models(info).any(|m| m["id"] == known["id"]))
+            .filter_map(|known| {
+                let size = known["size"].as_u64()?.div_ceil(100_000_000);
+                let why = known["why"].as_str()?;
+                Some(Suggested {
+                    id: known["id"].as_str()?.to_owned(),
+                    words: format!("{}.{} GB · {why}", size / 10, size % 10),
                 })
             })
             .collect(),

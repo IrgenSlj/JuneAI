@@ -23,7 +23,7 @@ pub(super) fn console(fixture: &ProviderFixture) -> Console {
         thread: format_id(IdKind::Thread, 1_765_000_000_000, 7),
         route: "ollama".to_owned(),
         model: "m".to_owned(),
-        disable_thinking: false,
+        disable_thinking: None,
         after: None,
     }
 }

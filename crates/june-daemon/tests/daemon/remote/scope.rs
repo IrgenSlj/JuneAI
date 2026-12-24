@@ -102,7 +102,7 @@ async fn each_route_and_key_sends_only_its_own_exchanges_across_a_restart() {
         thread: thread.clone(),
         route: ALPHA.0.to_owned(),
         model: ALPHA.1.to_owned(),
-        disable_thinking: false,
+        disable_thinking: None,
         after: None,
     };
     console.after = console::last_seq(&vault, &thread).await.unwrap();

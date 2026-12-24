@@ -73,7 +73,9 @@ These hold in every slice and are tested where they live.
   timings, default sides and themes follow common practice until the founder's
   UI studies.
 - **HTTPS with rustls and ring** (2026-12-12).
-- **Development models.** Use `qwen3:8b` for the local baseline (M1).
+- **Local models** (founder, 2026-12-24). June offers the best two or three free ones that
+  leave the computer half its memory, ranked by her own tests; `local.rs` holds the table.
+  `gemma4:e4b` is the default where it fits; a model already chosen stays.
   Keep other models as comparison and failure cases when they fit the
   machine. The Anthropic key comes later.
 - **No SDK** (founder, 2026-12-22). Other apps use the client protocol.

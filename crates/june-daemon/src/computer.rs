@@ -5,8 +5,8 @@
 
 use std::process::{Command, Stdio};
 
-/// A model takes at most this part of the memory, by its size on the disk:
-/// the rest is for its context, the system and what the person has open.
+/// A model takes at most this part of the memory, as measured or else by its
+/// size on the disk: the rest is for the system and what the person has open.
 const PART: (u64, u64) = (3, 4);
 /// macOS calls 1 normal, 2 a warning and 4 critical.
 const SHORT: u32 = 2;

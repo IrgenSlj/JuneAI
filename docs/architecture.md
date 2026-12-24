@@ -202,7 +202,8 @@ effect is, so no single place can be talked round.
   model in neither has no context limit. A task is metered at the table's
   price, and a remote model outside it is refused.
 - Keep the route, account, model and options fixed through a task. On the
-  measured Ollama route the CLI defaults to thinking off for qwen3:8b.
+  measured Ollama route June answers a person with thinking off on the models
+  she tested (`local.rs`), unless the client says otherwise.
   A changed setting breaks logical prefix reuse.
   Switch at a new task boundary. Re-evaluate the destination and history
   first. Keep opaque reasoning within a compatible provider conversation.

@@ -349,7 +349,7 @@ async fn the_terminal_chat_goes_on_while_a_change_waits_and_decides_it() {
             thread: id.clone(),
             route: "ollama".to_owned(),
             model: "m".to_owned(),
-            disable_thinking: false,
+            disable_thinking: None,
             after: console::last_seq(&home.vault, &id).await.unwrap_or(None),
         };
         let (send, mut said) = lines(said).await;

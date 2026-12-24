@@ -42,9 +42,7 @@ const RETRY: Duration = Duration::from_millis(20);
 const CATCH_UP: Duration = Duration::from_secs(1);
 /// The node each message runs.
 const NODE: &str = "chat";
-/// The local route, and the model June prefers on it.
 const LOCAL: &str = "ollama";
-const PREFERRED: &str = "qwen3:8b";
 /// The most of a first message that names its conversation, in characters.
 const TITLE: usize = 60;
 const UNREAD: &str = "June stopped before it read this message";
@@ -429,7 +427,6 @@ impl Talk {
             let body = json!({
                 "route": choice.route,
                 "model": choice.model,
-                "disableThinking": choice.route == LOCAL && choice.model == PREFERRED,
                 "target": NODE,
                 "request": message,
                 "continue": true,
@@ -850,17 +847,11 @@ fn choose(at: &Endpoint, asked: Option<Choice>) -> Result<Option<Model>, CallErr
         let why = "June could not write a receipt, so it looked for no model.";
         return Err(CallError::Refused(503, why.to_owned()));
     }
-    let models: Vec<String> = local["models"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|model| text(model, "id"))
-        .collect();
-    let preferred = models.iter().find(|model| *model == PREFERRED);
-    Ok(preferred.or(models.first()).map(|model| {
+    let model = local["best"].as_str().or(local["models"][0]["id"].as_str());
+    Ok(model.map(|model| {
         let choice = Choice {
             route: LOCAL.to_owned(),
-            model: model.clone(),
+            model: model.to_owned(),
         };
         known(&local, choice)
     }))

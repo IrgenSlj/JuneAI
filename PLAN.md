@@ -108,14 +108,16 @@ the lid once for a real sleep, and update June once to see an older one replaced
    the same for each: right tool, true words, briefs, seconds an answer, memory in use.
    First qwen3:8b, qwen3.5:9b, gemma4 e4b, e2b and 12b. June then offers the best two or
    three free ones that fit this computer, and says why. She also keeps the computer
-   usable, which is done (M2b, M2d). Open: the ranking and the offer (M2c).
-   If gemma4:e4b wins overall it becomes the default where memory allows; a model already
-   chosen stays (founder, 2026-12-24).
+   usable (M2b, M2d). The ranking and the offer are done (M2c): gemma4:e4b won and is the
+   default where memory allows; a model already chosen stays (founder, 2026-12-24).
+   **M2e** A routine skipped for want of a calm moment says so in one quiet line, with the
+   reason and a button to run it now (founder, 2026-12-24).
    *Done when* the ranking comes from saved runs, each limit has a test, and a computer
    too small for a model is never offered it.
 2. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a quoted,
-   translated or invented text, and Forget leaves no trace in `me/`. The edges of memory
+   translated or invented text, and Forget leaves no trace in `me/`. What June is not sure
+   of it leaves out (founder, 2026-12-24). The edges of memory
    are set in the [contracts](docs/architecture.md#six-contracts).
    Then **J3**, memories and conversations in the [`.june` file](docs/june-file.md#steps)
    under a pass phrase. *Done when* its line on that page holds.

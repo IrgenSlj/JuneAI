@@ -94,7 +94,7 @@ async fn a_reminder_set_while_the_loop_sleeps_wakes_it() {
         thread: june_core::format_id(june_core::IdKind::Thread, 1_765_000_000_000, 7),
         route: "ollama".to_owned(),
         model: "m".to_owned(),
-        disable_thinking: false,
+        disable_thinking: None,
         after: None,
     };
     let vault = home.vault.with_file_name("own");

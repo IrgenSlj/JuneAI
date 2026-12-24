@@ -55,10 +55,39 @@ fn what_runs_here_comes_first_and_what_cannot_answer_is_left_out() {
         key_page: None,
         models: vec![Model {
             id: "small".into(),
-            price: None,
+            words: None,
         }],
+        suggested: vec![],
     };
     assert_eq!(offers.list[1], near);
+}
+
+#[test]
+fn a_model_june_recommends_says_why_and_shows_apart_until_it_is_there() {
+    let suggested = json!([
+        {"id": "good", "size": 9_608_350_718_u64, "why": "Right most often."},
+        {"id": "light", "size": 1_000_000_000, "why": "For small computers."},
+    ]);
+    let read = |running| {
+        let mut near = info(
+            "ollama",
+            false,
+            running,
+            json!([{"id": "good"}, {"id": "own"}]),
+        );
+        near["suggested"] = suggested.clone();
+        Offers::read(&json!([near])).list.remove(0)
+    };
+    let near = read(true);
+    let words: Vec<_> = near.models.iter().map(|m| m.words.as_deref()).collect();
+    assert_eq!(words, [Some("Right most often."), None]);
+    let apart: Vec<_> = near
+        .suggested
+        .iter()
+        .map(|s| (&s.id[..], &s.words[..]))
+        .collect();
+    assert_eq!(apart, [("light", "1.0 GB · For small computers.")]);
+    assert_eq!(read(false).suggested, [], "nobody knows what is there");
 }
 
 #[test]
@@ -81,7 +110,7 @@ fn a_price_reads_in_dollars_with_when_it_was_checked() {
     let price = |input, output| {
         let models = json!([priced("m", input, output)]);
         let offers = Offers::read(&json!([info("r", true, true, models)]));
-        offers.list[0].models[0].price.clone().unwrap()
+        offers.list[0].models[0].words.clone().unwrap()
     };
     assert_eq!(price(2_000_000, 10_000_000), "$2 in · $10 out");
     assert_eq!(price(100_000, 500_000), "$0.10 in · $0.50 out");
@@ -93,7 +122,7 @@ fn a_price_reads_in_dollars_with_when_it_was_checked() {
     let mut offers = Offers::read(&json!([info("r", true, true, json!([long]))]));
     let model = offers.list.remove(0).models.remove(0);
     let words = "$0.10 in · $0.50 out, more for long texts";
-    assert_eq!(model.price.as_deref(), Some(words));
+    assert_eq!(model.words.as_deref(), Some(words));
     let note = "Prices are in US dollars for a million tokens, in and out, checked on 2026-12-21. Indicative only.";
     assert_eq!(offers.note.as_deref(), Some(note));
     let local = info("near", false, true, json!([{"id": "small"}]));

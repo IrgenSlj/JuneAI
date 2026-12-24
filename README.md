@@ -33,7 +33,8 @@ order, the [feature map](docs/features.md) the longer view.
 
 ## Try it
 
-You need Rust and Ollama with `qwen3:8b` (`ollama pull qwen3:8b`).
+You need Rust and Ollama with a model: `ollama pull gemma4:e4b` (a 9.6 GB download that takes
+about 6 GB of memory). The window's settings name the free ones that suit your computer.
 
 ```sh
 cargo build --release -p june-daemon -p june-desk

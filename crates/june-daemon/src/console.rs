@@ -49,12 +49,30 @@ pub struct Console {
     pub thread: String,
     pub route: String,
     pub model: String,
-    pub disable_thinking: bool,
+    /// The daemon decides when the person did not.
+    pub disable_thinking: Option<bool>,
     /// The seq of the last event already shown, for a resumed conversation.
     pub after: Option<u64>,
 }
 
 impl Console {
+    /// Takes the model June would, where the person named none. With none
+    /// there it is the one to get, so June can say in the chat what lacks.
+    pub async fn choose(&mut self) -> Result<(), String> {
+        let url = self.url(&format!("/api/providers/{}", self.route));
+        let info = answer(self.http.get_with(&url, &self.headers(), None).await?).await?;
+        let mut any = [
+            &info["best"],
+            &info["models"][0]["id"],
+            &info["suggested"][0]["id"],
+        ]
+        .into_iter()
+        .filter_map(Value::as_str);
+        let none = || format!("name a model of {} with --model", self.route);
+        self.model = any.next().ok_or_else(none)?.to_owned();
+        Ok(())
+    }
+
     /// The open vault's folder; with `path`, opens that folder first.
     pub async fn vault(&self, path: Option<&str>) -> Result<PathBuf, String> {
         let response = match path {
@@ -130,14 +148,16 @@ impl Console {
     /// task leaves out because they used another route or key.
     async fn start(&self, message: &str) -> Result<u64, String> {
         let path = format!("/api/threads/{}/tasks", self.thread);
-        let body = json!({
+        let mut body = json!({
             "route": self.route,
             "model": self.model,
-            "disableThinking": self.disable_thinking,
             "target": NODE,
             "request": message,
             "continue": true,
         });
+        if let Some(off) = self.disable_thinking {
+            body["disableThinking"] = off.into();
+        }
         let response = self.post_when_free(&path, body).await?;
         if response.status != StatusCode::ACCEPTED {
             return Err(response.error_message("June", MAX_ANSWER).await);

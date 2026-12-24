@@ -22,6 +22,8 @@ pub(super) struct Seen {
     most: usize,
     /// Replies wait while this is set.
     held: bool,
+    /// How much thinking the last reply was asked for.
+    effort: Value,
 }
 
 pub(super) type Saw = Arc<Mutex<Seen>>;
@@ -80,9 +82,10 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
             ("application/json", r#"{"done":true}"#.into())
         }
         _ => {
-            read_http_request(&mut socket).await;
+            let body = read_http_request(&mut socket).await;
             {
                 let mut saw = saw.lock().unwrap();
+                saw.effort = body["reasoning_effort"].clone();
                 saw.asked.push(path);
                 saw.replies += 1;
                 saw.most = saw.most.max(saw.replies);
@@ -287,5 +290,33 @@ async fn short_of_memory_june_frees_her_model_after_the_answer() {
         assert_eq!(answered.status, 200, "{}", answered.body);
         assert_eq!(asked(&saw).last().unwrap(), r#"free "a-model""#);
         assert_eq!(saw.lock().unwrap().loaded, std::slice::from_ref(&theirs));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_list_of_providers_recommends_only_what_suits_the_computer() {
+    for (memory, some) in [(2_u64 << 30, false), (32 << 30, true)] {
+        let facts = Facts {
+            memory: Some(memory),
+            ..Facts::default()
+        };
+        let (june, _, _) = june_on(facts, 32_768, Duration::ZERO).await;
+        let info = json(&get(june.port(), "/api/providers/ollama").await);
+        let mut chat = super::console::console(&june);
+        chat.choose().await.unwrap();
+        assert_eq!(chat.model, "a-model", "the first, where June knows none");
+        let suggested = info["suggested"].as_array().unwrap();
+        assert_eq!(!suggested.is_empty(), some, "{info}");
+        assert!(suggested.len() <= 3);
+        assert!(info["best"].is_null(), "none of them is here");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_june_tested_answers_without_thinking_first() {
+    let (june, thread, saw) = june(32_768, Duration::ZERO).await;
+    for (model, effort) in [("gemma4:e4b", "none".into()), ("a-model", Value::Null)] {
+        june.turn(&thread, model, "Hello").await;
+        assert_eq!(saw.lock().unwrap().effort, effort, "{model}");
     }
 }
