@@ -225,16 +225,16 @@ fn iso(day: i64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-/// The day that `text` names, looking back from `today`: an ISO date,
-/// `today`, `yesterday`, the day before it, or a weekday, which is the last one. A small model
-/// gets the date of a weekday wrong, so it hands over the person's word.
+/// The day that `text` names, looking back from `today`: a date, `today`,
+/// `yesterday`, the day before it, or a weekday, which is the last one. A small
+/// model gets the date of a weekday wrong, so it hands over the person's word.
 fn past_day(text: &str, today: Option<i64>) -> Result<i64, String> {
     let text = text.trim();
     let whole = text.to_lowercase();
     let word = whole.strip_prefix("last ").unwrap_or(&whole);
     // On a Tuesday, last Tuesday is not today.
     let least = i64::from(word != whole);
-    if let Some(day) = parse_date(word) {
+    if let Some(day) = parse_date(word).or_else(|| when::written_day(&whole, today)) {
         return Ok(day);
     }
     let before = ["day before yesterday", "the day before yesterday"].contains(&word);
@@ -348,6 +348,12 @@ mod tests {
             ("last Sunday", "2026-12-20"),
             ("last Tuesday", "2026-12-15"),
             (" wednesday ", "2026-12-16"),
+            // As a small model writes the date that June told it.
+            ("Monday, 21 December 2026", "2026-12-21"),
+            ("December 21st, 2026", "2026-12-21"),
+            ("the 3rd of Nov 2026", "2026-11-03"),
+            ("20 December", "2026-12-20"),
+            ("24 December", "2025-12-24"),
         ] {
             assert_eq!(past_day(word, tuesday).ok(), parse_date(date), "{word}");
         }
@@ -356,7 +362,17 @@ mod tests {
                 .unwrap_err()
                 .contains("is no day")
         );
-        for word in ["today", "yesterday", "Sunday"] {
+        for word in [
+            "Friday, 21 December 2026",
+            "31 November 2026",
+            "December 2026",
+            "21 2026",
+            "21 22 December 2026",
+            "a run on 21 December 2026",
+        ] {
+            assert!(past_day(word, tuesday).is_err(), "{word}");
+        }
+        for word in ["today", "yesterday", "Sunday", "20 December"] {
             assert!(past_day(word, None).is_err(), "{word}");
         }
     }

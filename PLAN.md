@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 839 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 841 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
@@ -104,27 +104,32 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 ### Features
 
-Start with a table of the server's routes: `handle_api` in `server.rs` picks among 18 with
-one chain of ifs, and F5, F6 and U2 add more.
-
-1. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
+1. **J1** The [`.june` file](docs/june-file.md#steps) with set-up and skills, by command.
+   **J2** its window. **J3** memories and conversations under a pass phrase comes after F5.
+   *Done when* each step's line on that page holds.
+2. **M2** Local models to choose from (founder, 2026-12-24). One bench for June's own work,
+   the same for each: right tool, true words, briefs, seconds an answer, memory in use.
+   First qwen3:8b, qwen3.5:9b, gemma4 e4b, e2b and 12b. June then offers the best two or
+   three free ones that fit this computer, and says why. She also keeps the computer
+   usable: one model of hers in memory at a time, none that does not fit, one heavy task
+   at a time, and less when the computer is hot, short of memory or on battery.
+   *Done when* the ranking comes from saved runs, each limit has a test, and a computer
+   too small for a model is never offered it.
+3. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a quoted,
    translated or invented text, and Forget leaves no trace in `me/`. The edges of memory
    are set in the [contracts](docs/architecture.md#six-contracts).
-2. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
+4. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
    *Done when* a skill folder dropped into the vault works in the next message, and a
    broken one is named in the window while chat goes on.
-3. **F7** June adjusts itself, within the [three
+5. **F7** June adjusts itself, within the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
    nothing.
-4. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+6. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
-5. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
+7. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
-6. **J1** The [`.june` file](docs/june-file.md#steps) with set-up and skills, by command; it
-   needs no lock and may go before F5. **J2** its window. **J3** memories and conversations
-   under a pass phrase, after F5. *Done when* each step's line on that page holds.
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
 as the first outside connection, health, recall, consolidation and a model router.

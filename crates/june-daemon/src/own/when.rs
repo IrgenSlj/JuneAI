@@ -489,6 +489,44 @@ fn two(figures: &str) -> Option<i64> {
     figures.parse().ok().filter(|_| figures.len() == 2)
 }
 
+/// The day that `text` is, written out: "Thursday, 24 December 2026". Without
+/// a year it is the last such day up to `today`.
+pub(super) fn written_day(text: &str, today: Option<i64>) -> Option<i64> {
+    let (mut date, mut of, mut year, mut named) = (None, None, None, None);
+    for word in &words(text) {
+        let odd = if let Ok(number) = word.parse::<i64>() {
+            let part = if word.len() == 4 {
+                &mut year
+            } else {
+                &mut date
+            };
+            part.replace(number).is_some()
+        } else if let Some(month) = month(word) {
+            of.replace(month).is_some()
+        } else if (0..7).any(|day| begins(&weekday(day).to_lowercase(), word)) {
+            named.replace(word.clone()).is_some()
+        } else {
+            !is_in(word, "the of nd rd st th")
+        };
+        if odd {
+            return None;
+        }
+    }
+    let (date, month) = (date?, of?);
+    let in_year = |year: i64| parse_date(&format!("{year:04}-{month:02}-{date:02}"));
+    let day = match year {
+        Some(year) => in_year(year)?,
+        None => {
+            let today = today?;
+            let (year, ..) = civil_date(today);
+            let this = in_year(year).filter(|day| *day <= today);
+            this.or_else(|| in_year(year - 1))?
+        }
+    };
+    let agrees = |word: &String| begins(&weekday(day).to_lowercase(), word);
+    named.as_ref().is_none_or(agrees).then_some(day)
+}
+
 /// The number of the month that `word` names, whole or cut short.
 fn month(word: &str) -> Option<i64> {
     let month = MONTHS.iter().position(|month| begins(month, word))?;

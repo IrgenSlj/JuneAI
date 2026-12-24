@@ -94,6 +94,10 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **B4b** "Yesterday I ran 5 km" counts for yesterday when the model leaves the day
   out, as it did in 2 of 2 tries.
 - **F13a** "I'll remember that" with nothing saved counts as a false claim too.
+- **F0** The server's 32 routes stand in one table (`server/routes.rs`), and four
+  that only said "not available yet" are gone.
+- **B4c** A day may be written out, "Thursday, 24 December 2026", as gemma4:e2b
+  hands it over; a weekday that does not fit its date is refused.
 - **B5** Six contracts: where to look, who may call and which test holds, for the
   loop, context, tools, memory, permissions and verification.
 - **B6** One list of what the model reads: who wrote each part, why, its size and
