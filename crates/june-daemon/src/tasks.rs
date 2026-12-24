@@ -12,6 +12,7 @@
 use std::collections::HashMap;
 use std::io;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
 
@@ -41,8 +42,23 @@ struct Reach {
 #[derive(Default)]
 pub struct Running {
     tasks: Mutex<HashMap<String, Reach>>,
-    /// Woken as each task lets go of its conversation.
+    /// How many have answered and still listen to what they were told.
+    listening: AtomicUsize,
+    /// Woken as each task lets go of its conversation, and once it has
+    /// listened.
     ended: Notify,
+    /// Turned on as June closes.
+    closing: watch::Sender<bool>,
+}
+
+/// Held by a task that listens, so that June closes no vault it may write to.
+struct Listening(Arc<Running>);
+
+impl Drop for Listening {
+    fn drop(&mut self) {
+        self.0.listening.fetch_sub(1, SeqCst);
+        self.0.ended.notify_waiters();
+    }
 }
 
 impl Running {
@@ -57,15 +73,26 @@ impl Running {
         self.ended.notify_waiters();
     }
 
+    /// Lets a task that has answered go on to listen; none once June closes.
+    fn listen(self: Arc<Self>) -> Option<Listening> {
+        // Counted before it looks, for `stop_all` counts after it said so.
+        self.listening.fetch_add(1, SeqCst);
+        let held = Listening(self);
+        let closing = *held.0.closing.borrow();
+        (!closing).then_some(held)
+    }
+
     /// Asks every running task to stop and returns once each has written
-    /// its thread, so a closing daemon loses no turn.
+    /// its thread and listens no more, so a closing daemon loses no turn and
+    /// writes nothing after it let go of the vault.
     pub async fn stop_all(&self) {
+        self.closing.send_replace(true);
         loop {
             let mut ended = std::pin::pin!(self.ended.notified());
             ended.as_mut().enable();
             {
                 let tasks = self.tasks();
-                if tasks.is_empty() {
+                if tasks.is_empty() && self.listening.load(SeqCst) == 0 {
                     return;
                 }
                 for task in tasks.values() {
@@ -204,6 +231,9 @@ pub async fn wake(
         Err(refused) if refused.status == TOO_BIG => {
             Ok(Woken::Waits("its model did not fit in the memory"))
         }
+        Err(refused) if refused.status == ELSEWHERE => {
+            Ok(Woken::Waits("its model does not run on this computer"))
+        }
         started => started.map(|started| match started {
             Some(_) => Woken::Started,
             None => Woken::Before,
@@ -231,9 +261,6 @@ pub async fn run_skipped(
     id: &str,
 ) -> Result<(), HttpError> {
     let gone = || HttpError::new(404, "no routine waits here to be run");
-        Err(refused) if refused.status == ELSEWHERE => {
-            Ok(Woken::Waits("its model does not run on this computer"))
-        }
     let skipped = news::skipped(&root, id).await;
     let routine = skipped.map_err(HttpError::internal)?.ok_or_else(gone)?;
     let mut routines = chat.catalog.routines();
@@ -245,6 +272,8 @@ pub async fn run_skipped(
 
 /// The status of a task whose model does not fit in the memory.
 const TOO_BIG: u16 = 507;
+/// The status of a task whose model does not run on this computer.
+const ELSEWHERE: u16 = 403;
 
 /// Why a conversation could not be taken.
 fn not_opened(error: io::Error) -> HttpError {
@@ -272,15 +301,13 @@ async fn launch(
     let mut reads = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
-/// The status of a task whose model does not run on this computer.
-const ELSEWHERE: u16 = 403;
     if let Some(fault) = chat.unfit(&start.route, &start.model).await {
         let status = match fault {
             Fault::Elsewhere => ELSEWHERE,
             _ => TOO_BIG,
         };
         let words = readiness::failed(&start.model, fault).words();
-        return Err(HttpError::new(TOO_BIG, words.unwrap_or_default()));
+        return Err(HttpError::new(status, words.unwrap_or_default()));
     }
     let (catalog, failed) = (Arc::clone(&chat.catalog), Arc::clone(&chat.failed));
     let file = vault::find_thread_file(&root, &id).await;
@@ -471,13 +498,19 @@ const ELSEWHERE: u16 = 403;
             (_, _, Err(error)) => crate::note!("june: a task in conversation {id} stopped: {error}"),
             _ => {}
         }
-        if turn_here.is_some() {
+        // It holds the answer's stream, which ends here and not once June has listened.
+        drop(model);
+        if turn_here.is_some()
+            && let Some(listening) = running.listen()
+        {
             // They have the answer by now, and may write on.
             if let Some(told) = told.filter(|_| well && !*watched.borrow())
                 && handle.block_on(keeper.look()).strain().is_none()
             {
-                let (http, provider) = (line, used.clone());
-                let heard = listen::listen(&root, &id, &told, &handle, http, provider, &name);
+                let closing = listening.0.closing.subscribe();
+                let model = ProviderModel::new(handle.clone(), line, used.clone());
+                let model = model.interruptible(closing);
+                let heard = listen::listen(&root, &id, &told, &handle, model, &used, &name);
                 if let Err(error) = heard {
                     crate::note!("june: a fact from conversation {id} was not kept: {error}");
                 }

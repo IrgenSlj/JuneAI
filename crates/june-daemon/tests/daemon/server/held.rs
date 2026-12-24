@@ -317,8 +317,15 @@ async fn short_of_memory_june_frees_her_model_after_the_answer() {
     for _ in 0..2 {
         let answered = june.turn(&thread, "a-model", "Hello").await;
         assert_eq!(answered.status, 200, "{}", answered.body);
+        // The answer does not wait for it.
+        let freed = async {
+            while saw.lock().unwrap().loaded != std::slice::from_ref(&theirs) {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        };
+        let freed = tokio::time::timeout(Duration::from_secs(5), freed).await;
+        freed.expect("her model leaves the memory, and theirs stays");
         assert_eq!(asked(&saw).last().unwrap(), r#"free "a-model""#);
-        assert_eq!(saw.lock().unwrap().loaded, std::slice::from_ref(&theirs));
     }
 }
 

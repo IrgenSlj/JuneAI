@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use serde_json::json;
+use tokio::sync::watch;
 
 use super::catalog::{listening, receipts};
 use super::own::says;
@@ -122,4 +123,82 @@ async fn a_filed_fact_goes_with_the_next_message_until_the_person_switches_that_
         assert_eq!(json(&get(port, "/api/news").await), news, "nothing new");
         june.server.close().await;
     }
+}
+
+/// A model that answers "Hi." and begins to list what a message told: it
+/// stops there for want of room or, unless it `ends`, says no more. The value
+/// is how many of those lists have begun, and how many June hung up on.
+async fn unfinished(ends: bool) -> (String, watch::Receiver<(usize, usize)>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let (seen, saw) = watch::channel((0, 0));
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let request = super::provider::read_http_request(&mut socket).await;
+            let system = request["messages"][0]["content"].as_str().unwrap_or("");
+            let lists = system.starts_with("You read one message and list");
+            let (said, why) = match lists {
+                true => (
+                    "I play chess | The person plays chess. | me\nI sp",
+                    "length",
+                ),
+                false if system.starts_with("Which kind of fact") => ("light", "stop"),
+                false => ("Hi.", "stop"),
+            };
+            let said = json!({"choices": [{"delta": {"content": said}}]});
+            let end = json!({"choices": [{"delta": {}, "finish_reason": why}]});
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close";
+            let begun = format!("{head}\r\n\r\ndata: {said}\n\n");
+            socket.write_all(begun.as_bytes()).await.unwrap();
+            if lists {
+                seen.send_modify(|seen| seen.0 += 1);
+            }
+            if lists && !ends {
+                while socket.read(&mut [0; 64]).await.is_ok_and(|read| read > 0) {}
+                seen.send_modify(|seen| seen.1 += 1);
+                continue;
+            }
+            let end = format!("data: {end}\n\ndata: [DONE]\n\n");
+            socket.write_all(end.as_bytes()).await.unwrap();
+        }
+    });
+    (url, saw)
+}
+
+/// June with that model, once it has answered what tells of the person.
+async fn heard(url: String) -> (ProviderFixture, String) {
+    let june = ProviderFixture::with_catalog(url, Arc::new(Catalog::shipped())).await;
+    june.open_vault().await;
+    let thread = june.new_thread().await;
+    let answer = june
+        .turn(&thread, "m", "I play chess and speak Dutch.")
+        .await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    (june, thread)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_list_of_facts_that_was_cut_off_is_not_used() {
+    let (url, saw) = unfinished(true).await;
+    let (june, thread) = heard(url).await;
+    // It takes its turn once June has listened to the message before.
+    june.turn(&thread, "m", "And what else?").await;
+    assert!(saw.borrow().0 > 0, "June asked what the message told");
+    assert_eq!(json(&get(june.port(), "/api/news").await), json!([]));
+    assert_eq!(held(&june.vault, "interests.md"), "");
+}
+
+/// A list may take seconds. Once June has closed, another June may hold the
+/// vault, so nothing of this one writes there any more.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_listens_no_more_once_she_has_closed() {
+    let (url, mut saw) = unfinished(false).await;
+    let (june, _) = heard(url).await;
+    saw.wait_for(|(begun, _)| *begun > 0).await.unwrap();
+    let limit = Duration::from_secs(10);
+    let closed = tokio::time::timeout(limit, june.server.close()).await;
+    closed.expect("closing does not wait for the list");
+    let ended = tokio::time::timeout(Duration::from_secs(2), saw.wait_for(|(_, gone)| *gone > 0));
+    assert!(ended.await.is_ok(), "the request goes on");
 }
