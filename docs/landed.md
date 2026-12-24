@@ -118,7 +118,7 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F5a** to **F5c** June hears facts: code cuts a message to the person's own words, the
   local model names facts, code keeps those said and lasting. Gemma 4 E4B: 78 of 79 facts
   and 0 of 64 traps by the final rules, tuned on these sets; in the real program 20 of 25
-  and 0 of 20 on the last set, 3 of the 5 missed being health, left out on purpose.
+  and 0 of 20 on the last set, 2 of the 5 missed being health, left out on purpose.
   Forget leaves no line. The next answer waits no longer.
 - **F6a** A skill that does not load stops only itself; June names it and
   goes on. Before, one such folder in `skills/` stopped every chat.

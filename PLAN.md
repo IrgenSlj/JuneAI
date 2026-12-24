@@ -50,6 +50,8 @@ conversation.
 
 **What is saved**
 
+- A fact on health, money, faith, politics or sexuality said in words outside June's list
+  is filed from talk like any other, and shown with Forget (F5g).
 - June changes a note only while it has one line, and takes out one thing at a time.
 - After an undo the conversation still says "Saved", and the model reads that.
 - The local model can still save a number nobody said. The window shows each saved
@@ -105,7 +107,12 @@ the lid once for a real sleep, and update June once to see an older one replaced
 ### Features
 
 1. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
-   June finds, files and shows facts. Left: **F5d** June uses a fact where it matters to the
+   June finds, files and shows facts. First **F5g**, a fault: health, money, faith,
+   politics and sexuality are kept out by a list of exact words, so "I can't eat
+   shellfish" is filed without asking and "I run a party shop" is refused. *Done when* a
+   fact is filed at once only if it is plainly light, any other waits for Keep, and
+   sentences nobody tuned on, sensitive and harmless ones, give a count for both faults.
+   No build for the founder before that. Then **F5d** June uses a fact where it matters to the
    message, tells what it knows when asked, and Settings has a switch that turns this off;
    *done when* a fact kept today changes a fitting answer tomorrow and no other, and none
    about somebody else reaches a model elsewhere. **F5e** The hello of day one, and at most
