@@ -88,7 +88,7 @@ impl Desk {
     }
 
     /// Frames until `done` holds for what is seen.
-    pub fn until(&mut self, done: impl Fn(&[Seen]) -> bool) -> Vec<Seen> {
+    pub fn until(&mut self, mut done: impl FnMut(&[Seen]) -> bool) -> Vec<Seen> {
         let began = Instant::now();
         loop {
             let seen = self.frame(Vec::new());

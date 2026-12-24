@@ -1,6 +1,8 @@
 //! June says what it lacks in the conversation, and answers the message it
 //! could not answer once the person has repaired it.
 
+use std::net::TcpListener;
+
 use eframe::egui::{Event, Key, Modifiers};
 use june_daemon::catalog::Catalog;
 use june_daemon::opening::Opener;
@@ -44,6 +46,29 @@ fn ask(desk: &mut Desk, words: &str) {
 
 fn come_back(desk: &mut Desk) {
     desk.frame(vec![Event::WindowFocused(true)]);
+}
+
+#[test]
+fn a_person_who_returns_again_and_again_has_june_look_once_at_a_time() {
+    let (root, port) = (TempDir::new(), free_port());
+    let (_host, mut desk) = stopped(&root, port);
+    // It takes each request and answers none, so the first look goes on.
+    let silent = TcpListener::bind(("127.0.0.1", port)).unwrap();
+    silent.set_nonblocking(true).unwrap();
+    for _ in 0..5 {
+        come_back(&mut desk);
+    }
+    let mut held = Vec::new();
+    desk.until(|_| {
+        held.extend(silent.accept());
+        !held.is_empty()
+    });
+    for _ in 0..40 {
+        desk.frame(Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        held.extend(silent.accept());
+    }
+    assert_eq!(held.len(), 1);
 }
 
 #[test]

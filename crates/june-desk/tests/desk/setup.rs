@@ -137,20 +137,34 @@ fn a_skill_june_cannot_read_is_named_before_the_first_message() {
 
 #[test]
 fn coming_back_again_and_again_asks_the_model_once_at_a_time() {
-    // It takes every request and answers none, so each reading lasts until
-    // June gives up on it.
+    // It answers no request, so a reading lasts until this test lets go of
+    // it: June would give up on each after five seconds.
     let silent = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    silent.set_nonblocking(true).unwrap();
     let url = format!("http://{}/v1", silent.local_addr().unwrap());
     let root = TempDir::new();
     let _host = Host::new(&root, Some(url), Catalog::default());
     let mut desk = Desk::new(&root);
-    desk.until(|seen| shows(seen, "Looking for models"));
+    let let_go = || std::iter::from_fn(|| silent.accept().ok()).count();
+    let mut asked = 0;
+    desk.until(|seen| {
+        if asked == 0 {
+            asked = let_go();
+        }
+        shows(seen, "Looking for models")
+    });
     for _ in 0..5 {
         desk.frame(vec![Event::WindowFocused(true)]);
     }
-    desk.until(|seen| shows(seen, "Get Ollama"));
-    silent.set_nonblocking(true).unwrap();
-    let asked = std::iter::from_fn(|| silent.accept().ok()).count();
+    desk.until(|seen| {
+        asked += let_go();
+        asked > 1 && shows(seen, "Get Ollama")
+    });
+    for _ in 0..20 {
+        desk.frame(Vec::new());
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        asked += let_go();
+    }
     assert_eq!(asked, 2, "one as the window opened, one for the drawer");
 }
 
