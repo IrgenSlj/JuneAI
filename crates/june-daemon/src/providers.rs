@@ -23,7 +23,7 @@ pub use crate::net::{HttpClient, HttpResponse};
 use crate::opening::{self, Opener};
 use crate::prices;
 use crate::receipts::{self, Attempt};
-use crate::route::{DataSource, Route, is_elsewhere};
+use crate::route::{DataSource, Route, is_offered};
 use crate::secrets::{Account, Secret, Secrets};
 
 #[derive(Clone, Debug)]
@@ -412,7 +412,7 @@ async fn probe(http: &HttpClient, preset: &Preset) -> Option<Vec<Offered>> {
     // One that answers with something else runs, and offers nothing.
     let page = june_llm::parse_models(preset.protocol, &list.ok()??);
     let models = page.map(|page| page.models).unwrap_or_default();
-    let here = |model: &ModelInfo| !is_elsewhere(preset.route.id, &model.id);
+    let here = |model: &ModelInfo| is_offered(preset.route.id, &model.id);
     let offered = |model: ModelInfo| Offered {
         id: model.id,
         price: None,
@@ -559,7 +559,7 @@ impl Provider {
                 describe(http.list_timeout())
             ))));
         }
-        models.retain(|model| !is_elsewhere(self.route.id, &model.id));
+        models.retain(|model| is_offered(self.route.id, &model.id));
         models.sort_by(|a, b| a.id.cmp(&b.id));
         Ok(models)
     }

@@ -53,7 +53,7 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
     let (kind, body) = match &path[..] {
         "/v1/models" => {
             tokio::time::sleep(slow).await;
-            let list = r#"{"data":[{"id":"a-model"},{"id":"big"},{"id":"far:cloud"}]}"#;
+            let list = r#"{"data":[{"id":"a-model"},{"id":"big"},{"id":"far:cloud"},{"id":"nomic-embed-text:latest"}]}"#;
             ("application/json", list.into())
         }
         "/api/tags" => {

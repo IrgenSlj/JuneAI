@@ -62,9 +62,40 @@ pub(crate) fn is_elsewhere(route: &str, model: &str) -> bool {
     route == OLLAMA && (tag == "cloud" || tag.ends_with("-cloud"))
 }
 
+/// Whether June offers `model` of `route`, by its name alone.
+pub(crate) fn is_offered(route: &str, model: &str) -> bool {
+    answers(model) && !is_elsewhere(route, model)
+}
+
+/// Whether `model` answers in words, by its name: a list also holds those
+/// that only turn a text into numbers, to search with.
+fn answers(model: &str) -> bool {
+    let name = model.to_ascii_lowercase();
+    let own = name.rsplit('/').next().unwrap_or(&name);
+    let searchers = ["bge-", "all-minilm", "paraphrase-multilingual"];
+    !own.contains("embed") && !searchers.iter().any(|start| own.starts_with(start))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_model_that_only_searches_is_told_by_its_name() {
+        for name in [
+            "nomic-embed-text:latest",
+            "embeddinggemma:300m",
+            "text-embedding-3-small",
+            "mistral-embed",
+            "BAAI/bge-m3",
+            "all-minilm:22m",
+        ] {
+            assert!(!answers(name), "{name}");
+        }
+        for name in ["gemma4:e4b", "qwen3:8b", "me/bge", "embed/llama3.2:3b"] {
+            assert!(answers(name), "{name}");
+        }
+    }
 
     #[test]
     fn a_model_that_answers_from_elsewhere_is_told_by_its_name() {
