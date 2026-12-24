@@ -118,17 +118,24 @@ before generalizing it. Check feature graphs per target.
 items. Aim for about 400 lines per module and split by responsibility.
 Use macros only when they remove real repetition.
 
-## Testing pyramid
+## Tests
 
-| Layer | What | Where |
+| Kind | The mistake it catches | Where |
 | --- | --- | --- |
-| Unit | Pure functions and state machines | beside the code |
-| Conformance | Shared fixtures: receipts, threads, canonical JSON, codecs, turn lifecycle | `tests/fixtures/` |
-| Replay | A recorded journal rebuilds the same state | `june-runtime` |
-| Fault | Kill between write and sync, torn tails, full disk, failed receipt | `june-runtime`, `june-daemon` |
-| Integration | Scripted models through the daemon, shared CLI and HTTP preparation, preview and request parity | `june-daemon/tests` |
-| Context | Scope changes, stale sources, refusal on downgrade and recovery across restart | `june-harness`, `june-runtime`, `june-daemon` |
-| Behaviour | Scenario cards in the sandbox VM | `lab/sandbox/` |
+| Unit | A rule or a state machine that decides wrongly | beside the code |
+| Shared files | Two programs that read the same bytes differently: receipts, threads, canonical JSON, codecs, turn lifecycle | `tests/fixtures/` |
+| Old files | A vault from an earlier June that no longer reads back | `june-core/tests/compatibility` |
+| Random | An order of events, or a cut in a stream, that nobody thought of; seeded, so it replays | `june-agent`, `june-llm` |
+| Replay | A journal that rebuilds another state than the one that ran | `june-runtime` |
+| Fault | A kill between write and sync, torn tails, a full disk, a failed receipt | `june-runtime`, `june-daemon` |
+| Whole program | Parts that work alone and not together: scripted models through the daemon, the command line and HTTP | `june-daemon/tests` |
+| Scope | Words that reach a model that may not have them, also after a restart | `june-harness`, `june-runtime`, `june-daemon` |
+| Window | What the person sees, presses and gets, drawn without a window over a real daemon | `june-desk/tests` |
+| Behaviour | A real model that picks the wrong tool or claims what it did not do | `bench/`, local and by hand |
+
+All but the last run in the local gate and on every push (Linux); each night
+Windows and macOS run them too. A test waits for what it needs, never for one
+of June's own time-outs.
 
 ## Performance budgets
 
