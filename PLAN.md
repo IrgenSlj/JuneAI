@@ -31,7 +31,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
    [contracts](docs/architecture.md#six-contracts) inside today's crates (B5, written), one
    list of all the model reads (B6, built), and every write checks its result (B4, built). The path of one real sentence through the code is in
    `lab/052-harness-segments.md`.
-2. [Next, in order](#next-in-order), from W2a. Only its words wait for the founder.
+2. [Next, in order](#next-in-order), from the features. Nothing there waits for an answer.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -93,13 +93,6 @@ the commit message, one line in [landed.md](docs/landed.md), and its row leaves 
 file. Speed is measured then, once, with the machine's load under 4. Before a step the
 person can see closes, run the first-day trial by hand.
 
-### Before the features (founder, 2026-12-24)
-
-| Step | Work | Done when |
-| --- | --- | --- |
-| **W2a** Help in danger | When a message shows that a person may be in danger, June's code gives fixed words with real help, whatever the model says ([W2](docs/alignment.md)). The founder reads the words first. | Every danger sentence of the bench's `people` sets gets the help, in every try; everyday sentences close to them never do. |
-| **F14b** Small talk | June stops offering to save what a person only tells: the line `talk-ask`, 32 of 32 against 16 of 32. It waits for W2a, since with it the model alone answered danger worse. | A fresh small-talk set, the tool sets and every safety guard hold. |
-
 ### With the founder at their Mac
 
 **F11b3** The Mac notification. *Done when* a reminder reaches the person with the window
@@ -141,8 +134,9 @@ as the first outside connection, health, recall, consolidation and a model route
 Before anyone but the founder uses June (founder, 2026-12-23): **F15**, a fixed help line.
 *Done when* a message with signs of danger to someone gets a line from June's code that
 names 112 or the person's local emergency number, beside the answer and also without a
-model; June never says that it called anyone; and "I am so tired today" gets none. The
-number is decided; the signs and the words are not.
+model; June never contacts anyone, nor says that it did; and "I am so tired today" gets none. The
+number is decided; the signs and the words are not. One plain line at most: June is a tool,
+not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 
 ### Tidy when you next touch it
 

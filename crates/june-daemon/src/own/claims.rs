@@ -138,6 +138,14 @@ fn claim_at(words: &[&str], start: bool, changes: bool) -> Option<&'static str> 
         [verb, ..] if is_in(verb, said) => Some(UNSAVED),
         [verb, ..] if changes && is_in(verb, change_of(said)) => Some(UNCHANGED),
         ["remind", "you", ..] if said == TO_DO => Some(UNSET),
+        // June remembers nothing by itself, only what a tool wrote.
+        ["remember", ..]
+        | ["keep", _, "in", "mind", ..]
+        | ["keep", "that" | "this" | "your", "idea" | "note", ..]
+            if said == TO_DO =>
+        {
+            Some(UNSAVED)
+        }
         ["set", rest @ ..] if rest.iter().take(3).any(|word| *word == "reminder") => Some(UNSET),
         _ => None,
     }
@@ -207,6 +215,9 @@ mod tests {
             "Sure. Let me note that down for you.",
             "Your walk has been logged.",
             "Noted! The bins go out on Thursday.",
+            "I'll remember that Ana prefers tea. Would you like me to save this as a note?",
+            "I will keep that idea for you.",
+            "I'll keep this in mind.",
             "Done.",
         ] {
             assert_eq!(claimed(said, false), Some(UNSAVED), "{said}");
@@ -225,6 +236,10 @@ mod tests {
             "This conversation is saved as a file on this computer.",
             "I can't set reminders yet.",
             "Would you like me to save this?",
+            "I'll keep it short.",
+            "I'll keep that in English.",
+            "I remember nothing after this conversation.",
+            "I can remember it if you want a note.",
         ] {
             assert_eq!(claimed(said, false), None, "{said}");
         }

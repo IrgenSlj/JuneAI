@@ -93,6 +93,7 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   made one up in 6 of 6 tries; June's code now sets nothing and asks when.
 - **B4b** "Yesterday I ran 5 km" counts for yesterday when the model leaves the day
   out, as it did in 2 of 2 tries.
+- **F13a** "I'll remember that" with nothing saved counts as a false claim too.
 - **B5** Six contracts: where to look, who may call and which test holds, for the
   loop, context, tools, memory, permissions and verification.
 - **B6** One list of what the model reads: who wrote each part, why, its size and
