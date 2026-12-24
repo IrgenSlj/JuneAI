@@ -154,6 +154,21 @@ impl Desk {
         self.rest();
     }
 
+    /// Presses what `find` finds, turning the wheel first if it is out of
+    /// sight. What stands above it differs from system to system.
+    pub fn reach(&mut self, find: impl Fn(&[Seen]) -> &Seen) {
+        for _ in 0..5 {
+            let seen = self.frame(Vec::new());
+            let found = find(&seen);
+            let middle = found.at.center();
+            if found.is_whole() {
+                return self.press(middle);
+            }
+            self.scroll(TILE.center().y - middle.y);
+        }
+        panic!("it never came into sight");
+    }
+
     /// A second in which nothing is touched.
     pub fn rest(&mut self) {
         for _ in 0..60 {
