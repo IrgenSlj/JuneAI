@@ -16,7 +16,7 @@ pub struct Seen {
     /// The part of the words that a cut line still shows.
     pub shown: String,
     pub at: Rect,
-    clip: Rect,
+    pub clip: Rect,
 }
 
 impl Seen {

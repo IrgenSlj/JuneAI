@@ -32,6 +32,9 @@ impl Stage {
         let id = ui.scope_id().with((&offer.route, "key"));
         let can = |weight| if shown.can { weight } else { Weight::Off };
         let button = |words, weight| Button::new(ui, &self.look, On::Tile, weight, words);
+        // What a press opens is taller than the button, which may stand at
+        // the foot of the view.
+        let opens = Rect::from_min_size(*top, Vec2::new(width, 4.0 * Button::HEIGHT));
         let change = shown.change.as_mut();
         match change.filter(|(route, _)| *route == offer.route) {
             Some((_, Change::Keep(typed))) => {
@@ -66,6 +69,7 @@ impl Stage {
                 let remove = button("Remove key", can(Weight::Outlined));
                 if remove.show(ui, id.with("remove"), *top) {
                     *shown.change = Some((offer.route.clone(), Change::Remove));
+                    ui.scroll_to_rect(opens, None);
                 }
             }
             None => {
@@ -75,6 +79,7 @@ impl Stage {
                     let typed = Change::Keep(String::new());
                     *shown.change = Some((offer.route.clone(), typed));
                     ui.memory_mut(|memory| memory.request_focus(id));
+                    ui.scroll_to_rect(opens, None);
                 }
                 if let Some(page) = &offer.key_page
                     && button("Get one", Weight::Outlined).show(ui, id.with("get"), *top + beside)

@@ -230,3 +230,27 @@ fn a_provider_answers_only_with_a_key_and_the_mark_says_where_words_go() {
     let words = "June · AI · outside this computer, at OpenAI · gpt-6.3-astra";
     assert_eq!(mark(&seen), words);
 }
+
+#[test]
+fn the_field_for_a_key_is_in_sight_wherever_its_button_was() {
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    for name in ["OpenAI", "Mistral"] {
+        let mut desk = open(&root);
+        let add = |seen: &[Seen]| under(seen, name, "Add your key").at;
+        // The button stands at the very foot of the view.
+        let low = add(&desk.frame(Vec::new()));
+        let foot = foot(&desk.frame(Vec::new()));
+        desk.scroll(foot - low.max.y);
+        let seen = desk.frame(Vec::new());
+        desk.press(add(&seen).center());
+        desk.rest();
+        let seen = desk.frame(Vec::new());
+        assert!(find(&seen, "Save key").is_whole(), "{name}: {seen:#?}");
+    }
+}
+
+/// How far down the settings are in sight.
+fn foot(seen: &[Seen]) -> f32 {
+    find(seen, "Anthropic").clip.max.y - 2.0
+}
