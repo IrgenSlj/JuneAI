@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use super::notes::{asks_for, is_same, telling};
 use super::when::{DAY, Minute, time, when};
 use super::{Run, add_line, can_add, change, files, iso, kept, line, tool, undo};
-use crate::clock::{self, weekday};
+use crate::clock::weekday;
 use crate::readiness::Need;
 use crate::vault;
 
@@ -105,7 +105,7 @@ pub(crate) fn need(root: &Path) -> Need {
 }
 
 fn now() -> Option<Minute> {
-    Some(clock::local_ms()?.div_euclid(60_000))
+    Some(super::local_ms()?.div_euclid(60_000))
 }
 
 /// The file of the year in which `day` falls.

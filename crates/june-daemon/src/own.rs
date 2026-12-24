@@ -208,7 +208,16 @@ fn can_add(id: &'static str, act: &str, root: &Path, file: fn(i64) -> String) ->
 
 /// The local day, in days from 1970-01-01.
 fn today() -> Option<i64> {
-    Some(clock::local_ms()?.div_euclid(86_400_000))
+    Some(local_ms()?.div_euclid(86_400_000))
+}
+
+/// What the wall clock here shows. The unit tests have one of their own: noon
+/// on 2026-12-24, also where June does not know the time zone.
+fn local_ms() -> Option<i64> {
+    if cfg!(test) {
+        return Some(1_798_113_600_000);
+    }
+    clock::local_ms()
 }
 
 fn iso(day: i64) -> String {
