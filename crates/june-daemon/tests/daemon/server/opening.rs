@@ -2,6 +2,7 @@
 //! until it answers.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicU16, Ordering};
 
 use june_daemon::opening::Opener;
 use june_daemon::providers::presets;
@@ -32,9 +33,14 @@ fn opener(needs: &Path, script: &str) -> Opener {
     }
 }
 
+/// Another one at each call, below the ports that the system hands out: else
+/// another test could be given it before the program listens there.
 fn free_port() -> u16 {
-    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    free.local_addr().unwrap().port()
+    static NEXT: AtomicU16 = AtomicU16::new(0);
+    let first = 30_000 + u16::try_from(std::process::id() % 2_000).unwrap();
+    let mut ports = std::iter::repeat_with(|| first + NEXT.fetch_add(1, Ordering::SeqCst));
+    let free = |port: &u16| std::net::TcpListener::bind(("127.0.0.1", *port)).is_ok();
+    ports.find(free).unwrap()
 }
 
 async fn offer(june: &ProviderFixture) -> Value {

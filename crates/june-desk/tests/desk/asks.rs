@@ -1,8 +1,6 @@
 //! June says what it lacks in the conversation, and answers the message it
 //! could not answer once the person has repaired it.
 
-use std::net::TcpListener;
-
 use eframe::egui::{Event, Key, Modifiers};
 use june_daemon::catalog::Catalog;
 use june_daemon::opening::Opener;
@@ -11,16 +9,11 @@ use june_screen::State;
 use serde_json::json;
 
 use crate::composer::{Desk, shows};
-use crate::link::host::{CANNOT_RUN, Host, TempDir, provider, provider_at, says};
+use crate::link::host::{CANNOT_RUN, Host, TempDir, free_port, provider, provider_at, says};
 use crate::talk::{is_idle, messages};
 use crate::window::find;
 
 const KEPT: &str = "Your message waits here";
-
-fn free_port() -> u16 {
-    let free = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    free.local_addr().unwrap().port()
-}
 
 /// A window whose model has answered "Hi" and stops at the next message.
 fn stopped(root: &TempDir, port: u16) -> (Host, Desk) {

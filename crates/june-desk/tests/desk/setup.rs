@@ -8,7 +8,7 @@ use june_daemon::catalog::Catalog;
 use june_desk::talk::Phase;
 
 use crate::composer::{Desk, shows};
-use crate::link::host::{self, Host, TempDir, provider, provider_at, says, scripted};
+use crate::link::host::{self, Host, TempDir, free_port, provider, provider_at, says, scripted};
 use crate::window::{Seen, find};
 
 pub const INTRO: &str = "Choose what answers you";
@@ -65,10 +65,7 @@ fn a_press_on_the_mark_shows_what_can_answer_and_another_takes_over() {
 
 #[test]
 fn without_a_model_june_says_so_and_looks_again_when_the_person_returns() {
-    let port = {
-        let free = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        free.local_addr().unwrap().port()
-    };
+    let port = free_port();
     let root = TempDir::new();
     let nobody = format!("http://127.0.0.1:{port}/v1");
     let _host = Host::new(&root, Some(nobody), Catalog::default());
@@ -96,10 +93,7 @@ fn without_a_model_june_says_so_and_looks_again_when_the_person_returns() {
 /// with the repair, and goes on by itself once the model is back.
 #[test]
 fn a_remembered_model_that_is_off_is_said_and_june_goes_on_when_it_is_back() {
-    let port = {
-        let free = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        free.local_addr().unwrap().port()
-    };
+    let port = free_port();
     let root = TempDir::new();
     std::fs::create_dir_all(root.config()).unwrap();
     let last = r#"{"lastChoice":{"route":"ollama","model":"qwen3:8b"}}"#;

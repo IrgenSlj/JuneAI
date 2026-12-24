@@ -343,6 +343,21 @@ pub fn provider(models: &[&str], replies: Vec<Reply>) -> String {
     provider_at(0, models, replies)
 }
 
+/// A port that nothing listens at, for a program that starts later. It lies
+/// below those the system hands out, or another test could be given it
+/// meanwhile, and each call gives another one.
+pub fn free_port() -> u16 {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let first = u64::from(std::process::id()) * 37;
+    loop {
+        let step = first + NEXT.fetch_add(1, Ordering::SeqCst);
+        let port = 20_000 + u16::try_from(step % 10_000).unwrap();
+        if TcpListener::bind(("127.0.0.1", port)).is_ok() {
+            return port;
+        }
+    }
+}
+
 /// One that listens at `port`, or at any free one for 0.
 pub fn provider_at(port: u16, models: &[&str], replies: Vec<Reply>) -> String {
     let models: Vec<_> = models.iter().map(|id| json!({ "id": id })).collect();
