@@ -137,6 +137,11 @@ the lid once for a real sleep, and update June once to see an older one replaced
    the receipt shows both.
 8. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
+9. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
+   2026-12-24). Until then June leaves them out of the list and refuses one asked for by name.
+   *Done when* they stand in a group of their own that says where the words go, the same rules
+   hold for them as for every other route that leaves the computer, a routine never picks one by
+   itself, and Ollama's own models here still say that nothing is sent anywhere.
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
 as the first outside connection, health, recall, consolidation and a model router.
