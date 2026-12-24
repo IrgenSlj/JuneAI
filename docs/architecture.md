@@ -1,7 +1,7 @@
 # June architecture
 
 The design of June. A line in italics under each heading says how much of it is
-built (2026-12-23); a step that builds more changes that line. See also: [plan and
+built (2026-12-24); a step that builds more changes that line. See also: [plan and
 status](../PLAN.md#status), [tools and skills](tools-and-skills.md), [the
 desk](desk.md), [decisions and invariants](decisions.md), [Rust
 patterns](rust.md), and the [alignment register](alignment.md) for safety checks
@@ -100,6 +100,81 @@ run no async runtime. `june-runtime` holds the reusable synchronous driver.
 | `june-runtime` | The driver with group commit, the journal file, the receipt gate, the tool router that rechecks grants, the `script` tool, the `Env` process port and its confined form, MCP over stdio, and the projection of records into items and cues |
 | `june-daemon` | The server, vault, receipts, chat, secrets, catalog, wake loop and the owner that drives one conversation's tasks |
 | `june-desk` | The window: the renderer and its pacing, the link that finds or starts the daemon, the session that talks to it, the field and the drawers; `--shot FILE` saves a picture |
+
+## Six contracts
+
+*Loop, tools and context within a run are built. Permissions and context for a task are built with
+more than one author. Verification is thin, and of memory only its edges are set.*
+
+Each part has one place to look first, a rule for who may call it, and tests that hold it. A
+contract is no crate. `daemon` stands for `crates/june-daemon/src`; a test is named by its first words.
+
+**Agent loop.** What happens next in a run.
+- Look: `Run::step`, with the host's side in `crates/june-agent/src/lib.rs`.
+- Called by: the task reducer (`june-harness/src/task`), which only the driver steps. Nothing else
+  starts a run.
+- Promises: one result for each call; the record before the effect; an end for every run.
+- Held by: `random_runs_keep_the_rules`, and `tests/agent/loop.rs` beside it.
+
+**Context.** What the model reads, and what goes when space is short.
+- Look: `compile` in `june-harness/src/node/compile.rs` for the instructions; within a run
+  `june-agent/src/run.rs`, which clears and sums up before it sends.
+- Called by: `resolve` in `daemon/tasks/prepare.rs`, for chat, routines and hosts alike.
+- Promises: nothing from another scope; the latest results and the person's words stay whole; a
+  request that still does not fit is not sent.
+- Held by: `an_over_limit_request_clears_the_oldest…`, `the_prompt_id_follows_content…`.
+- To move: five authors write into a request: the compiler, `tasks/facts.rs`, `select` in
+  `transcript.rs`, `own::first_look` and `own::quiet`. They become one list (B6).
+
+**Tools.** How a call becomes an effect.
+- Look: `Tools::run` in `june-runtime/src/tools.rs`; what June ships is `own::tools`.
+- Called by: the task owner alone. `script` sends its calls back through the same door.
+- Promises: arguments checked before the tool sees them; the grant looked up again at the call;
+  what acts outside waits for the person.
+- Held by: `a_withdrawn_grant_refuses…`, `a_held_call_waits_with_its_exact_arguments…`.
+
+**Memory.** What June still has tomorrow. Four kinds, and each thing has one home:
+
+| Kind | Is | Home | Written | Gone when |
+| --- | --- | --- | --- | --- |
+| Saved thing | What the person asked to keep, or did on a day: note, habit, reminder | `notes/`, `habits/`, `reminders/` | By its own tool, from this message | They say so (`take_out`), undo it or edit the file |
+| Fact | What stays true of the person from day to day | `me/` (F5) | By June's code, from the person's own words, shown as it is made | Forget, or an edit of the file |
+| Conversation | What was said | `threads/`, `journals/` | By the owner, after each task | Erased with its branches |
+| Summary | A shorter reading of one run, for the model | Its journal | By the loop, within a run | With its conversation |
+
+- Look: `own::tools` for saved things, `daemon/erasure.rs` for conversations; facts get one module in F5.
+- Called by: a tool, for the message in hand, or the person in the window. A routine writes no fact.
+- Promises: a summary, a tool's result, a quoted, pasted or translated text is never the source of a
+  fact. A fact names its day and its conversation, so Forget can offer that conversation too: it takes
+  the fact out of `me/`, and the words said stay where they were said until that is erased.
+- Memory finds; context decides whether what it found enters a request.
+- Held by: `one_thing_is_taken_out_at_their_word…`, `confirmed_erasure_refuses…`; facts by F5's 48 messages.
+
+**Permissions.** May this happen? The answer is the smallest of all that apply, given where the
+effect is, so no single place can be talked round.
+
+| Asked | Where |
+| --- | --- |
+| May this task use the tool at all? | `select_tools`, `june-harness/src/scope.rs` |
+| May these words leave, may a routine ask, is the price known? | `Start::compile`, `daemon/tasks/prepare.rs` |
+| May this model read that exchange? | `select`, `daemon/transcript.rs` |
+| Is the grant still there; must the person agree? | `Tools::run`, `june-runtime/src/tools.rs` |
+| Is there a receipt? | `Gate`, `june-runtime/src/gate.rs` |
+| May this child reach that folder or the network? | `june-runtime/src/env/confined.rs` |
+
+- Called by: each at its own step; a new effect joins a row or adds one.
+- Promises: a skill, a profile or a model can only narrow. A refusal says its reason, which `about_june` can tell.
+- Held by: `a_profile_cannot_widen…`, `a_withdrawn_grant_refuses…`, the [register](alignment.md).
+- Not a permission: a rule of the product, such as "one thing at a time", lives in its tool.
+
+**Verification.** Is it true?
+- Look: a write is read back by `is_held` in `daemon/own/undo.rs`; a reply is looked at by
+  `own::refute`; a task's named checks are run by the owner, from the catalog.
+- Called by: each tool that writes, before it says "done"; the loop, before a reply ends a chat turn.
+- Promises: June says "done" only of what the file holds; a claim that no tool backs gets a line under it.
+- Held by: `a_change_leaves_one_line…`, `a_save_that_did_not_happen…`.
+- To move: the claim check becomes a named check of the catalog like any other, once a second one
+  exists. It reads English only.
 
 ## Model layer (`june-llm`)
 

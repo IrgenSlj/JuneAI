@@ -28,10 +28,10 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 ### Handoff
 
 1. **The talk about the harness's segments is settled** (founder, 2026-12-23): six short
-   contracts inside today's crates (B5), one list of all the model reads (B6), and every
-   write checks its result (B4, built). The path of one real sentence through the code is in
+   [contracts](docs/architecture.md#six-contracts) inside today's crates (B5, written), one
+   list of all the model reads (B6), and every write checks its result (B4, built). The path of one real sentence through the code is in
    `lab/052-harness-segments.md`.
-2. [Next, in order](#next-in-order), from B5. Nothing there waits for an answer.
+2. [Next, in order](#next-in-order), from B6. Nothing there waits for an answer.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -97,7 +97,6 @@ person can see closes, run the first-day trial by hand.
 
 | Step | Work | Done when |
 | --- | --- | --- |
-| **B5** Six contracts | Agent loop, context, tools, memory, permissions, verification: half a page each, in [architecture.md](docs/architecture.md), with one entry point and its tests named. No new crate. Memory's edges (note, habit, fact, summary) come first; F5 rests on them. | Each part answers where to look, who may call it, and which test holds it; what has two owners is on the list to move. |
 | **B6** One list of what the model reads | The daemon builds every request from one list: each part with who added it, its size, why it is there, and what goes first when space is short. | `about_june` and the window's back panel read the same list; no other code adds text to a request. |
 
 ### With the founder at their Mac
@@ -117,7 +116,7 @@ one chain of ifs, and F5, F6 and U2 add more.
 1. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
    *Done when* 48 synthetic messages file every stated fact and nothing from a quoted,
    translated or invented text, and Forget leaves no trace in `me/`. The edges of memory
-   come first (B5).
+   are set in the [contracts](docs/architecture.md#six-contracts).
 2. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
    *Done when* a skill folder dropped into the vault works in the next message, and a
    broken one is named in the window while chat goes on.
