@@ -172,6 +172,7 @@ impl Host {
                 presets: Some(presets(model.as_deref(), openers)),
                 catalog: Arc::clone(&catalog),
                 clock: Arc::new(clock::System),
+                computer: Arc::new(june_daemon::computer::Facts::default()),
             }))
             .unwrap();
         let endpoint = Endpoint {

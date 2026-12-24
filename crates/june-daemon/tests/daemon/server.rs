@@ -135,6 +135,7 @@ impl Fixture {
             presets: None,
             catalog: Default::default(),
             clock: Arc::new(june_daemon::clock::System),
+            computer: Arc::new(june_daemon::computer::Facts::default()),
         })
         .await
         .unwrap();
@@ -169,6 +170,7 @@ impl Fixture {
                 presets: None,
                 catalog: Default::default(),
                 clock: Arc::new(june_daemon::clock::System),
+                computer: Arc::new(june_daemon::computer::Facts::default()),
             })
             .await
             .unwrap(),
@@ -258,6 +260,7 @@ async fn turn_streams_and_persists_only_after_saved() {
         presets: Some(chats_at(&provider_url)),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
+        computer: Arc::new(june_daemon::computer::Facts::default()),
     })
     .await
     .unwrap();
@@ -378,6 +381,7 @@ async fn receipt_write_failure_makes_zero_provider_calls() {
         presets: Some(chats_at(&provider_url)),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
+        computer: Arc::new(june_daemon::computer::Facts::default()),
     })
     .await
     .unwrap();
@@ -460,6 +464,7 @@ async fn user_turn_write_failure_makes_zero_provider_calls() {
         presets: Some(chats_at(&provider_url)),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
+        computer: Arc::new(june_daemon::computer::Facts::default()),
     })
     .await
     .unwrap();
@@ -659,6 +664,7 @@ async fn interrupted_stream_keeps_user_turn_and_no_saved_reply() {
         presets: Some(chats_at(&provider_url)),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
+        computer: Arc::new(june_daemon::computer::Facts::default()),
     })
     .await
     .unwrap();

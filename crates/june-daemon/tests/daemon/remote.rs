@@ -319,6 +319,7 @@ async fn serve(
         presets: Some(table.to_vec()),
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
+        computer: Arc::new(june_daemon::computer::Facts::default()),
     })
     .await
     .unwrap()

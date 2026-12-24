@@ -124,6 +124,12 @@ pub(crate) async fn needs(
     {
         model = failed(name, fault);
     }
+    if let Some(name) = named
+        && model.level == Level::Ready
+        && let Some(fault) = chat.too_big(route, name).await
+    {
+        model = failed(name, fault);
+    }
     let mut needs = vec![
         folder,
         private(config_dir, &root),
@@ -312,8 +318,8 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
     }
 }
 
-/// The need of a model on this computer that is there and could not answer.
-fn failed(model: &str, fault: Fault) -> Need {
+/// The need of a model on this computer that is there and cannot answer.
+pub(crate) fn failed(model: &str, fault: Fault) -> Need {
     let (wrong, repair) = match fault {
         Fault::CannotRun => (
             format!("I cannot answer: I think with {model}, and this computer could not run it."),
@@ -325,6 +331,15 @@ fn failed(model: &str, fault: Fault) -> Need {
                  that before your first word."
             ),
             "Can you set a longer context length in Ollama's settings, or choose another model?",
+        ),
+        Fault::TooBig { size, memory } => (
+            format!(
+                "I cannot answer: {model} alone takes {} GB, and this computer has {} GB of memory \
+                 for all it does.",
+                size.div_ceil(1_000_000_000),
+                memory >> 30,
+            ),
+            "Can you choose a smaller model?",
         ),
     };
     Need {
@@ -410,6 +425,7 @@ mod tests {
             skills(Ok(BTreeMap::from([("x".to_owned(), missing())]))),
             model("gone", None, None),
             failed("qwen3:8b", Fault::CannotRun),
+            failed("big", Fault::TooBig { size: 1, memory: 1 }),
             date(false),
         ];
         for need in unmet {

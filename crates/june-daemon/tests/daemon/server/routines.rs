@@ -13,6 +13,7 @@ use std::sync::atomic::{AtomicI64, AtomicUsize};
 use june_agent::{Call, ToolResult};
 use june_daemon::catalog::{Routine, When};
 use june_daemon::clock::{Clock, TimeZone};
+use june_daemon::computer::{Computer, Facts};
 use june_daemon::owner::journal_path;
 use june_daemon::vault::thread_files;
 use june_harness::schedule::{Cron, LocalClock, Schedule};
@@ -128,6 +129,17 @@ impl Home {
         catalog: Arc<Catalog>,
         wall: &Wall,
     ) -> RunningServer {
+        self.start_on(url, catalog, wall, Arc::new(Facts::default()))
+            .await
+    }
+
+    async fn start_on(
+        &self,
+        url: &str,
+        catalog: Arc<Catalog>,
+        wall: &Wall,
+        computer: Arc<dyn Computer>,
+    ) -> RunningServer {
         let server = start(ServerOptions {
             token: TOKEN.to_string(),
             static_dir: None,
@@ -141,6 +153,7 @@ impl Home {
             presets: Some(chats_at(url)),
             catalog,
             clock: Arc::clone(&wall.hands) as Arc<dyn Clock>,
+            computer,
         })
         .await
         .unwrap();
@@ -337,6 +350,38 @@ async fn a_routine_gives_way_to_the_persons_message_and_starts_after_it() {
     let (said, ()) = tokio::join!(post(server.port, &path, &body), wake);
     assert_eq!(said.status, 200, "{}", said.body);
     // The clock stands still: the end of the message's task wakes it.
+    let records = ended(&home.vault, &slot(FIRST_MS)).await;
+    assert_eq!(records.last(), Some(&Record::End(Outcome::Silent)));
+    server.close().await;
+}
+
+/// A computer whose state the test changes.
+#[derive(Default)]
+struct Told(Mutex<Facts>);
+
+impl Computer for Told {
+    fn look(&self) -> Facts {
+        *self.0.lock().unwrap()
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_routine_waits_while_the_computer_is_hot_and_starts_once_it_has_cooled() {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let home = Home::new("outbox");
+    let mut wall = Wall::at(FIRST_MS - 10_000);
+    let told = Arc::new(Told::default());
+    told.0.lock().unwrap().heat = Some(2);
+    let computer = Arc::clone(&told) as Arc<dyn Computer>;
+    let catalog = Arc::new(quiet(&calls));
+    let nowhere = "http://127.0.0.1:9/v1";
+    let server = home.start_on(nowhere, catalog, &wall, computer).await;
+    wall.slept().await;
+    let slept = wall.wake_at(FIRST_MS + 1_000).await;
+    assert!(slept <= 60_000, "June looks again within a minute: {slept}");
+    assert_eq!(home.journal(&slot(FIRST_MS)), None, "it claims nothing");
+    told.0.lock().unwrap().heat = Some(0);
+    wall.wake_at(FIRST_MS + 61_000).await;
     let records = ended(&home.vault, &slot(FIRST_MS)).await;
     assert_eq!(records.last(), Some(&Record::End(Outcome::Silent)));
     server.close().await;

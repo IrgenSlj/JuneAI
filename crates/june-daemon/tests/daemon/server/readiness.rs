@@ -253,6 +253,7 @@ async fn june_makes_private_folders_and_closes_an_open_one_only_when_asked() {
         presets: None,
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
+        computer: Arc::new(june_daemon::computer::Facts::default()),
     })
     .await
     .unwrap();

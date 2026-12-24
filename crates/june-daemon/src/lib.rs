@@ -18,6 +18,7 @@ pub mod carry;
 pub mod catalog;
 pub mod chat;
 pub mod clock;
+pub mod computer;
 pub mod config;
 pub mod console;
 pub mod doctor;

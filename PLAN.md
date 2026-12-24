@@ -108,9 +108,7 @@ the lid once for a real sleep, and update June once to see an older one replaced
    the same for each: right tool, true words, briefs, seconds an answer, memory in use.
    First qwen3:8b, qwen3.5:9b, gemma4 e4b, e2b and 12b. June then offers the best two or
    three free ones that fit this computer, and says why. She also keeps the computer
-   usable. Done: one model of hers in memory at a time, one local task at a time (M2b).
-   Open: none that does not fit, and less when the computer is hot, short of memory or on
-   battery.
+   usable, which is done (M2b, M2d). Open: the ranking and the offer (M2c).
    If gemma4:e4b wins overall it becomes the default where memory allows; a model already
    chosen stays (founder, 2026-12-24).
    *Done when* the ranking comes from saved runs, each limit has a test, and a computer

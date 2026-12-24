@@ -17,9 +17,10 @@ use tokio::task::{JoinHandle, JoinSet};
 
 use crate::catalog::Catalog;
 use crate::clock::Clock;
+use crate::computer::Computer;
 use crate::lock::{LockError, VaultLock};
 use crate::net::{HttpClient, Io};
-use crate::providers::Preset;
+use crate::providers::{self, Preset};
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
 use crate::{chat::Chat, config, live, paths, static_files, tasks, vault, web};
@@ -45,6 +46,8 @@ pub struct ServerOptions {
     pub catalog: Arc<Catalog>,
     /// The clock the routine wake loop reads and sleeps on.
     pub clock: Arc<dyn Clock>,
+    /// The computer June works on, and spares.
+    pub computer: Arc<dyn Computer>,
 }
 
 mod api;
@@ -154,11 +157,13 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
     let chat = Arc::new(Chat::new(
         vault.clone(),
         config_dir.clone(),
-        options.ollama_url,
+        options
+            .presets
+            .unwrap_or_else(|| providers::presets(options.ollama_url.as_deref())),
         options.secrets,
         options.http,
-        options.presets,
         options.catalog,
+        options.computer,
     ));
     let running = Arc::<tasks::Running>::default();
     let app = Arc::new(App {

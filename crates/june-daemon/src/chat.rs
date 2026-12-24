@@ -2,19 +2,20 @@
 //! Both HTTP turn adapters run through the task owner.
 
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use june_core::{IdKind, IdState, Thread, serialize_thread, thread_path};
 use serde_json::{Map, Value, json};
 
 use crate::catalog::Catalog;
+use crate::computer::{Computer, Facts};
 use crate::load::Load;
 use crate::net::HttpClient;
-use crate::owner::Failed;
+use crate::owner::{Failed, Fault};
 use crate::providers::{self, ListError, Preset, Provider};
 use crate::secrets::Secrets;
-use crate::{clock, key, opening, prices, vault, web};
+use crate::{clock, held, key, opening, prices, vault, web};
 
 /// What a provider's listing gave for one model.
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -69,9 +70,9 @@ pub struct Chat {
     pub(crate) config_dir: PathBuf,
     http: HttpClient,
     secrets: Arc<dyn Secrets>,
-    ollama_url: Option<String>,
-    preset_override: Option<Vec<Preset>>,
+    presets: Vec<Preset>,
     pub(crate) catalog: Arc<Catalog>,
+    computer: Arc<dyn Computer>,
     // (route, model) to what the provider listed for the model, filled by
     // listings.
     listed: Mutex<HashMap<(String, String), Listed>>,
@@ -87,20 +88,20 @@ impl Chat {
     pub fn new(
         vault: Arc<vault::VaultState>,
         config_dir: PathBuf,
-        ollama_url: Option<String>,
+        presets: Vec<Preset>,
         secrets: Arc<dyn Secrets>,
         http: HttpClient,
-        preset_override: Option<Vec<Preset>>,
         catalog: Arc<Catalog>,
+        computer: Arc<dyn Computer>,
     ) -> Self {
         Self {
             vault,
             config_dir,
             http,
             secrets,
-            ollama_url,
-            preset_override,
+            presets,
             catalog,
+            computer,
             listed: Mutex::new(HashMap::new()),
             ids: Mutex::new(IdState::new()),
             busy: Mutex::new(HashSet::new()),
@@ -126,19 +127,12 @@ impl Chat {
             .ok_or_else(|| web::HttpError::new(409, "open a vault first"))
     }
 
-    /// The preset table: the override when a test or the sandbox set one.
-    fn presets(&self) -> Vec<Preset> {
-        match &self.preset_override {
-            Some(presets) => presets.clone(),
-            None => providers::presets(self.ollama_url.as_deref()),
-        }
-    }
-
     /// The preset for a route. Reads no key.
     pub(crate) fn preset(&self, route_id: &str) -> Result<Preset, web::HttpError> {
-        self.presets()
-            .into_iter()
+        let mut presets = self.presets.iter();
+        presets
             .find(|preset| preset.route.id == route_id)
+            .cloned()
             .ok_or_else(|| web::HttpError::new(404, format!("no route called {route_id}")))
     }
 
@@ -200,8 +194,42 @@ impl Chat {
             .map_err(|error| web::HttpError::new(503, error.to_string()))
     }
 
+    /// How the computer is now.
+    pub(crate) async fn look(&self) -> Facts {
+        let computer = Arc::clone(&self.computer);
+        let look = tokio::task::spawn_blocking(move || computer.look());
+        look.await.unwrap_or_default()
+    }
+
+    /// Why `model` is not to be loaded on this computer, if it does not fit.
+    /// One that fits is asked about once.
+    pub(crate) async fn too_big(&self, route_id: &str, model: &str) -> Option<Fault> {
+        let preset = self.preset(route_id).ok()?;
+        let known = self.load.is_known_to_fit(&preset.base_url, model);
+        if known || !preset.tells_window {
+            return None;
+        }
+        let provider = self.provider(route_id).await.ok()?;
+        let size = held::size(&self.http, &provider, model, &self.root().ok()?).await?;
+        let facts = self.look().await;
+        if facts.fits(size) {
+            self.load.fits(&preset.base_url, model);
+            return None;
+        }
+        let memory = facts.memory?;
+        Some(Fault::TooBig { size, memory })
+    }
+
+    /// Frees the model that a task used at `provider`, while the computer is
+    /// short of memory. It costs the next task a load.
+    pub(crate) async fn spare(&self, provider: &Provider, vault: &Path) {
+        if self.look().await.is_short() {
+            held::free(&self.http, provider, vault, &self.load).await;
+        }
+    }
+
     pub fn route_exists(&self, route_id: &str) -> bool {
-        self.presets()
+        self.presets
             .iter()
             .any(|preset| preset.route.id == route_id)
     }
@@ -209,7 +237,7 @@ impl Chat {
     /// The state of every route, or only of `route_id`, which then is the
     /// only one probed.
     pub async fn provider_infos(&self, route_id: Option<&str>) -> Vec<Value> {
-        let mut presets = self.presets();
+        let mut presets = self.presets.clone();
         presets.retain(|preset| route_id.is_none_or(|id| preset.route.id == id));
         let vault = self.vault.get();
         providers::provider_infos(&self.http, &presets, &self.secrets, vault.as_deref()).await

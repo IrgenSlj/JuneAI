@@ -27,7 +27,7 @@ use crate::chat::Chat;
 use crate::live::Hub;
 use crate::owner::{Conversation, Fault, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
 use crate::web::HttpError;
-use crate::{config, held, news, own, transcript, vault};
+use crate::{config, held, news, own, readiness, transcript, vault};
 
 /// How the person reaches a running task.
 struct Reach {
@@ -184,16 +184,23 @@ pub async fn wake(
         return Ok(false);
     }
     // It never stands before the person's message: a task that ends wakes it.
-    if chat.preset(&routine.route)?.route.is_local() && chat.load.is_taken() {
+    // Nor does it add to what strains the computer: the loop looks again
+    // within a minute.
+    if chat.preset(&routine.route)?.route.is_local()
+        && (chat.load.is_taken() || !chat.look().await.is_at_ease())
+    {
         return Ok(false);
     }
     let id = slot.conversation().to_owned();
     let start = Start::routine(routine, slot);
     match launch(chat, running, hub, root, id, start, None).await {
-        Err(busy) if busy.status == 409 => Ok(false),
+        Err(refused) if refused.status == 409 || refused.status == TOO_BIG => Ok(false),
         started => started.map(|started| started.is_some()),
     }
 }
+
+/// The status of a task whose model does not fit in the memory.
+const TOO_BIG: u16 = 507;
 
 /// Why a conversation could not be taken.
 fn not_opened(error: io::Error) -> HttpError {
@@ -220,6 +227,10 @@ async fn launch(
     let mut reads = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
         .await?;
+    if let Some(fault) = chat.too_big(&start.route, &start.model).await {
+        let words = readiness::failed(&start.model, fault).words();
+        return Err(HttpError::new(TOO_BIG, words.unwrap_or_default()));
+    }
     let (catalog, failed) = (Arc::clone(&chat.catalog), Arc::clone(&chat.failed));
     let file = vault::find_thread_file(&root, &id).await;
     if frames.is_some() && file.is_none() {
@@ -310,10 +321,11 @@ async fn launch(
         )
     });
     let first = task.history().is_empty();
+    let keeper = Arc::clone(chat);
     let handle = Handle::current();
     tokio::task::spawn_blocking(move || {
         let mut conversation = conversation;
-        let route = provider.route.clone();
+        let (route, used) = (provider.route.clone(), provider.clone());
         let log = ReceiptLog::new(&root, handle.clone(), &id, &provider);
         let mut gate = turn::Admission {
             log,
@@ -384,8 +396,11 @@ async fn launch(
         {
             crate::note!("june: the news of conversation {id} was not kept: {error}");
         }
-        // That, or a reminder it set, whose time may come within the minute.
+        if turn_here.is_some() {
+            handle.block_on(keeper.spare(&used, &root));
+        }
         drop(turn_here);
+        // That, or a reminder it set, whose time may come within the minute.
         catalog.nudge();
         running.end(&id);
         drop(conversation);

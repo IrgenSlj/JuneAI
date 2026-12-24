@@ -3,8 +3,13 @@
 
 use std::sync::Mutex;
 
+use june_daemon::computer::Facts;
+
 use super::provider::ProviderFixture;
 use super::*;
+
+/// The bytes of the model `big` on the disk.
+const BIG: u64 = 40_000_000_000;
 
 /// What the stand-in saw and holds.
 #[derive(Default)]
@@ -46,7 +51,14 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
     let (kind, body) = match &path[..] {
         "/v1/models" => {
             tokio::time::sleep(slow).await;
-            ("application/json", r#"{"data":[{"id":"a-model"}]}"#.into())
+            let list = r#"{"data":[{"id":"a-model"},{"id":"big"}]}"#;
+            ("application/json", list.into())
+        }
+        "/api/tags" => {
+            let size = |name, size: u64| serde_json::json!({ "name": name, "size": size });
+            let models = [size("a-model", 5_000_000_000), size("big", BIG)];
+            let list = serde_json::json!({ "models": models });
+            ("application/json", list.to_string())
         }
         "/api/ps" => {
             saw.lock().unwrap().asked.push(path);
@@ -95,10 +107,16 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
 
 /// June with that model, and a conversation.
 async fn june(window: u32, slow: Duration) -> (ProviderFixture, String, Saw) {
+    june_on(Facts::default(), window, slow).await
+}
+
+/// The same on a computer that stays as `facts` say.
+async fn june_on(facts: Facts, window: u32, slow: Duration) -> (ProviderFixture, String, Saw) {
     let (url, saw) = ollama(window, slow).await;
     let mut presets = chats_at(&url);
     presets[0].tells_window = true;
-    let june = ProviderFixture::with_presets(presets, Arc::new(Catalog::shipped())).await;
+    let catalog = Arc::new(Catalog::shipped());
+    let june = ProviderFixture::on(facts, presets, catalog).await;
     june.open_vault().await;
     let thread = june.new_thread().await;
     (june, thread, saw)
@@ -128,8 +146,12 @@ pub(super) async fn replying(saw: &Saw) {
 }
 
 async fn model(june: &ProviderFixture) -> Value {
-    let choice = r#"{"route":"ollama","model":"a-model"}"#;
-    let needs = json(&post(june.port(), "/api/readiness", choice).await);
+    need_of(june, "a-model").await
+}
+
+async fn need_of(june: &ProviderFixture, model: &str) -> Value {
+    let choice = serde_json::json!({ "route": "ollama", "model": model }).to_string();
+    let needs = json(&post(june.port(), "/api/readiness", &choice).await);
     let needs = needs.as_array().unwrap();
     let found = needs.iter().find(|need| need["id"] == "model").unwrap();
     found.clone()
@@ -225,4 +247,45 @@ async fn a_message_that_waits_its_turn_can_be_stopped() {
     let chats = asked(&saw);
     let chats = chats.iter().filter(|path| path.ends_with("completions"));
     assert_eq!(chats.count(), 1);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_model_that_does_not_fit_is_said_and_never_loaded() {
+    let facts = Facts {
+        memory: Some(32 << 30),
+        ..Facts::default()
+    };
+    let (june, thread, saw) = june_on(facts, 32_768, Duration::ZERO).await;
+    let refused = june.turn(&thread, "big", "Hello").await;
+    assert_eq!(refused.status, 507, "{}", refused.body);
+    assert_eq!(asked(&saw), [""; 0], "nothing was loaded or sent");
+    let need = need_of(&june, "big").await;
+    let wrong = need["wrong"].as_str().unwrap();
+    assert!(
+        wrong.contains("40 GB") && wrong.contains("32 GB"),
+        "{wrong}"
+    );
+    assert!(refused.body.contains(wrong), "{}", refused.body);
+    assert_eq!(need["offer"], "model");
+    assert_eq!(model(&june).await["level"], "ready");
+    let answered = june.turn(&thread, "a-model", "Hello").await;
+    assert_eq!(answered.status, 200, "{}", answered.body);
+    assert_eq!(asked(&saw).last().unwrap(), "/v1/chat/completions");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn short_of_memory_june_frees_her_model_after_the_answer() {
+    let facts = Facts {
+        pressure: Some(2),
+        ..Facts::default()
+    };
+    let (june, thread, saw) = june_on(facts, 32_768, Duration::ZERO).await;
+    let theirs = serde_json::json!({ "name": "theirs", "context_length": 4_096 });
+    saw.lock().unwrap().loaded.push(theirs.clone());
+    for _ in 0..2 {
+        let answered = june.turn(&thread, "a-model", "Hello").await;
+        assert_eq!(answered.status, 200, "{}", answered.body);
+        assert_eq!(asked(&saw).last().unwrap(), r#"free "a-model""#);
+        assert_eq!(saw.lock().unwrap().loaded, std::slice::from_ref(&theirs));
+    }
 }

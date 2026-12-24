@@ -108,6 +108,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **M2b** One task at a time uses a model on this computer, a routine gives way
   to the person's message, and June frees the model she loaded before another.
   A message stopped before its request sends none; one in five did.
+- **M2d** June loads no model that does not fit in memory and says so; a routine waits
+  while a Mac is hot, short of memory or below half its battery; short of memory, June
+  frees her model after each answer. The numbers are in `computer.rs`.
 - **F6a** A skill that does not load stops only itself; June names it and
   goes on. Before, one such folder in `skills/` stopped every chat.
 - **B5** Six contracts: where to look, who may call and which test holds, for the

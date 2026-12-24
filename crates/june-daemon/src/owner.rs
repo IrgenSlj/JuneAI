@@ -81,6 +81,8 @@ pub(crate) enum Fault {
     CannotRun,
     /// It holds this many tokens, fewer than June needs before the first word.
     Holds(u32),
+    /// It takes `size` bytes on the disk, too many for this much memory.
+    TooBig { size: u64, memory: u64 },
 }
 
 impl Failed {

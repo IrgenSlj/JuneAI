@@ -2,7 +2,8 @@
 //! memory and keeps its processor busy, so one task at a time uses one, and
 //! June holds one model of hers in memory.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::collections::HashSet;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::{OwnedMutexGuard, watch};
 
@@ -12,6 +13,8 @@ pub(crate) struct Load {
     /// The model June loaded last and the address she loaded it at. One that
     /// another program loaded is not hers to free.
     hers: Mutex<Option<(String, String)>>,
+    /// The addresses and models that were found to fit.
+    fit: Mutex<HashSet<(String, String)>>,
 }
 
 /// Held by the task whose turn it is.
@@ -35,13 +38,30 @@ impl Load {
 
     /// The model June loaded at `base`, if it is another than `model`.
     pub fn before(&self, base: &str, model: &str) -> Option<String> {
-        let hers = self.hers.lock().unwrap_or_else(PoisonError::into_inner);
+        let hers = held(&self.hers);
         let (at, name) = hers.as_ref()?;
         (at == base && name != model).then(|| name.clone())
     }
 
-    pub fn loaded(&self, base: &str, model: &str) {
-        let mut hers = self.hers.lock().unwrap_or_else(PoisonError::into_inner);
-        *hers = Some((base.to_owned(), model.to_owned()));
+    /// The model June loaded at `base`, which she is about to free.
+    pub fn take(&self, base: &str) -> Option<String> {
+        let hers = held(&self.hers).take_if(|(at, _)| at == base);
+        hers.map(|(_, name)| name)
     }
+
+    pub fn loaded(&self, base: &str, model: &str) {
+        *held(&self.hers) = Some((base.to_owned(), model.to_owned()));
+    }
+
+    pub fn is_known_to_fit(&self, base: &str, model: &str) -> bool {
+        held(&self.fit).contains(&(base.to_owned(), model.to_owned()))
+    }
+
+    pub fn fits(&self, base: &str, model: &str) {
+        held(&self.fit).insert((base.to_owned(), model.to_owned()));
+    }
+}
+
+fn held<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
 }

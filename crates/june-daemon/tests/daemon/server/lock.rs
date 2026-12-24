@@ -34,6 +34,7 @@ async fn daemon(root: &Path, config_dir: PathBuf) -> RunningServer {
         presets: None,
         catalog: Default::default(),
         clock: Arc::new(june_daemon::clock::System),
+        computer: Arc::new(june_daemon::computer::Facts::default()),
     })
     .await
     .unwrap()

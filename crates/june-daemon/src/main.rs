@@ -35,8 +35,8 @@ use june_daemon::lock::LockError;
 use june_daemon::net::HttpClient;
 use june_daemon::secrets::{self, MemorySecrets, Secrets};
 use june_daemon::{
-    RunningServer, ServerOptions, carry, clock, doctor, endpoint, key, note, paths, providers,
-    random, start,
+    RunningServer, ServerOptions, carry, clock, computer, doctor, endpoint, key, note, paths,
+    providers, random, start,
 };
 use june_protocol::Endpoint;
 use tokio::sync::mpsc;
@@ -235,6 +235,7 @@ async fn run() -> Result<(), String> {
         presets: None,
         catalog: Arc::new(Catalog::shipped()),
         clock: Arc::new(clock::System),
+        computer: Arc::new(computer::System),
     })
     .await
     .map_err(|error| format!("could not start June: {error}"))?;
@@ -412,6 +413,7 @@ async fn start_here(
         presets: None,
         catalog: Arc::new(Catalog::shipped()),
         clock: Arc::new(clock::System),
+        computer: Arc::new(computer::System),
     })
     .await
     .map_err(|error| format!("could not start June: {error}"))?;
