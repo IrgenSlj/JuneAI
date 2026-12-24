@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 908 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 909 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
@@ -31,7 +31,8 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
    [contracts](docs/architecture.md#six-contracts) inside today's crates (B5, written), one
    list of all the model reads (B6, built), and every write checks its result (B4, built). The path of one real sentence through the code is in
    `lab/052-harness-segments.md`.
-2. [Next, in order](#next-in-order), from the features. Nothing there waits for an answer.
+2. [Next, in order](#next-in-order), from the features. F5e starts once the founder has tried
+   the build with M2f; F11b3 when they have ten minutes at their Mac.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -74,7 +75,8 @@ conversation.
 
 - June asks once more, without tools, when a small model refuses a question (M2f). That adds
   about 2 s where June truly cannot do a thing, and to about a fifth of the good answers,
-  which hesitate in their first sentence. It knows English refusals only.
+  which hesitate in their first sentence. It knows English refusals only. In the real
+  program 3 of 10 easy questions still got a vague answer ("it depends on a few things").
 - June asks Ollama how much the loaded model holds before it answers a message, and sums
   up in time; a routine does not ask yet. Its own first request takes about 1,310 tokens
   (measured 2026-12-23), so also Ollama's smallest usual size, 4,096, carries a short talk.

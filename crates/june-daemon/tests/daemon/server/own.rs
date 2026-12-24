@@ -209,10 +209,9 @@ async fn a_save_that_did_not_happen_is_told_and_asked_for_once_more() {
     let again = said.asked[1]["messages"].to_string();
     assert!(again.contains("I swam") && !again.contains("saved your swim"));
     assert!(said.root.join("habits/2026.md").exists());
-    let threads = june_threads(&said.root);
     assert!(again.contains("I swam on Sunday."));
     let told = "I've saved your swim!\n\n(Nothing was saved with this answer.)";
-    assert!(threads.contains(told), "{threads}");
+    june_threads(&said.root, told).await;
     // The next request does not teach the model to say so without a call.
     let next = said.asked[3]["messages"].to_string();
     assert!(
@@ -243,10 +242,11 @@ async fn a_refusal_is_asked_for_once_more_without_tools_and_never_shown() {
     // A true refusal is told once, in June's words for a talk without tools.
     let next = said.asked[2]["messages"].to_string();
     assert!(next.contains("About eight minutes.") && !next.contains("take a note"));
-    let threads = june_threads(&said.root);
+    let last = "I cannot send it. I can write it for you.";
+    let threads = june_threads(&said.root, last).await;
     for (words, stands) in [
         ("About eight minutes.", true),
-        ("I cannot send it. I can write it for you.", true),
+        (last, true),
         ("I do not have a tool", false),
         ("I cannot send messages.", false),
     ] {
@@ -256,17 +256,43 @@ async fn a_refusal_is_asked_for_once_more_without_tools_and_never_shown() {
     said.june.server.close().await;
 }
 
-/// Every conversation file in the vault at `root`, as one text.
-fn june_threads(root: &Path) -> String {
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_refusal_that_stands_is_shown() {
+    // June asks once more for one message, here because of the untrue reply.
+    let script = vec![
+        says("I've saved your swim!"),
+        says("I cannot save that. Tell me the day."),
+    ];
+    let said = say(None, "I swam.", script).await;
+    assert_eq!(said.asked.len(), 2);
+    let stands = "I cannot save that. Tell me the day.";
+    june_threads(&said.root, stands).await;
+    assert!(said.shown.contains(stands), "{}", said.shown);
+    said.june.server.close().await;
+}
+
+/// Every conversation file in the vault at `root`, as one text, once it holds
+/// `last`: a task writes its thread after the event that ends it.
+async fn june_threads(root: &Path, last: &str) -> String {
+    let limit = Duration::from_secs(10);
+    wait_until("the thread's last reply", limit, async || {
+        Some(read_threads(root)).filter(|text| text.contains(last))
+    })
+    .await
+}
+
+fn read_threads(root: &Path) -> String {
     let mut text = String::new();
     let mut folders = vec![root.join("threads")];
     while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder).unwrap() {
-            let path = entry.unwrap().path();
+        // A new vault has no threads yet, and June replaces a file by
+        // renaming a new one over it: what is not there is read next time.
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
             if path.is_dir() {
                 folders.push(path);
             } else {
-                text.push_str(&std::fs::read_to_string(path).unwrap());
+                text.push_str(&std::fs::read_to_string(path).unwrap_or_default());
             }
         }
     }
