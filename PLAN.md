@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 836 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 837 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 

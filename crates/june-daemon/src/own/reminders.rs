@@ -22,8 +22,9 @@ use june_agent::{ToolDef, ToolEffect, ToolResult};
 use june_core::{civil_date, parse_date};
 use serde_json::{Value, json};
 
-use super::notes::{asks_for, is_same, telling};
-use super::when::{DAY, Minute, time, when};
+use super::claims::is_in;
+use super::notes::{asks_for, is_same, plain, telling};
+use super::when::{DAY, Minute, names_time, time, when};
 use super::{Run, add_line, can_add, change, files, iso, kept, line, tool, undo};
 use crate::clock::weekday;
 use crate::readiness::Need;
@@ -43,9 +44,15 @@ const ON_TIME: Minute = 5;
 /// Words that ask for a reminder.
 const ASKING: &str = "alarm alert forget notify nudge ping remember remind reminder reminders ring \
      set tell wake warn";
+/// First words that agree to what June offered.
+const AGREES: &str = "yes yeah yep yup sure ok okay";
 /// What the model reads when it sets a reminder that nobody asked for.
 const UNASKED: &str = "No reminder was set: they told you this and did not ask to be reminded. \
      Answer what they said, and ask in one short question whether to remind them, and when.";
+
+/// What it reads when it made the time up.
+const NO_TIME: &str = "No reminder was set: they gave no day and no time. Do not pick one. Ask in \
+     one short question when to remind them.";
 
 const WHILE_OPEN: &str = "June tells it while its window is open, or else when it opens next.";
 
@@ -139,6 +146,9 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
     if !asks_for(said, ASKING) && is_told() {
         return ToolResult::error(UNASKED);
     }
+    if is_new_wish(said) && is_told() && !names_time(said) {
+        return ToolResult::error(NO_TIME);
+    }
     let at = match when(asked["at"].as_str().unwrap_or_default(), now) {
         Ok(at) => at,
         Err(why) => return refused(&why),
@@ -174,6 +184,15 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
 pub(super) fn on(at: Minute) -> String {
     let day = at.div_euclid(DAY);
     format!("{} {} at {}", weekday(day), iso(day), time(at))
+}
+
+/// Whether `said` itself asks for a reminder, and takes up no offer: June may
+/// have named the time in that.
+fn is_new_wish(said: &str) -> bool {
+    let words = plain(said);
+    let mut words = words.split(' ').peekable();
+    let takes = words.peek().is_some_and(|first| is_in(first, AGREES));
+    !takes && words.any(|word| is_in(word, ASKING))
 }
 
 fn append(root: &Path, reminder: &Reminder) -> io::Result<()> {
@@ -582,6 +601,38 @@ mod tests {
             ("Tomorrow at 7 in the morning, please.", "buy stamps"),
             ("Yes, the train tomorrow at 7", "train"),
             ("Train, bitte", "train"),
+        ] {
+            assert!(!set(said, text).is_error, "{said}");
+        }
+    }
+
+    #[test]
+    fn a_time_that_nobody_said_sets_nothing() {
+        let now = Some(at("2026-12-23 14:05"));
+        let set = |said: &str, text: &str| {
+            let asked = json!({"text": text, "at": "tomorrow 10:00"});
+            set_reminder(&Vault::new().0, said, &asked, now)
+        };
+        for (said, text) in [
+            ("Remind me to buy milk.", "buy milk"),
+            ("Can you remind me about the batteries later?", "batteries"),
+            ("Don't let me forget the parcel.", "parcel"),
+            ("Please remind me to buy milk", "buy milk"),
+        ] {
+            let result = set(said, text);
+            assert!(result.is_error, "{said}");
+            assert!(result.content.contains("Do not pick one"), "{said}");
+        }
+        for (said, text) in [
+            ("Remind me tomorrow to buy milk.", "buy milk"),
+            ("Remind me to buy milk at ten.", "buy milk"),
+            ("Remind me to buy milk on Sat", "buy milk"),
+            ("Remind me to buy milk on 3 January", "buy milk"),
+            ("Remind me to buy milk in an hour", "buy milk"),
+            ("Remind me to buy milk this evening", "buy milk"),
+            // They take up what June offered, or name what came before.
+            ("Yes, remind me to buy milk", "buy milk"),
+            ("Please set a reminder for that", "buy milk"),
         ] {
             assert!(!set(said, text).is_error, "{said}");
         }

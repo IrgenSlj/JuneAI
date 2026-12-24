@@ -78,6 +78,20 @@ pub(super) fn when(text: &str, now: Minute) -> Result<Minute, String> {
     Ok(at)
 }
 
+/// Whether a word of `text` may name a day or a time. It says yes too often
+/// rather than too seldom: "may" and "two" count.
+pub(super) fn names_time(text: &str) -> bool {
+    const NAMES: &str = "afternoon am day days evening h hour hours hr hrs midday midnight min mins \
+         minute minutes morning night noon pm quarter today tomorrow tonight week weekend weeks";
+    words(text).iter().any(|word| {
+        word.starts_with(|c: char| c.is_ascii_digit())
+            || is_in(word, NAMES)
+            || NUMBERS.iter().any(|(name, _)| name == word)
+            || month(word).is_some()
+            || (0..7).any(|day| begins(&weekday(day).to_lowercase(), word))
+    })
+}
+
 /// The time that `text` moves a reminder to that is set for `from`: where it
 /// names no day or no time of day, that of `from` stays.
 pub(super) fn moved(text: &str, from: Minute, now: Minute) -> Result<Minute, String> {

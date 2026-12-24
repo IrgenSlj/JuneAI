@@ -89,6 +89,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **B4** June changes, moves and takes out a habit, a note or a reminder when
   asked, reads each write back before it says "done", and "Undo" brings the old
   one back; 28 of 28 in the bench's `change` set on qwen3:8b.
+- **B4a** A reminder needs a day or a time in the person's own message. The model
+  made one up in 6 of 6 tries; June's code now sets nothing and asks when.
 - **B5** Six contracts: where to look, who may call and which test holds, for the
   loop, context, tools, memory, permissions and verification.
 - **B7** After an update the window says that the June in the background is the

@@ -99,8 +99,9 @@ what June ships, and `own/` holds one file for each family.
   Words for a change inside a longer sentence make June ask.
 - **A reminder is a task in a file**, `- [ ] 2026-12-24 09:00 call my mother`, by
   the computer's clock. The model hands over the person's words for the time
-  and June's code reads them; what it cannot read, June asks. The wake loop tells
-  each once, also in quiet hours, and the window shows it until it is ticked.
+  and June's code reads them; what it cannot read, June asks. A message that asks
+  for a reminder and names no day or time sets none, whatever the model filled in.
+  The wake loop tells each once, also in quiet hours, and the window shows it until it is ticked.
   `rung.json` holds which were told, so a restart repeats none; one more
   than five minutes late says so.
 
