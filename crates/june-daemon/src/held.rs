@@ -4,13 +4,12 @@
 //! So June asks before the first request of each task.
 
 use std::path::Path;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use crate::net::{HttpClient, HttpResponse};
-use crate::providers::Provider;
+use crate::providers::{LOCAL_ANSWER, Provider};
 use crate::receipts::{self, Attempt};
 
 const LOADED: &str = "/api/ps";
@@ -35,7 +34,7 @@ pub(crate) async fn window(
         admit(vault, provider, "route.probe", LOADED).await?;
         let url = format!("{base}{LOADED}");
         let answer = async { read(http.get(&url, None).await).await };
-        let answer = tokio::time::timeout(Duration::from_millis(800), answer).await;
+        let answer = tokio::time::timeout(LOCAL_ANSWER, answer).await;
         answer.ok()?
     };
     let now = loaded().await?;

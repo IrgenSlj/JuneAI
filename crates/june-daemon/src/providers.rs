@@ -442,8 +442,12 @@ const MAX_LIST: usize = 16 * 1024 * 1024;
 /// Every local runtime answers this without loading a model.
 const PROBE_PATH: &str = "/models";
 
-/// The models of a local runtime; none when it does not answer. A closed
-/// port fails in a millisecond; the timeout covers a hung one.
+/// How long a runtime on this computer may take over a short question. A
+/// closed port fails in a millisecond, so only a hung one costs this much; on
+/// a busy computer a good one has taken more than a second.
+pub(crate) const LOCAL_ANSWER: Duration = Duration::from_secs(5);
+
+/// The models of a local runtime; none when it does not answer.
 async fn probe(http: &HttpClient, preset: &Preset) -> Option<Vec<Offered>> {
     let url = format!("{}{PROBE_PATH}", preset.base_url);
     let list = async {
@@ -453,7 +457,7 @@ async fn probe(http: &HttpClient, preset: &Preset) -> Option<Vec<Offered>> {
         }
         crate::web::read_all(response.body, MAX_LIST).await.ok()
     };
-    let list = tokio::time::timeout(Duration::from_millis(800), list).await;
+    let list = tokio::time::timeout(LOCAL_ANSWER, list).await;
     // One that answers with something else runs, and offers nothing.
     let page = june_llm::parse_models(preset.protocol, &list.ok()??);
     let models = page.map(|page| page.models).unwrap_or_default();

@@ -103,6 +103,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   switched off.
 - **J2** The same in the window: make a file, drop one on it, see what it would
   do, open it, take it back; read a skill and switch it on or off.
+- **M2a** A busy Ollama is waited for, up to 5 s instead of 0.8: June called it
+  absent, or sent a request without knowing how much the model holds.
 - **F6a** A skill that does not load stops only itself; June names it and
   goes on. Before, one such folder in `skills/` stopped every chat.
 - **B5** Six contracts: where to look, who may call and which test holds, for the

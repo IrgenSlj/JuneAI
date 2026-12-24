@@ -7,8 +7,9 @@ use super::provider::ProviderFixture;
 use super::*;
 
 /// A stand-in for Ollama that loads `a-model` when asked and then holds
-/// `window` tokens; it notes each request, a chat with its system words.
-async fn ollama(window: u32) -> (String, Arc<Mutex<Vec<String>>>) {
+/// `window` tokens; it notes each request, a chat with its system words. Its
+/// lists take `slow`, as on a busy computer.
+async fn ollama(window: u32, slow: Duration) -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let asked: Arc<Mutex<Vec<String>>> = Arc::default();
@@ -23,6 +24,9 @@ async fn ollama(window: u32) -> (String, Arc<Mutex<Vec<String>>>) {
             let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
             if path != "/v1/models" {
                 noted.lock().unwrap().push(path.clone());
+            }
+            if path == "/v1/models" || path == "/api/ps" {
+                tokio::time::sleep(slow).await;
             }
             let (kind, body) = match &path[..] {
                 "/v1/models" => (
@@ -61,8 +65,8 @@ async fn ollama(window: u32) -> (String, Arc<Mutex<Vec<String>>>) {
 }
 
 /// June with that model, and a conversation in which the person said "Hello".
-async fn hello(window: u32) -> (ProviderFixture, String, Arc<Mutex<Vec<String>>>) {
-    let (url, asked) = ollama(window).await;
+async fn hello(window: u32, slow: Duration) -> (ProviderFixture, String, Arc<Mutex<Vec<String>>>) {
+    let (url, asked) = ollama(window, slow).await;
     let mut presets = chats_at(&url);
     presets[0].tells_window = true;
     let june = ProviderFixture::with_presets(presets, Arc::new(Catalog::shipped())).await;
@@ -82,7 +86,7 @@ async fn model(june: &ProviderFixture) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_model_that_holds_too_little_is_said_and_gets_no_request() {
-    let (june, _, asked) = hello(2_048).await;
+    let (june, _, asked) = hello(2_048, Duration::ZERO).await;
     let loaded = ["/api/ps", "/api/generate", "/api/ps"];
     assert_eq!(*asked.lock().unwrap(), loaded, "no request was cut short");
     let need = model(&june).await;
@@ -95,7 +99,7 @@ async fn a_model_that_holds_too_little_is_said_and_gets_no_request() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_model_is_loaded_once_and_asked_again_for_each_message() {
-    let (june, thread, asked) = hello(32_768).await;
+    let (june, thread, asked) = hello(32_768, Duration::ZERO).await;
     june.turn(&thread, "a-model", "And again").await;
     let first = [
         "/api/ps",
@@ -106,4 +110,14 @@ async fn a_model_is_loaded_once_and_asked_again_for_each_message() {
     let second = ["/api/ps", "/v1/chat/completions"];
     assert_eq!(*asked.lock().unwrap(), [&first[..], &second].concat());
     assert_eq!(model(&june).await["level"], "ready");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_busy_ollama_is_waited_for_and_not_called_absent() {
+    let (june, _, asked) = hello(2_048, Duration::from_secs(1)).await;
+    let loaded = ["/api/ps", "/api/generate", "/api/ps"];
+    assert_eq!(*asked.lock().unwrap(), loaded, "no request was cut short");
+    let need = model(&june).await;
+    let wrong = need["wrong"].as_str().unwrap();
+    assert!(wrong.contains("a-model holds 2048 tokens"), "{wrong}");
 }
