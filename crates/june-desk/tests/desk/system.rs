@@ -41,7 +41,7 @@ fn a_paste_brings_what_another_program_copied() {
     let copied = "Grüße ☕\nand a second line";
     let mut other = Command::new("/usr/bin/pbcopy")
         .args(["-pboard", "ruler"])
-        .env("LANG", "en_US.UTF-8")
+        .env("LC_ALL", "en_US.UTF-8")
         .stdin(Stdio::piped())
         .spawn()
         .unwrap();
