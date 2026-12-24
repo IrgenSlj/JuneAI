@@ -12,8 +12,10 @@ use super::*;
 
 const TELLS: &str = "My sister Eva is a vet | Their sister Eva is a vet. | family
 I play chess | The person plays chess. | me
+I can't eat shellfish | The person cannot eat shellfish. | me
 I speak Dutch | The person speaks Dutch. | me";
-const SAID: &str = "My sister Eva is a vet. I play chess. What do we both like?";
+const SAID: &str =
+    "My sister Eva is a vet. I play chess. I can't eat shellfish. What do we both like?";
 
 /// A June that has answered `message`, the news it shows then, and what was
 /// asked in the talk.
@@ -58,7 +60,7 @@ async fn a_fact_is_shown_as_it_is_made_and_kept_or_forgotten_at_their_word() {
     let (june, thread, news) = told(SAID).await;
     let port = june.server.port;
     let [sister, chess] = &news.as_array().unwrap()[..] else {
-        panic!("two facts, for the third was never said: {news}");
+        panic!("two facts: one is of the diet, one was never said: {news}");
     };
     assert_eq!(
         (&sister["heard"], &sister["waits"]),

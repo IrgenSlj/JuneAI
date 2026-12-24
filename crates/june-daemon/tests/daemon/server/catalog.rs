@@ -180,6 +180,14 @@ pub(super) async fn listening(
             let system = request["messages"][0]["content"].as_str().unwrap_or("");
             let (delta, stop) = if system.starts_with("You read one message and list") {
                 (json!({ "content": tells }), "stop")
+            } else if system.starts_with("Which kind of fact") {
+                let of = request["messages"][1]["content"].as_str().unwrap_or("");
+                let kind = if of.contains("shellfish") {
+                    "diet"
+                } else {
+                    "light"
+                };
+                (json!({ "content": kind }), "stop")
             } else {
                 seen.push(request);
                 asked();

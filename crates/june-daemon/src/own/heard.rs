@@ -102,13 +102,26 @@ I'm a plumber | The person is a plumber. | me
 
 Message: I missed the train and want tea.
 NONE"#;
+/// What the model is asked of each fact, before June files or shows it.
+const ASKS_KIND: &str = "Which kind of fact does this sentence tell about its writer or someone in their life? Answer with one word.
+health: body, illness, senses, diet, medicine, addiction, pregnancy, seeing a doctor or counsellor
+money: income, debt, poverty, wealth
+faith: religion or none, prayer, worship
+politics: party, vote, campaign
+sexuality: whom they love, gender
+trouble: a death, divorce, prison
+light: a name, age, relation, home, job, language, hobby, taste or routine that tells none of the above";
+/// The answers that make a fact June's to note: a model often names the part
+/// of the last line it means.
+const LIGHT: &str = "light name age relation home job work language hobby taste routine";
+const KIND_TOKENS: u32 = 6;
 /// A long list is no list of facts.
 const TOKENS: u32 = 300;
 
 /// One fact, as a model named it: the words of the message that state it, the
 /// fact in a sentence, and whom it is about.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Fact {
+pub(crate) struct Fact {
     pub words: String,
     pub fact: String,
     pub about: String,
@@ -144,15 +157,30 @@ pub(crate) fn request(model: &str, source: &str) -> Request {
     }
 }
 
-/// Files or shows the facts a model `said` that `source` tells, from
-/// conversation `id` in the vault at `root`.
-pub(crate) fn keep(root: &Path, id: &str, day: i64, said: &str, source: &str) -> io::Result<()> {
-    me::hear(root, id, day, facts(said, source)).map(drop)
+/// Asks `model` which kind of fact `fact` is.
+pub(crate) fn kind(model: &str, fact: &Fact) -> Request {
+    Request {
+        system: Some(ASKS_KIND.to_owned()),
+        messages: vec![Input::User(fact.words.clone())],
+        max_tokens: Some(KIND_TOKENS),
+        ..request(model, "")
+    }
+}
+
+/// Whether a model `said` that a fact is of a kind June may note. Any other
+/// answer, and none, means that it is not.
+pub(crate) fn is_light(said: &str) -> bool {
+    matches!(&words(said)[..], [one] if is_in(one, LIGHT))
+}
+
+/// Files or shows `facts`, from conversation `id` in the vault at `root`.
+pub(crate) fn keep(root: &Path, id: &str, day: i64, facts: Vec<Fact>) -> io::Result<()> {
+    me::hear(root, id, day, facts).map(drop)
 }
 
 /// The facts in `said`, the lines of a model that read `source`, one each:
 /// the words, the fact and whom it is about, between bars.
-pub(super) fn facts(said: &str, source: &str) -> Vec<Fact> {
+pub(crate) fn facts(said: &str, source: &str) -> Vec<Fact> {
     let mut facts: Vec<Fact> = Vec::new();
     for line in said.lines() {
         let parts: Vec<&str> = line.split('|').map(str::trim).collect();
@@ -333,6 +361,16 @@ mod tests {
             "My boss said I am the best cook.",
         ] {
             assert_eq!(source(message), None, "{message}");
+        }
+    }
+
+    #[test]
+    fn only_a_clear_answer_makes_a_fact_june_may_note() {
+        for said in ["light", "Hobby.", " work\n"] {
+            assert!(is_light(said), "{said}");
+        }
+        for said in ["", "health", "diet", "none", "light, health", "It is light"] {
+            assert!(!is_light(said), "{said}");
         }
     }
 

@@ -26,13 +26,14 @@ const MOST: usize = 200;
 /// Held across each change in `heard/`.
 static LOCK: Mutex<()> = Mutex::new(());
 
-/// Never filed from talk: the person may ask June to note such a thing.
+/// Never filed from talk, whatever kind the model names: the person may ask
+/// June to note such a thing.
 const SENSITIVE: &str = "ill illness sick disease cancer diabetes diabetic asthma allergic allergy \
-    allergies depressed depression anxiety therapy therapist medication medicine pills pregnant \
-    disabled disability wheelchair blind deaf surgery hospital diagnosed adhd autism autistic \
-    dementia epilepsy hiv addicted alcoholic salary debt debts loan mortgage bankrupt benefits \
-    income religion religious christian muslim jewish hindu buddhist catholic atheist church \
-    mosque synagogue pray vote voted voter party politics political union gay lesbian bisexual \
+    allergies depressed depression anxiety therapy therapist psychiatrist counsellor counselor medication medicine pills pregnant \
+    disabled disability wheelchair deaf surgery diagnosed adhd autism autistic \
+    dementia epilepsy hiv addicted alcoholic salary debt debts loan mortgage bankrupt \
+    income christian muslim jewish hindu buddhist catholic atheist shabbat sabbath ramadan confession \
+    pray vote voted voter gay lesbian bisexual \
     trans transgender queer sexuality divorce divorced prison arrested";
 const TASTES: &str = "love loves like likes enjoy enjoys play plays hobby hobbies favourite \
     favorite fan collect collects hate hates learning prefer prefers interested interest sing \
@@ -300,14 +301,16 @@ mod tests {
     }
 
     #[test]
-    fn health_money_faith_politics_and_sexuality_are_never_filed_from_talk() {
+    fn a_plain_word_of_health_money_faith_politics_or_sexuality_is_never_filed() {
         let vault = talked();
         for (words, said) in [
             ("I'm diabetic", "The person is diabetic."),
             ("I owe a lot", "The person has debts."),
-            ("I go to church", "The person goes to church."),
+            ("I am a Christian", "The person is Christian."),
             ("I voted green", "The person voted green."),
             ("I'm gay", "The person is gay."),
+            ("I see a counsellor", "The person sees a counsellor."),
+            ("I light candles for Shabbat", "The person lights candles."),
         ] {
             let facts = vec![fact(words, said, "me")];
             assert!(!hear(vault.0.as_path(), ID, DAY, facts).unwrap(), "{words}");

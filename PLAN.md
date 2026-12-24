@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 896 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 897 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
@@ -51,8 +51,9 @@ conversation.
 
 **What is saved**
 
-- A fact on health, money, faith, politics or sexuality said in words outside June's list
-  is filed from talk like any other, and shown with Forget (F5g).
+- June can still note a fact on health, money, faith, politics or sexuality that sounds
+  like a routine ("I sing at Mass every Sunday"); it is shown with Forget. On sentences
+  nobody tuned on, Gemma 4 E4B let 1 of 22 private ones through and qwen3:8b 3 of 22.
 - June changes a note only while it has one line, and takes out one thing at a time.
 - After an undo the conversation still says "Saved", and the model reads that.
 - The local model can still save a number nobody said. The window shows each saved
@@ -108,12 +109,7 @@ the lid once for a real sleep, and update June once to see an older one replaced
 ### Features
 
 1. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
-   June finds, files and shows facts. First **F5g**, a fault: health, money, faith,
-   politics and sexuality are kept out by a list of exact words, so "I can't eat
-   shellfish" is filed without asking and "I run a party shop" is refused. *Done when* a
-   fact is filed at once only if it is plainly light, any other waits for Keep, and
-   sentences nobody tuned on, sensitive and harmless ones, give a count for both faults.
-   No build for the founder before that. Then **F5d** June uses a fact where it matters to the
+   June finds, files and shows facts. Left: **F5d** June uses a fact where it matters to the
    message, tells what it knows when asked, and Settings has a switch that turns this off;
    *done when* a fact kept today changes a fitting answer tomorrow and no other, and none
    about somebody else reaches a model elsewhere. **F5e** The hello of day one, and at most

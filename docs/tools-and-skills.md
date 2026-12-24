@@ -163,9 +163,11 @@ How it works: once June has answered, code cuts the message to the person's own
 sentences, so nothing quoted, pasted, translated or invented is left. If one speaks
 of "I" or "we", the same model on this computer names the facts in it, and code
 keeps those whose words were said and that last: no plan, wish, mood or single day.
-A fact on health, money, faith, politics or sexuality is not meant to be filed from
-talk; today a list of words decides that, and it misses some (F5g in the plan). June
-can save it as a note when asked. A filed fact shows until the next message, a
+Then June asks that model, once for each fact, which kind it is. Only a clear answer
+of a light kind (work, home, hobby and the like) lets it be filed or shown; health,
+money, faith, politics, sexuality, trouble, any other answer and none leave it out. A
+few plain words, such as "diabetic", leave it out whatever the model says. A model can
+be wrong; the plan holds the counts. June can save such a thing as a note when asked. A filed fact shows until the next message, a
 waiting one until it is answered. It needs a model on this computer that is not
 under strain, and a task that may save.
 

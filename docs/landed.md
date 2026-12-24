@@ -120,6 +120,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   and 0 of 64 traps by the final rules, tuned on these sets; in the real program 20 of 25
   and 0 of 20 on the last set, 2 of the 5 missed being health, left out on purpose.
   Forget leaves no line. The next answer waits no longer.
+- **F5g** The model names the kind of each fact, and only a light one is noted: a list of
+  words had let "I can't eat shellfish" through. Unread sentences: Gemma 4 E4B 1 of 22
+  private ones let through, 2 of 24 light ones held back; qwen3:8b 3 of 22 and 0 of 24.
 - **F6a** A skill that does not load stops only itself; June names it and
   goes on. Before, one such folder in `skills/` stopped every chat.
 - **B5** Six contracts: where to look, who may call and which test holds, for the
