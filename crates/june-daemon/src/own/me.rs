@@ -22,6 +22,8 @@ use crate::{owner, vault};
 pub(crate) const FOLDER: &str = "me";
 pub(crate) const HEARD: &str = "heard";
 const MOST: usize = 200;
+/// The most facts of one file that a request carries.
+const KNOWN: usize = 15;
 
 /// Held across each change in `heard/`.
 static LOCK: Mutex<()> = Mutex::new(());
@@ -109,6 +111,27 @@ pub(super) fn hear(root: &Path, id: &str, day: i64, facts: Vec<Fact>) -> io::Res
     }
     write(root, id, &shown)?;
     Ok(true)
+}
+
+/// What June tells the model it knows of the person: the newest facts of each
+/// file, without their words and dates. A line the person wrote counts too.
+pub(crate) fn known(root: &Path) -> Vec<String> {
+    let mut known = Vec::new();
+    let mut held = files(root, FOLDER).unwrap_or_default();
+    held.sort();
+    for (_, bytes) in held {
+        let text = String::from_utf8_lossy(&bytes);
+        let lines = text
+            .lines()
+            .rev()
+            .filter_map(|line| line.strip_prefix("- "));
+        let facts = lines.map(|line| line.split(" “").next().unwrap_or(line).trim());
+        let mut facts: Vec<_> = facts.filter_map(|fact| line(fact, MOST).ok()).collect();
+        facts.retain(|fact| !fact.is_empty());
+        facts.truncate(KNOWN);
+        known.extend(facts.into_iter().rev());
+    }
+    known
 }
 
 /// Shows no longer what is filed from conversation `id`: the person has read
@@ -332,6 +355,34 @@ mod tests {
         assert_eq!(shown.len(), 1);
         assert_eq!(shown[0]["words"], "Call me Sam");
         assert!(held(&vault, "me/interests.md").contains("chess"));
+    }
+
+    #[test]
+    fn the_model_hears_the_newest_facts_and_the_persons_own_lines() {
+        let vault = talked();
+        let root = vault.0.as_path();
+        assert!(known(root).is_empty());
+        hear(
+            root,
+            ID,
+            DAY,
+            vec![fact("I play chess", "The person plays chess.", "me")],
+        )
+        .unwrap();
+        let file = root.join("me/interests.md");
+        let text = std::fs::read_to_string(&file).unwrap() + "- I bake on Sundays\n\nNo fact.\n";
+        std::fs::write(&file, text).unwrap();
+        assert_eq!(
+            known(root),
+            ["The person plays chess.", "I bake on Sundays"]
+        );
+        let many: String = (0..40).map(|at| format!("- Fact {at}\n")).collect();
+        std::fs::write(&file, many).unwrap();
+        let held = known(root);
+        assert_eq!(
+            (held.len(), &held[0][..], &held[14][..]),
+            (15, "Fact 25", "Fact 39")
+        );
     }
 
     #[test]

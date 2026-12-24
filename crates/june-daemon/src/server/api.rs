@@ -319,7 +319,20 @@ impl App {
                 ));
             }
         };
+        let knows = match request.get(config::KNOWS) {
+            None => None,
+            Some(Value::Bool(knows)) => Some(*knows),
+            Some(_) => {
+                return Err(web::HttpError::new(
+                    400,
+                    "knowsPerson must be true or false",
+                ));
+            }
+        };
         config::update_config(&self.config_dir, |config| {
+            if let Some(knows) = knows {
+                config.insert(config::KNOWS.to_owned(), knows.into());
+            }
             if let Some(transparency) = &transparency {
                 config.insert(
                     "transparency".to_owned(),

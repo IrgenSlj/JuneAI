@@ -114,3 +114,21 @@ fn a_model_june_recommends_shows_with_its_size_and_opens_its_page() {
     };
     assert!(desk.gave().iter().any(page));
 }
+
+#[test]
+fn getting_to_know_the_person_is_on_until_a_press_and_stays_off() {
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    let seen = open(&mut desk);
+    assert!(shows(&seen, "June notes what you tell of yourself"));
+    press(&mut desk, "Stop getting to know me");
+    desk.until(|seen| shows(seen, "June notes nothing about you"));
+
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    open(&mut desk);
+    press(&mut desk, "Get to know me");
+    desk.until(|seen| shows(seen, "Stop getting to know me"));
+}

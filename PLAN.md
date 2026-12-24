@@ -23,7 +23,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 897 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 901 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
@@ -72,6 +72,10 @@ conversation.
 
 **The local model**
 
+- Gemma 4 E4B, the default, gets about a third of easy questions wrong, mostly by refusing:
+  "How long do I boil an egg?", "I do not have a tool for that". 29 of 44 right, and 33 with
+  facts of the person (2026-12-24, 22 questions twice); the 28 of 30 of M2c was too kind. A
+  clearer sentence did not help (30 of 44). Next to mend, before F5e.
 - June asks Ollama how much the loaded model holds before it answers a message, and sums
   up in time; a routine does not ask yet. Its own first request takes about 1,310 tokens
   (measured 2026-12-23), so also Ollama's smallest usual size, 4,096, carries a short talk.
@@ -109,11 +113,8 @@ the lid once for a real sleep, and update June once to see an older one replaced
 ### Features
 
 1. **F5** Getting to know the person ([design](docs/tools-and-skills.md#getting-to-know-the-person)).
-   June finds, files and shows facts. Left: **F5d** June uses a fact where it matters to the
-   message, tells what it knows when asked, and Settings has a switch that turns this off;
-   *done when* a fact kept today changes a fitting answer tomorrow and no other, and none
-   about somebody else reaches a model elsewhere. **F5e** The hello of day one, and at most
-   one question a day. "Fix" comes with the card's third button (U3f); until then the
+   June finds, files, shows and uses facts, and Settings has the switch. Left: **F5e** The
+   hello of day one, and at most one question a day. "Fix" comes with the card's third button (U3f); until then the
    person edits the file.
    Then **J3**, memories and conversations in the [`.june` file](docs/june-file.md#steps)
    under a pass phrase. *Done when* its line on that page holds.

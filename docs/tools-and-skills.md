@@ -156,8 +156,8 @@ one; later at most one question a day, tied to what the person just said. Every
 note is shown as it is made, with Keep, Fix and Forget. Interests and routines
 file themselves; people, names and age wait for Keep; June never asks about
 health, money, faith, politics or sexuality. The notes are plain files in `me/`,
-each with the person's own words and the date. Facts about other people stay
-out of requests to a cloud model unless the person allows it.
+each with the person's own words and the date. No request to a model elsewhere
+carries any of them; one about another person never will unless the person allows it.
 
 How it works: once June has answered, code cuts the message to the person's own
 sentences, so nothing quoted, pasted, translated or invented is left. If one speaks
@@ -170,6 +170,11 @@ few plain words, such as "diabetic", leave it out whatever the model says. A mod
 be wrong; the plan holds the counts. June can save such a thing as a note when asked. A filed fact shows until the next message, a
 waiting one until it is answered. It needs a model on this computer that is not
 under strain, and a task that may save.
+
+June tells the model what it knows: the newest 15 facts of each file in `me/`, and any
+line the person wrote there, only for the person's own message, a model on this
+computer and a task that may save. "Stop getting to know me" in the settings ends both
+the noting and the using; the files stay.
 
 ## Readiness
 

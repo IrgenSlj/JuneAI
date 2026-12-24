@@ -147,6 +147,7 @@ impl Stage {
             opening: talk.is_opening(),
             background: talk.background(),
             detail: talk.detail(),
+            knows: talk.knows(),
         };
         let files: Vec<PathBuf> = ui.input(|input| {
             let files = input.raw.dropped_files.iter();
@@ -162,6 +163,7 @@ impl Stage {
                 Some(Ask::Look) => talk.look_again(),
                 Some(Ask::Background(on)) => talk.switch_background(on),
                 Some(Ask::Show(detail)) => talk.show(detail),
+                Some(Ask::Know(on)) => talk.get_to_know(on),
                 Some(Ask::Carry) => talk.open_carry(),
                 None => {}
             },

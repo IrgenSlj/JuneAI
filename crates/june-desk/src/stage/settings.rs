@@ -18,6 +18,9 @@ const OLDER: &str =
 const STOPS: &str = "June stops when you close this window. In the background it runs from login to logout and keeps the time of your reminders.";
 const STEPS: &str = "How much of June's work shows";
 const DETAILS: &str = "Little shows the words alone. Some adds each thought and tool, folded; All unfolds them. What fails, waits for you or can be undone always shows.";
+const KNOWS: &str = "Getting to know you";
+const NOTES: &str = "June notes what you tell of yourself, on this computer only, and shows you each note. The notes are files in the folder me; health, money, faith, politics and sexuality are left out.";
+const NOTES_NOTHING: &str = "June notes nothing about you, and answers without the notes it has. They stay in the folder me until you delete them.";
 const SKILLS: &str = "Your skills, and June in one file";
 const CARRY: &str = "Switch skills on, or take them and June's settings to another computer.";
 
@@ -32,6 +35,8 @@ pub(super) enum Ask {
     Background(bool),
     /// Show this much of its work.
     Show(Detail),
+    /// Get to know the person, or no longer.
+    Know(bool),
     /// Open the skills and the June file.
     Carry,
     /// They came back to the window, and may have changed what runs.
@@ -49,6 +54,8 @@ pub(super) struct Now {
     /// How June stands in the background, and whether that can change.
     pub background: Option<(Runs, bool)>,
     pub detail: Detail,
+    /// Whether June gets to know the person.
+    pub knows: bool,
 }
 
 /// What shows beside the offers, and what the person asks there.
@@ -104,6 +111,7 @@ impl Stage {
                 self.offers(ui, read, &mut shown, &mut top, width);
             }
             self.steps(ui, now.detail, &mut shown.asked, &mut top, width);
+            self.knows(ui, now.knows, &mut shown.asked, &mut top, width);
             self.say(ui, SKILLS, self.look.body(On::Tile), &mut top, width);
             self.say(ui, CARRY, self.look.aside(), &mut top, width);
             let words = "Skills and the June file";
@@ -145,6 +153,21 @@ impl Stage {
         let switch = Button::new(ui, &self.look, On::Tile, weight, word);
         if switch.show(ui, ui.scope_id().with("background"), *top) {
             *asked = Some(Ask::Background(!on));
+        }
+        top.y += Button::HEIGHT + GAP;
+    }
+
+    /// Whether June gets to know the person, and the switch for it.
+    fn knows(&self, ui: &Ui, on: bool, asked: &mut Option<Ask>, top: &mut Pos2, width: f32) {
+        let (says, words) = match on {
+            true => (NOTES, "Stop getting to know me"),
+            false => (NOTES_NOTHING, "Get to know me"),
+        };
+        self.say(ui, KNOWS, self.look.body(On::Tile), top, width);
+        self.say(ui, says, self.look.aside(), top, width);
+        let switch = Button::new(ui, &self.look, On::Tile, Weight::Outlined, words);
+        if switch.show(ui, ui.scope_id().with("knows"), *top) {
+            *asked = Some(Ask::Know(!on));
         }
         top.y += Button::HEIGHT + GAP;
     }

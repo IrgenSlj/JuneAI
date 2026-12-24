@@ -3,40 +3,72 @@
 
 use june_protocol::Endpoint;
 use june_screen::page::Detail;
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::{Talk, Told};
 use crate::link::http::{self, CallError};
 
 const PATH: &str = "/api/settings";
 
-/// How much of its work June shows, as the daemon has it.
-pub(super) fn detail(at: &Endpoint) -> Result<Detail, CallError> {
-    let settings = http::call(at, PATH, None)?;
-    Ok(Detail::read(
-        settings["transparency"].as_str().unwrap_or(""),
-    ))
+/// What the window follows of them.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Settings {
+    /// How much of its work June shows.
+    pub detail: Detail,
+    /// Whether June gets to know the person.
+    pub knows: bool,
+}
+
+/// The settings as the daemon has them.
+pub(super) fn read(at: &Endpoint) -> Result<Settings, CallError> {
+    http::call(at, PATH, None).map(|settings| of(&settings))
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        of(&Value::Null)
+    }
+}
+
+fn of(settings: &Value) -> Settings {
+    Settings {
+        detail: Detail::read(settings["transparency"].as_str().unwrap_or("")),
+        knows: settings["knowsPerson"] != false,
+    }
 }
 
 impl Talk {
     /// How much of its work June shows.
     pub fn detail(&self) -> Detail {
-        self.detail
+        self.settings.detail
     }
 
     /// Shows this much from now on, once it is saved.
     pub fn show(&mut self, detail: Detail) {
+        self.set(json!({ "transparency": detail.name() }));
+    }
+
+    /// Whether June gets to know the person.
+    pub fn knows(&self) -> bool {
+        self.settings.knows
+    }
+
+    /// Has June get to know the person from now on, or no longer.
+    pub fn get_to_know(&mut self, on: bool) {
+        self.set(json!({ "knowsPerson": on }));
+    }
+
+    fn set(&self, setting: Value) {
         self.line.run(Told::Failed, move |at, tell| {
-            http::put(at, PATH, &json!({ "transparency": detail.name() }))?;
-            tell(Told::Detail(detail));
+            tell(Told::Settings(of(&http::put(at, PATH, &setting)?)));
             Ok(())
         });
     }
 
-    /// Reads it again, after a file may have changed it.
-    pub(super) fn look_at_detail(&self) {
+    /// Reads them again, after a file may have changed it.
+    pub(super) fn look_at_settings(&self) {
         self.line.run(Told::Failed, |at, tell| {
-            tell(Told::Detail(detail(at)?));
+            tell(Told::Settings(read(at)?));
             Ok(())
         });
     }

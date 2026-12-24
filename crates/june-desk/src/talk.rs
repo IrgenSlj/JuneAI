@@ -10,7 +10,6 @@ use std::time::{Duration, Instant};
 
 use june_protocol::{Cue, Endpoint, Event, EventBody, Item, ItemId, ItemKind, OutboxId, decided};
 use june_screen::models::Offers;
-use june_screen::page::Detail;
 use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
 use serde_json::{Value, json};
@@ -106,7 +105,7 @@ enum Told {
     /// A vault is open.
     Vault,
     /// How much of its work June shows, as it is saved.
-    Detail(Detail),
+    Settings(settings::Settings),
     /// The conversation to go on with.
     Last(String),
     /// The conversation a first message made.
@@ -185,7 +184,7 @@ pub struct Talk {
     sent: Option<Sent>,
     deciding: BTreeSet<OutboxId>,
     undone: HashMap<ItemId, Undo>,
-    detail: Detail,
+    settings: settings::Settings,
     drawer: Option<Drawer>,
     /// Where a `.june` file goes, and where June looks for one.
     pub downloads: PathBuf,
@@ -237,7 +236,7 @@ impl Talk {
             sent: None,
             deciding: BTreeSet::new(),
             undone: HashMap::new(),
-            detail: Detail::default(),
+            settings: settings::Settings::default(),
             drawer: None,
             downloads: carry::downloads(),
             came: None,
@@ -534,7 +533,7 @@ impl Talk {
             Told::Background { runs, turn } => self.hear_background(runs, turn),
             Told::Older => self.hear_older(),
             Told::Vault => self.follow_news(),
-            Told::Detail(detail) => self.detail = detail,
+            Told::Settings(settings) => self.settings = settings,
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.
                 if self.thread.is_none() && self.sent.is_none() {
@@ -750,7 +749,7 @@ fn open(
         return Ok(());
     }
     tell(Told::Vault);
-    tell(Told::Detail(settings::detail(at)?));
+    tell(Told::Settings(settings::read(at)?));
     if last {
         let ids = |listed: &Value| -> Vec<String> {
             let listed = listed.as_array().into_iter().flatten();

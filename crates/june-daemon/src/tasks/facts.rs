@@ -7,6 +7,9 @@ use june_core::civil_date;
 use crate::clock::{self, weekday};
 use crate::readiness::Need;
 
+/// Heads the facts of the person that June has filed.
+const KNOWN: &str = "\n- What the person told you of themselves before. Use a fact only where it changes the \
+    answer, and say nothing of it elsewhere:";
 const DAY_MS: i64 = 86_400_000;
 const MONTHS: [&str; 12] = [
     "January",
@@ -24,9 +27,17 @@ const MONTHS: [&str; 12] = [
 ];
 
 /// The facts of now for a task offered tools or none, with the needs not met
-/// that leave June able to answer.
-pub(super) fn now(tools: bool, limits: &[Need]) -> String {
-    text(clock::local_ms(), tools, limits)
+/// that leave June able to answer, and what June has `known` of the person.
+pub(super) fn now(tools: bool, limits: &[Need], known: &[String]) -> String {
+    let mut now = text(clock::local_ms(), tools, limits);
+    if !known.is_empty() {
+        now.push_str(KNOWN);
+    }
+    for fact in known {
+        now.push_str("\n  - ");
+        now.push_str(fact);
+    }
+    now
 }
 
 /// The facts at `local_ms`, the local wall clock's reading; without one

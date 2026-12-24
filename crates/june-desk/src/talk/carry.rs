@@ -345,7 +345,7 @@ impl Talk {
             _ => self.note = said.or(self.note.take()),
         }
         if looks {
-            self.look_at_detail();
+            self.look_at_settings();
         }
         if chooses && self.can_choose() {
             self.asked = None;

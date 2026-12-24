@@ -4,7 +4,8 @@ use super::{HttpError, facts, transcript};
 use crate::catalog::{Catalog, Routine};
 use crate::chat::Limits;
 use crate::providers::Route;
-use crate::{console, local, prices, readiness, vault};
+use crate::{console, local, own, prices, readiness, vault};
+use june_agent::ToolDef;
 use june_core::Thread;
 use june_harness::node::spec::{Autonomy, Egress};
 use june_harness::node::{Library, LibraryError, Model, RunSpec, compile};
@@ -33,6 +34,8 @@ pub(super) struct Start {
     /// The routine slot whose claim opens the conversation; none opens it
     /// for the person.
     pub(super) slot: Option<Slot>,
+    /// Whether June gets to know the person, as they set it.
+    pub(super) knows: bool,
 }
 
 impl Start {
@@ -76,6 +79,7 @@ impl Start {
             disable_thinking,
             title: vault::UNTITLED.to_owned(),
             slot: None,
+            knows: false,
         })
     }
 
@@ -102,6 +106,7 @@ impl Start {
             continues: true,
             title: vault::UNTITLED.to_owned(),
             slot: None,
+            knows: false,
         })
     }
 
@@ -118,6 +123,7 @@ impl Start {
             disable_thinking: false,
             title: routine.title.clone(),
             slot: Some(slot),
+            knows: false,
         }
     }
 
@@ -145,6 +151,7 @@ impl Start {
             disable_thinking: false,
             title: vault::UNTITLED.to_owned(),
             slot: None,
+            knows: false,
         })
     }
 
@@ -197,13 +204,24 @@ impl Start {
             ));
         }
         let tools = !spec.config.tools.is_empty();
+        // What June knows of the person stays on this computer, and with the
+        // agents that may save for them.
+        let known = self.hears(&spec.config.tools) && !route.leaves_device;
         let root = root.map(Path::to_owned);
         let facts = tokio::task::spawn_blocking(move || {
-            facts::now(tools, &readiness::limits(root.as_deref()))
+            let known = root.as_deref().filter(|_| known).map(own::me::known);
+            let limits = readiness::limits(root.as_deref());
+            facts::now(tools, &limits, &known.unwrap_or_default())
         })
         .await
         .map_err(HttpError::internal)?;
         Ok(Reads::new(spec, &facts))
+    }
+
+    /// Whether June may hear and use facts of the person in a task offered
+    /// these tools.
+    pub(super) fn hears(&self, offered: &[ToolDef]) -> bool {
+        self.knows && self.slot.is_none() && self.request.is_some() && own::may_save(offered)
     }
 
     /// The target compiled from the vault's library under the named profile
@@ -427,4 +445,50 @@ fn skill_files(skills: &Path) -> io::Result<Vec<(String, String)>> {
         }
     }
     Ok(files)
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::providers::presets;
+
+    #[tokio::test]
+    async fn what_june_knows_of_the_person_stays_on_this_computer_and_behind_its_switch() {
+        let name = format!("june-knows-{}", crate::random::hex::<8>());
+        let root = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(root.join(own::me::FOLDER)).unwrap();
+        std::fs::write(root.join("me/people.md"), "- Their sister Eva is a vet.\n").unwrap();
+        for (route, model, knows, told) in [
+            ("ollama", "m", true, true),
+            ("ollama", "m", false, false),
+            ("anthropic", "claude-sonnet-5-6", true, false),
+        ] {
+            let body = json!({ "route": route, "model": model, "text": "What does Eva do?" });
+            let mut start = Start::turn(&body).unwrap();
+            start.knows = knows;
+            let preset = presets(None).into_iter().find(|it| it.route.id == route);
+            let limits = Limits {
+                cap: None,
+                context: None,
+            };
+            let reads = start
+                .compile(
+                    Some(&root),
+                    &preset.unwrap().route,
+                    limits,
+                    &Catalog::shipped(),
+                )
+                .await;
+            let Ok(reads) = reads else {
+                panic!("{route} is refused");
+            };
+            let config = &reads.spec.config;
+            assert!(own::may_save(&config.tools), "the same tools on each route");
+            let system = config.system.as_deref().unwrap();
+            assert_eq!(system.contains("Eva"), told, "{route}, {knows}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

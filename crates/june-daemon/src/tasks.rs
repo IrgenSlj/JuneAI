@@ -264,6 +264,7 @@ async fn launch(
     frames: Option<Frames>,
 ) -> Result<Option<usize>, HttpError> {
     let reservation = chat.reserve_turn(&id)?;
+    start.knows = config::knows(&chat.config_dir).await;
     let (provider, mut limits, http) = chat.task_model(&start.route, &start.model).await?;
     let mut reads = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
@@ -328,7 +329,7 @@ async fn launch(
     let message = start.request.as_deref();
     let refute = message.and_then(|message| own::refute(&offered, message));
     // Only the person tells June of themselves, and a fact is a thing saved.
-    let told = message.filter(|_| !routine && own::may_save(&offered));
+    let told = message.filter(|_| !routine && start.hears(&offered));
     let told = told.map(str::to_owned);
     let (task, lines, withheld) = start.task(
         reads,
