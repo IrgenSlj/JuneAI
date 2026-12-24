@@ -6,6 +6,7 @@ use june_screen::models::{Offer, Offers, State};
 
 use super::Stage;
 use crate::ink::{self, Button, GAP, On, PAD, Weight, lay_out};
+use crate::link::background::Runs;
 use crate::talk::{Change, Choice, Model, Models};
 use crate::turn::Act;
 
@@ -16,6 +17,8 @@ const EMPTY: &str = "It has no model yet.";
 const NO_KEY: &str = "June needs your key for it.";
 const CLOSED_WINDOW: &str = "With this window closed";
 const RUNS_ON: &str = "June runs in the background, from login to logout.";
+const OLDER: &str =
+    "June runs in the background, and is still the one from before the last update.";
 const STOPS: &str = "June stops when you close this window. In the background it runs from login to logout and keeps the time of your reminders.";
 /// Where a person gets Ollama.
 const GET_OLLAMA: &str = "https://ollama.com/download";
@@ -41,8 +44,8 @@ pub(super) struct Now {
     pub can: bool,
     /// Whether Ollama starts.
     pub opening: bool,
-    /// Whether June runs in the background, and whether that can change.
-    pub background: Option<(bool, bool)>,
+    /// How June stands in the background, and whether that can change.
+    pub background: Option<(Runs, bool)>,
 }
 
 /// What the drawer shows beside the offers, and what the person asks there.
@@ -51,7 +54,7 @@ pub(super) struct Shown<'a> {
     /// Whether a model or a key can change now.
     pub can: bool,
     opening: bool,
-    background: Option<(bool, bool)>,
+    background: Option<(Runs, bool)>,
     pub change: &'a mut Option<(String, Change)>,
     /// The provider whose key changes.
     pub changing: Option<&'a str>,
@@ -127,16 +130,26 @@ impl Stage {
 
     /// Whether June goes on with the window closed, and the switch for it.
     fn background(&self, ui: &Ui, shown: &mut Shown, top: &mut Pos2, width: f32) {
-        let Some((on, can)) = shown.background else {
+        let Some((runs, can)) = shown.background else {
             return;
         };
-        let (says, word) = match on {
-            true => (RUNS_ON, "Stop running in the background"),
-            false => (STOPS, Act::RunInBackground.words()),
+        let on = runs != Runs::Off;
+        let (says, word) = match runs {
+            Runs::On => (RUNS_ON, "Stop running in the background"),
+            Runs::Older => (OLDER, "Stop running in the background"),
+            Runs::Off => (STOPS, Act::RunInBackground.words()),
         };
         self.say(ui, CLOSED_WINDOW, self.look.body(On::Tile), top, width);
         self.say(ui, says, self.look.aside(), top, width);
         let weight = if can { Weight::Outlined } else { Weight::Off };
+        if runs == Runs::Older {
+            let words = Act::StartAgain.words();
+            let again = Button::new(ui, &self.look, On::Tile, weight, words);
+            if again.show(ui, ui.scope_id().with("start again"), *top) {
+                shown.asked = Some(Ask::Background(true));
+            }
+            top.y += Button::HEIGHT + GAP;
+        }
         let switch = Button::new(ui, &self.look, On::Tile, weight, word);
         if switch.show(ui, ui.scope_id().with("background"), *top) {
             shown.asked = Some(Ask::Background(!on));

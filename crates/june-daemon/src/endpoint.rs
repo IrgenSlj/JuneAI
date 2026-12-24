@@ -7,7 +7,7 @@
 use std::fs::{File, TryLockError};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use june_protocol::Endpoint;
 use june_runtime::rights;
@@ -26,6 +26,14 @@ pub fn find(dir: &Path) -> Option<Endpoint> {
     }
     let text = std::fs::read(dir.join(Endpoint::FILE)).ok()?;
     serde_json::from_slice(&text).ok()
+}
+
+/// When the program that runs was last changed; see [`Endpoint::built`]. Asked
+/// as it starts: an update puts another program in its place.
+pub fn built() -> Option<u64> {
+    let changed = std::env::current_exe().and_then(|june| june.metadata()?.modified());
+    let since = changed.ok()?.duration_since(UNIX_EPOCH).ok()?;
+    u64::try_from(since.as_millis()).ok()
 }
 
 /// The one place to serve from a folder. Take it before the vault opens and

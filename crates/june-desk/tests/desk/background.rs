@@ -1,10 +1,11 @@
 //! At the first reminder June says that it must run in the background for it,
-//! and one press switches that on, another off again. A script stands in for
-//! `june background`, so nothing here reaches launchd.
+//! and one press switches that on, another off again. One of an older build is
+//! replaced by a press. A script stands in for `june background`, so nothing
+//! here reaches launchd.
 
 use std::io::{BufRead, BufReader};
 use std::os::unix::fs::PermissionsExt;
-use std::process::Stdio;
+use std::process::{Child, Stdio};
 
 use eframe::egui::{Key, Modifiers};
 use june_daemon::catalog::Catalog;
@@ -19,15 +20,17 @@ use crate::window::find;
 
 const START: &str = "Run in the background";
 const STOP: &str = "Stop running in the background";
+const AGAIN: &str = "Start it again";
 
-/// Puts a `june` in `root` that is on while the file `on` is there, and
-/// writes down each change it is asked for. It refuses while `broken` is
-/// there, waits while `slow` is, and with `halfway` it fails once the change
-/// is made. To switch off ends the daemon that `pid` names, as launchd does.
-/// To serve runs the test [`child_daemon`].
+/// Puts a `june` in `root` that is on while the file `on` is there, of an
+/// older build while `older` is, and writes down each change it is asked for.
+/// It refuses while `broken` is there, waits while `slow` is, and with
+/// `halfway` it fails once the change is made. To switch off, or to replace an
+/// older one, ends the daemon that `pid` names, as launchd does. To serve runs
+/// the test [`child_daemon`].
 fn stand_in(root: &TempDir) {
     let folder = root.0.display();
-    let runs = Endpoint::IN_BACKGROUND;
+    let (runs, older) = (Endpoint::IN_BACKGROUND, Endpoint::OLDER_IN_BACKGROUND);
     let serves = host::script("background::child_daemon", root);
     let script = format!(
         r#"#!/bin/sh
@@ -37,11 +40,12 @@ cd '{folder}'
 [ -f broken ] && {{ echo 'launchd did not take June on' >&2; exit 1; }}
 while [ -f slow ]; do sleep 0.02; done
 case "$2" in
-on) echo "$*" >> asked; touch on ;;
+on) echo "$*" >> asked; touch on
+    [ -f older ] && {{ rm older; kill "$(cat pid)"; }} ;;
 off) echo "$*" >> asked; rm on; [ -f pid ] && kill "$(cat pid)" ;;
-*) if [ -f on ]; then echo '{runs}'; else echo 'It does not.'; fi ;;
+*) if [ -f older ]; then echo '{older}'; elif [ -f on ]; then echo '{runs}'; else echo 'It does not.'; fi ;;
 esac
-[ "$2" ] && [ -f halfway ] && {{ echo 'half done' >&2; exit 1; }}
+[ "$2" != --config-dir ] && [ -f halfway ] && {{ echo 'half done' >&2; exit 1; }}
 exit 0
 "#
     );
@@ -180,12 +184,9 @@ fn who_types_on_while_june_is_switched_on_still_hears_of_it() {
     desk.until(|seen| shows(seen, "I run in the background now"));
 }
 
-/// The June in the background is the one this window talks to, and ends as
-/// it is switched off. The window starts its own and goes on.
-#[test]
-fn switching_off_the_june_that_serves_the_window_leaves_it_one_of_its_own() {
-    let root = TempDir::new();
-    stand_in(&root);
+/// A June in the background that serves `root` before a window opens.
+fn behind(root: &TempDir) -> Child {
+    stand_in(root);
     std::fs::write(root.0.join("on"), "").unwrap();
     let mut behind = host::child("background::child_daemon", &root.0)
         .stdin(Stdio::piped())
@@ -196,6 +197,63 @@ fn switching_off_the_june_that_serves_the_window_leaves_it_one_of_its_own() {
     // It has its folder only once it says so.
     let mut lines = BufReader::new(behind.stdout.take().unwrap()).lines();
     assert!(lines.any(|line| line.unwrap().starts_with(Endpoint::READY)));
+    behind
+}
+
+/// An update leaves the June in the background the old one, and the window
+/// talks to it.
+#[test]
+fn a_june_of_an_older_build_says_so_and_one_press_replaces_it() {
+    let root = TempDir::new();
+    let mut behind = behind(&root);
+    std::fs::write(root.0.join("older"), "").unwrap();
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    let seen = desk.until(|seen| shows(seen, AGAIN));
+    assert!(shows(&seen, "from before the last update"), "{seen:#?}");
+    assert!(asked(&root).is_empty(), "nothing before the press");
+
+    let first = find_daemon(&root.config()).unwrap();
+    desk.press(find(&seen, AGAIN).at.center());
+    let seen = desk.until(|seen| shows(seen, "in the background is the new one"));
+    assert!(!shows(&seen, AGAIN));
+    let on = format!("background on --config-dir {}", root.config().display());
+    assert_eq!(asked(&root), [on]);
+    assert!(!behind.wait().unwrap().success(), "ended from outside");
+    let new = |found: Endpoint| found.token != first.token;
+    desk.until(|_| find_daemon(&root.config()).is_some_and(new));
+
+    let seen = desk.until(|seen| shows(seen, "June · AI"));
+    desk.press(find(&seen, "June · AI").at.center());
+    let seen = desk.until(|seen| shows(seen, STOP));
+    assert!(!shows(&seen, AGAIN));
+}
+
+/// Who goes on without the press finds it beside the switch.
+#[test]
+fn the_list_of_models_shows_an_older_june_too() {
+    let root = TempDir::new();
+    stand_in(&root);
+    std::fs::write(root.0.join("older"), "").unwrap();
+    let script = vec![says(&["One."])];
+    let _host = Host::new(&root, Some(scripted(script)), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    desk.until(|seen| shows(seen, AGAIN));
+    say(&mut desk, "Hello.", "One.");
+    let seen = desk.frame(Vec::new());
+    assert!(!shows(&seen, AGAIN), "said once: {seen:#?}");
+    desk.press(find(&seen, "June · AI").at.center());
+    let seen = desk.until(|seen| shows(seen, STOP));
+    assert!(shows(&seen, "from before the last update") && shows(&seen, AGAIN));
+}
+
+/// The June in the background is the one this window talks to, and ends as
+/// it is switched off. The window starts its own and goes on.
+#[test]
+fn switching_off_the_june_that_serves_the_window_leaves_it_one_of_its_own() {
+    let root = TempDir::new();
+    let mut behind = behind(&root);
     let mut desk = Desk::new(&root);
     let seen = desk.ready();
     desk.press(find(&seen, "June · AI").at.center());

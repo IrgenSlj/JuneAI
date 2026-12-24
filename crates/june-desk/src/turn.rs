@@ -18,6 +18,8 @@ pub enum Act {
     OpenOllama,
     LookAgain,
     RunInBackground,
+    /// Replace an older June in the background.
+    StartAgain,
     /// Let no other account on this computer into June's folders.
     CloseFolders,
 }
@@ -31,6 +33,7 @@ impl Act {
             Act::OpenOllama => "Open Ollama",
             Act::LookAgain => "Look again",
             Act::RunInBackground => "Run in the background",
+            Act::StartAgain => "Start it again",
             Act::CloseFolders => "Close it to them",
         }
     }

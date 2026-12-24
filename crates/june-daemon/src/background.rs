@@ -12,7 +12,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use june_protocol::Endpoint;
 use june_runtime::rights;
+
+use crate::endpoint;
 
 /// How long June has to write how its tasks ended before launchd kills it.
 const STOPPING: Duration = Duration::from_secs(20);
@@ -39,6 +42,8 @@ pub struct Agent {
 impl Agent {
     /// The label the installed June goes by.
     pub const LABEL: &'static str = "ai.june.app.daemon";
+    /// What [`Agent::says`] when launchd does not run June.
+    pub const OFF: &'static str = "June does not run in the background.";
 
     /// The agent `label` of the person whose home folder is `home`, managed
     /// with the program `launchctl`.
@@ -64,6 +69,20 @@ impl Agent {
         let list = std::fs::read_to_string(&self.list).unwrap_or_default();
         let gone = program(&list).is_some_and(|june| !Path::new(&june).exists());
         Ok(!gone && self.is_known()?)
+    }
+
+    /// Whether June runs there, in one line a client can read. It is an older
+    /// one if the June that serves from `config` was changed before `built`,
+    /// the program that asks.
+    pub fn says(&self, config: &Path, built: Option<u64>) -> Result<&'static str, String> {
+        if !self.is_on()? {
+            return Ok(Self::OFF);
+        }
+        let older = endpoint::find(config).is_some_and(|runs| runs.built < built);
+        Ok(match older {
+            true => Endpoint::OLDER_IN_BACKGROUND,
+            false => Endpoint::IN_BACKGROUND,
+        })
     }
 
     fn is_known(&self) -> Result<bool, String> {

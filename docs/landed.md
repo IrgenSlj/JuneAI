@@ -86,6 +86,11 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   of its file, and leaves what the person has changed since.
 - **F11b2** June asks at the first reminder to run in the background; one press
   switches it on, another in the list of models off again.
+- **B4** June changes, moves and takes out a habit, a note or a reminder when
+  asked, reads each write back before it says "done", and "Undo" brings the old
+  one back; 28 of 28 in the bench's `change` set on qwen3:8b.
+- **B7** After an update the window says that the June in the background is the
+  old one, and one press replaces it.
 
 ## Journal, daemon and receipts
 

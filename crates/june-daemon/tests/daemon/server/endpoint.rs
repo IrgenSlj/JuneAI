@@ -139,6 +139,25 @@ async fn a_daemon_told_to_stop_ends_though_its_parent_is_still_there() {
     drop(parent);
 }
 
+/// A June from before the field wrote none, and its file still reads.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_says_which_build_of_it_serves() {
+    let old: Endpoint = serde_json::from_str(r#"{"version":1,"port":1,"token":"t"}"#).unwrap();
+    assert_eq!(old.built, None);
+    let root = TempDir::new();
+    let _june = serve(&root.path);
+    let found = published(&root.path.join("config")).await;
+    let changed = std::fs::metadata(env!("CARGO_BIN_EXE_june"))
+        .unwrap()
+        .modified()
+        .unwrap();
+    let changed = changed
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    assert_eq!(found.built.map(u128::from), Some(changed));
+}
+
 /// Between the lock and the new file a client would otherwise read where the
 /// killed daemon was. A start that cannot write its file stops in between.
 #[test]
@@ -151,6 +170,7 @@ fn a_start_takes_the_stale_file_away_before_it_writes_its_own() {
         version: june_protocol::VERSION,
         port: 1,
         token: "synthetic".to_owned(),
+        built: None,
     };
     let place = Place::take(&root.path).unwrap();
     place.publish(&endpoint).unwrap_err();

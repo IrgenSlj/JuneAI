@@ -187,6 +187,8 @@ async fn run() -> Result<(), String> {
         .unwrap_or_else(|| paths::default_config_dir(&home));
     let ollama_host = std::env::var("OLLAMA_HOST").ok();
     let ollama_url = providers::ollama_from_env(ollama_host.as_deref());
+    // Before the wait for its turn, which an update can outlast.
+    let built = endpoint::built();
 
     let stop = Arc::new(tokio::sync::Notify::new());
     let signal_stop = stop.clone();
@@ -230,6 +232,7 @@ async fn run() -> Result<(), String> {
         version: june_protocol::VERSION,
         port: server.port,
         token: token.clone(),
+        built,
     };
     if let Some(place) = &place
         && let Err(error) = place.publish(&endpoint)
@@ -323,8 +326,11 @@ fn run_background(turn: Option<&str>, config_dir: Option<PathBuf>) -> Result<(),
             agent.off()?;
             println!("June no longer runs in the background.");
         }
-        None if agent.is_on()? => println!("{}", Endpoint::IN_BACKGROUND),
-        None => println!("June does not run in the background."),
+        None => {
+            let config =
+                config_dir.unwrap_or_else(|| paths::default_config_dir(&paths::home_dir()));
+            println!("{}", agent.says(&config, endpoint::built())?);
+        }
         Some(_) => return Err(USAGE.to_owned()),
     }
     Ok(())
@@ -420,6 +426,7 @@ async fn run_doctor(
                 version: june_protocol::VERSION,
                 port: server.port,
                 token,
+                built: None,
             };
             let told = match busy {
                 None => doctor::ask(&here).await,

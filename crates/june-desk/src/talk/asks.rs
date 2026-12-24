@@ -112,7 +112,7 @@ impl Talk {
                 }
             }
             Act::OpenOllama => self.open_ollama(),
-            Act::RunInBackground => self.switch_background(true),
+            Act::RunInBackground | Act::StartAgain => self.switch_background(true),
             Act::CloseFolders => self.close_folders(),
             Act::LookAgain if self.phase == Phase::NeedsModel => self.look_again(),
             Act::LookAgain if self.is_stopped() => self.open(),

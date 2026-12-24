@@ -18,20 +18,20 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 
 ## Status
 
-| Part | State (2026-12-23) |
+| Part | State (2026-12-24) |
 | --- | --- |
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 814 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 836 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
 1. **The talk about the harness's segments is settled** (founder, 2026-12-23): six short
    contracts inside today's crates (B5), one list of all the model reads (B6), and every
-   write checks its result (B4). The path of one real sentence through the code is in
+   write checks its result (B4, built). The path of one real sentence through the code is in
    `lab/052-harness-segments.md`.
-2. [Next, in order](#next-in-order), from B4. Nothing there waits for an answer.
+2. [Next, in order](#next-in-order), from B5. Nothing there waits for an answer.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -64,9 +64,7 @@ conversation.
   before shows the switch in the list of models, and so does one whose first
   reminder was set in `june chat`. Card and switch have not been looked at on a
   screen yet, nor tried against the real launchd from the window.
-- After an update, a June in the background stays the old one until the next login or
-  until it is switched off and on; the window does not say so. The background has no
-  entry in the readiness list.
+- The background has no entry in the readiness list.
 
 **The local model**
 
@@ -99,10 +97,8 @@ person can see closes, run the first-day trial by hand.
 
 | Step | Work | Done when |
 | --- | --- | --- |
-| **B4** Change what is saved | June changes, moves or takes out a habit, a note or a reminder when asked, with "Undo" beside it. Each tool that writes says what must be true in the file afterwards, and June's code looks. June says "done" only when it is. | "Change my walk to 45 minutes" leaves one line, "Undo" brings the old one back, and its cases in the bench hold for the local model. |
 | **B5** Six contracts | Agent loop, context, tools, memory, permissions, verification: half a page each, in [architecture.md](docs/architecture.md), with one entry point and its tests named. No new crate. Memory's edges (note, habit, fact, summary) come first; F5 rests on them. | Each part answers where to look, who may call it, and which test holds it; what has two owners is on the list to move. |
 | **B6** One list of what the model reads | The daemon builds every request from one list: each part with who added it, its size, why it is there, and what goes first when space is short. | `about_june` and the window's back panel read the same list; no other code adds text to a request. |
-| **B7** The background, tidy | The window says when the background June is an older build, and starts it again. | A test with an older build shows the line, one press replaces it. |
 
 ### With the founder at their Mac
 
@@ -111,7 +107,7 @@ closed. It needs an app bundle: a small one made with `osacompile` is the idea, 
 whether a click on it opens June needs one try on the founder's Mac, only while they are
 there (founder, 2026-12-23). June's words at the first reminder then lose "I cannot send
 a notification yet". On the same visit: look at the background card and its switch, close
-the lid once for a real sleep: B7 may already be built.
+the lid once for a real sleep, and update June once to see an older one replaced (B7).
 
 ### Features
 

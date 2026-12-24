@@ -13,6 +13,7 @@ use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
 use serde_json::{Value, json};
 
+use crate::link::background::Runs;
 use crate::link::daemon::Daemon;
 use crate::link::http::{self, CallError};
 use crate::link::{Link, Update};
@@ -125,12 +126,14 @@ enum Told {
     },
     /// Ollama runs, or why it does not.
     Opened(Option<String>),
-    /// Whether June runs in the background, after a look or the `turn` that
+    /// How June stands in the background, after a look or the `turn` that
     /// the person asked for.
     Background {
-        on: Result<bool, String>,
+        runs: Result<Runs, String>,
         turn: Option<bool>,
     },
+    /// The June in the background is of an older build.
+    Older,
     /// The receipts of a conversation, or why they could not be read.
     Receipts(String, Result<Record, String>),
     Failed(String),
@@ -327,8 +330,13 @@ impl Talk {
             self.phase = Phase::Opening;
         }
         let (asked, thread) = (self.asked.clone(), self.thread.clone());
+        let daemon = Arc::clone(&self.line.daemon);
         self.line.run(stuck, move |at, tell| {
-            open(at, asked, thread.is_none(), tell)
+            open(at, asked, thread.is_none(), tell)?;
+            if background::is_older(&daemon) {
+                tell(Told::Older);
+            }
+            Ok(())
         });
     }
 
@@ -506,7 +514,8 @@ impl Talk {
             Told::Models(read) => self.offered(read),
             Told::Key { route, said, gone } => self.keyed(route, said, gone),
             Told::Opened(why_not) => self.opened(why_not),
-            Told::Background { on, turn } => self.hear_background(on, turn),
+            Told::Background { runs, turn } => self.hear_background(runs, turn),
+            Told::Older => self.hear_older(),
             Told::Vault => self.follow_news(),
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.

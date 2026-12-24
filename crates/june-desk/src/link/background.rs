@@ -7,9 +7,25 @@ use june_protocol::Endpoint;
 
 use super::key::run;
 
-/// Whether June runs with no window open; an error where it cannot.
-pub fn is_on(june: &Path) -> Result<bool, String> {
-    run(june, ["background".as_ref()], "").map(|said| said == Endpoint::IN_BACKGROUND)
+/// How June stands with no window open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Runs {
+    Off,
+    On,
+    /// It runs, and is of an older build than the program `june`.
+    Older,
+}
+
+/// Whether June runs for the folder `config` with no window open; an error
+/// where it cannot.
+pub fn look(june: &Path, config: &Path) -> Result<Runs, String> {
+    let folder = "--config-dir".as_ref();
+    let arguments = ["background".as_ref(), folder, config.as_ref()];
+    run(june, arguments, "").map(|said| match &said[..] {
+        Endpoint::IN_BACKGROUND => Runs::On,
+        Endpoint::OLDER_IN_BACKGROUND => Runs::Older,
+        _ => Runs::Off,
+    })
 }
 
 /// Has June run in the background from now on for the folder `config`, or

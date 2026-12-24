@@ -537,7 +537,10 @@ approval and recovery records must survive deletion of derived state.
   writable daemon per vault, held by an OS lock. A daemon takes
   `endpoint.lock` before it opens the vault and frees it after the vault has
   closed; the one launchd starts waits for that lock, so it takes over from
-  a window's daemon when the window closes. Keys in the Keychain.
+  a window's daemon when the window closes. `endpoint.json` says when the
+  program that serves was last changed (`built`), so `june background` can tell a
+  June that runs since before an update; the window then says so, once and in the
+  list of models, and one press replaces it. Keys in the Keychain.
   [What stays on the Mac](../README.md#take-june-off-a-mac).
 - **Development.** One Cargo workspace and lockfile. Follow the
   [gate and CI matrix](../AGENTS.md#gate).

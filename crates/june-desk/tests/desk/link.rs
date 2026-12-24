@@ -234,6 +234,7 @@ fn the_desk_waits_for_a_daemon_that_starts_or_ends() {
         version: june_protocol::VERSION,
         port: 1,
         token: "synthetic".to_owned(),
+        built: None,
     };
     std::thread::scope(|scope| {
         let missing = serve(&root.0.join("nothing"), &root.config());

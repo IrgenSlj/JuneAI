@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use june_daemon::background::Agent;
+use june_daemon::endpoint::Place;
 use june_protocol::Endpoint;
 
 use super::endpoint::{held, published};
@@ -121,6 +122,48 @@ fn june_in_the_background_is_replaced_and_removed_whole() {
     assert_eq!(session.agent.is_on(), Ok(false));
     assert_eq!(session.calls(), ["bootout"]);
     assert!(!session.list().exists());
+}
+
+/// The program on the disk is replaced by an update; the June that runs is not.
+#[test]
+fn a_june_that_runs_since_before_an_update_is_told_apart() {
+    let session = Session::new();
+    let config = session.root.path.join("config");
+    let says = |built| session.agent.says(&config, built).unwrap();
+    assert_eq!(says(Some(7)), Agent::OFF);
+    let june = Path::new(env!("CARGO_BIN_EXE_june"));
+    session.agent.on(june, None).unwrap();
+    assert_eq!(says(Some(7)), Endpoint::IN_BACKGROUND, "it still starts");
+
+    let place = Place::take(&config).unwrap();
+    let runs = |built| {
+        let (version, token) = (june_protocol::VERSION, "synthetic".to_owned());
+        let port = 1;
+        place
+            .publish(&Endpoint {
+                version,
+                port,
+                token,
+                built,
+            })
+            .unwrap();
+    };
+    runs(Some(7));
+    assert_eq!(says(Some(7)), Endpoint::IN_BACKGROUND);
+    assert_eq!(says(Some(8)), Endpoint::OLDER_IN_BACKGROUND);
+    assert_eq!(
+        says(Some(6)),
+        Endpoint::IN_BACKGROUND,
+        "never back to an older"
+    );
+    runs(None);
+    assert_eq!(says(Some(7)), Endpoint::OLDER_IN_BACKGROUND);
+    session.agent.off().unwrap();
+    assert_eq!(
+        says(Some(8)),
+        Agent::OFF,
+        "a window's own June is no matter"
+    );
 }
 
 /// launchd goes on knowing a June that was moved or thrown away.

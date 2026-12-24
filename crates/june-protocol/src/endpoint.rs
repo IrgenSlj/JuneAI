@@ -15,6 +15,10 @@ pub struct Endpoint {
     pub port: u16,
     /// Sent with every call as `x-june-token`.
     pub token: String,
+    /// When the program that serves was last changed, in milliseconds since
+    /// 1970: which build it is. A June from before this field says nothing.
+    #[serde(default)]
+    pub built: Option<u64>,
 }
 
 impl Endpoint {
@@ -27,6 +31,9 @@ impl Endpoint {
     pub const READY: &'static str = "JUNE_READY ";
     /// What `june background` says when June runs with no window open.
     pub const IN_BACKGROUND: &'static str = "June runs in the background.";
+    /// The same where that June is of an older build than the one asked.
+    pub const OLDER_IN_BACKGROUND: &'static str =
+        "June runs in the background, from before its last update.";
     /// The refusal of a resume after an event this conversation lacks: the
     /// client holds another history and starts over.
     pub const PAST_END: &'static str = "Last-Event-ID is past the end of this conversation";

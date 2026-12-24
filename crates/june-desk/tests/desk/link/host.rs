@@ -178,6 +178,7 @@ impl Host {
             version: VERSION,
             port: server.port,
             token,
+            built: None,
         };
         let place = Place::take(&root.config()).unwrap();
         place.publish(&endpoint).unwrap();
