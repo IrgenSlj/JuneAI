@@ -62,18 +62,19 @@ jobs:
       # Restores target/ and the registry from the last run on main (as in Confustudio).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo fmt --all --check
-      # On a push, lints and the supply-chain check run in `advice`; the nightly
-      # and manual runs lint all three platforms strictly. Privacy stays a
-      # hard gate.
-      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-        if: github.event_name != 'push'
       - run: cargo test --workspace --locked --no-fail-fast
       # A minute of odd text, new each night; a failure prints its seed.
       - run: cargo test --locked -p june-daemon --lib -- own::odd --nocapture
         if: github.event_name != 'push'
         env:
           ODD_SECS: "60"
-          ODD_SEED: ${{ github.run_number }}
+          # Another for each system.
+          ODD_SEED: ${{ github.run_number }}${{ strategy.job-index }}
       # The real launchd: the gate leaves it alone on a person's own Mac.
       - run: cargo test -p june-daemon --test daemon --locked -- --ignored the_real_launchd
         if: runner.os == 'macOS'
+      # On a push, lints and the supply-chain check run in `advice`; the nightly
+      # and manual runs lint all three platforms strictly, last, so a lint
+      # hides no failed test. Privacy stays a hard gate.
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        if: github.event_name != 'push' && !cancelled()
