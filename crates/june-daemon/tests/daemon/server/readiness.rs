@@ -88,13 +88,29 @@ async fn june_has_what_it_needs_or_names_what_is_missing_and_the_repair() {
     assert!(words.contains("no key for Anthropic"), "{words}");
     assert_eq!(offer(&keyless), "key");
 
-    // One folder that June cannot read stops every message.
-    let broken = june.vault.join("skills/broken");
-    std::fs::create_dir_all(&broken).unwrap();
-    std::fs::write(broken.join("SKILL.md"), "---\nname: broken\n---\n").unwrap();
+    // A skill that June cannot read stops only itself, also in a vault whose
+    // core she never wrote.
+    let skill = |name: &str, file: &str, text: &[u8]| {
+        let folder = june.vault.join("skills").join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(file), text).unwrap();
+    };
+    skill("broken", "SKILL.md", b"---\nname: broken\n---\n");
+    skill("odd", "SKILL.md", b"\xFF\xFE");
+    let (level, words) = need(&needs(port, CHOSEN).await, "skills");
+    assert_eq!(level, "limited");
+    for part in ["`broken`", "`odd`", "I can still answer"] {
+        assert!(words.contains(part), "{words}");
+    }
+    let asked = r#"{"route":"ollama","model":"m","text":"hi","target":"chat"}"#;
+    let label = post(port, "/api/label", asked).await;
+    assert_eq!(label.status, 200, "{}", label.body);
+
+    // Without a core that holds, June answers nothing.
+    skill("core", "SKILL.md", b"---\nname: core\n---\n");
     let (level, words) = need(&needs(port, CHOSEN).await, "skills");
     assert_eq!(level, "stopped");
-    assert!(words.contains("`broken`"), "{words}");
+    assert!(words.contains("`core`"), "{words}");
     let left = std::fs::read_dir(&june.vault).unwrap();
     let left: Vec<_> = left.map(|entry| entry.unwrap().file_name()).collect();
     assert!(

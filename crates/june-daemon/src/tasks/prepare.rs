@@ -218,9 +218,13 @@ impl Start {
                 .ok_or_else(|| HttpError::new(400, format!("unknown profile `{id}`")))
         });
         let profile = profile.transpose()?;
-        let library = library(root, self.target == console::NODE)
+        let skills = library(root, self.target == console::NODE)
             .await?
             .map_err(|errors| refused("the skill library", &errors))?;
+        if let Some(errors) = skills.aside.get(&self.target) {
+            return Err(refused(&format!("the skill `{}`", self.target), errors));
+        }
+        let library = skills.library;
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
         let model = Model {
             name: &self.model,
@@ -289,13 +293,21 @@ fn profile(body: &Value) -> Result<Option<String>, HttpError> {
     }
 }
 
-/// The skills of the vault at `root`, or what is wrong with them. For `chat`
-/// June's own stand in where the vault has none: a preview must work before
-/// the console has seeded a new vault, without writing it.
+/// The skills that June can use, and those she leaves aside.
+pub(crate) struct Skills {
+    library: Library,
+    /// What is wrong with each one left aside, by its folder.
+    pub aside: BTreeMap<String, Vec<LibraryError>>,
+}
+
+/// The skills of the vault at `root`, or why none can be used. One that does
+/// not load stops only itself; the core, and for `chat` its node, must. For
+/// `chat` June's own stand in where the vault has none: a preview must work
+/// before the console has seeded a new vault, without writing it.
 pub(crate) async fn library(
     root: Option<&Path>,
     chat: bool,
-) -> Result<Result<Library, Vec<LibraryError>>, HttpError> {
+) -> Result<Result<Skills, Vec<LibraryError>>, HttpError> {
     let skills = root.map(|root| root.join("skills"));
     let files = tokio::task::spawn_blocking(move || match skills {
         Some(dir) => skill_files(&dir),
@@ -304,19 +316,62 @@ pub(crate) async fn library(
     .await
     .map_err(HttpError::internal)?
     .map_err(HttpError::internal)?;
-    let mut pairs: Vec<_> = files
+    let mut files: Vec<_> = files
         .iter()
         .map(|(p, t)| (p.as_str(), t.as_str()))
         .collect();
     if chat {
-        if pairs.is_empty() {
-            pairs.extend(console::CORE);
+        if !files.iter().any(is_core) {
+            files.extend(console::CORE);
         }
-        if !pairs.iter().any(|(path, _)| path.starts_with("chat/")) {
-            pairs.extend(console::CHAT);
+        if !files.iter().any(|(path, _)| path.starts_with("chat/")) {
+            files.extend(console::CHAT);
         }
     }
-    Ok(Library::load(&pairs))
+    Ok(load(&files, chat))
+}
+
+/// Whether this is a core's file, or lies where June keeps hers.
+fn is_core((path, text): &(&str, &str)) -> bool {
+    let says = || serde_json::from_str::<Value>(text).is_ok_and(|node| node["kind"] == "core");
+    path.starts_with("core/") || (path.ends_with("/node.json") && says())
+}
+
+fn load(files: &[(&str, &str)], chat: bool) -> Result<Skills, Vec<LibraryError>> {
+    if let Ok(library) = Library::load(files) {
+        let aside = BTreeMap::new();
+        return Ok(Skills { library, aside });
+    }
+    let mut folders: BTreeMap<&str, Vec<(&str, &str)>> = BTreeMap::new();
+    for file in files {
+        let folder = file.0.split('/').next().unwrap_or_default();
+        folders.entry(folder).or_default().push(*file);
+    }
+    let (needed, mut left): (Vec<_>, Vec<_>) = folders.into_iter().partition(|(folder, files)| {
+        files.iter().any(is_core) || (chat && *folder == console::NODE)
+    });
+    let mut kept: Vec<_> = needed.into_iter().flat_map(|(_, files)| files).collect();
+    let mut library = Library::load(&kept)?;
+    // One may name another as its parent, so each gets a turn until none loads.
+    loop {
+        let (before, mut aside) = (left.len(), BTreeMap::new());
+        left.retain(|(folder, files)| {
+            let more = [&kept[..], files].concat();
+            match Library::load(&more) {
+                Ok(found) => {
+                    (library, kept) = (found, more);
+                    false
+                }
+                Err(errors) => {
+                    aside.insert((*folder).to_owned(), errors);
+                    true
+                }
+            }
+        });
+        if left.len() == before {
+            return Ok(Skills { library, aside });
+        }
+    }
 }
 
 /// A 400 that lists what is wrong with `what`.
@@ -340,8 +395,11 @@ fn skill_files(skills: &Path) -> io::Result<Vec<(String, String)>> {
         }
         let folder = entry.file_name().to_string_lossy().into_owned();
         for name in ["SKILL.md", "node.json"] {
-            match std::fs::read_to_string(entry.path().join(name)) {
-                Ok(text) => files.push((format!("{folder}/{name}"), text)),
+            match std::fs::read(entry.path().join(name)) {
+                Ok(bytes) => {
+                    let text = String::from_utf8_lossy(&bytes).into_owned();
+                    files.push((format!("{folder}/{name}"), text));
+                }
                 Err(error) if error.kind() == io::ErrorKind::NotFound => {}
                 Err(error) => return Err(error),
             }

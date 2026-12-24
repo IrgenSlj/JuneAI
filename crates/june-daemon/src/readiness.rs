@@ -6,8 +6,10 @@
 //! A feature adds its own minimum here. Looking spends no model request; it
 //! asks a local runtime for its models, which leaves a receipt.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
+use june_harness::node::LibraryError;
 use june_runtime::rights;
 use serde::Serialize;
 use serde_json::Value;
@@ -111,10 +113,6 @@ pub(crate) async fn needs(
         last
     };
     let skills = tasks::library(Some(&root), true).await?;
-    let skills = skills.map(drop).map_err(|errors| {
-        let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
-        errors.join("; ")
-    });
     let route = choice["route"].as_str().unwrap_or(providers::OLLAMA);
     let infos = chat.provider_infos(Some(route)).await;
     let named = choice["model"].as_str();
@@ -129,7 +127,7 @@ pub(crate) async fn needs(
     let mut needs = vec![
         folder,
         private(config_dir, &root),
-        self::skills(skills),
+        self::skills(skills.map(|skills| skills.aside)),
         model,
     ];
     needs.extend(limits(Some(&root)));
@@ -220,16 +218,34 @@ fn private(config_dir: &Path, root: &Path) -> Need {
     }
 }
 
-fn skills(read: Result<(), String>) -> Need {
-    match read {
-        Ok(()) => Need::met("skills"),
-        Err(why) => Need::unmet(
-            "skills",
+fn skills(read: Result<BTreeMap<String, Vec<LibraryError>>, Vec<LibraryError>>) -> Need {
+    let named = |errors: &[LibraryError]| {
+        let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
+        errors.join("; ")
+    };
+    let (level, wrong) = match read {
+        Ok(aside) if aside.is_empty() => return Need::met("skills"),
+        Ok(aside) => {
+            let aside: Vec<_> = aside
+                .iter()
+                .map(|(folder, errors)| format!("`{folder}` ({})", named(errors)))
+                .collect();
+            let wrong = format!(
+                "I leave out what I cannot read in my skills: {}. I can still answer.",
+                aside.join(", ")
+            );
+            (Level::Limited, wrong)
+        }
+        Err(errors) => (
             Level::Stopped,
-            format!("I cannot answer: I cannot read my skills: {why}."),
-            "Can you correct that folder in `skills`, inside my folder, or take it out?",
+            format!(
+                "I cannot answer: I cannot read my skills: {}.",
+                named(&errors)
+            ),
         ),
-    }
+    };
+    let repair = "Can you correct that folder in `skills`, inside my folder, or take it out?";
+    Need::unmet("skills", level, wrong, repair)
 }
 
 /// Whether `model` can answer through `route`, as `info` tells of it; without
@@ -383,10 +399,15 @@ mod tests {
 
     #[test]
     fn every_need_that_is_not_met_says_what_is_wrong_and_the_repair() {
+        let missing = || {
+            let (dir, file) = ("x".to_owned(), "node.json");
+            vec![LibraryError::MissingFile { dir, file }]
+        };
         let unmet = [
             no_folder(None),
             no_folder(Some(Path::new("/gone"))),
-            skills(Err("`x` has no node.json".to_owned())),
+            skills(Err(missing())),
+            skills(Ok(BTreeMap::from([("x".to_owned(), missing())]))),
             model("gone", None, None),
             failed("qwen3:8b", Fault::CannotRun),
             date(false),

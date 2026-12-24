@@ -103,10 +103,10 @@ async fn a_skill_arrives_switched_off_and_beside_another_of_its_name() {
     assert_eq!(there.text("skills/tea/SKILL.md").unwrap(), "Mine.");
     let arrived = there.text("skills-off/tea (from file)/SKILL.md").unwrap();
     assert!(arrived.contains("Three minutes."));
-    // What June loads is what it was.
-    let library = crate::tasks::library(Some(&there.0), false).await.unwrap();
-    let errors = format!("{:?}", library.err());
-    assert!(!errors.contains("from file"), "{errors}");
+    // June loads nothing of it. Mine has no node.json, and stops only itself.
+    let skills = crate::tasks::library(Some(&there.0), true).await.unwrap();
+    let aside: Vec<_> = skills.unwrap().aside.into_keys().collect();
+    assert_eq!(aside, ["tea"]);
 }
 
 #[tokio::test]

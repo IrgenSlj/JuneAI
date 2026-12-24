@@ -101,6 +101,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **J1** `june export` and `june import`: set-up and skills in one [`.june`
   file](june-file.md), without keys or paths of the computer. Skills arrive
   switched off.
+- **F6a** A skill that does not load stops only itself; June names it and
+  goes on. Before, one such folder in `skills/` stopped every chat.
 - **B5** Six contracts: where to look, who may call and which test holds, for the
   loop, context, tools, memory, permissions and verification.
 - **B6** One list of what the model reads: who wrote each part, why, its size and

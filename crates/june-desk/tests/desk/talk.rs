@@ -275,12 +275,13 @@ fn a_refused_message_is_kept_with_the_reason_and_sent_after_the_repair() {
     };
     assert!(model.leaves_device && why.contains("no key"), "{why}");
 
-    // A skill that breaks after June has looked refuses the message.
-    let broken = root.0.join("vault/skills/broken");
+    // A core that breaks after June has looked refuses the message; another
+    // skill would stop only itself.
+    let core = root.0.join("vault/skills/core/node.json");
+    let whole = std::fs::read(&core).unwrap();
     let mut talk = self::talk(&root);
     until(&mut talk, is_ready);
-    std::fs::create_dir_all(&broken).unwrap();
-    std::fs::write(broken.join("SKILL.md"), "---\nname: broken\n---\n").unwrap();
+    std::fs::write(&core, "{").unwrap();
     say(&mut talk, "Hello.");
     until(&mut talk, |talk| matches!(talk.phase(), Phase::Stuck(_)));
     let words = talk.turn().unwrap().words;
@@ -290,7 +291,7 @@ fn a_refused_message_is_kept_with_the_reason_and_sent_after_the_repair() {
     assert!(messages(&talk).is_empty());
 
     // It goes by itself, into the conversation it made before.
-    std::fs::remove_dir_all(&broken).unwrap();
+    std::fs::write(&core, whole).unwrap();
     talk.draft.push_str("And one more thing");
     talk.act(Act::LookAgain);
     talk.act(Act::LookAgain);

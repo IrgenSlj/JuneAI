@@ -120,8 +120,9 @@ skill can ask for a tool; it can never grant one.
 
 - **Loading.** A request carries each skill's name and one-line description.
   June opens the full text when the task needs it, through one read-only tool.
-- **A broken skill stops only itself.** Today one bad folder refuses the whole
-  library, and with it every chat.
+- **A broken skill stops only itself.** June leaves its folder aside, names it
+  in the readiness list with what is wrong, and works with the rest. Only the
+  core and the chat node must load; where the vault has none, June's own stand in.
 - **Own tools start confined:** no network, only the folders named, macOS only.
   A server that needs the network waits for a reviewed egress path.
 - **No store.** Skills and tools come from files the person placed.

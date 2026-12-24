@@ -120,8 +120,8 @@ the lid once for a real sleep, and update June once to see an older one replaced
    translated or invented text, and Forget leaves no trace in `me/`. The edges of memory
    are set in the [contracts](docs/architecture.md#six-contracts).
 4. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
-   *Done when* a skill folder dropped into the vault works in the next message, and a
-   broken one is named in the window while chat goes on.
+   *Done when* a skill folder dropped into the vault works in the next message. A broken
+   one is named while chat goes on already (F6a).
 5. **F7** June adjusts itself, within the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
