@@ -368,7 +368,7 @@ fn names(list: &Value) -> Vec<String> {
 fn mine(told: &Value) -> Mine {
     let skills = told["skills"].as_array().into_iter().flatten();
     Mine {
-        settings: ["lastChoice", "transparency"]
+        settings: ["lastChoice", "transparency", "knowsPerson"]
             .iter()
             .filter_map(|name| setting(name, &told["setup"][*name]))
             .collect(),
@@ -398,6 +398,10 @@ fn setting(name: &str, value: &Value) -> Option<String> {
             };
             Some(format!("June shows {much} of its work"))
         }
+        "knowsPerson" => Some(match value.as_bool()? {
+            true => "June gets to know you".to_owned(),
+            false => "June does not get to know you".to_owned(),
+        }),
         _ => None,
     }
 }

@@ -9,11 +9,11 @@ use crate::vault;
 
 static CONFIG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// The config for reading: empty when the file is missing, unreadable or
-/// malformed.
 /// The setting that lets June file and use facts of the person.
 pub(crate) const KNOWS: &str = "knowsPerson";
 
+/// The config for reading: empty when the file is missing, unreadable or
+/// malformed.
 pub async fn read_config(dir: &Path) -> Map<String, Value> {
     load_config(dir).await.unwrap_or_default()
 }

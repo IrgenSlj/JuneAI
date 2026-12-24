@@ -160,6 +160,39 @@ fn a_link_in_a_skill_is_not_followed() {
     assert!(place.make().unwrap_err().contains("link"));
 }
 
+/// The settings in the file made from a June with these.
+fn carried(settings: &Value) -> Value {
+    let made = make(&skilled().0, settings, Path::new(HOME), &[Part::Setup]).unwrap();
+    Value::Object(read(&made.bytes).unwrap().setup.unwrap())
+}
+
+#[test]
+fn that_june_gets_to_know_the_person_travels_only_switched_off() {
+    let told = carried(&json!({ "knowsPerson": false }));
+    assert_eq!(told, json!({ "knowsPerson": false }));
+    for other in [json!(true), json!("off"), json!(null)] {
+        assert_eq!(carried(&json!({ "knowsPerson": other })), json!({}));
+    }
+    let on = file(&[("setup.json", "{\"knowsPerson\":true}")]);
+    assert!(
+        read(&on)
+            .unwrap_err()
+            .contains("a setting June does not know"),
+        "no file switches it on"
+    );
+}
+
+#[test]
+fn a_file_among_the_skills_of_the_same_name_stops_nothing() {
+    let (here, there) = (skilled(), Place::new());
+    there.put("skills/tea", "A note called tea.");
+    there.put("skills-off/tea", "Another.");
+    let carried = read(&here.make().unwrap().bytes).unwrap();
+    let plan = plan(&carried, &there.0, &json!({}), &Part::ALL).unwrap();
+    let arrive: Vec<_> = plan.arrive.into_keys().collect();
+    assert_eq!(arrive, ["tea (from file)"]);
+}
+
 /// The bytes of a file with these entries, whose manifest agrees with them.
 fn file(entries: &[(&str, &str)]) -> Vec<u8> {
     let entry = |(name, text): &(&str, &str)| ((*name).to_owned(), text.as_bytes().to_vec());

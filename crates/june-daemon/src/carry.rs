@@ -134,7 +134,8 @@ pub fn make(root: &Path, settings: &Value, home: &Path, parts: &[Part]) -> Resul
 }
 
 /// The settings that may travel, and no other: a new one stays out until it
-/// is added here.
+/// is added here. That June gets to know the person goes only switched off,
+/// so no file can switch it on.
 fn setup(settings: &Value) -> Result<Map<String, Value>, String> {
     let mut setup = Map::new();
     let transparency = &settings["transparency"];
@@ -153,6 +154,9 @@ fn setup(settings: &Value) -> Result<Map<String, Value>, String> {
         }
         let choice = json!({ "route": route, "model": model });
         setup.insert("lastChoice".to_owned(), choice);
+    }
+    if settings[config::KNOWS] == false {
+        setup.insert(config::KNOWS.to_owned(), json!(false));
     }
     Ok(setup)
 }
@@ -201,7 +205,11 @@ fn folder(path: &Path) -> Result<Folder, String> {
             if size > LARGEST || files.len() >= MOST {
                 return Err(io::Error::other(TOO_LARGE));
             }
-            files.insert(before[1..].to_owned(), std::fs::read(&path)?);
+            let name = before.strip_prefix('/').ok_or_else(|| {
+                let file = "it is a file, and a skill is a folder";
+                io::Error::other(file)
+            })?;
+            files.insert(name.to_owned(), std::fs::read(&path)?);
             Ok(())
         });
         read.map_err(|error| format!("June cannot take {}: {error}", path.display()))?;

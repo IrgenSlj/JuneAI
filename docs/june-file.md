@@ -23,8 +23,10 @@ agent with the same words on the command line.
   a new one stays out until someone adds it.
 - June looks for keys and for paths of this computer in what goes in, and makes no file that holds
   one: she names the file and the line. She knows the common beginnings of keys, not every secret.
-- Before writing, the window shows each part with its count and size, and a skill's text can be
+- Before writing, the window names each setting and skill that goes in, and a skill's text can be
   read: a person may have written something private in a skill.
+- That June gets to know the person goes in only when it is switched off. So the wish moves along,
+  and no file can switch it on.
 - One private part locks the whole file. A friend's copy and a backup are two files.
 
 ## The container
