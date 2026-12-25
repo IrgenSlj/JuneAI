@@ -18,7 +18,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 
 ## Status
 
-| Part | State (2026-12-24) |
+| Part | State (2026-12-25) |
 | --- | --- |
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
@@ -30,7 +30,7 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 1. **The founder has begun to try the build** (2026-12-25: one question in the window). Still
    to try: a fact about themselves, and the settings, where nobody has pressed each button in
    a window yet. What they find comes before any new feature.
-2. Then [Next, in order](#next-in-order): U5a. F11b3 has had its first try: shown by the
+2. Then [Next, in order](#next-in-order): U5a, once they have explored its design. F11b3 has had its first try: shown by the
    Mac's own log, not seen by the founder.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
@@ -147,15 +147,15 @@ the lid once for a real sleep, and update June once to see an older one replaced
    *Done when* they stand in a group of their own that says where the words go, the same rules
    hold for them as for every other route that leaves the computer, a routine never picks one by
    itself, and Ollama's own models here still say that nothing is sent anywhere.
-
-Then the rest of daily life, planned with the founder first: the day page, food, a calendar
-as the first outside connection, health, recall, consolidation and a model router.
 11. **F9** A door for another AI on this Mac, over MCP (founder, 2026-12-25: planned, not
    built). Off until the person switches it on, with a sign while someone is connected. The
    visitor may do all that June may, through the same dispatcher, rules, receipts and Undo,
    so that a larger model can stand in for June's own in tests. *Done when* a visitor sets,
    finds and undoes a note in a test vault, a rule refuses it what it refuses June, and
    nothing answers with the switch off.
+
+Then the rest of daily life, planned with the founder first: the day page, food, a calendar
+as the first outside connection, health, recall, consolidation and a model router.
 
 ### At the very end
 
