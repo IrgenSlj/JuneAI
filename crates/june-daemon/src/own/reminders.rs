@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 
 use super::claims::is_in;
 use super::notes::{asks_for, is_same, plain, telling};
-use super::when::{DAY, Minute, names_time, time, when};
+use super::when::{DAY, Minute, as_said, names_time, time, when};
 use super::{Run, add_line, can_add, change, files, iso, kept, line, tool, undo};
 use crate::clock::weekday;
 use crate::disk;
@@ -130,12 +130,12 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
         Ok(text) => text,
         Err(why) => return refused(&why),
     };
+    let to = as_said(asked["at"].as_str().unwrap_or_default(), said, now);
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     match change::wish(said, false) {
         Some(change::Wish::Out) => return ToolResult::error(change::CALL_OUT),
         Some(_) => {
-            let to = asked["at"].as_str().unwrap_or_default();
-            if let Some(changed) = change::reminder(root, said, &text, to, now) {
+            if let Some(changed) = change::reminder(root, said, &text, &to, now) {
                 return changed;
             }
         }
@@ -149,7 +149,7 @@ fn set_reminder(root: &Path, said: &str, asked: &Value, now: Option<Minute>) -> 
     if is_new_wish(said) && is_told() && !names_time(said) {
         return ToolResult::error(NO_TIME);
     }
-    let at = match when(asked["at"].as_str().unwrap_or_default(), now) {
+    let at = match when(&to, now) {
         Ok(at) => at,
         Err(why) => return refused(&why),
     };
@@ -603,6 +603,86 @@ mod tests {
             ("Train, bitte", "train"),
         ] {
             assert!(!set(said, text).is_error, "{said}");
+        }
+    }
+
+    /// A small model once made "this morning at 9", said at night, into
+    /// tomorrow.
+    #[test]
+    fn a_day_that_they_called_today_stays_today() {
+        let set = |said: &str, when: &str, now: &str| {
+            let asked = json!({"text": "order the chair", "at": when});
+            set_reminder(&Vault::new().0, said, &asked, Some(at(now)))
+        };
+        for (said, when, now, on) in [
+            (
+                "Remind me this morning at 9 to order the chair.",
+                "tomorrow 9:00",
+                "01:29",
+                "09:00",
+            ),
+            (
+                "Remind me this morning at 9 to order the chair.",
+                "Saturday 9:00",
+                "01:29",
+                "09:00",
+            ),
+            (
+                "Remind me today at 9 to order the chair.",
+                "2026-12-26 09:00",
+                "01:29",
+                "09:00",
+            ),
+            (
+                "Remind me tonight at 8 to order the chair.",
+                "tomorrow 8:00",
+                "01:29",
+                "20:00",
+            ),
+            (
+                "Remind me this evening to order the chair.",
+                "tomorrow evening",
+                "14:05",
+                "20:00",
+            ),
+            (
+                "Remind me this morning at 9 to order the chair.",
+                "9:00",
+                "01:29",
+                "09:00",
+            ),
+        ] {
+            let result = set(said, when, &format!("2026-12-25 {now}"));
+            let told = format!("Reminder set for Friday 2026-12-25 at {on}: order the chair.");
+            assert!(
+                result.content.starts_with(&told),
+                "{said}: {}",
+                result.content
+            );
+        }
+        // It has passed, so June asks.
+        let late = set(
+            "Remind me this morning at 9 to order the chair.",
+            "tomorrow 9:00",
+            "2026-12-25 14:05",
+        );
+        assert!(
+            late.is_error && late.content.contains("has passed"),
+            "{}",
+            late.content
+        );
+        // They named another day too, so what June heard stands.
+        for said in [
+            "It broke this morning. Remind me tomorrow at 9 to order the chair.",
+            "I forgot it today, remind me on Saturday at 9 to order the chair.",
+            "Remind me in a day, not today, to order the chair at 9.",
+        ] {
+            let result = set(said, "Saturday 9:00", "2026-12-25 01:29");
+            assert!(
+                result.content.contains("Saturday 2026-12-26 at 09:00"),
+                "{said}: {}",
+                result.content
+            );
         }
     }
 

@@ -78,6 +78,64 @@ pub(super) fn when(text: &str, now: Minute) -> Result<Minute, String> {
     Ok(at)
 }
 
+/// `at`, the time as the model wrote it, on the day that `said`, the person's
+/// message, names: today, when it speaks of today and of no other day. Past
+/// midnight a small model makes "this morning" into tomorrow.
+pub(super) fn as_said(at: &str, said: &str, now: Minute) -> String {
+    let today = now.div_euclid(DAY);
+    let (at_words, said) = (words(at), words(said));
+    let Some(part) = only_today(&said, today).filter(|_| !at_words.is_empty()) else {
+        return at.to_owned();
+    };
+    let at_words: Vec<&str> = at_words.iter().map(String::as_str).collect();
+    let (mut told, mut rest) = (Told::default(), &at_words[..]);
+    let mut kept = vec!["today"];
+    while !rest.is_empty() {
+        let day = told.day;
+        let Some(took) = told.take(rest, today) else {
+            return at.to_owned();
+        };
+        if told.day == day {
+            kept.extend(&rest[..took]);
+        }
+        rest = &rest[took..];
+    }
+    if told.span.is_some() || told.day.is_some_and(|(day, _)| day == today) {
+        return at.to_owned();
+    }
+    if told.part.is_none() {
+        kept.extend(part);
+    }
+    kept.join(" ")
+}
+
+/// When `words` speak of today and of no other day, the part of the day that
+/// they name with it, if any.
+fn only_today(words: &[String], today: i64) -> Option<Option<&str>> {
+    const OTHERS: &str = "day days month months next tomorrow week weekend weeks";
+    let is_other = |(at, word): (usize, &String)| {
+        // "June" is also who they talk to, and "may" is not always a month.
+        let near = &words[at.saturating_sub(3)..words.len().min(at + 2)];
+        let dated = near
+            .iter()
+            .any(|word| word.starts_with(|c: char| c.is_ascii_digit()));
+        is_in(word, OTHERS)
+            || (month(word).is_some() && (dated || !is_in(word, "june may")))
+            || (1..7).any(|ahead| begins(&weekday(today + ahead).to_lowercase(), word))
+            || parse_date(word).is_some_and(|day| day != today)
+    };
+    if words.iter().enumerate().any(is_other) {
+        return None;
+    }
+    let part = words.windows(2).find_map(|pair| {
+        let of_today = pair[0] == "this" && is_in(&pair[1], "morning afternoon evening night");
+        of_today.then_some(pair[1].as_str())
+    });
+    let tonight = words.iter().find(|word| *word == "tonight");
+    let part = part.or(tonight.map(String::as_str));
+    (part.is_some() || words.iter().any(|word| word == "today")).then_some(part)
+}
+
 /// Whether a word of `text` may name a day or a time. It says yes too often
 /// rather than too seldom: "may" and "two" count.
 pub(super) fn names_time(text: &str) -> bool {

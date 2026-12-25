@@ -23,15 +23,15 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 909 tests: 16 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 921 tests: 24 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
-1. **The founder tries the build** with M2f (`target/release/june-desk`): an easy question,
-   something June cannot do, a fact about themselves, and the settings, where nobody has
-   pressed each button in a window yet. What they find comes before any new feature.
-2. Then [Next, in order](#next-in-order): F5e. F11b3 comes whenever the founder has ten
-   minutes at their Mac.
+1. **The founder has begun to try the build** (2026-12-25: one question in the window). Still
+   to try: a fact about themselves, and the settings, where nobody has pressed each button in
+   a window yet. What they find comes before any new feature.
+2. Then [Next, in order](#next-in-order): U5a. F11b3 has had its first try: shown by the
+   Mac's own log, not seen by the founder.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -112,32 +112,37 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 ### Features
 
-1. **F5e** The hello of day one, and at most one question a day, asked by code: the last part of
+1. **U5a** Look behind the cover, first version (founder, 2026-12-25: build it next): the live
+   steps of one request, read only: what was offered, what June picked, what came back, what
+   a rule refused, each request that left the computer. No commands yet. *Done when* a
+   recorded stream shows each step in order, a refusal names its rule, thoughts are labelled
+   as the model's own words, no key can appear, and it is looked at in three sizes.
+2. **F5e** The hello of day one, and at most one question a day, asked by code: the last part of
    [getting to know the person](docs/tools-and-skills.md#getting-to-know-the-person). *Done
    when*, on a test's clock, a new vault gets one hello and never a second; a day has one
    question at most, tied to what the person just said; none touches health, money, faith,
    politics or sexuality; and none comes with the switch off or while a task runs.
-2. **J3** Memories and conversations in the [`.june` file](docs/june-file.md#steps) under a
+3. **J3** Memories and conversations in the [`.june` file](docs/june-file.md#steps) under a
    pass phrase. *Done when* its line on that page holds.
-3. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
+4. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
    *Done when* a skill folder dropped into the vault works in the next message. A broken
    one is named while chat goes on already (F6a).
-4. **F7** June adjusts itself, within the [three
+5. **F7** June adjusts itself, within the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
    nothing.
-5. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+6. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
-6. **U3e** The colours in the settings: by the time of day, or one family always, and still
+7. **U3e** The colours in the settings: by the time of day, or one family always, and still
    or moving. Today the window opens in the day's colours at every hour. *Done when* the
    window changes by the clock on a test's time, and a choice holds after it closes.
-7. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
+8. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
    (founder, 2026-12-24); the fact card gets its "Fix" with it, until then the person edits
    the file. *Done when* the words the person changed are the ones saved, and
    the receipt shows both.
-8. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
+9. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
-9. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
+10. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
    2026-12-24). Until then June leaves them out of the list and refuses one asked for by name.
    *Done when* they stand in a group of their own that says where the words go, the same rules
    hold for them as for every other route that leaves the computer, a routine never picks one by
@@ -145,6 +150,12 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
 as the first outside connection, health, recall, consolidation and a model router.
+11. **F9** A door for another AI on this Mac, over MCP (founder, 2026-12-25: planned, not
+   built). Off until the person switches it on, with a sign while someone is connected. The
+   visitor may do all that June may, through the same dispatcher, rules, receipts and Undo,
+   so that a larger model can stand in for June's own in tests. *Done when* a visitor sets,
+   finds and undoes a note in a test vault, a rule refuses it what it refuses June, and
+   nothing answers with the switch off.
 
 ### At the very end
 
@@ -174,7 +185,7 @@ and U6. The settings are plain until then (founder, 2026-12-24).
 | --- | --- | --- |
 | **U0f** Moments | Colour is the everyday look; the others are moments with a trigger. Everyday: the three families, with braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the back panel and the period screens uses seven-segment or LCD looks. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
-| **U5** Back panel | "Unscrew the back" of June (founder, 2026-12-22): a terminal-style view of every step as it happens, what June was offered, what it picked and what a rule refused, each request that left the computer, and a lamp per part. June's own commands work there; it is no system shell. A model's written thoughts are labelled as such, never as the proven reason. | A fault shown in the panel names itself and offers the command that repairs it; the panel shows no key. |
+| **U5** Back panel, after U5a | "Unscrew the back" of June (founder, 2026-12-22): a terminal-style view of every step as it happens, what June was offered, what it picked and what a rule refused, each request that left the computer, and a lamp per part. June's own commands work there; it is no system shell. A model's written thoughts are labelled as such, never as the proven reason. | A fault shown in the panel names itself and offers the command that repairs it; the panel shows no key. |
 | **U6** The eye's path | The eye moves only up and down between the windows, changing size, never side to side; it takes the centre at its largest when June is idle, when June speaks first and when the person calls it (founder, 2026-12-22). It grows step by step into June's mark. | A recorded stream moves the eye with no sideways travel. |
 
 The routines list and budgets wait for the first real routine.

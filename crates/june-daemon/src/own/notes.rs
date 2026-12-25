@@ -44,6 +44,9 @@ const NAMED: usize = 20;
 const MAY_NOT_MATTER: &str = "Notes are found by their words, so they may not matter. If they do \
      not answer the question, answer as if they were not here, and call another tool if that fits.\n\n";
 
+/// The most telling words of a note that is about each of them.
+const SHORT: usize = 8;
+
 /// How a question begins, for one without its mark.
 pub(super) const ASKING: &str = "how what whats when whens where wheres which who whos whose";
 /// First words that ask for a search with no question in them.
@@ -335,10 +338,12 @@ fn excerpt(note: &Note, words: &BTreeSet<&str>) -> String {
 
 /// The search that may answer `message`, if it is a question. A note fits
 /// when its title shares one telling word with it, or its text shares two;
-/// a question about one of `habits` is not for the notes.
+/// one is enough in a short text for a question that begins with "where" or
+/// the like. A question about one of `habits` is not for the notes.
 pub(super) fn first_look(root: &Path, message: &str, habits: &BTreeSet<String>) -> Option<Call> {
     let start = plain(message.split_whitespace().next()?);
-    let asks = is_in(&start, ASKING) || is_in(&start, LOOKING);
+    let open = is_in(&start, ASKING);
+    let asks = open || is_in(&start, LOOKING);
     if !message.contains(['?', '？', '؟']) && !asks {
         return None;
     }
@@ -353,12 +358,10 @@ pub(super) fn first_look(root: &Path, message: &str, habits: &BTreeSet<String>) 
         };
         let title = shared(&note.title());
         if title.is_empty() {
-            words.extend(
-                Some(shared(&note.text))
-                    .filter(|text| text.len() > 1)
-                    .into_iter()
-                    .flatten(),
-            );
+            let text = shared(&note.text);
+            if text.len() > 1 || (open && telling(&note.text).len() <= SHORT) {
+                words.extend(text);
+            }
         } else {
             words.extend(title);
         }
@@ -600,6 +603,26 @@ mod tests {
             assert_eq!(asked.as_deref(), words, "{message}");
         }
     }
+    /// Asked where to put the fern, June once said that she could not know,
+    /// with the note of it saved a minute before.
+    #[test]
+    fn one_word_of_a_short_note_is_enough_for_an_open_question() {
+        let vault = Vault::new();
+        save(&vault, "Plant care", "The fern likes shade.");
+        let long = "Bring the tent, stove, lamp, ropes, boots, matches, water, bread, cheese, \
+                    apples, blankets and the ticket.";
+        save(&vault, "Trip", long);
+        let words = |message: &str| {
+            let call = first_look(&vault.0, message, &BTreeSet::new())?;
+            Some(call.arguments["words"].as_str().unwrap().to_owned())
+        };
+        let both = "Where should I put the fern, and what do I have to do tomorrow?";
+        assert_eq!(words(both).as_deref(), Some("fern"));
+        assert_eq!(words("what does a fern need").as_deref(), Some("fern"));
+        assert_eq!(words("Is the fern big?"), None, "no open question");
+        assert_eq!(words("How do I make cheese?"), None, "a long note");
+    }
+
     #[test]
     fn a_note_is_kept_only_when_they_ask_for_one() {
         for said in [

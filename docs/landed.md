@@ -120,6 +120,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   refusal and asks once more without tools: 57 of 78 right becomes 73, on the 20 questions
   not read before 14 and 19; 22 of 22 things June cannot do are still said. Two
   clearer wordings of the first request made no sure difference.
+- **Own words first** A day the person calls today stays today: after midnight the model made "this
+  morning at 9" into tomorrow. One word of a short note now answers an open question ("Where
+  should I put the fern?"). Both had failed once with Gemma 4 E4B; 3 of 3 right after.
 - **F5a** to **F5c** June hears facts: code cuts a message to the person's own words, the
   local model names facts, code keeps those said and lasting. Gemma 4 E4B: 78 of 79 facts
   and 0 of 64 traps by the final rules, tuned on these sets; in the real program 20 of 25
