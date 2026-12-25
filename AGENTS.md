@@ -124,6 +124,11 @@ leads; their word beats these rules and any tool default.
 - **Tests.** Tests are the contract. A new test fails before its fix. A test you did not write
   changes only when the task says so, and the report names it. A golden-file update shows its
   diff.
+- **Feedback.** In a test session, write the owner's comments down and fix only what stops the test.
+  Then sort them: those about one place become one step, and its module is named before any code.
+  Over a round, five numbers may not grow: files over 1,000 lines, functions over 100, the share of
+  code in them, copied lines, uses against the module order. A round ends with one clean-up, only of
+  files it touched. A comment made twice becomes a check.
 - **CI.** Until a product ships, a red run means broken: format, build or tests failed. Lints,
   supply-chain checks and slow suites (mutation, model checking, browsers, phones, release builds)
   run as advice or nightly; fix what they find when you next touch that code.
