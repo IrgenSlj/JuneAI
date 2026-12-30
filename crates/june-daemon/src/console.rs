@@ -336,7 +336,9 @@ impl View {
                     let held = format!("held for you: {summary} (/approve {n} or /decline {n})");
                     self.note(&held, out)?;
                 }
-                ItemKind::Notice { code, text } if code == "refuted" => self.note(text, out)?,
+                ItemKind::Notice { code, text } if code == "refuted" || code == "failure" => {
+                    self.note(text, out)?;
+                }
                 _ => {}
             },
             EventBody::Append { text, .. } => {

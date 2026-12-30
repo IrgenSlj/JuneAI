@@ -222,7 +222,7 @@ pub(crate) fn waiting(tool: &str, approval: &Approval) -> Option<Value> {
 
 /// JSON text with every character spelled out that would hide or reorder
 /// what a person reads: controls and marks of writing direction.
-fn plain(json: &str) -> String {
+pub(crate) fn plain(json: &str) -> String {
     let mut text = String::with_capacity(json.len());
     for c in json.chars() {
         let turns = matches!(c, '\u{61c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');

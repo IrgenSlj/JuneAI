@@ -220,6 +220,8 @@ pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
                 summary,
                 arguments: arguments.as_ref(),
             },
+            // The line on how the task ended tells it; see [`doing`].
+            ItemKind::Notice { code, .. } if code == "failure" => continue,
             ItemKind::Notice { text, .. } => Shows::Note(text),
             ItemKind::Thinking { text: None }
             | ItemKind::Receipt { .. }
@@ -258,7 +260,15 @@ pub fn doing(conversation: &Conversation) -> Option<String> {
             WaitingOn::Tool => "Waiting for a tool",
             WaitingOn::Time | WaitingOn::Unknown => "Waiting",
         },
-        Cue::Error { code } => return Some(ended(code)),
+        Cue::Error { code } => {
+            let ended = ended(code);
+            return Some(match conversation.items().last().map(|item| &item.kind) {
+                Some(ItemKind::Notice { code, text }) if code == "failure" => {
+                    format!("{ended}. {text}")
+                }
+                _ => ended,
+            });
+        }
         Cue::Idle | Cue::Listening | Cue::Held { .. } | Cue::Quiet | Cue::Passed | Cue::Unknown => {
             return None;
         }

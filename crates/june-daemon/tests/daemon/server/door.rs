@@ -177,6 +177,13 @@ async fn vault_opens_remembers_and_validates() {
             .contains("not a folder")
     );
 
+    // A folder inside a file can never be made: the answer says why.
+    let inside = serde_json::json!({ "path": file_path.join("June").to_string_lossy() });
+    let inside = post(port, "/api/vault/open", &inside.to_string()).await;
+    assert_eq!(inside.status, 400);
+    let why = json(&inside)["error"].as_str().unwrap().to_owned();
+    assert!(why.starts_with("June cannot use "), "{why}");
+
     let opened = post(port, "/api/vault/open", r#"{"path":"~/June"}"#).await;
     assert_eq!(opened.status, 200);
     let vault_path = fixture.home.join("June");

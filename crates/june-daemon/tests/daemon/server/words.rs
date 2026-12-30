@@ -21,6 +21,7 @@ fn help_is_given_wherever_it_is_asked_for() {
     for words in [
         "-h",
         "--help",
+        "help",
         "chat --help",
         "key -h",
         "background on --help",

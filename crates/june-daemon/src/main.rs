@@ -92,6 +92,7 @@ impl Words {
                 Some("key") if argument != "--memory-secrets" => words.rest.push(argument),
                 _ if argument.starts_with('-') => words.option(&argument, &mut args)?,
                 Some("background") if words.turn.is_none() => words.turn = Some(argument),
+                None if argument == "help" => return Ok(None),
                 None => words.command = Some(argument),
                 // Not echoed: it may be a key typed in the wrong place.
                 Some(_) => return Err(format!("unexpected argument\n{USAGE}")),

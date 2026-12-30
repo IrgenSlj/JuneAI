@@ -362,6 +362,21 @@ fn an_error_is_told_in_words_and_a_stop_is_not_an_error() {
     assert_eq!(doing(&Conversation::default()), None);
 }
 
+#[test]
+fn a_failed_model_is_told_with_its_own_reason_on_one_line() {
+    let why = ItemKind::Notice {
+        code: "failure".into(),
+        text: "What went wrong: rate limited".into(),
+    };
+    let failed = Cue::Error {
+        code: "model_failed".into(),
+    };
+    let shown = conversation(vec![(ItemStatus::Done, why)], Some(failed));
+    let line = "The model failed. What went wrong: rate limited";
+    assert_eq!(doing(&shown).as_deref(), Some(line));
+    assert_eq!(shows(&shown), [], "not told twice");
+}
+
 /// Every code the recorded journal ends with has words of its own.
 #[test]
 fn the_recording_shows_every_message_and_tool_once() {

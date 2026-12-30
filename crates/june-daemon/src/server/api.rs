@@ -586,6 +586,13 @@ impl App {
             ));
         }
         let target = paths::normalize(&expanded);
+        let unfit = |error: std::io::Error| {
+            let why = format!(
+                "June cannot use {} as its folder: {error}",
+                target.display()
+            );
+            web::HttpError::new(400, why)
+        };
         match tokio::fs::metadata(&target).await {
             Ok(metadata) if !metadata.is_dir() => {
                 return Err(web::HttpError::new(
@@ -595,9 +602,9 @@ impl App {
             }
             Ok(_) => {}
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-                rights::make_folder(&target).map_err(web::HttpError::internal)?;
+                rights::make_folder(&target).map_err(unfit)?;
             }
-            Err(error) => return Err(web::HttpError::internal(error)),
+            Err(error) => return Err(unfit(error)),
         }
         // Lock before remembering, so the config only names a vault this
         // daemon holds; the vault it served before is freed on the switch.
@@ -606,7 +613,7 @@ impl App {
         } else {
             Some(VaultLock::acquire(&target).map_err(|error| match error {
                 LockError::Busy(_) => web::HttpError::new(409, error.to_string()),
-                LockError::Io(error) => web::HttpError::internal(error),
+                LockError::Io(error) => unfit(error),
             })?)
         };
         config::update_vault(&self.config_dir, &target)

@@ -43,7 +43,7 @@ use june_harness::task::{Commit, Open, Outcome, Record};
 use june_llm::{Failure, Part, StopReason};
 use serde_json::json;
 
-use crate::tools;
+use crate::tools::{self, plain};
 use june_protocol::{
     CallId, Cue, Event, EventBody, Item, ItemId, ItemKind, ItemStatus, OutboxId, ReleaseMode, Seq,
     ThreadId, TurnId, WaitingOn,
@@ -480,10 +480,28 @@ fn items(record: &Record) -> Vec<(ItemStatus, ItemKind)> {
                 code: "refuted".into(),
                 text: text.clone(),
             }),
+            Entry::End(RunOutcome::Failed(Failure::Provider(why) | Failure::Malformed(why))) => {
+                done(ItemKind::Notice {
+                    code: "failure".into(),
+                    text: format!("What went wrong: {}", short(why)),
+                })
+            }
             _ => Vec::new(),
         },
         _ => Vec::new(),
     }
+}
+
+/// The words of another program, as one line that a card can hold.
+fn short(why: &str) -> String {
+    const MOST: usize = 300;
+    let line = why.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut line = plain(&line);
+    if let Some((end, _)) = line.char_indices().nth(MOST) {
+        line.truncate(end);
+        line.push('…');
+    }
+    line
 }
 
 fn reply(part: &Part) -> ItemKind {
