@@ -54,153 +54,122 @@ async fn main() -> ExitCode {
     }
 }
 
-async fn run() -> Result<(), String> {
-    let mut port: u16 = 0;
-    let mut static_dir: Option<PathBuf> = None;
-    let mut config_dir: Option<PathBuf> = None;
-    let mut exit_with_stdin = false;
-    let mut when_free = false;
-    let mut resume = false;
-    let mut disable_thinking = None;
-    let mut command: Option<String> = None;
-    let mut turn: Option<String> = None;
-    let mut memory_secrets = false;
-    let mut key_args: Vec<String> = Vec::new();
-    let mut carry_args: Vec<String> = Vec::new();
-    let mut vault: Option<String> = None;
-    let mut route = "ollama".to_owned();
-    let mut model: Option<String> = None;
+/// The words after `june`.
+#[derive(Default)]
+struct Words {
+    command: Option<String>,
+    /// The word after `background`.
+    turn: Option<String>,
+    /// What follows `key`, `export` or `import`, for that command to read.
+    rest: Vec<String>,
+    port: u16,
+    static_dir: Option<PathBuf>,
+    config_dir: Option<PathBuf>,
+    exit_with_stdin: bool,
+    when_free: bool,
+    memory_secrets: bool,
+    vault: Option<String>,
+    route: Option<String>,
+    model: Option<String>,
+    disable_thinking: Option<bool>,
+    resume: bool,
+}
 
-    let mut args = std::env::args().skip(1);
-    while let Some(argument) = args.next() {
-        if matches!(command.as_deref(), Some("export" | "import")) {
-            carry_args.push(argument);
-            continue;
-        }
-        // After `key`, every argument is kept for the key command and never
-        // echoed: one of them may be a key typed in the wrong place.
-        if command.as_deref() == Some("key") {
-            match argument.as_str() {
-                "--memory-secrets" => memory_secrets = true,
-                "-h" | "--help" => {
-                    println!("{USAGE}");
-                    return Ok(());
-                }
-                _ => key_args.push(argument),
+impl Words {
+    /// None where the person asks for help.
+    fn read(mut args: impl Iterator<Item = String>) -> Result<Option<Words>, String> {
+        let mut words = Words::default();
+        while let Some(argument) = args.next() {
+            let help = argument == "-h" || argument == "--help";
+            match words.command.as_deref() {
+                Some("export" | "import") => words.rest.push(argument),
+                _ if help => return Ok(None),
+                // After `key`, every argument is kept for the key command and never
+                // echoed: one of them may be a key typed in the wrong place.
+                Some("key") if argument != "--memory-secrets" => words.rest.push(argument),
+                _ if argument.starts_with('-') => words.option(&argument, &mut args)?,
+                Some("background") if words.turn.is_none() => words.turn = Some(argument),
+                None => words.command = Some(argument),
+                // Not echoed: it may be a key typed in the wrong place.
+                Some(_) => return Err(format!("unexpected argument\n{USAGE}")),
             }
-            continue;
         }
-        match argument.as_str() {
+        Ok(Some(words))
+    }
+
+    fn option(
+        &mut self,
+        name: &str,
+        args: &mut impl Iterator<Item = String>,
+    ) -> Result<(), String> {
+        let mut value = || args.next().ok_or(format!("{name} needs a value"));
+        match name {
             "--port" => {
-                let value = args.next().ok_or("--port needs a value")?;
-                port = value
+                let value = value()?;
+                self.port = value
                     .parse()
                     .map_err(|_| format!("invalid port: {value}"))?;
             }
-            "--static" => {
-                static_dir = Some(PathBuf::from(args.next().ok_or("--static needs a value")?));
-            }
-            "--config-dir" => {
-                config_dir = Some(PathBuf::from(
-                    args.next().ok_or("--config-dir needs a value")?,
-                ));
-            }
-            "--exit-with-stdin" => exit_with_stdin = true,
-            "--when-free" => when_free = true,
-            "--resume" => resume = true,
-            "--memory-secrets" => memory_secrets = true,
-            "--vault" => vault = Some(args.next().ok_or("--vault needs a value")?),
-            "--route" => route = args.next().ok_or("--route needs a value")?,
-            "--model" => model = Some(args.next().ok_or("--model needs a value")?),
+            "--static" => self.static_dir = Some(paths::absolute(Path::new(&value()?))),
+            "--config-dir" => self.config_dir = Some(paths::absolute(Path::new(&value()?))),
+            "--exit-with-stdin" => self.exit_with_stdin = true,
+            "--when-free" => self.when_free = true,
+            "--resume" => self.resume = true,
+            "--memory-secrets" => self.memory_secrets = true,
+            "--vault" => self.vault = Some(value()?),
+            "--route" => self.route = Some(value()?),
+            "--model" => self.model = Some(value()?),
             "--thinking" => {
-                disable_thinking = Some(match args.next().as_deref() {
+                self.disable_thinking = Some(match args.next().as_deref() {
                     Some("default") => false,
                     Some("off") => true,
                     _ => return Err("--thinking expects default or off".into()),
                 });
             }
-            "-h" | "--help" => {
-                println!("{USAGE}");
-                return Ok(());
-            }
-            other if other.starts_with('-') => {
-                return Err(format!("unknown option: {other}\n{USAGE}"));
-            }
-            other => {
-                if command.as_deref() == Some("background") && turn.is_none() {
-                    turn = Some(other.to_owned());
-                    continue;
-                }
-                if command.is_some() {
-                    // Not echoed: it may be a key typed in the wrong place.
-                    return Err(format!("unexpected argument\n{USAGE}"));
-                }
-                command = Some(other.to_string());
-            }
+            _ => return Err(format!("unknown option: {name}\n{USAGE}")),
         }
+        Ok(())
     }
+}
 
-    let command = command.unwrap_or_else(|| "serve".to_string());
-    if command == "export" || command == "import" {
-        if carry_args.iter().any(|one| one == "-h" || one == "--help") {
-            println!("{}", carry::command::USAGE);
-            return Ok(());
-        }
-        let told = carry::command::run(&command, &carry_args, &paths::home_dir()).await?;
-        // The work is done, whether or not anyone reads of it.
-        let _ = writeln!(std::io::stdout(), "{told}");
+async fn run() -> Result<(), String> {
+    let Some(words) = Words::read(std::env::args().skip(1))? else {
+        println!("{USAGE}");
+        return Ok(());
+    };
+    match words.command.as_deref().unwrap_or("serve") {
+        command @ ("export" | "import") => run_carry(command, &words.rest).await,
+        "key" => run_key(&words.rest, words.memory_secrets).await,
+        "background" => run_background(words.turn.as_deref(), words.config_dir),
+        "doctor" => run_doctor(words).await,
+        "chat" => run_chat(words).await,
+        "serve" => serve(words).await,
+        _ => Err(format!("unknown command\n{USAGE}")),
+    }
+}
+
+async fn run_carry(command: &str, args: &[String]) -> Result<(), String> {
+    if args.iter().any(|one| one == "-h" || one == "--help") {
+        println!("{}", carry::command::USAGE);
         return Ok(());
     }
-    if command == "key" {
-        return run_key(&key_args, memory_secrets).await;
-    }
-    if command == "background" {
-        let config_dir = config_dir.map(|directory| paths::absolute(&directory));
-        return run_background(turn.as_deref(), config_dir);
-    }
-    if !matches!(&command[..], "serve" | "chat" | "doctor") {
-        return Err(format!("unknown command\n{USAGE}"));
-    }
+    let told = carry::command::run(command, args, &paths::home_dir()).await?;
+    // The work is done, whether or not anyone reads of it.
+    let _ = writeln!(std::io::stdout(), "{told}");
+    Ok(())
+}
 
-    let home = paths::home_dir();
-    if command == "doctor" {
-        let config_dir = config_dir
-            .map(|directory| paths::absolute(&directory))
-            .unwrap_or_else(|| paths::default_config_dir(&home));
-        return run_doctor(home, config_dir, memory_secrets).await;
+/// Serves until June is told to stop.
+async fn serve(words: Words) -> Result<(), String> {
+    let given = std::env::var("JUNE_TOKEN").ok();
+    let given = given.filter(|token| !token.is_empty());
+    let mut options = options(words.config_dir, words.memory_secrets);
+    options.port = words.port;
+    options.static_dir = Some(words.static_dir.unwrap_or_else(default_static_dir));
+    let show_token = given.is_none();
+    if let Some(token) = given {
+        options.token = token;
     }
-    if command == "chat" {
-        let config_dir = config_dir
-            .map(|directory| paths::absolute(&directory))
-            .unwrap_or_else(|| paths::default_config_dir(&home));
-        if disable_thinking == Some(true) && route != "ollama" {
-            return Err("--thinking off requires the Ollama route".into());
-        }
-        return run_chat(
-            home,
-            config_dir,
-            vault,
-            route,
-            model,
-            resume,
-            disable_thinking,
-        )
-        .await;
-    }
-    let environment_token = std::env::var("JUNE_TOKEN")
-        .ok()
-        .filter(|token| !token.is_empty());
-    let token = environment_token
-        .clone()
-        .unwrap_or_else(june_daemon::random::hex::<32>);
-    let static_dir = static_dir
-        .map(|directory| paths::absolute(&directory))
-        .unwrap_or_else(default_static_dir);
-    let config_dir = config_dir
-        .map(|directory| paths::absolute(&directory))
-        .unwrap_or_else(|| paths::default_config_dir(&home));
-    let ollama_host = std::env::var("OLLAMA_HOST").ok();
-    let ollama_url = providers::ollama_from_env(ollama_host.as_deref());
     // Before the wait for its turn, which an update can outlast.
     let built = endpoint::built();
 
@@ -212,41 +181,27 @@ async fn run() -> Result<(), String> {
     });
     // Held until the vault has closed.
     let place = tokio::select! {
-        place = take_place(&config_dir, when_free) => place?,
+        place = take_place(&options.config_dir, words.when_free) => place?,
         () = stop.notified() => return Ok(()),
     };
 
     #[cfg(target_os = "macos")]
-    if when_free && let Err(error) = agent().and_then(|agent| agent.trim_log()) {
+    if words.when_free
+        && let Err(error) = agent().and_then(|agent| agent.trim_log())
+    {
         june_daemon::note!("june: the log could not be cut: {error}");
     }
 
-    let mut server = start(ServerOptions {
-        token: token.clone(),
-        static_dir: Some(static_dir),
-        config_dir: config_dir.clone(),
-        home,
-        version: june_daemon::crate_version().to_string(),
-        port,
-        ollama_url,
-        secrets: key_store(memory_secrets),
-        http: HttpClient::new(),
-        presets: None,
-        catalog: Arc::new(Catalog::shipped()),
-        clock: Arc::new(clock::System),
-        computer: Arc::new(computer::System),
-    })
-    .await
-    .map_err(|error| format!("could not start June: {error}"))?;
+    let token = options.token.clone();
+    let mut server = begin(options).await?;
     if let Some(busy) = server.busy_vault.take() {
         server.close().await;
         return Err(format!("could not start June: {busy}"));
     }
-
     let endpoint = Endpoint {
         version: june_protocol::VERSION,
         port: server.port,
-        token: token.clone(),
+        token,
         built,
     };
     if let Some(place) = &place
@@ -254,26 +209,9 @@ async fn run() -> Result<(), String> {
     {
         note!("june: clients cannot find this daemon: {error}");
     }
-
-    let running = if environment_token.is_none() {
-        format!(
-            "June is running. Open: http://127.0.0.1:{}/#token={token}",
-            server.port
-        )
-    } else {
-        format!("June is running on 127.0.0.1:{}", server.port)
-    };
-    let ready = serde_json::json!({ "port": server.port });
-    // A parent that has stopped reading does not stop June.
-    let _ = writeln!(std::io::stdout(), "{}{ready}\n{running}", Endpoint::READY);
-
-    if exit_with_stdin {
-        let stop = stop.clone();
-        // On a thread of its own, which does not hold up a June told to stop.
-        std::thread::spawn(move || {
-            let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
-            stop.notify_one();
-        });
+    tell_ready(&endpoint, show_token);
+    if words.exit_with_stdin {
+        stop_with_stdin(stop.clone());
     }
 
     stop.notified().await;
@@ -284,6 +222,28 @@ async fn run() -> Result<(), String> {
     drop(place);
     signal_task.abort();
     Ok(())
+}
+
+/// The first lines: one for machines, one for people.
+fn tell_ready(endpoint: &Endpoint, show_token: bool) {
+    let (port, token) = (endpoint.port, &endpoint.token);
+    let running = if show_token {
+        format!("June is running. Open: http://127.0.0.1:{port}/#token={token}")
+    } else {
+        format!("June is running on 127.0.0.1:{port}")
+    };
+    let ready = serde_json::json!({ "port": port });
+    // A parent that has stopped reading does not stop June.
+    let _ = writeln!(std::io::stdout(), "{}{ready}\n{running}", Endpoint::READY);
+}
+
+/// Tells June to stop once whoever started it closes her standard input.
+fn stop_with_stdin(stop: Arc<tokio::sync::Notify>) {
+    // On a thread of its own, which does not hold up a June told to stop.
+    std::thread::spawn(move || {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        stop.notify_one();
+    });
 }
 
 /// The place to serve from `dir`; with `wait` only once no other June has it.
@@ -357,16 +317,13 @@ fn run_background(_: Option<&str>, _: Option<PathBuf>) -> Result<(), String> {
 }
 
 /// Runs the daemon in this process for one conversation in the terminal.
-async fn run_chat(
-    home: PathBuf,
-    config_dir: PathBuf,
-    vault: Option<String>,
-    route: String,
-    model: Option<String>,
-    resume: bool,
-    disable_thinking: Option<bool>,
-) -> Result<(), String> {
-    let (mut server, token) = start_here(home, config_dir, false).await?;
+async fn run_chat(words: Words) -> Result<(), String> {
+    let (vault, model) = (words.vault, words.model);
+    let route = words.route.unwrap_or_else(|| "ollama".to_owned());
+    if words.disable_thinking == Some(true) && route != "ollama" {
+        return Err("--thinking off requires the Ollama route".into());
+    }
+    let (mut server, token) = start_here(options(words.config_dir, false)).await?;
     // Another vault named with --vault can still be opened.
     if let Some(busy) = server.busy_vault.take()
         && vault.is_none()
@@ -382,7 +339,7 @@ async fn run_chat(
         thread: format_id(IdKind::Thread, clock::now_ms(), random),
         route,
         model: model.clone().unwrap_or_default(),
-        disable_thinking,
+        disable_thinking: words.disable_thinking,
         after: None,
     };
     let chosen = match model {
@@ -390,7 +347,7 @@ async fn run_chat(
         None => console.choose().await,
     };
     let result = match chosen {
-        Ok(()) => chat(&mut console, vault.as_deref(), resume).await,
+        Ok(()) => chat(&mut console, vault.as_deref(), words.resume).await,
         Err(why) => Err(why),
     };
     server.close().await;
@@ -399,17 +356,26 @@ async fn run_chat(
 
 /// Starts the daemon in this process, on loopback with a token that never
 /// leaves it.
-async fn start_here(
-    home: PathBuf,
-    config_dir: PathBuf,
-    memory_secrets: bool,
-) -> Result<(RunningServer, String), String> {
-    let token = random::hex::<32>();
+async fn start_here(options: ServerOptions) -> Result<(RunningServer, String), String> {
+    let token = options.token.clone();
+    Ok((begin(options).await?, token))
+}
+
+async fn begin(options: ServerOptions) -> Result<RunningServer, String> {
+    start(options)
+        .await
+        .map_err(|error| format!("could not start June: {error}"))
+}
+
+/// June as it is for this person, on a free port, with a new token and no
+/// page of its own.
+fn options(config_dir: Option<PathBuf>, memory_secrets: bool) -> ServerOptions {
+    let home = paths::home_dir();
     let ollama_host = std::env::var("OLLAMA_HOST").ok();
-    let server = start(ServerOptions {
-        token: token.clone(),
+    ServerOptions {
+        token: random::hex::<32>(),
         static_dir: None,
-        config_dir,
+        config_dir: config_dir.unwrap_or_else(|| paths::default_config_dir(&home)),
         home,
         version: june_daemon::crate_version().to_string(),
         port: 0,
@@ -420,10 +386,7 @@ async fn start_here(
         catalog: Arc::new(Catalog::shipped()),
         clock: Arc::new(clock::System),
         computer: Arc::new(computer::System),
-    })
-    .await
-    .map_err(|error| format!("could not start June: {error}"))?;
-    Ok((server, token))
+    }
 }
 
 fn key_store(memory_secrets: bool) -> Arc<dyn Secrets> {
@@ -435,15 +398,12 @@ fn key_store(memory_secrets: bool) -> Arc<dyn Secrets> {
 }
 
 /// Asks the June that runs what it needs, or one in this process.
-async fn run_doctor(
-    home: PathBuf,
-    config_dir: PathBuf,
-    memory_secrets: bool,
-) -> Result<(), String> {
-    let needs = match endpoint::find(&config_dir) {
+async fn run_doctor(words: Words) -> Result<(), String> {
+    let options = options(words.config_dir, words.memory_secrets);
+    let needs = match endpoint::find(&options.config_dir) {
         Some(running) => doctor::ask(&running).await?,
         None => {
-            let (mut server, token) = start_here(home, config_dir, memory_secrets).await?;
+            let (mut server, token) = start_here(options).await?;
             let busy = server.busy_vault.take();
             let here = Endpoint {
                 version: june_protocol::VERSION,
