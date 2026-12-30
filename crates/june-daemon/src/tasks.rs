@@ -30,7 +30,7 @@ use crate::frames::Frames;
 use crate::live::Hub;
 use crate::owner::{Conversation, Fault, Ports, ProviderModel, ReceiptLog, Steer, Stopped};
 use crate::web::HttpError;
-use crate::{config, held, news, own, readiness, transcript, vault};
+use crate::{config, held, news, own, readiness, summaries, transcript, vault};
 
 /// How the person reaches a running task.
 struct Reach {
@@ -148,6 +148,7 @@ mod outbox;
 mod prepare;
 mod reads;
 mod run;
+mod sum;
 mod turn;
 mod visit;
 use launch::launch;

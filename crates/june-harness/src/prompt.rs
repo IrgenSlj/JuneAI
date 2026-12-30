@@ -75,6 +75,7 @@ mod tests {
             disable_thinking: false,
             turn_limit: Some(2),
             context: None,
+            earlier: None,
         };
         let original = PromptId::from_config(&config);
         assert_eq!(PromptId::parse(original.as_str()), Some(original.clone()));

@@ -12,11 +12,18 @@ use june_core::parse_thread;
 use crate::disk;
 use crate::fence::{FILE, Fence};
 use crate::own::me;
-use crate::{news, receipts, vault};
+use crate::{news, receipts, summaries, vault};
 
 /// Folders with a file for each conversation. Atomic writes leave their
 /// temporary copies beside the target.
-const CONTENT: [&str; 5] = ["threads", "journals", "salts", news::DIR, me::HEARD];
+const CONTENT: [&str; 6] = [
+    "threads",
+    "journals",
+    "salts",
+    news::DIR,
+    me::HEARD,
+    summaries::DIR,
+];
 
 /// Runs when this daemon takes the vault lock, before it serves the vault.
 /// No write is in flight then, so every temporary copy is abandoned. Errors
@@ -77,6 +84,7 @@ fn remove(root: &Path, conversations: &BTreeSet<String>) -> io::Result<()> {
     for id in conversations {
         remove_file(&news.join(id))?;
         me::erase(root, id)?;
+        summaries::erase(root, id)?;
     }
     disk::sync_dir_now(&news);
 

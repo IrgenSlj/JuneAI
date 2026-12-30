@@ -159,6 +159,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **B7** After an update the window says that the June in the background is the
   old one, and one press replaces it.
 
+- **C2** A summary for what a long conversation grows out of: written after the
+  answer, made void by an edit, erased with the conversation, and cut short for the next
+  message. With one `qwen3:8b` answered 12 of 12 questions about the left-out half, without 2.
 - **F9 door** Another program may visit: `june mcp` against a running June saves, finds and
   undoes a note; a save nobody asked for is refused as for June's model; closed, it says
   nothing on its standard output; closing it ends the visit (four tests of the daemon, one of the window).

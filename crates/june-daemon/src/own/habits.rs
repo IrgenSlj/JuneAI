@@ -159,6 +159,12 @@ pub(super) fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Ent
             detail = format!("{time} {detail}").trim_end().to_owned();
         }
     }
+    if let Some(number) = amount.and_then(|amount| not_said(said, amount)) {
+        return Err(format!(
+            "They said {number}, and no other number. Call it again with that amount, or with \
+             none if {number} is something else."
+        ));
+    }
     if detail == unit {
         detail.clear();
     }
@@ -434,6 +440,32 @@ fn time_of_day(said: &str, amount: f64, unit: &str) -> Option<String> {
     time
 }
 
+/// The one number the person `said`, where `amount` is neither that nor the
+/// same in another unit. None when they said more than one or any in words:
+/// the amount may be worked out from those.
+fn not_said(said: &str, amount: f64) -> Option<&str> {
+    const IN_WORDS: &str = "one two three four five six seven eight nine ten eleven twelve \
+        fifteen twenty thirty forty fifty sixty ninety hundred thousand dozen couple few half \
+        quarter twice double both an none no nothing";
+    if plain(said).split(' ').any(|word| is_in(word, IN_WORDS)) {
+        return None;
+    }
+    let mut numbers = said
+        .split(|c: char| !(c.is_ascii_digit() || ".,:/-".contains(c)))
+        .map(|number| number.trim_matches(|c: char| !c.is_ascii_digit()))
+        .filter(|number| !number.is_empty());
+    let number = numbers.next().filter(|_| numbers.next().is_none())?;
+    // With a comma it is 1,200 or 7,5.
+    let read = [number.replace(',', ""), number.replace(',', ".")];
+    let values = read.iter().filter_map(|text| text.parse::<f64>().ok());
+    let values: Vec<f64> = values.collect();
+    let same = |value: &f64| {
+        let units = [1.0, 60.0, 1000.0, 1.0 / 60.0, 1.0 / 1000.0];
+        units.iter().any(|by| (value * by - amount).abs() < 0.01)
+    };
+    (!values.is_empty() && !values.iter().any(same)).then_some(number)
+}
+
 /// One name for the ways to write a unit of time, so that they add up.
 fn same_unit(unit: &str) -> String {
     match unit.to_lowercase().as_str() {
@@ -581,6 +613,29 @@ mod tests {
         fn year(&self) -> std::path::PathBuf {
             self.0.join("habits/2026.md")
         }
+    }
+
+    #[test]
+    fn an_amount_the_person_did_not_say_is_refused() {
+        for (said, amount, wrong) in [
+            ("I walked 30 minutes", 45.0, Some("30")),
+            ("I drank 1,200 ml", 1.0, Some("1,200")),
+            ("I walked 30 minutes", 30.0, None),
+            ("I walked 2 hours", 120.0, None),
+            ("I ran 5k", 5000.0, None),
+            ("I slept 7,5 hours", 7.5, None),
+            ("I drank 1,200 ml", 1200.0, None),
+            ("I slept from 11 to 7", 8.0, None),
+            ("On 24 December I walked an hour", 1.0, None),
+            ("I walked for two hours on the 24th", 2.0, None),
+            ("I slept until 7:30", 7.5, None),
+            ("I walked", 45.0, None),
+        ] {
+            assert_eq!(not_said(said, amount), wrong, "{said}, {amount}");
+        }
+        let asked = json!({"habit": "walk", "amount": 45});
+        let told = entry("I walked 30 minutes", &asked, parse_date("2026-12-22"));
+        assert!(told.err().unwrap().starts_with("They said 30, and no"));
     }
 
     #[test]

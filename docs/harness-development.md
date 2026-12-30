@@ -198,8 +198,8 @@ A key saved by a build before scopes, over one saved after, keeps the old id:
 that build does not know the id is there.
 
 A remote task with no settled key reuses no exchange. The count left out
-reaches the start's answer, both labels, the window and the console. When compaction
-between runs joins the path, it runs on the selected history only.
+reaches the start's answer, both labels, the window and the console. A summary
+of what no longer fits is made of the selected history only, and read only while its mark fits that.
 
 ## Compile a small prompt for the task
 
@@ -350,7 +350,6 @@ hosts perform the effect. What is still to wire, and what proves it:
 
 | Capability | Still to do | Acceptance |
 | --- | --- | --- |
-| Compaction between runs | Reserve instructions, pinned rules, task state and output before computing history headroom. Pass estimated entry costs and live evidence IDs to `compaction::plan`. Make one bounded summary request through egress, and record it with its host-owned sources and prompt identity. | A running tool batch never becomes a cut. The summary request and the resulting context both fit their budgets. A second compaction carries the first summary's sources. Deleted or inadmissible evidence invalidates reuse. Pinned rules and pending approvals come from the checkpoint. |
 | MCP over HTTP | Add Streamable HTTP when a named integration needs it, with its auth and egress paths tested. Legacy handshake and interactive requests can follow interoperability evidence. | Repeated cursors, mismatched response IDs, changed schemas and revoked grants fail typed. Requests for input reach the caller, with no automatic follow-up. The fake sees no call on append or receipt failure. |
 | Script budget | Deduct a script's instructions and calls from the task's budget once a node grants `script`. | Exhausted fuel, a denied alias, a stale resume ID and an oversized result stop safely; each subcall keeps its own effect, approval and receipt. |
 | Cache measurement | Compare warm and cold first-token latency, and the logical prefix (`Request::extends_prefix`) with the provider's counters. | Changed system text, schemas or compacted history never counts as an unchanged prefix. A reported zero stays distinct from a missing metric. Cache reads, writes and summary calls are counted per verified result. |

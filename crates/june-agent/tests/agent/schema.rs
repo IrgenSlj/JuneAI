@@ -858,3 +858,100 @@ fn many_unknown_keys_are_checked_quickly() {
     let problems = schema.check(&Value::Object(args));
     assert_eq!(problems.len(), 50_000);
 }
+
+#[test]
+fn a_hint_is_given_for_two_wrong_letters_and_for_one_name_alone() {
+    let long = "p".repeat(256);
+    let longer = "q".repeat(257);
+    let schema = compile(json!({
+        "type": "object",
+        "properties": {
+            "reminder": {}, "color": {}, "colon": {}, &long: {}, &longer: {}
+        },
+        "additionalProperties": false
+    }));
+    let hint = |key: &str| {
+        let told = lines(&schema.check(&json!({ key: 1 })))[0].clone();
+        told.split("did you mean ").nth(1).map(str::to_owned)
+    };
+    // Letters left out, put in, changed, and at either end.
+    for near in [
+        "reminde",
+        "remind",
+        "reminders",
+        "xreminder",
+        "xxreminder",
+        "reminxxer",
+        "xeminder",
+    ] {
+        assert_eq!(hint(near).as_deref(), Some("\"reminder\"?"), "{near}");
+    }
+    for far in ["remin", "xxxreminder", "xemxndex", "minderre", "aeminder12"] {
+        assert_eq!(hint(far), None, "{far}");
+    }
+    assert_eq!(hint("colo"), None, "it may be either");
+    // Longer names are not compared, so that no key costs much.
+    assert!(hint(&long[1..]).is_some());
+    assert!(hint(&format!("x{}", &long[1..])).is_some());
+    assert_eq!(hint(&format!("{long}p")), None);
+    assert_eq!(hint(&longer[1..]), None);
+}
+
+#[test]
+fn ten_names_are_listed_and_the_rest_are_dots() {
+    let told = |count: usize| {
+        let names = (0..count).map(|n| (format!("name{n:02}"), json!({})));
+        let names: serde_json::Map<String, Value> = names.collect();
+        let schema =
+            json!({ "type": "object", "properties": names, "additionalProperties": false });
+        lines(&compile(schema).check(&json!({ "zzzzzzzzz": 1 })))[0].clone()
+    };
+    assert!(told(10).ends_with("\"name09\""), "{}", told(10));
+    assert!(told(11).ends_with("\"name09\", ..."), "{}", told(11));
+}
+
+#[test]
+fn a_schema_has_a_most_depth_and_size() {
+    let nest = |depth: usize, wrap: fn(Value) -> Value| {
+        let inner = (0..depth).fold(json!({}), |inner, _| wrap(inner));
+        Schema::compile(
+            &json!({ "type": "object", "properties": { "x": inner }, "additionalProperties": false }),
+        )
+    };
+    // The root is the first level and `x` the second.
+    for wrap in [
+        (|inner| json!({ "items": inner })) as fn(Value) -> Value,
+        |inner| json!({ "anyOf": [inner] }),
+    ] {
+        assert_eq!(nest(30, wrap).err(), None);
+        let error = nest(31, wrap).unwrap_err().to_string();
+        assert!(error.contains("deeper than 32"), "{error}");
+    }
+    let wide = |count: usize| {
+        let all: Vec<Value> = vec![json!({}); count];
+        Schema::compile(
+            &json!({ "type": "object", "properties": { "x": { "anyOf": all } }, "additionalProperties": false }),
+        )
+    };
+    assert_eq!(wide(9_997).err(), None);
+    let error = wide(9_998).unwrap_err().to_string();
+    assert!(error.contains("at most 10000"), "{error}");
+}
+
+#[test]
+fn numbers_at_the_edges_compare_as_they_are() {
+    // Past the largest signed number, and a fraction.
+    ok(json!({"type": "integer"}), json!(u64::MAX));
+    assert_eq!(x_lines(json!({"type": "integer"}), json!(0.5)).len(), 1);
+    // One more than a fraction-free float can count to.
+    let most = 9_007_199_254_740_993_i64;
+    ok(json!({"minimum": 9_007_199_254_740_992.0}), json!(most));
+    let above = json!({"exclusiveMaximum": 9_007_199_254_740_992.0});
+    assert_eq!(x_lines(above, json!(most)).len(), 1);
+    ok(json!({"maximum": 1.9e19}), json!(u64::MAX));
+    ok(json!({"minimum": -1.9e19}), json!(i64::MIN));
+    let same = json!({"type": "object", "properties": {"x": {"exclusiveMinimum": 1, "exclusiveMaximum": 1}}, "additionalProperties": false});
+    assert_eq!(Schema::compile(&same).err(), None);
+    let crossed = json!({"type": "object", "properties": {"x": {"exclusiveMinimum": 2, "exclusiveMaximum": 1}}, "additionalProperties": false});
+    assert!(rejects(crossed).to_string().contains("exclusiveMinimum"));
+}

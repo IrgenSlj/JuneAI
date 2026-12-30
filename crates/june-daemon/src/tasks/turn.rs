@@ -21,6 +21,7 @@ use crate::frames::Frames;
 use crate::owner::SendGate;
 use crate::part::Line;
 use crate::route::Route;
+use crate::summaries;
 use crate::{clock, config, receipts, vault};
 
 /// Run just the pure first step. No owner, credential, journal creation or send.
@@ -33,7 +34,7 @@ pub(crate) async fn preview(
     let mut start = Start::turn(body)?;
     start.knows = config::knows(&chat.config_dir).await;
     let preset = chat.preset(&start.route)?;
-    let reads = start
+    let mut reads = start
         .compile(
             root,
             &preset.route,
@@ -55,6 +56,8 @@ pub(crate) async fn preview(
         Vec::new()
     };
     let key_id = chat.key_id(&preset).await?;
+    let place = root.zip(thread).filter(|_| start.sums_up(&preset.route));
+    reads.summary = place.and_then(|(root, thread)| summaries::read(root, &thread.id));
     let (mut task, lines, left_out) = start.task(
         reads,
         preset.protocol,
@@ -119,6 +122,7 @@ fn label(
         "reads": reads::label(&list.0, request),
         "withheld": list.1.withheld,
         "shortened": list.1.shortened,
+        "summed": list.1.summed,
     })
 }
 

@@ -6,9 +6,11 @@
 //! What the run itself adds, its replies and results, is the loop's.
 
 use june_agent::{Config, Entry, Origin, build_request, cut, estimate};
+use june_harness::compaction::Summary;
 use june_harness::node::RunSpec;
 use june_harness::task::{Meter, Task};
 use june_llm::{Input as Wire, Request};
+use june_protocol::LeftOut;
 use serde_json::Value;
 
 use crate::own::skills::Skill;
@@ -22,6 +24,9 @@ pub(super) struct Reads {
     pub(super) bare: Option<String>,
     /// The skills the task may open, also those its model does not see.
     pub(super) skills: Vec<Skill>,
+    /// The summary kept of the conversation, which stands for what is left
+    /// out if it is still of the same words.
+    pub(super) summary: Option<Summary>,
     lines: Vec<Line>,
 }
 
@@ -73,25 +78,29 @@ impl Reads {
             spec,
             bare,
             skills,
+            summary: None,
             lines,
         }
     }
 
     /// The task that starts from these parts, the conversation's `earlier`
-    /// entries and the person's `message`, with the whole list, and how many
-    /// of the oldest exchanges are more than the model can read.
+    /// entries and the person's `message`, with the whole list, and what the
+    /// model can no longer read of the oldest exchanges.
     pub(super) fn task(
         self,
         meter: Meter,
         earlier: Vec<Entry>,
         message: Option<&str>,
-    ) -> (Task, Vec<Line>, u64) {
+    ) -> (Task, Vec<Line>, LeftOut) {
         let Self {
-            spec,
+            mut spec,
             bare,
+            summary,
             mut lines,
             ..
         } = self;
+        let summary = summary.filter(|it| it.is_of(&earlier));
+        spec.config.earlier = summary.map(|it| it.text);
         let alone = Config {
             system: None,
             tools: Vec::new(),
@@ -117,13 +126,24 @@ impl Reads {
             )
         };
         let shortened = gone.iter().filter(begins).count() as u64;
+        let short = spec.config.earlier.as_ref().filter(|_| shortened > 0);
+        let left_out = LeftOut {
+            withheld: 0,
+            shortened,
+            summed: short.is_some(),
+        };
+        let short = short.map(|text| Entry::User {
+            text: text.clone(),
+            origin: Origin::Prompt,
+        });
+        add(Part::Short, short.as_slice());
         add(Part::Earlier, kept);
         add(Part::Message, message.as_slice());
         let mut task = Task::new(spec, meter).continuing(earlier);
         if let Some(system) = bare {
             task = task.bare(system);
         }
-        (task, lines, shortened)
+        (task, lines, left_out)
     }
 }
 

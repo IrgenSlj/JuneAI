@@ -52,6 +52,7 @@ pub mod secrets;
 pub mod server;
 mod skills;
 pub mod static_files;
+mod summaries;
 mod tasks;
 pub mod transcript;
 pub mod vault;

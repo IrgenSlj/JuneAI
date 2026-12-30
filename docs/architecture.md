@@ -359,7 +359,7 @@ the host. Keep schedule events outside the loop.
 
 ## Context engine (`june-harness`)
 
-*Partly built: within a run, and a long conversation goes on without its oldest exchanges. Not yet: a summary of what is left out, a memory index, spills to disk.*
+*Partly built: within a run, and a long conversation goes on without its oldest exchanges. Not yet: a memory index, spills to disk.*
 
 - [Agent profiles](harness-development.md#agent-profiles) constrain
   compilation. Keep the requested target, its mandatory steps and its
@@ -379,11 +379,16 @@ the host. Keep schedule events outside the loop.
   earlier exchanges are cleared first, then the oldest exchanges are left out
   whole, a quarter of the limit at a time so that requests keep one beginning.
   Within the run old results are cleared, then replies are summed up. Model and
-  person are told; the vault keeps every word. Only a message that is too long
+  person are told; the vault keeps every word. On this computer June sums up what
+  the next message may push out (`june-harness`, `compaction`; `tasks/sum.rs`). She
+  writes the summary once the answer is out, on that turn of the computer, and gives way to
+  whoever waits for it. Later requests carry it in place of what they leave out. It
+  holds the mark of the words it was made from, so an edit, an erasure or another scope
+  makes it void. Only a message that is too long
   together with what June read for it ends a run `oversized`.
 - Bound tool output first. Keep evidence references for narrower reads
   and add scope-bound, deletable spills when the host needs them.
-- Foreground compaction cuts at a completed conversation or tool-batch
+- Compaction within a run cuts at a completed tool-batch
   boundary. Keep recent history, the task checkpoint, selected skill
   scope and pinned rules. Summarise older context with evidence references
   and their provenance. The journal keeps the raw entries subject to
@@ -615,6 +620,7 @@ approval and recovery records must survive deletion of derived state.
   receipts/      YYYY-MM.jsonl hash chain (existing)
   salts/         one per conversation, binding its receipts' bodies
   news/          one per routine result the person has not seen
+  summaries/     one per long conversation: what its oldest part said, in short
   heard/         one per conversation with facts the person has not answered
   told.json      how often June spoke first today
   asked.json     the day June last asked something, and what is open

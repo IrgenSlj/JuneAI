@@ -22,6 +22,11 @@ pub const CLEARED: &str =
 /// Heads the first message a request keeps of a conversation past the limit.
 pub const LEFT_OUT: &str = "(June: this conversation is longer than you can read, so its \
     earlier messages are not shown. If you need one, ask.)\n\n";
+/// Heads that message instead where a summary stands for what is left out.
+pub const SHORT: &str = "(June: this conversation is longer than you can read. Its earlier \
+    messages are not shown; this is what was said in them, in short:\n";
+/// Ends such a summary.
+pub const SHORT_ENDS: &str = "\nIf you need more of them, ask.)\n\n";
 /// Asks the model to summarise the replies and results above.
 pub const SUMMARISE: &str = "June needs room in the context. Summarise the tool calls and \
     results above that no earlier summary covers, for your own later use: what you did, what \

@@ -11,6 +11,9 @@ use super::*;
 /// The bytes of the model `big` on the disk.
 const BIG: u64 = 40_000_000_000;
 
+/// How the stand-in notes a request for a summary.
+const SUMMARY: &str = "summary";
+
 /// What the stand-in saw and holds.
 #[derive(Default)]
 pub(super) struct Seen {
@@ -22,6 +25,10 @@ pub(super) struct Seen {
     most: usize,
     /// Replies wait while this is set.
     held: bool,
+    /// Summaries wait while this is set.
+    held_sums: bool,
+    /// The first message of the last request for a reply.
+    first: String,
     /// How much thinking the last reply was asked for.
     effort: Value,
 }
@@ -88,19 +95,36 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
         }
         _ => {
             let body = read_http_request(&mut socket).await;
-            {
+            let message = |at: usize| body["messages"][at]["content"].as_str().unwrap_or("");
+            let sums = message(1).contains("Summarise the conversation above");
+            if sums {
+                saw.lock().unwrap().asked.push(SUMMARY.to_owned());
+                while saw.lock().unwrap().held_sums {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            } else {
                 let mut saw = saw.lock().unwrap();
+                saw.first = message(1).to_owned();
                 saw.effort = body["reasoning_effort"].clone();
                 saw.asked.push(path);
                 saw.replies += 1;
                 saw.most = saw.most.max(saw.replies);
             }
-            tokio::time::sleep(slow).await;
-            while saw.lock().unwrap().held {
-                tokio::time::sleep(Duration::from_millis(5)).await;
+            if !sums {
+                tokio::time::sleep(slow).await;
+                while saw.lock().unwrap().held {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+                saw.lock().unwrap().replies -= 1;
             }
-            saw.lock().unwrap().replies -= 1;
-            let said = r#"{"choices":[{"delta":{"content":"Hi."},"finish_reason":"stop"}]}"#;
+            let words = if sums {
+                "Eva comes on 14 March."
+            } else {
+                "Hi."
+            };
+            let said =
+                serde_json::json!({ "delta": { "content": words }, "finish_reason": "stop" });
+            let said = serde_json::json!({ "choices": [said] });
             let body = format!("data: {said}\n\ndata: [DONE]\n\n");
             ("text/event-stream", body)
         }
@@ -366,11 +390,7 @@ async fn a_long_conversation_goes_on_and_says_what_it_leaves_out() {
         let reply = june
             .turn(&thread, "a-model", &format!("{turn}: {long}"))
             .await;
-        let mut events = (reply.body.lines())
-            .filter_map(|line| line.strip_prefix("data: "))
-            .filter_map(|data| serde_json::from_str::<Value>(data).ok());
-        let label = events.find(|event| event["type"] == "label");
-        left.push(label.unwrap()["label"]["shortened"].as_u64().unwrap());
+        left.push(label(&reply.body)["shortened"].as_u64().unwrap());
     }
     let replies = asked(&saw);
     let replies = replies.iter().filter(|path| path.ends_with("completions"));
@@ -378,4 +398,83 @@ async fn a_long_conversation_goes_on_and_says_what_it_leaves_out() {
     assert_eq!(left[0], 0, "the first fits");
     assert!(left.is_sorted(), "{left:?}");
     assert!(*left.last().unwrap() >= 6, "{left:?}");
+}
+
+/// The label at the head of an answer's stream.
+fn label(stream: &str) -> Value {
+    let mut events = (stream.lines())
+        .filter_map(|line| line.strip_prefix("data: "))
+        .filter_map(|data| serde_json::from_str::<Value>(data).ok());
+    let label = events.find(|event| event["type"] == "label");
+    label.unwrap()["label"].clone()
+}
+
+async fn summed(saw: &Saw, count: usize) {
+    let sums = || asked(saw).iter().filter(|path| *path == SUMMARY).count();
+    let wait = async {
+        while sums() < count {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let waited = tokio::time::timeout(Duration::from_secs(5), wait).await;
+    waited.expect("June sums up the conversation");
+}
+
+/// A conversation that is about to grow past what the model reads, whose
+/// summary is asked for.
+async fn grown(held_sums: bool) -> (ProviderFixture, String, Saw) {
+    let (june, thread, saw) = june(8_192, Duration::ZERO).await;
+    saw.lock().unwrap().held_sums = held_sums;
+    let long = "Tell me more of the sea. ".repeat(120);
+    while !asked(&saw).iter().any(|path| path == SUMMARY) {
+        let reply = june.turn(&thread, "a-model", &long).await;
+        assert_eq!(label(&reply.body)["shortened"], 0, "asked for in time");
+        // It is asked for only once the answer is out.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    (june, thread, saw)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_goes_by_a_summary_of_what_no_longer_fits_and_says_so() {
+    let (june, thread, saw) = grown(false).await;
+    let file = june.vault.join("summaries").join(&thread);
+    let long = "Tell me more of the sea. ".repeat(120);
+    let mut reply = june.turn(&thread, "a-model", &long).await;
+    while label(&reply.body)["shortened"] == 0 {
+        reply = june.turn(&thread, "a-model", &long).await;
+    }
+    let told = label(&reply.body);
+    assert_eq!(told["summed"], true, "{told}");
+    let reads = told["reads"].to_string();
+    assert!(
+        reads.contains("my short summary of the oldest part"),
+        "{reads}"
+    );
+    let first = saw.lock().unwrap().first.clone();
+    assert!(
+        first.contains("in short:\nEva comes on 14 March.\n"),
+        "{first}"
+    );
+    assert!(file.exists());
+
+    let erasure = format!("/api/threads/{thread}/erasure");
+    let whole = serde_json::json!({ "conversations": [thread] }).to_string();
+    let erased = wait_until("the task let go", Duration::from_secs(5), || async {
+        let erased = post(june.port(), &erasure, &whole).await;
+        (erased.status == 200).then_some(erased)
+    });
+    erased.await;
+    assert!(!file.exists(), "it goes with the conversation");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_does_not_wait_for_a_summary() {
+    let (june, thread, saw) = grown(true).await;
+    let answered = june.turn(&thread, "a-model", "And now?");
+    let answered = tokio::time::timeout(Duration::from_secs(5), answered).await;
+    let answered = answered.expect("the summary gives way");
+    assert!(answered.body.contains("Hi."), "{}", answered.body);
+    // What was cut short is asked for again after that answer.
+    summed(&saw, 2).await;
 }

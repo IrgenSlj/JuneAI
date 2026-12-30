@@ -209,6 +209,7 @@ pub fn config(tools: Vec<ToolDef>) -> Config {
         disable_thinking: false,
         turn_limit: None,
         context: None,
+        earlier: None,
     }
 }
 

@@ -320,6 +320,7 @@ pub fn compile(
         disable_thinking: model.disable_thinking,
         turn_limit: Some(bounds.turns),
         context: model.context,
+        earlier: None,
     };
     Ok(RunSpec {
         target: target.to_owned(),

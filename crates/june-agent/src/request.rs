@@ -27,6 +27,19 @@ pub struct Config {
     /// exchanges, then summarises old replies, and ends `Oversized` rather
     /// than send a request still past it. `None` means no limit.
     pub context: Option<u32>,
+    /// A summary of the oldest exchanges, which a request that leaves
+    /// exchanges out carries in their place.
+    pub earlier: Option<String>,
+}
+
+impl Config {
+    /// What heads the first message kept where earlier ones are left out.
+    fn head(&self) -> String {
+        match &self.earlier {
+            Some(summary) => format!("{}{summary}{}", text::SHORT, text::SHORT_ENDS),
+            None => text::LEFT_OUT.to_owned(),
+        }
+    }
 }
 
 /// The request for the next model call. Each assistant reply with calls is
@@ -84,21 +97,31 @@ fn request(config: &Config, messages: Vec<Wire>, max_tokens: Option<u32>) -> Req
 /// requests between two moves keep one beginning. The latest message always
 /// stays.
 pub fn cut(config: &Config, entries: &[Entry]) -> usize {
-    cut_of(config, entries, &render(entries))
+    cut_of(config, entries, &render(entries), 0)
 }
 
-fn cut_of(config: &Config, entries: &[Entry], messages: &[(usize, Wire)]) -> usize {
+/// Where the [`cut`] would be after a next message, with its answer, of a
+/// quarter of the limit: what a summary made now has to cover.
+pub fn cut_ahead(config: &Config, entries: &[Entry]) -> usize {
+    let ahead = config.context.unwrap_or(0) / 4;
+    let ahead = usize::try_from(ahead).unwrap_or(usize::MAX);
+    let ahead = ahead.saturating_mul(BYTES_PER_TOKEN);
+    cut_of(config, entries, &render(entries), ahead)
+}
+
+/// The cut with room for `ahead` more bytes.
+fn cut_of(config: &Config, entries: &[Entry], messages: &[(usize, Wire)], ahead: usize) -> usize {
     let Some(limit) = config.context else {
         return 0;
     };
     let limit = usize::try_from(limit).unwrap_or(usize::MAX);
     let limit = limit.saturating_mul(BYTES_PER_TOKEN);
     let said: usize = messages.iter().map(|(_, message)| bytes(message)).sum();
-    let size = fixed(&request(config, Vec::new(), None)) + said;
+    let size = fixed(&request(config, Vec::new(), None)) + said + ahead;
     if size <= limit {
         return 0;
     }
-    let over = size + text::LEFT_OUT.len() - limit;
+    let over = size + config.head().len() - limit;
     let step = (limit / 4).max(1);
     let goal = over.div_ceil(step) * step;
     let begins = |index: &usize| {
@@ -122,11 +145,11 @@ fn cut_of(config: &Config, entries: &[Entry], messages: &[(usize, Wire)]) -> usi
 /// [`cut`] on.
 pub(crate) fn kept(config: &Config, entries: &[Entry]) -> Vec<(usize, Wire)> {
     let mut messages = render(entries);
-    let cut = cut_of(config, entries, &messages);
+    let cut = cut_of(config, entries, &messages, 0);
     if cut > 0 {
         messages.retain(|(index, _)| *index >= cut);
         if let Some((_, Wire::User(text))) = messages.first_mut() {
-            text.insert_str(0, text::LEFT_OUT);
+            text.insert_str(0, &config.head());
         }
     }
     messages

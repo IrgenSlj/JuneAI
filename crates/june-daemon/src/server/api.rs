@@ -165,7 +165,12 @@ impl App {
                 let hub = Arc::clone(&self.live);
                 let left_out =
                     tasks::start(&self.chat, running, hub, root, id.to_owned(), &request).await?;
-                let started = json!({ "thread": id, "withheld": left_out.withheld, "shortened": left_out.shortened });
+                let started = json!({
+                    "thread": id,
+                    "withheld": left_out.withheld,
+                    "shortened": left_out.shortened,
+                    "summed": left_out.summed,
+                });
                 Ok(web::json_response(StatusCode::ACCEPTED, &started))
             }
             OnThread::Seen => {

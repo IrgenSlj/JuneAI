@@ -9,6 +9,8 @@ pub struct LeftOut {
     pub withheld: u64,
     /// The oldest ones, where all of them are more than the model can read.
     pub shortened: u64,
+    /// Whether June reads a summary in place of the shortened ones.
+    pub summed: bool,
 }
 
 impl LeftOut {
@@ -22,7 +24,12 @@ impl LeftOut {
                 "{n} earlier exchanges used another route or key, so June leaves them out"
             )),
         };
-        let long = "This conversation is longer than this model can read, so June leaves out";
+        let long = match self.summed {
+            true => {
+                "This conversation is longer than this model can read, so June goes by a short summary of"
+            }
+            false => "This conversation is longer than this model can read, so June leaves out",
+        };
         let shortened = match self.shortened {
             n if n == before.shortened => None,
             0 => None,
@@ -45,11 +52,18 @@ mod tests {
         let left = |withheld, shortened| LeftOut {
             withheld,
             shortened,
+            summed: false,
         };
         let none = LeftOut::default();
         assert_eq!(none.words(none), None);
         let told = left(0, 4).words(none).unwrap();
         assert!(told.ends_with("June leaves out its 4 oldest exchanges"));
+        let summed = LeftOut {
+            summed: true,
+            ..left(0, 4)
+        };
+        let told = summed.words(none).unwrap();
+        assert!(told.ends_with("June goes by a short summary of its 4 oldest exchanges"));
         assert_eq!(left(0, 4).words(left(0, 4)), None);
         assert!(left(0, 7).words(left(0, 4)).is_some());
         assert_eq!(none.words(left(0, 4)), None);

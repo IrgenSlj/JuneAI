@@ -187,6 +187,7 @@ fn config(rng: &mut SplitMix64) -> Config {
             None
         },
         context: None,
+        earlier: None,
     }
 }
 
@@ -359,6 +360,7 @@ fn check_run(d: &Driver, delivered: &[(u64, String)], history_len: usize, contex
             disable_thinking: false,
             turn_limit: None,
             context: None,
+            earlier: None,
         };
         prefix.push(Entry::User {
             text: "next".into(),

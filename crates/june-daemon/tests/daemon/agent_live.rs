@@ -95,6 +95,7 @@ async fn the_loop_drives_a_local_model() {
         disable_thinking: false,
         turn_limit: Some(4),
         context: None,
+        earlier: None,
     };
     let mut run = Run::new(config, Vec::new());
     let mut inputs = vec![Input::Prompt(

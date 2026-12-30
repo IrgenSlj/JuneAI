@@ -117,38 +117,33 @@ the lid once for a real sleep, and update June once to see an older one replaced
 In the order in which a person meets them (2026-12-30); what the founder finds in a try
 comes before all of these.
 
-1. **C2** June sums up what no longer fits, once she has answered and nobody waits. In a long
-   talk on `qwen3:8b`, 12 of 12 questions about its older half were right with a summary, 2 of
-   12 with that half left out; writing one took 24 to 49 seconds (2026-12-30). *Done when* a
-   fact from the left-out half is answered on that model, the next message never waits for a
-   summary, and the person can see that June goes by one.
-2. **F17** June searches the web (founder, 2026-12-30: plan it next, not build it yet). She
+1. **F17** June searches the web (founder, 2026-12-30: plan it next, not build it yet). She
    asks before each search and shows the exact words she would send and to whom; nothing of
    what she knows of the person goes with them. What comes back is untrusted text: it can
    answer, and can start no tool. Before any code, a note compares who could answer the
    searches: price, terms, what they keep, a key of the person's or none. *Done when* a
    search in a test is asked for, shown, refused and allowed, its receipt holds the words
    sent, a page that gives June an order changes nothing, and the answer names its sources.
-3. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
+2. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
-4. **F7** June adjusts itself, the free one of the [three
+3. **F7** June adjusts itself, the free one of the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
    nothing. The classes that ask first come with the settings they are for.
-5. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
+4. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
    (founder, 2026-12-24); the fact card gets its "Fix" with it, until then the person edits
    the file. *Done when* the words the person changed are the ones saved, and
    the receipt shows both.
-6. **U3e** The colours in the settings: white or charcoal as the computer is (the default since
+5. **U3e** The colours in the settings: white or charcoal as the computer is (the default since
    2026-12-30), always one of them, a colour family, or the families by the time of day; and
    still or moving. *Done when* the window changes by the clock on a test's time, and a
    choice holds after it closes.
-7. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
+6. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
    2026-12-24). Until then June leaves them out of the list and refuses one asked for by name.
    *Done when* they stand in a group of their own that says where the words go, the same rules
    hold for them as for every other route that leaves the computer, a routine never picks one by
    itself, and Ollama's own models here still say that nothing is sent anywhere.
-8. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+7. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
    The review uses U3f's screen, so it comes after it.
 
@@ -168,7 +163,6 @@ not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 
 - About 27 public items are used by tests alone, 18 of them in `june-screen` (counted
   2026-12-23).
-- Two types are named `Origin` (`june-agent/src/entry.rs`, `june-harness/src/compaction.rs`).
 - Files near the 1,000 lines: `loop.rs` 918, `providers.rs` 915, `talk.rs` 905. Split by
   subject.
 

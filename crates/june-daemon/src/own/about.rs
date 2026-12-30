@@ -255,6 +255,13 @@ fn abilities(now: &Moment) -> String {
 
 fn model(now: &Moment) -> String {
     let Moment { route, model, .. } = now;
+    if route.is_visitor() {
+        return format!(
+            "- June is the program. No model of June's writes here: {model}, a program that \
+             visits, calls June's tools.\n- June cannot see where that program runs its model, \
+             nor where it takes what it reads."
+        );
+    }
     let runs = if route.leaves_device {
         format!(
             "It runs at {}, not on this computer, with your own key.",
@@ -271,9 +278,9 @@ fn model(now: &Moment) -> String {
         |context| {
             format!(
                 "It can read about {context} tokens at once; a token is a short word or a part of \
-                 one. In a long conversation the old results of my tools go first, and what we \
-                 said stays. If it still does not fit, I say so and send nothing; begin a new \
-                 conversation then."
+                 one. In a long conversation the old results of my tools go first, then its oldest \
+                 part. I say so, and on this computer I go by a short summary of it; the \
+                 vault keeps every word."
             )
         },
     );
@@ -330,7 +337,13 @@ fn work(now: &Moment) -> String {
     } else {
         ""
     };
-    let leaves = if now.route.leaves_device {
+    let leaves = if now.route.is_visitor() {
+        format!(
+            "{}, a program that visits, calls June's tools. What they give it may leave this \
+             computer; the files stay.",
+            now.model
+        )
+    } else if now.route.leaves_device {
         format!(
             "Each message goes to {} over the internet, with this conversation, for the model runs \
              there. The files stay on this computer.",
@@ -440,6 +453,22 @@ mod tests {
             text: String::new(),
         });
         assert!(told(&now, "abilities").contains("- tea: How they like it."));
+    }
+
+    #[test]
+    fn a_visiting_program_is_told_that_june_does_not_know_where_its_model_runs() {
+        let vault = Vault::new();
+        let now = Moment {
+            model: "Big model".into(),
+            ..moment(&vault.0, "", Route::visitor())
+        };
+        for subject in ["model", "work"] {
+            let words = told(&now, subject);
+            assert!(words.contains("Big model, a program that visits, calls June's tools"));
+            for wrong in ["your own key", "over the internet", "A visiting program"] {
+                assert!(!words.contains(wrong), "{subject}: {words}");
+            }
+        }
     }
 
     #[test]

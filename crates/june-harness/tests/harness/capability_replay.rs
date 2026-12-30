@@ -1,11 +1,11 @@
 use std::collections::BTreeSet;
 
-use june_agent::{Entry, Outcome, ToolEffect, ToolResult};
-use june_harness::{compaction, mcp, scope, script};
+use june_agent::ToolEffect;
+use june_harness::{mcp, scope, script};
 use serde_json::json;
 
 #[test]
-fn scoped_mcp_evidence_survives_script_projection_and_compaction() {
+fn a_scoped_tool_of_a_server_runs_in_a_script() {
     let client = mcp::Client {
         name: "fixture",
         version: "1",
@@ -62,47 +62,4 @@ fn scoped_mcp_evidence_survives_script_projection_and_compaction() {
     assert!(!response.is_error);
     vm.resume(id, response.structured_content.unwrap()).unwrap();
     assert_eq!(vm.step(), Ok(script::Yield::Returned(json!(2))));
-
-    let source = compaction::Evidence {
-        id: "agenda-result".into(),
-        origin: compaction::Origin::External,
-    };
-    let caller_sources = BTreeSet::from([source.clone()]);
-    let result = Entry::Result {
-        call_id: id.to_string(),
-        name,
-        result: ToolResult::ok("Two events in the calendar"),
-        reason: None,
-    };
-    let end = Entry::End(Outcome::Answered);
-    let later = Entry::User {
-        text: "Next brief".into(),
-        origin: june_agent::Origin::Prompt,
-    };
-    let history = [
-        compaction::History {
-            entry: &result,
-            tokens: 10,
-            evidence: std::slice::from_ref(&source),
-        },
-        compaction::History {
-            entry: &end,
-            tokens: 0,
-            evidence: &[],
-        },
-        compaction::History {
-            entry: &later,
-            tokens: 6,
-            evidence: &[],
-        },
-    ];
-    let plan = compaction::plan(&history, None, &caller_sources, 14, 4)
-        .unwrap()
-        .unwrap();
-    assert_eq!(plan.recent[0].entry, &later);
-    let summary = plan
-        .finish("The calendar had two events.".into(), 4)
-        .unwrap();
-    assert_eq!(summary.evidence(), &caller_sources);
-    assert!(!summary.usable_with(&BTreeSet::new()));
 }

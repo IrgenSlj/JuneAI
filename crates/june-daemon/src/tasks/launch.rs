@@ -141,6 +141,12 @@ pub(super) async fn launch(
     // Only the person tells June of themselves, and a fact is a thing saved.
     let told = message.filter(|_| !routine && start.hears(&offered));
     let told = told.map(str::to_owned);
+    let sum = start.sums_up(&provider.route).then(|| sum::Sum {
+        config: reads.spec.config.clone(),
+        target: start.target.clone(),
+        scope: start.scope(&provider.route, None),
+    });
+    reads.summary = sum.as_ref().and_then(|_| summaries::read(&root, &id));
     let (task, lines, left_out) = start.task(
         reads,
         provider.protocol,
@@ -200,6 +206,7 @@ pub(super) async fn launch(
         new,
         routine,
         told,
+        sum,
         turn_here,
         reservation,
     };

@@ -23,7 +23,7 @@ use std::path::Path;
 pub(super) struct Start {
     pub(super) route: String,
     pub(super) model: String,
-    target: String,
+    pub(super) target: String,
     pub(super) request: Option<String>,
     pub(super) variables: BTreeMap<String, Value>,
     /// The agent profile's id; none runs the default profile.
@@ -314,6 +314,26 @@ impl Start {
         Ok((spec, if may { to_open } else { Vec::new() }))
     }
 
+    /// What a task on `route` shares its conversation under: the key, when its
+    /// requests leave the device, and the profile, when it names one.
+    pub(super) fn scope(&self, route: &Route, key_id: Option<&str>) -> Option<Scope> {
+        let account = key_id.filter(|_| route.leaves_device);
+        let remote = account.map(|account| Remote {
+            route: route.id.to_owned(),
+            account: account.to_owned(),
+        });
+        (remote.is_some() || self.profile.is_some()).then(|| Scope {
+            remote,
+            profile: self.profile.clone(),
+        })
+    }
+
+    /// Whether June sums up what a conversation on `route` grows out of: on
+    /// this computer alone, where it costs nothing and nobody waits for it.
+    pub(super) fn sums_up(&self, route: &Route) -> bool {
+        self.continues && self.slot.is_none() && route.is_local()
+    }
+
     /// The task, scoped to `key_id` when its requests leave the device and
     /// to its profile when it names one; the list of what its model reads; and
     /// how many earlier exchanges it leaves out because they ran under another
@@ -330,14 +350,7 @@ impl Start {
     ) -> (Task, Vec<Line>, LeftOut) {
         let price = prices::pricing(route, &self.model);
         let local = !route.leaves_device;
-        let remote = key_id.filter(|_| !local).map(|account| Remote {
-            route: route.id.to_owned(),
-            account: account.to_owned(),
-        });
-        let scope = (remote.is_some() || self.profile.is_some()).then(|| Scope {
-            remote,
-            profile: self.profile.clone(),
-        });
+        let scope = self.scope(route, key_id);
         let (mut history, mut withheld) = (Vec::new(), 0);
         if self.continues {
             (history, withheld) = transcript::select(
@@ -350,13 +363,13 @@ impl Start {
             );
         }
         let meter = Meter { protocol, price };
-        let (mut task, lines, shortened) = reads.task(meter, history, self.request.as_deref());
+        let (mut task, lines, left_out) = reads.task(meter, history, self.request.as_deref());
         if let Some(scope) = scope {
             task = task.scoped(scope);
         }
         let left_out = LeftOut {
             withheld: withheld as u64,
-            shortened,
+            ..left_out
         };
         (task, lines, left_out)
     }

@@ -47,7 +47,7 @@ pub mod text;
 mod tool;
 
 pub use entry::{Entry, Origin, Outcome, Reason, Rule, ToolResult};
-pub use request::{Config, build_request, cut, estimate};
+pub use request::{Config, build_request, cut, cut_ahead, estimate};
 pub use resume::resume;
 pub use run::{Call, Doubt, Effect, End, Input, Pending, Refute, Run};
 pub use tool::{ToolDef, ToolEffect};

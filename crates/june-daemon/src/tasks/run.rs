@@ -50,6 +50,8 @@ pub(super) struct Ready {
     pub routine: bool,
     /// The message June may learn of the person from.
     pub told: Option<String>,
+    /// What June sums up of the conversation, if she does.
+    pub sum: Option<sum::Sum>,
     /// The computer's turn, for a model that runs on it.
     pub turn_here: Option<load::Turn>,
     pub reservation: BusyGuard,
@@ -117,6 +119,9 @@ impl Ready {
             let id = &place.id;
             crate::note!("june: the news of conversation {id} was not kept: {error}");
         }
+        let sum = self.sum.filter(|_| well);
+        let sum = sum.zip(saved.as_ref().ok().and_then(Option::as_ref));
+        let sum = sum.map(|(sum, thread)| (sum.entries(thread, &conversation), sum));
         self.running.end(&place.id);
         drop(conversation);
         drop(self.reservation);
@@ -127,10 +132,14 @@ impl Ready {
             && let Some(listening) = self.running.listen()
         {
             // They have the answer by now, and may write on.
-            if let Some(told) = self.told.filter(|_| well && !*interrupt.borrow())
-                && handle.block_on(chat.look()).strain().is_none()
-            {
-                place.listen(&told, &listening);
+            let may = well && !*interrupt.borrow();
+            if may && handle.block_on(chat.look()).strain().is_none() {
+                if let Some(told) = self.told {
+                    place.listen(&told, &listening);
+                }
+                if let Some((entries, sum)) = sum {
+                    place.sum_up(&sum, &entries, &listening);
+                }
             }
             handle.block_on(chat.spare(&place.provider, &place.root));
         }
@@ -218,6 +227,17 @@ impl Place {
             .and_then(|()| listen::ask(root, id, || listening.0.tasks().is_empty()));
         if let Err(error) = heard {
             crate::note!("june: a fact from conversation {id} was not kept: {error}");
+        }
+    }
+
+    /// Sums up what the conversation grows out of, until June closes or
+    /// anyone wants the computer.
+    fn sum_up(&self, sum: &sum::Sum, entries: &[june_agent::Entry], listening: &Listening) {
+        let (closing, waiting) = (listening.0.closing.subscribe(), self.chat.load.waiting());
+        let model = self.asker(sum::wanted(&self.handle, closing, waiting));
+        if let Err(error) = sum.up(&self.root, &self.id, entries, model, self.log()) {
+            let id = &self.id;
+            crate::note!("june: conversation {id} was not summed up: {error}");
         }
     }
 }

@@ -5,7 +5,7 @@ use crate::support;
 
 use june_agent::{
     Config, Effect, Entry, Input, Origin, Outcome, Run, ToolEffect, ToolResult, build_request, cut,
-    estimate, text,
+    cut_ahead, estimate, text,
 };
 use june_llm::{Event, FauxProvider, Input as Wire, Message, Part, Request, Script, StopReason};
 use serde_json::json;
@@ -40,6 +40,7 @@ fn talk(id: &str) -> Script {
 fn limited(context: u32) -> Config {
     Config {
         context: Some(context),
+        earlier: None,
         disable_thinking: false,
         ..config(vec![def("read", vec![ToolEffect::Read])])
     }
@@ -424,6 +425,36 @@ fn a_long_conversation_goes_on_without_its_oldest_exchanges() {
     assert!(head[text::LEFT_OUT.len()..].starts_with("question "));
     let last = request.messages.last().unwrap();
     assert_eq!(*last, Wire::User("and now?".into()));
+}
+
+#[test]
+fn a_summary_stands_where_the_oldest_exchanges_were_and_counts_for_the_limit() {
+    let summary = "Eva comes on 14 March. ".repeat(20);
+    let config = Config {
+        earlier: Some(summary.clone()),
+        ..limited(2000)
+    };
+    let entries = talked(30);
+    let request = build_request(&config, &entries);
+    assert!(estimate(&request) <= 2000);
+    let head = first(&request);
+    let rest = head.strip_prefix(text::SHORT).unwrap();
+    let rest = rest.strip_prefix(&summary).unwrap();
+    let rest = rest.strip_prefix(text::SHORT_ENDS).unwrap();
+    assert!(rest.starts_with("question "));
+    // What is not left out needs none.
+    let short = build_request(&config, &talked(3));
+    assert!(first(&short).starts_with("question 0"));
+}
+
+#[test]
+fn a_summary_made_now_covers_what_a_next_exchange_pushes_out() {
+    let config = limited(2000);
+    for n in 1..60 {
+        let ahead = cut_ahead(&config, &talked(n));
+        assert!(ahead >= cut(&config, &talked(n)));
+        assert!(ahead >= cut(&config, &talked(n + 1)), "after {n}");
+    }
 }
 
 #[test]
