@@ -165,6 +165,13 @@ pub(super) fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Ent
              none if {number} is something else."
         ));
     }
+    // No amount is below zero, so this is the one number they said.
+    if let (None, false, Some(number)) = (amount, unit.is_empty(), not_said(said, -1.0)) {
+        return Err(format!(
+            "The amount is missing. They said {number}: call it again with both, `amount` {number} \
+             and `unit` {unit}, or with neither if {number} is something else."
+        ));
+    }
     if detail == unit {
         detail.clear();
     }
@@ -636,6 +643,12 @@ mod tests {
         let asked = json!({"habit": "walk", "amount": 45});
         let told = entry("I walked 30 minutes", &asked, parse_date("2026-12-22"));
         assert!(told.err().unwrap().starts_with("They said 30, and no"));
+        // A unit alone: the number they said would be lost.
+        let today = parse_date("2026-12-22");
+        let asked = json!({"habit": "run", "unit": "km"});
+        let told = entry("I ran 5 km this morning", &asked, today);
+        assert!(told.err().unwrap().contains("They said 5:"));
+        assert!(entry("I ran some km", &asked, today).is_ok());
     }
 
     #[test]

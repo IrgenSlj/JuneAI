@@ -18,21 +18,20 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 
 ## Status
 
-| Part | State (2026-12-25) |
+| Part | State (2026-12-30) |
 | --- | --- |
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
-| Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 921 tests: 24 s with nextest, 57 s with `cargo test`; a push's CI 58 to 82 s. |
+| Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key, add or remove a tool of one's own. White by day, charcoal by night. The eye is at round 5's fidelity. |
+| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 1075 tests: 54 s with `cargo test`; a push's CI 58 to 82 s. |
 
 ### Handoff
 
-1. **The founder has begun to try the build** (2026-12-25: one question in the window). Still
-   to try: a fact about themselves, and the settings, where nobody has pressed each button in
-   a window yet. What they find comes before any new feature.
-2. Then [Next, in order](#next-in-order). F11b3 has had its first try: shown by the Mac's own
-   log, not seen by the founder. The look behind the cover is there in June's present style
-   (receipts, then "Look behind the cover"); the founder's design may replace the look.
+1. **The founder tests the build on 2026-12-31**: the look, an ordinary day, a held change, the
+   settings, a tool of their own, another model, the notification. What they find comes before
+   any new feature, and the designs still missing are made then.
+2. Then [Next, in order](#next-in-order). The look behind the cover is there in June's present
+   style; the founder's design may replace it.
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
