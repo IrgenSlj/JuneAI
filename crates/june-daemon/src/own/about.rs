@@ -101,6 +101,8 @@ const SUBJECTS: [(&str, &[&str]); 5] = [
 pub(crate) struct Moment {
     /// The vault.
     pub(crate) root: PathBuf,
+    /// Where June's settings are.
+    pub(crate) config_dir: PathBuf,
     /// The person's message.
     pub(crate) said: String,
     pub(crate) route: Route,
@@ -232,6 +234,13 @@ fn abilities(now: &Moment) -> String {
             }
         };
         lines.push(line);
+    }
+    if !now.route.is_visitor() {
+        lines.push(
+            "- I can keep my answers short, usual or long: choose it in the settings, or tell me \
+             \"answer shorter from now on\"."
+                .to_owned(),
+        );
     }
     if !now.skills.is_empty() {
         lines.push(

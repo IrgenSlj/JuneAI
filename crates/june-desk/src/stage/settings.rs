@@ -4,7 +4,7 @@
 
 use eframe::egui::{Event, Pos2, Rect, ScrollArea, Ui, UiBuilder};
 use june_screen::models::Fetch;
-use june_screen::page::Detail;
+use june_screen::page::{Detail, Length};
 
 use super::Stage;
 use crate::ink::{self, Button, GAP, On, PAD, Weight};
@@ -19,6 +19,9 @@ const OLDER: &str =
 const STOPS: &str = "June stops when you close this window. In the background it runs from login to logout and keeps the time of your reminders.";
 const STEPS: &str = "How much of June's work shows";
 const DETAILS: &str = "Little shows the words alone. Some adds each thought and tool, folded; All unfolds them. What fails, waits for you or can be undone always shows.";
+const ANSWERS: &str = "How long June's answers are";
+const LENGTHS: &str =
+    "You can also say it: \"answer shorter from now on\". It holds in every conversation.";
 const KNOWS: &str = "Getting to know you";
 const NOTES: &str = "June notes what you tell of yourself, on this computer only, and shows you each note. The notes are files in the folder me; health, money, faith, politics and sexuality are left out.";
 const NOTES_NOTHING: &str = "June notes nothing about you, and answers without the notes it has. They stay in the folder me until you delete them.";
@@ -42,6 +45,8 @@ pub(super) enum Ask {
     Background(bool),
     /// Show this much of its work.
     Show(Detail),
+    /// Give answers of this length.
+    Answer(Length),
     /// Get to know the person, or no longer.
     Know(bool),
     /// Let other programs in, or no longer.
@@ -65,6 +70,7 @@ pub(super) struct Now {
     /// How June stands in the background, and whether that can change.
     pub background: Option<(Runs, bool)>,
     pub detail: Detail,
+    pub answers: Length,
     /// Whether June gets to know the person.
     pub knows: bool,
     /// Whether June lets other programs in.
@@ -126,6 +132,7 @@ impl Stage {
                 self.offers(ui, read, &mut shown, &mut top, width);
             }
             self.steps(ui, now.detail, &mut shown.asked, &mut top, width);
+            self.answers(ui, now.answers, &mut shown.asked, &mut top, width);
             self.knows(ui, now.knows, &mut shown.asked, &mut top, width);
             self.say(ui, SKILLS, self.look.body(On::Tile), &mut top, width);
             self.say(ui, CARRY, self.look.aside(), &mut top, width);
@@ -207,24 +214,53 @@ impl Stage {
     fn steps(&self, ui: &Ui, now: Detail, asked: &mut Option<Ask>, top: &mut Pos2, width: f32) {
         self.say(ui, STEPS, self.look.body(On::Tile), top, width);
         self.say(ui, DETAILS, self.look.aside(), top, width);
+        let each = Detail::EACH.map(|detail| match detail {
+            Detail::Little => ("Little", detail),
+            Detail::Some => ("Some", detail),
+            Detail::All => ("All", detail),
+        });
+        if let Some(detail) = self.one_of(ui, &each, now, top) {
+            *asked = Some(Ask::Show(detail));
+        }
+    }
+
+    /// How long June's answers are, one button for each choice.
+    fn answers(&self, ui: &Ui, now: Length, asked: &mut Option<Ask>, top: &mut Pos2, width: f32) {
+        self.say(ui, ANSWERS, self.look.body(On::Tile), top, width);
+        self.say(ui, LENGTHS, self.look.aside(), top, width);
+        let each = Length::EACH.map(|length| match length {
+            Length::Short => ("Short", length),
+            Length::Normal => ("Usual", length),
+            Length::Long => ("Long", length),
+        });
+        if let Some(length) = self.one_of(ui, &each, now, top) {
+            *asked = Some(Ask::Answer(length));
+        }
+    }
+
+    /// A row of buttons, the one that holds filled, and the one pressed.
+    fn one_of<T: Copy + PartialEq>(
+        &self,
+        ui: &Ui,
+        each: &[(&str, T)],
+        now: T,
+        top: &mut Pos2,
+    ) -> Option<T> {
+        let mut pressed = None;
         let mut at = *top;
-        for detail in Detail::EACH {
-            let words = match detail {
-                Detail::Little => "Little",
-                Detail::Some => "Some",
-                Detail::All => "All",
-            };
-            let weight = match detail == now {
+        for &(words, one) in each {
+            let weight = match one == now {
                 true => Weight::Filled,
                 false => Weight::Outlined,
             };
             let button = Button::new(ui, &self.look, On::Tile, weight, words);
             let wide = button.size().x;
             if button.show(ui, ui.scope_id().with(words), at) {
-                *asked = Some(Ask::Show(detail));
+                pressed = Some(one);
             }
             at.x += wide + GAP;
         }
         top.y += Button::HEIGHT + GAP;
+        pressed
     }
 }

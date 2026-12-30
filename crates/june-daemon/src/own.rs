@@ -22,6 +22,7 @@ use crate::disk;
 use crate::need::{Level, Need};
 
 mod about;
+pub(crate) mod answers;
 pub(crate) mod asks;
 mod change;
 mod claims;
@@ -63,6 +64,11 @@ pub(crate) fn about_june() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
     (about::def(), about::tell)
 }
 
+/// The tool that sets how long June's answers are, and what performs its calls.
+pub(crate) fn set_answers() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
+    (answers::def(), answers::set)
+}
+
 /// The tool that opens a skill of the person's, and what performs its calls.
 pub(crate) fn read_skill() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
     (skills::def(), skills::tell)
@@ -75,6 +81,11 @@ pub(crate) fn read_skill() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
 /// model elsewhere gets a note only when it asks for one.
 pub(crate) async fn first_look(now: &Moment) -> Vec<Call> {
     let offers = |name: &str| offers(&now.offered, name);
+    if offers(answers::SET)
+        && let Some(change) = answers::first_look(&now.said)
+    {
+        return vec![change];
+    }
     if now.route.leaves_device {
         return Vec::new();
     }
@@ -360,6 +371,7 @@ mod tests {
         let offered = tools().into_iter().map(|(def, _)| def);
         Moment {
             root: root.to_owned(),
+            config_dir: root.to_owned(),
             said: said.to_owned(),
             route,
             model: "qwen3:8b".to_owned(),
@@ -544,7 +556,7 @@ mod tests {
         let core: Value = serde_json::from_str(crate::console::CORE[1].1).unwrap();
         let mut names: Vec<String> = Vec::new();
         let shipped = tools().into_iter().map(|(def, _)| def);
-        for def in shipped.chain([about::def(), skills::def()]) {
+        for def in shipped.chain([about::def(), answers::def(), skills::def()]) {
             let name = &def.spec().name;
             assert!(name.bytes().all(|b| b == b'_' || b.is_ascii_lowercase()));
             assert!(!def.acts_outside(), "{name}");

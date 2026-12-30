@@ -6,7 +6,7 @@ use crate::chat::Limits;
 use crate::own::skills::Skill;
 use crate::part::Line;
 use crate::route::Route;
-use crate::{console, local, own, prices, readiness, skills, vault};
+use crate::{config, console, local, own, prices, readiness, skills, vault};
 use june_agent::ToolDef;
 use june_core::Thread;
 use june_harness::node::spec::{Autonomy, Egress};
@@ -38,6 +38,8 @@ pub(super) struct Start {
     pub(super) slot: Option<Slot>,
     /// Whether June gets to know the person, as they set it.
     pub(super) knows: bool,
+    /// How long they want June's answers.
+    pub(super) answers: Option<String>,
 }
 
 impl Start {
@@ -82,6 +84,7 @@ impl Start {
             title: vault::UNTITLED.to_owned(),
             slot: None,
             knows: false,
+            answers: None,
         })
     }
 
@@ -109,7 +112,15 @@ impl Start {
             title: vault::UNTITLED.to_owned(),
             slot: None,
             knows: false,
+            answers: None,
         })
+    }
+
+    /// Takes in what the person has set for their own messages.
+    pub(super) async fn heed(&mut self, config_dir: &Path) {
+        let settings = config::settings(config_dir).await;
+        self.knows = settings[config::KNOWS] != false;
+        self.answers = settings[own::answers::ANSWERS].as_str().map(str::to_owned);
     }
 
     /// One call of the visiting program `who`, for the words `said`. It has
@@ -127,6 +138,7 @@ impl Start {
             title: format!("Visit from {who}"),
             slot: None,
             knows: false,
+            answers: None,
         }
     }
 
@@ -144,6 +156,7 @@ impl Start {
             title: routine.title.clone(),
             slot: Some(slot),
             knows: false,
+            answers: None,
         }
     }
 
@@ -172,6 +185,7 @@ impl Start {
             title: vault::UNTITLED.to_owned(),
             slot: None,
             knows: false,
+            answers: None,
         })
     }
 
@@ -231,12 +245,15 @@ impl Start {
         let known = self.hears(&spec.config.tools) && !route.leaves_device;
         // A small model takes a question for a task that lacks a tool.
         let again = tools && self.request.is_some() && !route.leaves_device;
+        let length = self.answers.as_deref();
+        let asked = self.request.is_some() && self.slot.is_none();
+        let rule = own::answers::rule(length).filter(|_| asked);
         let root = root.map(Path::to_owned);
         let (facts, bare) = tokio::task::spawn_blocking(move || {
             let known = root.as_deref().filter(|_| known).map(own::me::known);
             let limits = readiness::limits(root.as_deref());
             let known = known.unwrap_or_default();
-            let now = |tools| facts::now(tools, &limits, &known);
+            let now = |tools| facts::now(tools, &limits, &known, rule);
             (now(tools), again.then(|| now(false)))
         })
         .await
@@ -289,6 +306,9 @@ impl Start {
             true => !to_open.is_empty(),
             false => own::skills::first_look(message, &to_open).is_some(),
         };
+        // Only the person changes how June answers, and only in so many words.
+        let theirs = self.slot.is_none() && self.route != Route::visitor().id;
+        let sets = theirs && own::answers::asked(message).is_some();
         let library = skills.library;
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
         let model = Model {
@@ -302,6 +322,9 @@ impl Start {
                 let mut granted = host.granted.clone();
                 if !opens {
                     granted.remove(own::skills::READ);
+                }
+                if !sets {
+                    granted.remove(own::answers::SET);
                 }
                 let host = Host {
                     granted: &granted,

@@ -32,7 +32,7 @@ pub(crate) async fn preview(
     body: &Value,
 ) -> Result<Value, HttpError> {
     let mut start = Start::turn(body)?;
-    start.knows = config::knows(&chat.config_dir).await;
+    start.heed(&chat.config_dir).await;
     let preset = chat.preset(&start.route)?;
     let mut reads = start
         .compile(

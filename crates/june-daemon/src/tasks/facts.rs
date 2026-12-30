@@ -27,9 +27,14 @@ const MONTHS: [&str; 12] = [
 ];
 
 /// The facts of now for a task offered tools or none, with the needs not met
-/// that leave June able to answer, and what June has `known` of the person.
-pub(super) fn now(tools: bool, limits: &[Need], known: &[String]) -> String {
+/// that leave June able to answer, what June has `known` of the person, and
+/// the `rule` they gave for its answers.
+pub(super) fn now(tools: bool, limits: &[Need], known: &[String], rule: Option<&str>) -> String {
     let mut now = text(clock::local_ms(), tools, limits);
+    if let Some(rule) = rule {
+        now.push_str("\n- ");
+        now.push_str(rule);
+    }
     if !known.is_empty() {
         now.push_str(KNOWN);
     }

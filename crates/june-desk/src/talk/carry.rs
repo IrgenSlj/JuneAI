@@ -525,7 +525,7 @@ fn names(list: &Value) -> Vec<String> {
 fn mine(told: &Value) -> Mine {
     let skills = told["skills"].as_array().into_iter().flatten();
     Mine {
-        settings: ["lastChoice", "transparency", "knowsPerson"]
+        settings: ["lastChoice", "transparency", "answers", "knowsPerson"]
             .iter()
             .filter_map(|name| setting(name, &told["setup"][*name]))
             .collect(),
@@ -592,6 +592,14 @@ fn setting(name: &str, value: &Value) -> Option<String> {
                 _ => "some",
             };
             Some(format!("June shows {much} of its work"))
+        }
+        "answers" => {
+            let long = match value.as_str()? {
+                "short" => "short",
+                "long" => "long",
+                _ => "of the usual length",
+            };
+            Some(format!("June's answers are {long}"))
         }
         "knowsPerson" => Some(match value.as_bool()? {
             true => "June gets to know you".to_owned(),

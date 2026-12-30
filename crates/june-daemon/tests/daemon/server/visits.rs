@@ -146,6 +146,9 @@ async fn a_visitor_does_what_june_may_and_the_person_sees_it() {
         false
     );
 
+    // How June answers is the person's to say, whatever a program claims.
+    assert!(named("set_answers").is_none());
+
     let note = |said: &str| json!({ "title": "Fern", "text": "The fern stands by the window.", "said": said });
     // Asked where it is, a model must not save.
     let (why, failed) = guest.call("save_note", note("Where is the fern?"));
@@ -185,6 +188,8 @@ async fn a_visitor_does_what_june_may_and_the_person_sees_it() {
         3,
         "one for each call that a tool answered: {receipts}"
     );
+    let wish = json!({ "length": "short", "said": "Answer shorter from now on." });
+    assert!(guest.call("set_answers", wish).1);
 
     let (told, failed) = guest.call("undo", json!({}));
     assert!(!failed && notes(&june) == 0, "{told}");

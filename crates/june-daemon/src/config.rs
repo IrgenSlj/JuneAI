@@ -4,8 +4,10 @@
 use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
+use tokio::runtime::Handle;
 
 use crate::disk;
+use crate::own::answers::ANSWERS;
 
 static CONFIG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -109,12 +111,31 @@ pub async fn settings(dir: &Path) -> Value {
             .cloned()
             .unwrap_or_else(|| Value::String("glance".to_string())),
     );
-    for switch in [KNOWS, VISITORS] {
+    for switch in [KNOWS, VISITORS, ANSWERS] {
         if let Some(set) = config.get(switch) {
             out.insert(switch.to_owned(), set.clone());
         }
     }
     Value::Object(out)
+}
+
+/// What the setting `name` is now. Blocks, so only for a thread that may.
+pub(crate) fn now(dir: &Path, name: &str) -> std::io::Result<Option<Value>> {
+    let config = Handle::current().block_on(load_config(dir))?;
+    Ok(config.get(name).cloned())
+}
+
+/// Sets `name`, or takes it out, and returns what it was. Blocks likewise.
+pub(crate) fn swap(dir: &Path, name: &str, to: Option<Value>) -> std::io::Result<Option<Value>> {
+    let mut was = None;
+    let change = |config: &mut Map<String, Value>| {
+        was = match to {
+            Some(to) => config.insert(name.to_owned(), to),
+            None => config.remove(name),
+        };
+    };
+    Handle::current().block_on(update_config(dir, change))?;
+    Ok(was)
 }
 
 /// Whether June gets to know the person: yes, unless they switched it off.

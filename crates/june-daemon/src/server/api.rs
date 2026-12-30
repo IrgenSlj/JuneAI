@@ -16,6 +16,7 @@ use super::routes::{self, OnThread, Route};
 use super::{App, greet, renew};
 use crate::carry::{self, served};
 use crate::lock::{LockError, VaultLock};
+use crate::own::answers::{ANSWERS, LENGTHS};
 use crate::own::{self, reminders};
 use crate::{config, events, news, paths, readiness, receipts, tasks, vault, visits, web};
 
@@ -330,7 +331,11 @@ impl App {
     async fn undo(&self, body: Incoming) -> Answer {
         let root = self.root()?;
         let undo = web::read_json(body, web::MAX_BODY).await?;
-        let undo = move || own::take_back(&root, &undo);
+        let config_dir = self.config_dir.clone();
+        let undo = move || {
+            let setting = own::answers::take_back(&config_dir, &undo);
+            setting.unwrap_or_else(|| own::take_back(&root, &undo))
+        };
         let undone = tokio::task::spawn_blocking(undo).await;
         let undone = undone.map_err(web::HttpError::internal)?;
         let undone = undone.map_err(|error| match error.kind() {
@@ -427,6 +432,11 @@ impl App {
                 ));
             }
         };
+        let answers = request.get(ANSWERS);
+        if answers.is_some_and(|answers| !LENGTHS.iter().any(|length| answers == length)) {
+            let why = "answers must be short, normal or long";
+            return Err(web::HttpError::new(400, why));
+        }
         let mut switches = Vec::new();
         for switch in [config::KNOWS, config::VISITORS] {
             match request.get(switch) {
@@ -441,6 +451,9 @@ impl App {
         config::update_config(&self.config_dir, |config| {
             for (switch, on) in switches {
                 config.insert(switch.to_owned(), on.into());
+            }
+            if let Some(answers) = answers {
+                config.insert(ANSWERS.to_owned(), answers.clone());
             }
             if let Some(transparency) = &transparency {
                 config.insert(

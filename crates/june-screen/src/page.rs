@@ -108,6 +108,33 @@ impl Detail {
     }
 }
 
+/// How long the person wants June's answers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Length {
+    Short,
+    #[default]
+    Normal,
+    Long,
+}
+
+impl Length {
+    pub const EACH: [Length; 3] = [Length::Short, Length::Normal, Length::Long];
+
+    /// The name it is saved under.
+    pub fn name(self) -> &'static str {
+        match self {
+            Length::Short => "short",
+            Length::Normal => "normal",
+            Length::Long => "long",
+        }
+    }
+
+    pub fn read(name: &str) -> Self {
+        let named = Self::EACH.into_iter().find(|one| one.name() == name);
+        named.unwrap_or_default()
+    }
+}
+
 /// The blocks of `conversation`, in order. A result joins its call. A
 /// message that a later task asks again, after one that brought nothing,
 /// shows once.

@@ -99,7 +99,7 @@ pub(super) async fn launch(
     frames: Option<Frames>,
 ) -> Result<Option<LeftOut>, HttpError> {
     let reservation = chat.reserve_turn(&id)?;
-    start.knows = config::knows(&chat.config_dir).await;
+    start.heed(&chat.config_dir).await;
     let (provider, mut limits, http) = chat.task_model(&start.route, &start.model).await?;
     let mut reads = start
         .compile(Some(&root), &provider.route, limits, &chat.catalog)
@@ -157,6 +157,7 @@ pub(super) async fn launch(
     );
     let now = Arc::new(own::Moment {
         root: root.clone(),
+        config_dir: chat.config_dir.clone(),
         said: start.request.clone().unwrap_or_default(),
         route: provider.route.clone(),
         model: start.model.clone(),

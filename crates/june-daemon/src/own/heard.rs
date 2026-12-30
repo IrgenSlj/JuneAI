@@ -134,9 +134,15 @@ pub(crate) fn source(message: &str) -> Option<String> {
     if holds_any(&words(message), &INVENTED) {
         return None;
     }
-    let own = &message.trim()[..own_end(message.trim())];
-    let kept: Vec<&str> = sentences(own).filter(|one| !hands_over(one)).collect();
+    let kept: Vec<&str> = own_sentences(message).collect();
     kept.iter().any(|one| is_own(one)).then(|| kept.join(" "))
+}
+
+/// The sentences of `message` that are the person's own words, and hand over
+/// no text.
+pub(super) fn own_sentences(message: &str) -> impl Iterator<Item = &str> {
+    let own = &message.trim()[..own_end(message.trim())];
+    sentences(own).filter(|one| !hands_over(one))
 }
 
 /// The day a fact heard now will name. None where June does not know the time

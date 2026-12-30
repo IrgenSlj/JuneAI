@@ -14,6 +14,7 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::disk;
+use crate::own::answers::{ANSWERS, LENGTHS};
 use crate::{config, console};
 
 mod age;
@@ -234,6 +235,10 @@ fn setup(settings: &Value) -> Result<Map<String, Value>, String> {
         .any(|one| transparency == one)
     {
         setup.insert("transparency".to_owned(), transparency.clone());
+    }
+    let answers = &settings[ANSWERS];
+    if LENGTHS.iter().any(|length| answers == length) {
+        setup.insert(ANSWERS.to_owned(), answers.clone());
     }
     let last = &settings["lastChoice"];
     if let (Some(route), Some(model)) = (last["route"].as_str(), last["model"].as_str()) {

@@ -157,6 +157,7 @@ impl Stage {
             fetching: talk.fetching().cloned(),
             background: talk.background(),
             detail: talk.detail(),
+            answers: talk.answers(),
             knows: talk.knows(),
             lets_in: talk.lets_in(),
         };
@@ -177,6 +178,7 @@ impl Stage {
                 Some(Ask::Look) => talk.look_again(),
                 Some(Ask::Background(on)) => talk.switch_background(on),
                 Some(Ask::Show(detail)) => talk.show(detail),
+                Some(Ask::Answer(length)) => talk.answer(length),
                 Some(Ask::Know(on)) => talk.get_to_know(on),
                 Some(Ask::LetIn(on)) => talk.let_in(on),
                 Some(Ask::Carry) => talk.open_carry(),

@@ -70,6 +70,8 @@ impl Talk {
             self.look_again();
             self.look_at_fetch();
             self.look_at_background();
+            // June may have changed one on the person's word.
+            self.look_at_settings();
         }
     }
 

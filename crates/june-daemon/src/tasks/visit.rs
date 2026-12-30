@@ -130,6 +130,7 @@ pub(crate) async fn visit(
     let (task, lines, _) = start.task(reads, protocol, records, None, &route, Some(&who));
     let now = Arc::new(own::Moment {
         root: root.clone(),
+        config_dir: chat.config_dir.clone(),
         said: said.clone(),
         route: route.clone(),
         model: who.clone(),

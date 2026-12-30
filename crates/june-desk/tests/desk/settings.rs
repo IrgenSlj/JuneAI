@@ -158,3 +158,31 @@ fn a_program_that_visits_shows_a_sign_until_the_person_closes_the_door() {
     let mut lines = std::io::BufRead::lines(&mut stream).map(Result::unwrap);
     assert!(lines.any(|line| line == "0"));
 }
+
+#[test]
+fn a_wish_said_in_the_talk_stands_in_the_settings_and_one_press_ends_it() {
+    let root = TempDir::new();
+    let script = vec![says(&["Shorter it is."])];
+    let _host = Host::new(&root, Some(scripted(script)), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    desk.write("Answer shorter from now on.");
+    desk.key(Key::Enter, Modifiers::NONE);
+    desk.until(|seen| shows(seen, "Shorter it is.") && shows(seen, "New conv"));
+    let length = || {
+        let config = std::fs::read_to_string(root.config().join("config.json")).unwrap();
+        let config: Value = serde_json::from_str(&config).unwrap();
+        config["answers"].as_str().map(str::to_owned)
+    };
+    assert_eq!(length().as_deref(), Some("short"));
+    press(&mut desk, "Undo");
+    desk.until(|seen| shows(seen, "taken back"));
+    assert_eq!(length(), None);
+
+    open(&mut desk);
+    press(&mut desk, "Long");
+    while length().is_none() {
+        desk.frame(Vec::new());
+    }
+    assert_eq!(length().as_deref(), Some("long"));
+}

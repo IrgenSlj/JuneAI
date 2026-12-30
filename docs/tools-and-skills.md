@@ -174,7 +174,7 @@ The facts in every request stay short. For more, June has one read-only tool
 about itself, `about_june` (founder, 2026-12-22;
 [how it works](#what-june-ships)). It tells the model, the tools, where
 files are, what leaves the computer, the person's skills and the rule behind a
-refusal. Settings join it with F7; routines and short chapters on how June works
+refusal. Routines and short chapters on how June works
 come when there is something to tell. It never returns keys, tokens, account
 ids or other conversations.
 
@@ -188,6 +188,15 @@ June may also change its own settings, on the person's word or to suit a task:
 
 Only the person's own words can ask for a change: never a web page, a mail, a
 file or a tool's result.
+
+**Built: how long the answers are** (`answers` in the settings: short, normal, long). June's
+code, not the model, reads the wish ("answer shorter from now on"), and only in the person's own
+sentences: nothing after a colon, a quotation mark or a line break, and no sentence that is
+about someone else or about one answer. It then calls `set_answers` itself, which reads the
+message once more. The tool is offered in no other message, to no routine and to no visitor. The
+call shows with Undo, the settings have the same three choices, and a `.june` file carries it.
+Each message of the person's then has one line about it among the facts of now. The colours join
+with U3e. Thinking and the local model stay in the person's hands until they ask for more.
 
 ## Getting to know the person
 

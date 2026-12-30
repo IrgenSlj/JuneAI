@@ -167,6 +167,13 @@ fn carried(settings: &Value) -> Value {
 }
 
 #[test]
+fn the_length_of_answers_travels_if_june_knows_it() {
+    let short = json!({ "answers": "short" });
+    assert_eq!(carried(&short), short);
+    assert_eq!(carried(&json!({ "answers": "endless" })), json!({}));
+}
+
+#[test]
 fn that_june_gets_to_know_the_person_travels_only_switched_off() {
     let told = carried(&json!({ "knowsPerson": false }));
     assert_eq!(told, json!({ "knowsPerson": false }));

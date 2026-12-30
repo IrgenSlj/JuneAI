@@ -2,7 +2,7 @@
 //! them itself.
 
 use june_protocol::Endpoint;
-use june_screen::page::Detail;
+use june_screen::page::{Detail, Length};
 use serde_json::{Value, json};
 
 use super::{Talk, Told};
@@ -15,6 +15,8 @@ const PATH: &str = "/api/settings";
 pub(super) struct Settings {
     /// How much of its work June shows.
     pub detail: Detail,
+    /// How long its answers are.
+    pub answers: Length,
     /// Whether June gets to know the person.
     pub knows: bool,
     /// Whether June lets other programs in.
@@ -35,6 +37,7 @@ impl Default for Settings {
 fn of(settings: &Value) -> Settings {
     Settings {
         detail: Detail::read(settings["transparency"].as_str().unwrap_or("")),
+        answers: Length::read(settings["answers"].as_str().unwrap_or("")),
         knows: settings["knowsPerson"] != false,
         visitors: settings["visitors"] == true,
     }
@@ -49,6 +52,16 @@ impl Talk {
     /// Shows this much from now on, once it is saved.
     pub fn show(&mut self, detail: Detail) {
         self.set(json!({ "transparency": detail.name() }));
+    }
+
+    /// How long June's answers are.
+    pub fn answers(&self) -> Length {
+        self.settings.answers
+    }
+
+    /// Has June give answers of this length from now on.
+    pub fn answer(&mut self, length: Length) {
+        self.set(json!({ "answers": length.name() }));
     }
 
     /// Whether June gets to know the person.
