@@ -54,6 +54,10 @@ impl Talk {
                 );
                 (words, vec![Act::UseFolder])
             }
+            Phase::NeedsModel if let Some(coming) = self.coming() => {
+                let act = self.drawer.is_none().then_some(Act::ChooseModel);
+                (coming, act.into_iter().collect())
+            }
             Phase::NeedsModel => {
                 let act = match self.models() {
                     Some(_) => Act::LookAgain,

@@ -3,6 +3,7 @@
 //! the models do when none answers yet or the person asked for them.
 
 use eframe::egui::{Event, Pos2, Rect, ScrollArea, Ui, UiBuilder};
+use june_screen::models::Fetch;
 use june_screen::page::Detail;
 
 use super::Stage;
@@ -34,6 +35,9 @@ pub(super) enum Ask {
     /// Make the change to a key that the drawer holds.
     ChangeKey,
     OpenOllama,
+    /// Have Ollama fetch this model.
+    Fetch(String),
+    StopFetch,
     /// Run in the background, or no longer.
     Background(bool),
     /// Show this much of its work.
@@ -56,6 +60,8 @@ pub(super) struct Now {
     pub can: bool,
     /// Whether Ollama starts.
     pub opening: bool,
+    /// The model that Ollama fetches, or could not.
+    pub fetching: Option<Fetch>,
     /// How June stands in the background, and whether that can change.
     pub background: Option<(Runs, bool)>,
     pub detail: Detail,
@@ -71,6 +77,7 @@ pub(super) struct Shown<'a> {
     /// Whether a model or a key can change now.
     pub can: bool,
     pub opening: bool,
+    pub fetching: Option<&'a Fetch>,
     pub change: &'a mut Option<(String, Change)>,
     /// The provider whose key changes.
     pub changing: Option<&'a str>,
@@ -98,6 +105,7 @@ impl Stage {
             now: now.choice.as_ref(),
             can: now.can && models.changing.is_none(),
             opening: now.opening,
+            fetching: now.fetching.as_ref(),
             change: &mut models.change,
             changing: models.changing.as_deref(),
             said: models.said.as_ref(),

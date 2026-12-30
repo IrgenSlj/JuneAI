@@ -17,6 +17,7 @@ mod erasure;
 mod events;
 #[cfg(unix)]
 mod facts;
+mod fetching;
 mod held;
 mod http;
 mod lock;

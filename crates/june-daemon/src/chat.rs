@@ -11,6 +11,7 @@ use serde_json::{Map, Value, json};
 use crate::catalog::Catalog;
 use crate::computer::{Computer, Facts};
 use crate::disk;
+use crate::fetch::Fetching;
 use crate::held::{self, Kept};
 use crate::load::Load;
 use crate::net::HttpClient;
@@ -82,6 +83,7 @@ pub struct Chat {
     busy: Mutex<HashSet<String>>,
     /// Held while a program is opened, so that two presses start one.
     opening: tokio::sync::Mutex<()>,
+    pub(crate) fetching: Fetching,
     pub(crate) load: Load,
     pub(crate) failed: Arc<Failed>,
 }
@@ -108,6 +110,7 @@ impl Chat {
             ids: Mutex::new(IdState::new()),
             busy: Mutex::new(HashSet::new()),
             opening: tokio::sync::Mutex::new(()),
+            fetching: Fetching::default(),
             load: Load::default(),
             failed: Arc::default(),
         }
@@ -277,6 +280,22 @@ impl Chat {
         let _one = self.opening.lock().await;
         let opened = opening::open(name, &preset.openers, &address).await;
         opened.map_err(|why| web::HttpError::new(502, why))
+    }
+
+    /// Has the program behind a route on this computer fetch `model`, because
+    /// the person pressed for it: one that June offers on this computer.
+    pub(crate) async fn fetch(&self, route_id: &str, model: &str) -> Result<(), web::HttpError> {
+        let suits = match route_id == route::OLLAMA {
+            true => local::offered(self.look().await, model),
+            false => None,
+        };
+        let Some(size) = suits else {
+            return Err(web::HttpError::new(404, "June offers no such model here"));
+        };
+        let (provider, vault) = (self.provider(route_id).await?, self.root()?);
+        let http = self.http.clone();
+        let begun = self.fetching.begin(http, provider, (model, size), &vault);
+        begun.map_err(|why| web::HttpError::new(409, why))
     }
 
     /// Sorted ids, with names and limits where the provider gave them. A

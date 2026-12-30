@@ -8,6 +8,7 @@ mod carry;
 mod composer;
 mod cover;
 mod feed;
+mod fetching;
 #[cfg(unix)]
 mod keys;
 mod link;

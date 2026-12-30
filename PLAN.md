@@ -124,26 +124,24 @@ comes before all of these.
    searches: price, terms, what they keep, a key of the person's or none. *Done when* a
    search in a test is asked for, shown, refused and allowed, its receipt holds the words
    sent, a page that gives June an order changes nothing, and the answer names its sources.
-2. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
-   answer without a terminal.
-3. **F7** June adjusts itself, the free one of the [three
+2. **F7** June adjusts itself, the free one of the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
    nothing. The classes that ask first come with the settings they are for.
-4. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
+3. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
    (founder, 2026-12-24); the fact card gets its "Fix" with it, until then the person edits
    the file. *Done when* the words the person changed are the ones saved, and
    the receipt shows both.
-5. **U3e** The colours in the settings: white or charcoal as the computer is (the default since
+4. **U3e** The colours in the settings: white or charcoal as the computer is (the default since
    2026-12-30), always one of them, a colour family, or the families by the time of day; and
    still or moving. *Done when* the window changes by the clock on a test's time, and a
    choice holds after it closes.
-6. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
+5. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
    2026-12-24). Until then June leaves them out of the list and refuses one asked for by name.
    *Done when* they stand in a group of their own that says where the words go, the same rules
    hold for them as for every other route that leaves the computer, a routine never picks one by
    itself, and Ollama's own models here still say that nothing is sent anywhere.
-7. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+6. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
    The review uses U3f's screen, so it comes after it.
 

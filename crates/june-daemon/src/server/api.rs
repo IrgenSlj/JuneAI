@@ -84,6 +84,17 @@ impl App {
                 self.chat.open(part(0)).await?;
                 ok(&json!({}))
             }
+            Route::Fetched => ok(&self.chat.fetching.tell()),
+            Route::Fetch => {
+                let asked = web::read_json(body, web::MAX_BODY).await?;
+                let model = asked["model"].as_str().unwrap_or_default();
+                self.chat.fetch(part(0), model).await?;
+                ok(&self.chat.fetching.tell())
+            }
+            Route::StopFetch => {
+                self.chat.fetching.stop();
+                ok(&self.chat.fetching.tell())
+            }
             Route::Threads => self.list_threads(query).await,
             Route::NewThread => {
                 let request = web::read_json(body, web::MAX_BODY).await?;

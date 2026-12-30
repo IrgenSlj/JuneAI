@@ -85,6 +85,14 @@ pub(crate) fn offers(facts: Facts) -> Vec<Value> {
         .collect()
 }
 
+/// The bytes to download of `model`, when June offers it on a computer with
+/// these `facts`.
+pub(crate) fn offered(facts: Facts, model: &str) -> Option<u64> {
+    let offers = offers(facts);
+    let offer = offers.iter().find(|offer| offer["id"] == model);
+    offer?["size"].as_u64()
+}
+
 /// The best of the models `there` that suits a computer with these `facts`.
 pub(crate) fn best<'a>(facts: Facts, there: &[&'a str]) -> Option<&'a str> {
     let suits = |known: &&Known| facts.memory.is_none_or(|memory| known.suits(memory));

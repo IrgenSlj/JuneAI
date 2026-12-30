@@ -11,7 +11,7 @@ use std::time::{Duration, Instant};
 use june_protocol::{
     Cue, Endpoint, Event, EventBody, Item, ItemId, ItemKind, LeftOut, OutboxId, decided,
 };
-use june_screen::models::Offers;
+use june_screen::models::{Fetch, Offers};
 use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
 use serde_json::{Value, json};
@@ -26,6 +26,7 @@ mod asks;
 mod background;
 mod carry;
 mod cover;
+mod fetch;
 mod models;
 mod news;
 mod receipts;
@@ -138,6 +139,10 @@ enum Told {
     },
     /// Ollama runs, or why it does not.
     Opened(Option<String>),
+    /// How far a model is that Ollama fetches; none if it fetches none.
+    Fetch(Option<Fetch>),
+    /// Why June cannot tell, or did not begin.
+    NotFetched(String),
     /// How June stands in the background, after a look or the `turn` that
     /// the person asked for.
     Background {
@@ -210,6 +215,7 @@ pub struct Talk {
     looking: bool,
     /// Ollama starts, because the person pressed for it.
     opening: bool,
+    fetching: fetch::Fetching,
     background: background::Background,
     /// Why the daemon does not answer now.
     lost: Option<String>,
@@ -256,6 +262,7 @@ impl Talk {
             kept: None,
             looking: false,
             opening: false,
+            fetching: fetch::Fetching::default(),
             background: background::Background::default(),
             lost: None,
         };
@@ -541,6 +548,8 @@ impl Talk {
             Told::Models(read) => self.offered(read),
             Told::Key { route, said, gone } => self.keyed(route, said, gone),
             Told::Opened(why_not) => self.opened(why_not),
+            Told::Fetch(now) => self.hear_fetch(now),
+            Told::NotFetched(why) => self.not_fetched(why),
             Told::Background { runs, turn } => self.hear_background(runs, turn),
             Told::Older => self.hear_older(),
             Told::Vault => self.follow_news(),

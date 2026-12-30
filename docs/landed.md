@@ -237,6 +237,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   price. (Its commit says 28 rules were broken in the check; about 21 is right.)
 - **U3b** Keys in the window: a provider's key is typed, tried at once and
   removed in the models drawer, through `june key` on standard input.
+- **U3c** A model for this computer fetched from the window: a new person presses once, sees how
+  much is here, can stop it, and gets a first answer with it; no terminal and no web page.
 - **U3d** Settings: one button at the foot leads to every choice in the window; how much of
   June's work shows (little, some, all) now does what it says.
 - **C1** A long conversation goes on: past what the model can read, June leaves out the oldest

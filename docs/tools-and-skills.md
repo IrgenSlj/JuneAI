@@ -251,6 +251,11 @@ the body names or the one last used: one list, read by the window and by
 `june doctor`. A feature adds its own minimum to `readiness.rs`.
 `POST /api/providers/ollama/open` starts Ollama and answers once it listens. The
 window calls it at a press and nothing else does; Ollama goes on after June ends.
+`POST /api/providers/ollama/fetch` has Ollama get a model from its own library, again only
+at a press, and only one that June offers on this computer; it leaves a receipt. One at a time.
+`GET` on the same address tells how much is here, and `…/fetch/stop` ends it; Ollama keeps what
+is here for the next try. It ends with June, too. A window that lacked a model goes on with the
+new one, for the person pressed for it.
 A model on this computer that gave no answer stops June once: the next look says
 that it could not run and offers another, and the look after that tries it again.
 Ollama also lists models that run on its own computers. June does not offer them and

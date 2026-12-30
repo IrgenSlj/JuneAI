@@ -68,6 +68,7 @@ impl Talk {
                 ..Models::default()
             }));
             self.look_again();
+            self.look_at_fetch();
             self.look_at_background();
         }
     }

@@ -397,7 +397,7 @@ pub fn provider_at(port: u16, models: &[&str], replies: Vec<Reply>) -> String {
 /// The end of a reply that a model which cannot run gives.
 pub const CANNOT_RUN: &str = "cannot run";
 
-fn stream(socket: &mut TcpStream, (deltas, stop): Reply) -> std::io::Result<()> {
+pub fn stream(socket: &mut TcpStream, (deltas, stop): Reply) -> std::io::Result<()> {
     if stop == CANNOT_RUN {
         let head = "HTTP/1.1 500 Internal Server Error\r\nConnection: close\r\nContent-Length: 0";
         return socket.write_all(format!("{head}\r\n\r\n").as_bytes());
@@ -415,7 +415,7 @@ fn stream(socket: &mut TcpStream, (deltas, stop): Reply) -> std::io::Result<()> 
 }
 
 /// Reads one request whole.
-fn request(socket: &TcpStream) -> String {
+pub fn request(socket: &TcpStream) -> String {
     let mut reader = BufReader::new(socket);
     let (mut head, mut length) = (String::new(), 0);
     loop {

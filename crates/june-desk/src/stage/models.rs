@@ -2,7 +2,7 @@
 //! the provider's key.
 
 use eframe::egui::{OpenUrl, Pos2, Ui};
-use june_screen::models::{Offer, Offers, State};
+use june_screen::models::{Offer, Offers, Stands, State};
 
 use super::Stage;
 use super::settings::{Ask, Shown};
@@ -17,9 +17,7 @@ const EMPTY: &str = "It has no model yet.";
 const NO_KEY: &str = "June needs your key for it.";
 /// Where a person gets Ollama.
 const GET_OLLAMA: &str = "https://ollama.com/download";
-/// Where Ollama tells of a model, and how to get it.
-const LIBRARY: &str = "https://ollama.com/library/";
-const SUITED: &str = "Free, and light enough for this computer. June ranks them by her own tests.";
+const SUITED: &str = "Free, and light enough for this computer. June ranks them by her own tests. Ollama gets them from its library at ollama.com; none of your words go there.";
 
 impl Stage {
     /// What can answer, from `top` down, which moves past it.
@@ -122,16 +120,32 @@ impl Stage {
             return;
         }
         self.say(ui, SUITED, self.look.aside(), top, width);
+        let coming = shown.fetching.filter(|it| it.stands == Stands::Comes);
         for model in &offer.suggested {
-            let words = format!("Get {}", model.id);
-            let get = Button::within(ui, &self.look, On::Tile, Weight::Outlined, &words, width);
-            let beside = top.x + get.size().x + GAP;
-            if get.show(ui, ui.scope_id().with(&words), *top) {
-                let page = format!("{LIBRARY}{}", model.id);
-                ui.ctx().open_url(OpenUrl::new_tab(page));
+            let mine = shown.fetching.filter(|fetch| fetch.model == model.id);
+            let comes = coming.filter(|fetch| fetch.model == model.id);
+            let (words, beside, weight, ask) = match (comes, coming) {
+                (Some(fetch), _) => {
+                    let words = format!("Stop getting {}", model.id);
+                    (words, &fetch.words, Weight::Outlined, Ask::StopFetch)
+                }
+                // One at a time.
+                (None, other) => {
+                    let weight = other.map_or(Weight::Outlined, |_| Weight::Off);
+                    let ask = Ask::Fetch(model.id.clone());
+                    (format!("Get {}", model.id), &model.words, weight, ask)
+                }
+            };
+            let button = Button::within(ui, &self.look, On::Tile, weight, &words, width);
+            let left = top.x + button.size().x + GAP;
+            if button.show(ui, ui.scope_id().with(&words), *top) {
+                shown.asked = Some(ask);
             }
-            self.beside(ui, &model.words, beside, *top, width);
+            self.beside(ui, beside, left, *top, width);
             top.y += Button::HEIGHT + GAP / 2.0;
+            if let Some(Stands::Failed(why)) = mine.map(|fetch| &fetch.stands) {
+                self.say(ui, why, self.look.aside(), top, width);
+            }
         }
     }
 

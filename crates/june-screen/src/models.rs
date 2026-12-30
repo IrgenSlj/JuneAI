@@ -5,6 +5,8 @@ use serde_json::Value;
 
 /// The local provider June helps to get; any other shows once it runs.
 const SUGGESTED: &str = "ollama";
+/// A tenth of a gigabyte.
+const TENTH: u64 = 100_000_000;
 
 /// What the drawer shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,6 +44,53 @@ pub struct Suggested {
     pub id: String,
     /// What there is to download, and why June offers it.
     pub words: String,
+}
+
+/// A model that June has fetched for the person.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Fetch {
+    pub model: String,
+    /// How much of it is here.
+    pub words: String,
+    pub stands: Stands,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Stands {
+    /// It is on its way.
+    Comes,
+    There,
+    /// It is not, for this reason.
+    Failed(String),
+}
+
+impl Fetch {
+    /// One the person just pressed for.
+    pub fn begun(model: &str) -> Self {
+        Self {
+            model: model.to_owned(),
+            words: "It begins".to_owned(),
+            stands: Stands::Comes,
+        }
+    }
+
+    /// Reads what the daemon tells; nothing if it fetched no model.
+    pub fn read(told: &Value) -> Option<Self> {
+        let (here, size) = (told["here"].as_u64()?, told["size"].as_u64()?);
+        let mut fetch = Self::begun(told["model"].as_str()?);
+        if let Some(why) = told["failed"].as_str() {
+            fetch.stands = Stands::Failed(why.to_owned());
+        } else if told["there"] == true {
+            fetch.stands = Stands::There;
+        }
+        // What is here is never said larger than it is.
+        let (here, size) = (here / TENTH, size.div_ceil(TENTH));
+        if here > 0 {
+            let of = |tenths: u64| format!("{}.{}", tenths / 10, tenths % 10);
+            fetch.words = format!("{} of {} GB", of(here), of(size));
+        }
+        Some(fetch)
+    }
 }
 
 /// Whether a provider can answer now.
@@ -113,7 +162,7 @@ fn offer(info: &Value) -> Option<Offer> {
         suggested: suggested()
             .filter(|known| state == State::Ready && !models(info).any(|m| m["id"] == known["id"]))
             .filter_map(|known| {
-                let size = known["size"].as_u64()?.div_ceil(100_000_000);
+                let size = known["size"].as_u64()?.div_ceil(TENTH);
                 let why = known["why"].as_str()?;
                 Some(Suggested {
                     id: known["id"].as_str()?.to_owned(),

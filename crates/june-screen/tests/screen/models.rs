@@ -1,6 +1,6 @@
 //! What can answer, as the daemon tells it and the drawer shows it.
 
-use june_screen::models::{Model, Offer, Offers, State};
+use june_screen::models::{Fetch, Model, Offer, Offers, Stands, State};
 use serde_json::{Value, json};
 
 fn info(id: &str, away: bool, ready: bool, models: Value) -> Value {
@@ -127,4 +127,22 @@ fn a_price_reads_in_dollars_with_when_it_was_checked() {
     assert_eq!(offers.note.as_deref(), Some(note));
     let local = info("near", false, true, json!([{"id": "small"}]));
     assert_eq!(Offers::read(&json!([local])).note, None);
+}
+
+#[test]
+fn a_fetched_model_tells_how_much_is_here_and_how_it_stands() {
+    let told = |here: u64, there: bool, failed: Value| {
+        let size = 7_162_405_886_u64;
+        json!({ "model": "a", "here": here, "size": size, "there": there, "failed": failed })
+    };
+    let read = |told: Value| Fetch::read(&told).unwrap();
+    let begun = read(told(99_999_999, false, Value::Null));
+    assert_eq!(begun, Fetch::begun("a"), "nothing worth a number yet");
+    let comes = read(told(3_199_999_999, false, Value::Null));
+    assert_eq!(comes.words, "3.1 of 7.2 GB", "never more than is here");
+    assert_eq!(comes.stands, Stands::Comes);
+    assert_eq!(read(told(0, true, Value::Null)).stands, Stands::There);
+    let failed = read(told(0, false, "The disk is full.".into()));
+    assert_eq!(failed.stands, Stands::Failed("The disk is full.".into()));
+    assert_eq!(Fetch::read(&Value::Null), None);
 }

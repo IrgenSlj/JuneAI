@@ -27,6 +27,7 @@ pub mod endpoint;
 mod erasure;
 mod events;
 mod fence;
+mod fetch;
 mod frames;
 mod held;
 pub mod key;
