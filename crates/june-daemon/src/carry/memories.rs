@@ -8,10 +8,8 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
-use june_runtime::rights;
-
+use super::changes::{Change, held};
 use super::{Folder, MOST, Meets, beside, folder};
-use crate::disk;
 use crate::own::{self, me, reminders};
 
 const NOTES: &str = "notes";
@@ -43,15 +41,6 @@ pub(super) fn of(root: &Path) -> Result<(Folder, Vec<String>), String> {
         }
     }
     Ok((memories, left_out))
-}
-
-/// One file of the vault that changes: how it read, if it was there, and how
-/// it will.
-#[derive(Debug, PartialEq)]
-pub(super) struct Change {
-    path: String,
-    before: Option<Vec<u8>>,
-    after: Vec<u8>,
 }
 
 /// What `memories` would change in the vault at `root`.
@@ -92,14 +81,6 @@ pub(super) fn plan(memories: &Folder, root: &Path) -> io::Result<(Meets, Vec<Cha
         });
     }
     Ok((meets, changes))
-}
-
-/// The bytes of the file at `path`, if there is one.
-fn held(path: &Path) -> io::Result<Option<Vec<u8>>> {
-    match std::fs::read(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        bytes => bytes.map(Some),
-    }
 }
 
 fn note(
@@ -207,44 +188,4 @@ fn key(list: &str, line: &str) -> String {
     let ticks = ["- [ ] ", "- [x] ", "- [X] "];
     let bare = ticks.iter().find_map(|tick| line.strip_prefix(tick));
     format!("{list} {}", bare.unwrap_or(line))
-}
-
-/// Makes `changes` in the vault at `root`, all or none.
-pub(super) fn apply(root: &Path, changes: &[Change]) -> io::Result<()> {
-    own::alone(|| {
-        for (at, change) in changes.iter().enumerate() {
-            if let Err(error) = change.make(root) {
-                undo(root, &changes[..at]);
-                return Err(error);
-            }
-        }
-        Ok(())
-    })
-}
-
-/// Takes `changes` back, which were made a moment ago.
-pub(super) fn take_back(root: &Path, changes: &[Change]) {
-    own::alone(|| undo(root, changes));
-}
-
-fn undo(root: &Path, changes: &[Change]) {
-    for change in changes {
-        let path = root.join(&change.path);
-        let _ = match &change.before {
-            Some(before) => disk::replace(&path, before),
-            None => std::fs::remove_file(&path),
-        };
-    }
-}
-
-impl Change {
-    fn make(&self, root: &Path) -> io::Result<()> {
-        let path = root.join(&self.path);
-        if held(&path)? != self.before {
-            let changed = format!("{} was changed meanwhile", self.path);
-            return Err(io::Error::other(changed));
-        }
-        rights::make_folder(path.parent().unwrap_or(root))?;
-        disk::replace(&path, &self.after)
-    }
 }

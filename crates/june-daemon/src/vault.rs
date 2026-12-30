@@ -119,7 +119,7 @@ pub async fn read_threads(root: &Path) -> io::Result<Vec<Thread>> {
     Ok(threads)
 }
 
-fn tail_suffix(id: &str) -> String {
+pub(crate) fn tail_suffix(id: &str) -> String {
     let characters: Vec<char> = id.chars().collect();
     let tail: String = characters[characters.len().saturating_sub(5)..]
         .iter()

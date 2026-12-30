@@ -355,7 +355,7 @@ fn merge(from: &Place, to: &Place) -> Value {
     let made = make(&from.0, &json!({}), Path::new(HOME), &[Part::Memories]).unwrap();
     let carried = check(&made.bytes).unwrap();
     let plan = plan(&carried, &to.0, &json!({}), &Part::ALL).unwrap();
-    memories::apply(&to.0, &plan.changes).unwrap();
+    changes::apply(&to.0, &plan.changes).unwrap();
     plan.told()["parts"]["memories"].clone()
 }
 
@@ -491,4 +491,298 @@ async fn when_one_memory_cannot_arrive_nothing_does() {
     let why = opened.unwrap_err();
     assert!(why.contains("reminders/2020.md was changed"), "{why}");
     assert_eq!(to.all(), before);
+}
+
+/// The id of conversation `n`, and one with these turns and journal lines.
+fn talk_id(n: u128) -> String {
+    june_core::format_id(june_core::IdKind::Thread, 1_765_000_000_000, n)
+}
+
+/// Writes conversation `id` with what was `said`, a turn and two lines of its
+/// journal each.
+fn talk(place: &Place, id: &str, said: &[&str], more: impl FnOnce(&mut june_core::Thread)) {
+    let turn = |(at, text): (usize, &&str)| june_core::Turn {
+        id: format!("m{}", at + 1),
+        role: june_core::Role::User,
+        at: None,
+        model: None,
+        meta: None,
+        text: (*text).to_owned(),
+    };
+    let mut thread = june_core::Thread {
+        id: id.to_owned(),
+        title: format!("About {}", said[0]),
+        source: "june".into(),
+        source_id: None,
+        lane: None,
+        started: Some("2026-12-24T10:00:00.000Z".into()),
+        updated: None,
+        parent: None,
+        projected: None,
+        turns: said.iter().enumerate().map(turn).collect(),
+    };
+    more(&mut thread);
+    place.put(
+        &june_core::thread_path(&thread),
+        june_core::serialize_thread(&thread),
+    );
+    let end = "{\"outcome\":{\"type\":\"complete\"},\"type\":\"end\",\"v\":1}\n";
+    let line = |text: &&str| {
+        let entry = json!({ "origin": "prompt", "text": text, "type": "user" });
+        format!(
+            "{}\n{end}",
+            json!({ "entry": entry, "type": "run", "v": 1 })
+        )
+    };
+    let journal: String = said.iter().map(line).collect();
+    place.put(&format!("journals/{id}.jsonl"), journal);
+}
+
+/// What of the conversations of `from` would change in `to`, once made.
+fn bring(from: &Place, to: &Place, compact: bool) -> Value {
+    let made = make(&from.0, &json!({}), Path::new(HOME), &[Part::Conversations]).unwrap();
+    let mut carried = check(&made.bytes).unwrap();
+    if compact {
+        carried.compact();
+    }
+    let plan = plan(&carried, &to.0, &json!({}), &Part::ALL).unwrap();
+    changes::apply(&to.0, &plan.changes).unwrap();
+    plan.told()["parts"]["conversations"].clone()
+}
+
+/// The titles of the conversations at `place`, each with its number of turns
+/// and whether it has a journal. No id has two pages.
+fn talks(place: &Place) -> Vec<(String, usize, bool)> {
+    let mut ids = std::collections::BTreeSet::new();
+    let read = |path: PathBuf| {
+        let thread = june_core::parse_thread(&std::fs::read_to_string(path).unwrap()).unwrap();
+        assert!(
+            ids.insert(thread.id.clone()),
+            "{} is there twice",
+            thread.id
+        );
+        let journal = place.0.join(format!("journals/{}.jsonl", thread.id));
+        (thread.title, thread.turns.len(), journal.is_file())
+    };
+    let files = crate::vault::checked_thread_files(&place.0).unwrap();
+    let mut all: Vec<_> = files.into_iter().map(read).collect();
+    all.sort();
+    all
+}
+
+#[test]
+fn a_conversation_arrives_whole_once_and_a_longer_one_replaces_its_beginning() {
+    let (from, to, id) = (Place::new(), Place::new(), talk_id(1));
+    talk(&from, &id, &["tea"], |_| {});
+    assert_eq!(bring(&from, &to, false)["new"], json!([id]));
+    assert_eq!(to.all(), from.all(), "byte for byte");
+    assert_eq!(bring(&from, &to, false)["same"], json!([id]));
+
+    talk(&from, &id, &["tea", "milk"], |_| {});
+    assert_eq!(
+        bring(&to, &from, false)["same"],
+        json!([id]),
+        "a shorter one"
+    );
+    assert_eq!(bring(&from, &to, false)["longer"], json!([id]));
+    assert_eq!(to.all(), from.all());
+}
+
+#[test]
+fn one_that_parted_ways_comes_in_beside_with_its_branches() {
+    let (from, to) = (Place::new(), Place::new());
+    let (id, branch) = (talk_id(1), talk_id(2));
+    talk(&from, &id, &["tea", "milk"], |_| {});
+    talk(&from, &branch, &["tea", "cups"], |thread| {
+        thread.parent = Some(format!("{id}#m1"));
+    });
+    talk(&to, &id, &["tea", "sugar"], |_| {});
+    let told = bring(&from, &to, false);
+    assert_eq!(
+        (&told["parted"], &told["new"]),
+        (&json!([id]), &json!([branch]))
+    );
+    let all = talks(&to);
+    let titles: Vec<_> = all.iter().map(|(title, ..)| &title[..]).collect();
+    assert_eq!(titles, ["About tea", "About tea", "About tea (from file)"]);
+    let page = |id: &str| {
+        let files = crate::vault::checked_thread_files(&to.0).unwrap();
+        let mut pages = files
+            .iter()
+            .map(|path| std::fs::read_to_string(path).unwrap());
+        pages
+            .find(|text| text.contains(&format!("id: \"{id}\"")))
+            .unwrap()
+    };
+    let link = june_core::parse_thread(&page(&branch))
+        .unwrap()
+        .parent
+        .unwrap();
+    assert!(!link.starts_with(&id) && link.ends_with("#m1"), "{link}");
+    assert!(page(link.split_once('#').unwrap().0).contains("milk"));
+
+    // Neither again here, nor twice where it came from.
+    let before = to.all();
+    assert_eq!(bring(&from, &to, false)["same"], json!([id, branch]));
+    assert_eq!(to.all(), before);
+    let told = bring(&to, &from, false);
+    assert_eq!(told["parted"], json!([id]), "what was said there");
+    assert_eq!((&told["new"], talks(&from).len()), (&json!([]), 3));
+}
+
+#[test]
+fn a_page_changed_here_is_not_written_over() {
+    let (from, to, id) = (Place::new(), Place::new(), talk_id(1));
+    talk(&from, &id, &["tea", "milk"], |_| {});
+    talk(&to, &id, &["tea"], |thread| {
+        thread.turns[0].text = "coffee".into()
+    });
+    assert_eq!(bring(&from, &to, false)["parted"], json!([id]));
+    assert_eq!(talks(&to).len(), 2);
+    assert_eq!(bring(&from, &to, false)["same"], json!([id]));
+}
+
+#[tokio::test]
+async fn what_was_erased_here_stays_erased_with_what_grew_from_it() {
+    let (from, to) = (Place::new(), Place::new());
+    let ids = [1, 2, 3, 4].map(talk_id);
+    for (at, id) in ids.iter().enumerate() {
+        talk(&from, id, &["tea", "milk"], |thread| match at {
+            1 => thread.parent = Some(format!("{}#m1", ids[0])),
+            2 => thread.parent = Some(format!("{}#m1", ids[1])),
+            _ => {}
+        });
+    }
+    let erased = std::collections::BTreeSet::from([ids[0].clone()]);
+    crate::fence::Fence::add(&to.0, &ids[0], &erased)
+        .await
+        .unwrap();
+    let told = bring(&from, &to, false);
+    assert_eq!(told["erased"], json!(ids[..3]));
+    assert_eq!(told["new"], json!([ids[3]]));
+    assert_eq!(talks(&to).len(), 1);
+    // And what is erased but still on the disk does not leave.
+    crate::fence::Fence::add(&from.0, &ids[0], &erased)
+        .await
+        .unwrap();
+    let made = make(&from.0, &json!({}), Path::new(HOME), &[Part::Conversations]).unwrap();
+    assert_eq!(made.conversations, Some(3));
+}
+
+#[test]
+fn compact_keeps_the_title_and_the_days_and_the_whole_one_may_follow() {
+    let (from, to, id) = (Place::new(), Place::new(), talk_id(1));
+    talk(&from, &id, &["tea", "milk"], |_| {});
+    assert_eq!(bring(&from, &to, true)["new"], json!([id]));
+    assert_eq!(talks(&to), [("About tea".to_owned(), 0, false)]);
+    let page = to.all().into_values().next().unwrap();
+    let page = String::from_utf8(page).unwrap();
+    assert!(
+        page.contains("2026-12-24") && !page.contains("milk"),
+        "{page}"
+    );
+    assert_eq!(bring(&from, &to, true)["same"], json!([id]));
+    assert_eq!(bring(&from, &to, false)["longer"], json!([id]));
+    assert_eq!(to.all(), from.all());
+    assert_eq!(bring(&from, &to, true)["same"], json!([id]));
+}
+
+#[test]
+fn a_conversation_with_a_key_and_a_torn_page_stay_out_and_are_named() {
+    let place = Place::new();
+    let key = format!("ghp_{}", "a1b2".repeat(9));
+    talk(&place, &talk_id(1), &["tea"], |_| {});
+    talk(&place, &talk_id(2), &[&key], |thread| {
+        thread.title = "Key".into()
+    });
+    place.put("threads/2026/12/2026-12-24-torn-00000.md", "---\nid: \"x");
+    let made = make(
+        &place.0,
+        &json!({}),
+        Path::new(HOME),
+        &[Part::Conversations],
+    )
+    .unwrap();
+    assert_eq!((made.conversations, made.left_out.len()), (Some(1), 2));
+    let told = made.left_out.join(" ");
+    assert!(told.contains("torn") && told.contains("key") && !told.contains(&key));
+    assert!(made.shut(None).unwrap_err().contains("--lock"));
+
+    // A file whose conversations do not read is refused whole.
+    let id = talk_id(1);
+    let (page, journal) = (
+        format!("threads/a{}", crate::vault::tail_suffix(&id)),
+        format!("journals/{id}.jsonl"),
+    );
+    let other = format!(
+        "---\nid: \"{}\"\ntitle: \"a\"\nsource: \"june\"\n---\n",
+        talk_id(9)
+    );
+    for (path, text) in [
+        (&page, "no page"),
+        (&page, &other[..]),
+        (&journal, "no record\n"),
+        (
+            &journal,
+            "{\"outcome\":{\"type\":\"complete\"},\"type\":\"end\",\"v\":1}",
+        ),
+    ] {
+        assert_eq!(check(&file(&[(path, text)])), Err(ODD.to_owned()), "{text}");
+    }
+}
+
+#[test]
+fn conversations_merged_twice_are_as_merged_once() {
+    let mut seed = 11_u64;
+    let mut pick = |most: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        usize::try_from((seed >> 33) % most).unwrap()
+    };
+    let words = ["tea", "milk", "sugar"];
+    for round in 0..40 {
+        let vaults = [Place::new(), Place::new(), Place::new()];
+        // Each vault talks, takes from another, and talks on.
+        for _ in 0..12 {
+            let vault = &vaults[pick(3)];
+            if pick(3) == 0 {
+                let from = &vaults[pick(3)];
+                let compact = pick(4) == 0;
+                bring(from, vault, compact);
+                let once = vault.all();
+                bring(from, vault, compact);
+                assert_eq!(vault.all(), once, "round {round}");
+                continue;
+            }
+            let id = talk_id(pick(3) as u128 + 1);
+            let held = crate::vault::checked_thread_files(&vault.0).unwrap();
+            let page = held.iter().find_map(|path| {
+                let text = std::fs::read_to_string(path).unwrap();
+                let thread = june_core::parse_thread(&text).unwrap();
+                (thread.id == id).then_some((path, thread))
+            });
+            let mut said = vec!["start"];
+            if let Some((path, thread)) = &page {
+                let turns = thread.turns.iter().map(|turn| &turn.text[..]);
+                said = turns.collect();
+                if said.is_empty() {
+                    continue;
+                }
+                std::fs::remove_file(path).unwrap();
+            }
+            said.push(words[pick(3)]);
+            talk(vault, &id, &said, |new| {
+                if let Some((_, old)) = &page {
+                    new.title.clone_from(&old.title);
+                    new.source_id.clone_from(&old.source_id);
+                }
+            });
+        }
+        for (from, to) in [(0, 1), (1, 2), (2, 0), (0, 2), (2, 1), (1, 0)] {
+            bring(&vaults[from], &vaults[to], false);
+            let once = vaults[to].all();
+            bring(&vaults[from], &vaults[to], false);
+            assert_eq!(vaults[to].all(), once, "round {round}, {from} to {to}");
+            talks(&vaults[to]);
+        }
+    }
 }

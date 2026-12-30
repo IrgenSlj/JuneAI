@@ -1,9 +1,8 @@
 # The `.june` file
 
 *Designed 2026-12-23. Built: set-up and skills, by command (J1, `carry.rs` in the daemon) and in
-the window (J2, `talk/carry.rs` in the desk); the lock and memories, by
-command (J3a, J3b). The founder
-decided what it may hold; the rest is this page's proposal. The steps are in the [plan](../PLAN.md).*
+the window (J2, `talk/carry.rs` in the desk); the lock, memories and conversations, by command
+(J3a to J3c). The founder decided what it may hold; the rest is this page's proposal. The steps are in the [plan](../PLAN.md).*
 
 One file that carries June to another computer, to a backup or to a friend. Whoever makes it
 ticks what goes in, and whoever opens it ticks what comes out. A person does so in a window, an
@@ -59,22 +58,26 @@ from a lost one, and June says so when it writes the file.
 | Setting | The one here stays, unless the person ticks "use the file's". |
 | Note with the same name | Same text: nothing to do. Another text: both stay, the new one named "(from file)". |
 | Habit line, reminder, fact in `me/` | Same line: once. Otherwise added. A ticked reminder and an open one are the same. One whose time has passed comes in as told. |
-| Conversation | By its ID: the same one is left alone, a longer one replaces its own beginning, one that parted ways comes in under a new ID. |
-| Something erased here | Stays erased (`erasures.json`), and June says how many it left out. |
+| Conversation | By its ID: the same one or a shorter one is left alone, a longer one replaces its own beginning, and one that parted ways comes in beside it, named "(from file)". Its new ID is made from the place where it parted, so a second import finds it, and its branches follow it. |
+| Something erased here | Stays erased (`erasures.json`), with every branch that grew from it, and June says how many it left out. |
 | Skill, routine | Arrives **switched off**, in `skills-off/`, where June loads nothing. It is text that steers June, so the person reads it before they switch it on, in the window or by moving its folder to `skills/`. The window's switch refuses one that June could not use. Beside another of its name it is called "(from file)". |
 
 A fact in `me/` that comes from a file ends with "(from file)" and never counts as the person's own
 word: June does not use it until they take the mark away, or tell her the same again.
 
+A conversation that holds something like a key stays out, and one whose page June cannot read; both
+are named. The rest goes.
+
 **Compact** keeps, per conversation, its title, its days and its summary, and drops the words and
-the journal. Code does it, from what is there. For a conversation without a summary June offers to
+the journal. Code does it, from what is there; the whole one may follow later. June writes no
+summaries yet, so today it is title and days. For a conversation without a summary June offers to
 write one with the model in use, and says how many and what it costs; otherwise title and days stay.
 
 ## By command
 
 ```
-june export FILE [--parts setup,skills,memories] [--lock]     set-up and skills, if nothing is said
-june import FILE [--parts ...] [--use-settings] [--dry-run]     later --compact
+june export FILE [--parts setup,skills,memories,conversations] [--lock]     set-up and skills, if nothing is said
+june import FILE [--parts ...] [--use-settings] [--compact] [--dry-run]
 ```
 
 `--dry-run` prints step 3 as JSON. The phrase is asked in the terminal or read from standard input,
@@ -89,8 +92,9 @@ or an import, but the person presses the button: both cross the edge of the vaul
    found in the downloads; a box to choose one would need another package. A file opens only as it
    was shown: if it or the vault changed meanwhile, June asks to look again. The "Undo" leaves what
    was changed since and names it; it lasts until the window closes.
-3. **J3, the lock and the private parts.** The lock and `memories` are there by command: the
-   public age test files pass. The window cannot open a locked file yet, and says so. *Done when* every rule of the table has a test, and random pairs of vaults
+3. **J3, the lock and the private parts.** By command all of it is there: the public age test
+   files pass, and random vaults merge twice as once. The window cannot open a locked file yet, and
+   says so. *Done when* every rule of the table has a test, and random pairs of vaults
    merge twice with the same result as once.
 
 **Decided (founder, 2026-12-23):** we write scrypt ourselves. It ships only as long as it gives the published values of [RFC 7914](https://www.rfc-editor.org/rfc/rfc7914) and

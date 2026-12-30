@@ -10,7 +10,7 @@ use super::{LARGEST_LOCKED, Part, TOO_LARGE, age, check, make, open, plan, read,
 use crate::lock::{LockError, VaultLock};
 use crate::{config, paths};
 
-pub const USAGE: &str = "usage: june export FILE [--parts setup,skills,memories] [--lock] [--vault DIR] [--config-dir DIR]\n       june import FILE [--parts setup,skills,memories] [--use-settings] [--dry-run] [--vault DIR] [--config-dir DIR]\n\nMemories, which are me/, notes/, habits/ and reminders/, go only with --lock and only if named. --lock asks for a pass phrase, or reads it from standard input. Without the phrase nobody opens the file again, June neither. Other programs that read the age format open it with the phrase.";
+pub const USAGE: &str = "usage: june export FILE [--parts setup,skills,memories,conversations] [--lock] [--vault DIR] [--config-dir DIR]\n       june import FILE [--parts ...] [--use-settings] [--compact] [--dry-run] [--vault DIR] [--config-dir DIR]\n\nMemories, which are me/, notes/, habits/ and reminders/, and conversations go only with --lock and only if named. --compact takes only the title and the days of each conversation. --lock asks for a pass phrase, or reads it from standard input. Without the phrase nobody opens the file again, June neither. Other programs that read the age format open it with the phrase.";
 
 struct Asked {
     file: PathBuf,
@@ -19,6 +19,7 @@ struct Asked {
     config_dir: PathBuf,
     use_settings: bool,
     dry_run: bool,
+    compact: bool,
     lock: bool,
 }
 
@@ -59,6 +60,7 @@ fn parse(args: &[String], home: &Path, imports: bool) -> Result<Asked, String> {
         config_dir: paths::default_config_dir(home),
         use_settings: false,
         dry_run: false,
+        compact: false,
         lock: false,
     };
     let folder = |raw: &String| paths::absolute(&paths::expand_home(home, raw));
@@ -70,6 +72,7 @@ fn parse(args: &[String], home: &Path, imports: bool) -> Result<Asked, String> {
             "--vault" => asked.vault = Some(folder(value()?)),
             "--config-dir" => asked.config_dir = folder(value()?),
             "--use-settings" if imports => asked.use_settings = true,
+            "--compact" if imports => asked.compact = true,
             "--lock" if !imports => asked.lock = true,
             "--dry-run" if imports => asked.dry_run = true,
             file if !file.starts_with('-') && asked.file.as_os_str().is_empty() => {
@@ -96,7 +99,7 @@ async fn export(
         std::mem::take(&mut made.skills),
         std::mem::take(&mut made.left_out),
     );
-    let memories = made.memories;
+    let (memories, conversations) = (made.memories, made.conversations);
     let mut phrase = None;
     if asked.lock {
         let first = ask("Pass phrase for the file (typing is hidden): ").await?;
@@ -142,6 +145,9 @@ async fn export(
     if let Some(memories) = memories {
         let _ = write!(told, "\nMemories: {memories} files.");
     }
+    if let Some(conversations) = conversations {
+        let _ = write!(told, "\nConversations: {conversations}.");
+    }
     if asked.lock {
         told.push_str("\nLocked. Without the pass phrase nobody opens it again.");
     }
@@ -166,12 +172,15 @@ async fn import(
     if bytes.len() as u64 > LARGEST_LOCKED {
         return Err(TOO_LARGE.to_owned());
     }
-    let carried = if age::is_locked(&bytes) {
+    let mut carried = if age::is_locked(&bytes) {
         let phrase = ask("Pass phrase of the file (typing is hidden): ").await?;
         check(&unlock(&bytes, &phrase)?)?
     } else {
         read(&bytes)?
     };
+    if asked.compact {
+        carried.compact();
+    }
     // What the person never set is not here: a default gives way to the file.
     let saved = serde_json::Value::Object(
         config::load_config(&asked.config_dir)
@@ -234,6 +243,21 @@ fn told(plan: &super::Plan, use_settings: bool) -> String {
                 "What the file says of you in me/ ends with \"(from file)\". June uses such a line once you take those words away or tell her the same."
                     .to_owned(),
             );
+        }
+    }
+    if let Some(met) = &plan.conversations {
+        for (ids, words) in [
+            (&met.new, "new here"),
+            (&met.longer, "that go on where the one here ended"),
+            (
+                &met.parted,
+                "that went another way than the one here, beside it as \"(from file)\"",
+            ),
+            (&met.erased, "erased here, and left out"),
+        ] {
+            if !ids.is_empty() {
+                lines.push(format!("Conversations {words}: {}.", ids.len()));
+            }
         }
     }
     if lines.is_empty() {

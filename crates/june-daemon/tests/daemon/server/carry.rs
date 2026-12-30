@@ -59,7 +59,7 @@ fn a_file_is_made_looked_into_and_opened_by_command() {
     assert_eq!(arrived.unwrap(), "Three minutes.\n");
     assert!(!at("two/skills").exists());
 
-    let (done, said) = june("export ~/all.june --parts conversations");
+    let (done, said) = june("export ~/all.june --parts files");
     assert!(
         !done && said.contains("no part of a .june file yet"),
         "{said}"

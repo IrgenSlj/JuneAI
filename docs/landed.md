@@ -107,6 +107,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   with our own scrypt. All 78 public test files that apply open or are refused as they say.
 - **J3b** `--parts memories`: facts, notes, habits and reminders in a locked file, each once,
   beside what is there. A fact from a file waits for the person's word before June uses it.
+- **J3c** `--parts conversations`: whole, or with `--compact` only title and days. A longer one
+  replaces its beginning, one that parted ways comes in beside it, and what was erased stays so.
 - **M2a** A busy Ollama is waited for, up to 5 s instead of 0.8: June called it
   absent, or sent a request without knowing how much the model holds.
 - **M2b** One task at a time uses a model on this computer, a routine gives way

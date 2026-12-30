@@ -76,8 +76,11 @@ pub(crate) async fn file(
 /// of them is private.
 pub(crate) fn parts(names: &str) -> Result<Vec<Part>, String> {
     let parts = Part::all_in(names)?;
-    if parts.contains(&Part::Memories) {
-        return Err("Memories need a lock: `june export --lock` makes such a file.".to_owned());
+    if let Some(part) = parts.iter().find(|part| part.is_private()) {
+        let name = part.name();
+        return Err(format!(
+            "The {name} need a lock: `june export --lock` makes such a file."
+        ));
     }
     Ok(parts)
 }

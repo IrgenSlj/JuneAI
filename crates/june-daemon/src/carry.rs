@@ -17,7 +17,9 @@ use crate::disk;
 use crate::{config, console};
 
 mod age;
+mod changes;
 pub mod command;
+mod conversations;
 mod memories;
 mod private;
 mod scrypt;
@@ -48,10 +50,17 @@ pub enum Part {
     Skills,
     /// Private: only in a locked file.
     Memories,
+    /// Private too.
+    Conversations,
 }
 
 impl Part {
-    pub const ALL: [Self; 3] = [Self::Setup, Self::Skills, Self::Memories];
+    pub const ALL: [Self; 4] = [
+        Self::Setup,
+        Self::Skills,
+        Self::Memories,
+        Self::Conversations,
+    ];
     /// What a file holds if nobody says more.
     pub const PLAIN: [Self; 2] = [Self::Setup, Self::Skills];
 
@@ -60,7 +69,13 @@ impl Part {
             Self::Setup => "setup",
             Self::Skills => "skills",
             Self::Memories => "memories",
+            Self::Conversations => "conversations",
         }
+    }
+
+    /// Whether it goes only into a locked file.
+    fn is_private(self) -> bool {
+        matches!(self, Self::Memories | Self::Conversations)
     }
 
     /// The parts in `names`, with commas between them.
@@ -68,9 +83,8 @@ impl Part {
         let part = |name: &str| {
             let known = Self::ALL.into_iter().find(|part| part.name() == name);
             known.ok_or_else(|| {
-                format!(
-                    "`{name}` is no part of a .june file yet. There are setup, skills and memories."
-                )
+                let all = Self::ALL.map(Self::name).join(", ");
+                format!("`{name}` is no part of a .june file yet. There are {all}.")
             })
         };
         names.split(',').map(|name| part(name.trim())).collect()
@@ -83,6 +97,8 @@ impl Part {
             Some(Self::Setup)
         } else if memories::is_one(path, bytes) {
             Some(Self::Memories)
+        } else if conversations::is_one(path) {
+            Some(Self::Conversations)
         } else {
             skill
                 .filter(|rest| rest.contains('/'))
@@ -100,6 +116,14 @@ pub struct Carried {
     setup: Option<Map<String, Value>>,
     skills: BTreeMap<String, Folder>,
     memories: Folder,
+    conversations: conversations::Talks,
+}
+
+impl Carried {
+    /// Keeps of each conversation its title and its days.
+    pub fn compact(&mut self) {
+        conversations::compact(&mut self.conversations);
+    }
 }
 
 /// A new file and what stayed out of it.
@@ -110,6 +134,8 @@ pub struct Made {
     pub skills: Vec<String>,
     /// How many files of memories, if they were asked for.
     pub memories: Option<usize>,
+    /// How many conversations, if they were asked for.
+    pub conversations: Option<usize>,
     pub left_out: Vec<String>,
 }
 
@@ -154,6 +180,13 @@ pub fn make(root: &Path, settings: &Value, home: &Path, parts: &[Part]) -> Resul
             ));
         }
     }
+    let mut conversations = None;
+    if parts.contains(&Part::Conversations) {
+        let (files, count, left) = conversations::of(root)?;
+        entries.extend(files);
+        left_out.extend(left);
+        conversations = Some(count);
+    }
     let bytes = pack(entries);
     // What is made must open.
     check(&bytes).map_err(|_| TOO_LARGE)?;
@@ -162,6 +195,7 @@ pub fn make(root: &Path, settings: &Value, home: &Path, parts: &[Part]) -> Resul
         bytes,
         skills,
         memories: count,
+        conversations,
         left_out,
     })
 }
@@ -172,8 +206,10 @@ impl Made {
     pub fn shut(self, phrase: Option<&str>) -> Result<Vec<u8>, String> {
         match phrase {
             Some(phrase) => lock(&self.bytes, phrase),
-            None if self.memories.is_some() => Err(
-                "No file was made: memories go only into a file with a lock (--lock).".to_owned(),
+            None if self.memories.or(self.conversations).is_some() => Err(
+                "No file was made: memories and conversations go only into a file with a lock \
+                 (--lock)."
+                    .to_owned(),
             ),
             None => Ok(self.bytes),
         }
@@ -372,11 +408,11 @@ fn unlock(bytes: &[u8], phrase: &str) -> Result<Vec<u8>, String> {
 /// them is refused: June makes no such file.
 pub fn read(bytes: &[u8]) -> Result<Carried, String> {
     let carried = check(bytes)?;
-    if carried.memories.is_empty() {
+    if carried.memories.is_empty() && carried.conversations.is_empty() {
         return Ok(carried);
     }
     Err(
-        "This file holds memories and has no lock, so June did not make it. Nothing was changed."
+        "This file holds something private and has no lock, so June did not make it. Nothing was changed."
             .to_owned(),
     )
 }
@@ -440,6 +476,11 @@ fn check(bytes: &[u8]) -> Result<Carried, String> {
                     .insert(file, content);
             }
             Some(Part::Memories) => _ = carried.memories.insert(path, content),
+            Some(Part::Conversations) => {
+                if !conversations::add(&mut carried.conversations, path, content) {
+                    return Err(ODD.to_owned());
+                }
+            }
             None => {
                 return Err(
                     "The file holds something June does not know. Nothing was changed.".into(),
@@ -457,10 +498,11 @@ pub struct Plan {
     setup: Option<Meets>,
     skills: Option<Meets>,
     memories: Option<Meets>,
+    conversations: Option<conversations::Told>,
     /// Each skill that arrives, by the folder it gets in `skills-off/`.
     arrive: BTreeMap<String, Folder>,
-    /// Each file of memories that changes.
-    changes: Vec<memories::Change>,
+    /// Each file of memories and conversations that changes.
+    changes: Vec<changes::Change>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -487,6 +529,9 @@ impl Plan {
             if let Some(meets) = meets {
                 parts.insert(part.name().to_owned(), meets.told());
             }
+        }
+        if let Some(told) = &self.conversations {
+            parts.insert(Part::Conversations.name().to_owned(), told.told());
         }
         json!({ "parts": parts, "arrive": self.arrive.keys().collect::<Vec<_>>() })
     }
@@ -534,6 +579,12 @@ pub fn plan(carried: &Carried, root: &Path, saved: &Value, parts: &[Part]) -> Re
         let (meets, changes) = memories::plan(&carried.memories, root).map_err(unread)?;
         plan.memories = Some(meets);
         plan.changes = changes;
+    }
+    if parts.contains(&Part::Conversations) && !carried.conversations.is_empty() {
+        let unread = |error| format!("June cannot compare the conversations: {error}");
+        let (told, changes) = conversations::plan(&carried.conversations, root).map_err(unread)?;
+        plan.conversations = Some(told);
+        plan.changes.extend(changes);
     }
     Ok(plan)
 }
@@ -590,7 +641,7 @@ pub async fn open(
     let vault = root.to_owned();
     let arrive = move || {
         let came = arrive(&vault, &plan.arrive)?;
-        if let Err(error) = memories::apply(&vault, &plan.changes) {
+        if let Err(error) = changes::apply(&vault, &plan.changes) {
             take_back(&came);
             return Err(error);
         }
@@ -616,7 +667,7 @@ pub async fn open(
     });
     if let Err(error) = changed.await {
         take_back(&came);
-        memories::take_back(root, &plan.changes);
+        changes::take_back(root, &plan.changes);
         return Err(failed(error));
     }
     Ok(json!({ "skills": marks, "settings": set }))
