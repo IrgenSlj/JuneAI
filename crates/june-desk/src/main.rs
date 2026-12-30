@@ -21,7 +21,7 @@ use june_screen::palette::Family;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Instant, SystemTime};
 
 fn main() -> ExitCode {
     let started = Instant::now();
@@ -40,6 +40,7 @@ fn run(started: Instant) -> Result<(), String> {
         family: None,
         hues: Hues::Warm,
         reduce_motion: false,
+        clock: SystemTime::now,
         seed: 1,
         stats: None,
     };

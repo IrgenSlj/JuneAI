@@ -216,6 +216,12 @@ impl Eye {
         self.iris.set_target(self.iris_now());
     }
 
+    /// Has the eye move, or hold still but for its blink and its light.
+    pub fn set_reduce_motion(&mut self, on: bool) {
+        self.reduce_motion = on;
+        self.iris = IrisSpring::new(self.iris_now(), on);
+    }
+
     /// The eye with `setting` and `hues` from its first frame.
     pub fn with_look(mut self, setting: Setting, hues: Hues) -> Eye {
         self.start_look(setting, hues);

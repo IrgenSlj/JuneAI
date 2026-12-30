@@ -3,8 +3,10 @@
 //! the models do when none answers yet or the person asked for them.
 
 use eframe::egui::{Event, Pos2, Rect, ScrollArea, Ui, UiBuilder};
+use june_screen::colours::Colours;
 use june_screen::models::Fetch;
 use june_screen::page::{Detail, Length};
+use june_screen::palette::Family;
 
 use super::Stage;
 use crate::ink::{self, Button, GAP, On, PAD, Weight};
@@ -22,6 +24,11 @@ const DETAILS: &str = "Little shows the words alone. Some adds each thought and 
 const ANSWERS: &str = "How long June's answers are";
 const LENGTHS: &str =
     "You can also say it: \"answer shorter from now on\". It holds in every conversation.";
+const COLOURS: &str = "Colours";
+const FAMILIES: &str = "White or charcoal as the computer is, or one that stays. By the hour is ceramic from 6, smoked amber from 18 and observatory from 22 to 6.";
+const MOVES: &str = "Movement";
+const MOVING: &str =
+    "June's eye breathes and looks about. Held still, it changes only with what June does.";
 const KNOWS: &str = "Getting to know you";
 const NOTES: &str = "June notes what you tell of yourself, on this computer only, and shows you each note. The notes are files in the folder me; health, money, faith, politics and sexuality are left out.";
 const NOTES_NOTHING: &str = "June notes nothing about you, and answers without the notes it has. They stay in the folder me until you delete them.";
@@ -47,6 +54,10 @@ pub(super) enum Ask {
     Show(Detail),
     /// Give answers of this length.
     Answer(Length),
+    /// Wear these colours.
+    Wear(Colours),
+    /// Hold still, or move.
+    HoldStill(bool),
     /// Get to know the person, or no longer.
     Know(bool),
     /// Let other programs in, or no longer.
@@ -71,6 +82,8 @@ pub(super) struct Now {
     pub background: Option<(Runs, bool)>,
     pub detail: Detail,
     pub answers: Length,
+    pub colours: Colours,
+    pub still: bool,
     /// Whether June gets to know the person.
     pub knows: bool,
     /// Whether June lets other programs in.
@@ -133,6 +146,7 @@ impl Stage {
             }
             self.steps(ui, now.detail, &mut shown.asked, &mut top, width);
             self.answers(ui, now.answers, &mut shown.asked, &mut top, width);
+            self.looks(ui, now, &mut shown.asked, &mut top, width);
             self.knows(ui, now.knows, &mut shown.asked, &mut top, width);
             self.say(ui, SKILLS, self.look.body(On::Tile), &mut top, width);
             self.say(ui, CARRY, self.look.aside(), &mut top, width);
@@ -219,7 +233,7 @@ impl Stage {
             Detail::Some => ("Some", detail),
             Detail::All => ("All", detail),
         });
-        if let Some(detail) = self.one_of(ui, &each, now, top) {
+        if let Some(detail) = self.one_of(ui, &each, now, top, width) {
             *asked = Some(Ask::Show(detail));
         }
     }
@@ -233,18 +247,46 @@ impl Stage {
             Length::Normal => ("Usual", length),
             Length::Long => ("Long", length),
         });
-        if let Some(length) = self.one_of(ui, &each, now, top) {
+        if let Some(length) = self.one_of(ui, &each, now, top, width) {
             *asked = Some(Ask::Answer(length));
         }
     }
 
-    /// A row of buttons, the one that holds filled, and the one pressed.
+    /// The window's colours and whether it moves, one button for each choice.
+    fn looks(&self, ui: &Ui, now: &Now, asked: &mut Option<Ask>, top: &mut Pos2, width: f32) {
+        self.say(ui, COLOURS, self.look.body(On::Tile), top, width);
+        self.say(ui, FAMILIES, self.look.aside(), top, width);
+        let each = Colours::EACH.map(|colours| {
+            let words = match colours {
+                Colours::Computer => "As the computer",
+                Colours::Always(Family::White) => "White",
+                Colours::Always(Family::Charcoal) => "Charcoal",
+                Colours::Always(Family::Ceramic) => "Ceramic",
+                Colours::Always(Family::SmokedAmber) => "Smoked amber",
+                Colours::Always(Family::Observatory) => "Observatory",
+                Colours::Hours => "By the hour",
+            };
+            (words, colours)
+        });
+        if let Some(colours) = self.one_of(ui, &each, now.colours, top, width) {
+            *asked = Some(Ask::Wear(colours));
+        }
+        self.say(ui, MOVES, self.look.body(On::Tile), top, width);
+        self.say(ui, MOVING, self.look.aside(), top, width);
+        let each = [("Moving", false), ("Still", true)];
+        if let Some(still) = self.one_of(ui, &each, now.still, top, width) {
+            *asked = Some(Ask::HoldStill(still));
+        }
+    }
+
+    /// Rows of buttons, the one that holds filled, and the one pressed.
     fn one_of<T: Copy + PartialEq>(
         &self,
         ui: &Ui,
         each: &[(&str, T)],
         now: T,
         top: &mut Pos2,
+        width: f32,
     ) -> Option<T> {
         let mut pressed = None;
         let mut at = *top;
@@ -255,12 +297,15 @@ impl Stage {
             };
             let button = Button::new(ui, &self.look, On::Tile, weight, words);
             let wide = button.size().x;
+            if at.x + wide > top.x + width {
+                at = Pos2::new(top.x, at.y + Button::HEIGHT + GAP);
+            }
             if button.show(ui, ui.scope_id().with(words), at) {
                 pressed = Some(one);
             }
             at.x += wide + GAP;
         }
-        top.y += Button::HEIGHT + GAP;
+        top.y = at.y + Button::HEIGHT + GAP;
         pressed
     }
 }

@@ -14,7 +14,6 @@ use serde_json::{Map, Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::disk;
-use crate::own::answers::{ANSWERS, LENGTHS};
 use crate::{config, console};
 
 mod age;
@@ -229,16 +228,14 @@ impl Made {
 /// so no file can switch it on.
 fn setup(settings: &Value) -> Result<Map<String, Value>, String> {
     let mut setup = Map::new();
-    let transparency = &settings["transparency"];
-    if ["quiet", "glance", "full"]
-        .iter()
-        .any(|one| transparency == one)
-    {
-        setup.insert("transparency".to_owned(), transparency.clone());
+    for (name, takes) in config::NAMED {
+        let set = &settings[name];
+        if takes.iter().any(|one| set == one) {
+            setup.insert(name.to_owned(), set.clone());
+        }
     }
-    let answers = &settings[ANSWERS];
-    if LENGTHS.iter().any(|length| answers == length) {
-        setup.insert(ANSWERS.to_owned(), answers.clone());
+    if settings[config::STILL].is_boolean() {
+        setup.insert(config::STILL.to_owned(), settings[config::STILL].clone());
     }
     let last = &settings["lastChoice"];
     if let (Some(route), Some(model)) = (last["route"].as_str(), last["model"].as_str()) {

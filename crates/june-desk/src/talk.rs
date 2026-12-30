@@ -230,6 +230,7 @@ impl Talk {
         wake: impl Fn() + Send + Sync + 'static,
     ) -> Self {
         let (teller, told) = mpsc::channel();
+        let settings = settings::saved(daemon.config());
         let line = Line {
             daemon: Arc::new(Mutex::new(daemon)),
             teller,
@@ -250,7 +251,7 @@ impl Talk {
             sent: None,
             deciding: BTreeSet::new(),
             undone: HashMap::new(),
-            settings: settings::Settings::default(),
+            settings,
             drawer: None,
             downloads: carry::downloads(),
             came: None,

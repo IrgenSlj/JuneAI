@@ -14,6 +14,7 @@ use crate::system::System;
 use crate::talk::{Choice, Talk};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Vec2};
 use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb};
+use june_screen::colours::Colours;
 use june_screen::iris::Hues;
 use june_screen::motion::Spring3;
 use june_screen::palette::{Family, Surface};
@@ -21,10 +22,12 @@ use june_screen::placement::{Placer, SETTLE};
 use june_screen::rail::{self, Arrangement, CELL_PX, Cell, Content, Edge, Rect, Screen};
 use june_screen::relief::{HOUSING_OCCLUSION, HOUSING_RIM, merge};
 use june_screen::{Conversation, Eye, Frame, Placement};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// The ground around the stage's tile, in points.
 const GUTTER: f32 = 5.0;
+/// The longest wait for the next hour of the colours.
+const LOOK_AGAIN: Duration = Duration::from_secs(600);
 
 /// What the desk shows.
 #[derive(Debug)]
@@ -52,10 +55,12 @@ impl Feed {
 /// How the desk starts.
 #[derive(Debug)]
 pub struct Options {
-    /// Without one the window is white or charcoal, as the computer is.
+    /// Without one the window wears what the person chose in the settings.
     pub family: Option<Family>,
     pub hues: Hues,
+    /// Holds still, whatever the settings say.
     pub reduce_motion: bool,
+    pub clock: fn() -> SystemTime,
     pub seed: u64,
     /// Print the first frame's time, every change between drawing and
     /// still with the frames drawn so far, and any frame drawn while still.
@@ -76,11 +81,14 @@ pub struct Desk {
     glide: Option<Spring3>,
     ground: ColourSpring,
     family: Family,
-    /// Whether the family follows the computer's bright or dark mode.
-    follows: bool,
+    /// The family asked for at the start, before the person's choice.
+    fixed: Option<Family>,
+    clock: fn() -> SystemTime,
     hues: Hues,
     begun: bool,
     reduce_motion: bool,
+    /// Whether it was asked at the start to hold still.
+    holds: bool,
     /// The target stores bytes as they are: the shader encodes sRGB.
     encode: bool,
     last: f64,
@@ -131,10 +139,12 @@ impl Desk {
             glide: None,
             ground: ColourSpring::new(ground, LENS_SETTLE, options.reduce_motion),
             family,
-            follows: options.family.is_none(),
+            fixed: options.family,
+            clock: options.clock,
             hues: options.hues,
             begun: false,
             reduce_motion: options.reduce_motion,
+            holds: options.reduce_motion,
             encode,
             last: 0.0,
             churn: frame.churn_phase,
@@ -152,15 +162,34 @@ impl Desk {
         self.family.surface(surface).rgb
     }
 
-    /// Takes the family that goes with the computer's mode: at once in the
-    /// first frame, and with the eye easing over after it.
+    /// Takes the family that goes with the person's choice, the computer's
+    /// mode and the clock: at once in the first frame, and with the eye
+    /// easing over after it.
     fn follow(&mut self, ctx: &egui::Context) {
         let is_first = !std::mem::replace(&mut self.begun, true);
         let dark = ctx.system_theme() == Some(egui::Theme::Dark);
-        let family = match self.follows {
-            true => Family::plain(dark),
-            false => self.family,
+        let (colours, minute, still) = match &self.feed {
+            Feed::Live(talk, _) => (talk.colours(), talk.minute((self.clock)()), talk.is_still()),
+            Feed::Recording(_) => (Colours::Computer, 0, false),
         };
+        let family = match self.fixed {
+            Some(family) => family,
+            None => {
+                if let Some(minutes) = colours.changes_in(minute) {
+                    // A computer that slept does not count the time it did.
+                    let wait = Duration::from_secs(60 * u64::from(minutes)).min(LOOK_AGAIN);
+                    ctx.request_repaint_after(wait);
+                }
+                colours.family(dark, minute)
+            }
+        };
+        if self.reduce_motion != (still || self.holds) {
+            self.reduce_motion = still || self.holds;
+            self.eye.set_reduce_motion(self.reduce_motion);
+            self.ground = ColourSpring::new(self.ground.value(), LENS_SETTLE, self.reduce_motion);
+            self.glide = None;
+            self.pace.wake(ctx.input(|i| i.time));
+        }
         if is_first || family != self.family {
             // What egui draws by itself: the caret, marked words, a scroll bar.
             ctx.set_theme(match family.is_dark() {

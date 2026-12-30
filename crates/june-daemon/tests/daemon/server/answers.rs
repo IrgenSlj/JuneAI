@@ -107,6 +107,8 @@ async fn the_settings_take_the_three_lengths_and_no_other() {
         (r#"{"answers":"long"}"#, 200),
         (r#"{"answers":"endless"}"#, 400),
         (r#"{"answers":true}"#, 400),
+        (r#"{"colours":"tartan"}"#, 400),
+        (r#"{"still":"yes"}"#, 400),
     ] {
         assert_eq!(put(port, body).await, status);
         assert_eq!(set(port).await, "long");

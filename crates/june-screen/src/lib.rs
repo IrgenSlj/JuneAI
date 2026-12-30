@@ -23,6 +23,7 @@
 #![forbid(unsafe_code)]
 
 pub mod colour;
+pub mod colours;
 mod conversation;
 mod eye;
 pub mod iris;

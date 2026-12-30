@@ -186,3 +186,39 @@ fn a_wish_said_in_the_talk_stands_in_the_settings_and_one_press_ends_it() {
     }
     assert_eq!(length().as_deref(), Some("long"));
 }
+
+#[test]
+fn the_colours_and_the_movement_are_a_press_each_and_are_saved() {
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    open(&mut desk);
+    let held = |name: &str| {
+        let config = std::fs::read_to_string(root.config().join("config.json")).unwrap();
+        let config: Value = serde_json::from_str(&config).unwrap();
+        config[name].clone()
+    };
+    for (words, colours) in [
+        ("White", "white"),
+        ("Charcoal", "charcoal"),
+        ("Ceramic", "ceramic"),
+        ("Smoked amber", "amber"),
+        ("Observatory", "observatory"),
+        ("By the hour", "hours"),
+        ("As the computer", "computer"),
+    ] {
+        press(&mut desk, words);
+        desk.until(|_| held("colours") == colours);
+        while desk.talk.colours().name() != colours {
+            desk.frame(Vec::new());
+        }
+    }
+    for (words, still) in [("Still", true), ("Moving", false)] {
+        press(&mut desk, words);
+        desk.until(|_| held("still") == still);
+        while desk.talk.is_still() != still {
+            desk.frame(Vec::new());
+        }
+    }
+}

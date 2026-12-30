@@ -239,6 +239,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   removed in the models drawer, through `june key` on standard input.
 - **U3c** A model for this computer fetched from the window: a new person presses once, sees how
   much is here, can stop it, and gets a first answer with it; no terminal and no web page.
+- **U3e** The colours in the settings: as the computer is, one of five that stays, or by the hour
+  (ceramic from 6, smoked amber from 18, observatory from 22), and moving or still. The window opens
+  in them, and a `.june` file carries them.
 - **U3f** A held change can be changed before it is approved: its words stand in fields, the changed
   ones are sent, and the journal and the conversation keep both (a receipt holds hashes only). The
   fact card has "Fix": the person's own words are filed in place of what June noted.

@@ -163,6 +163,8 @@ impl Stage {
             background: talk.background(),
             detail: talk.detail(),
             answers: talk.answers(),
+            colours: talk.colours(),
+            still: talk.is_still(),
             knows: talk.knows(),
             lets_in: talk.lets_in(),
         };
@@ -184,6 +186,8 @@ impl Stage {
                 Some(Ask::Background(on)) => talk.switch_background(on),
                 Some(Ask::Show(detail)) => talk.show(detail),
                 Some(Ask::Answer(length)) => talk.answer(length),
+                Some(Ask::Wear(colours)) => talk.wear(colours),
+                Some(Ask::HoldStill(on)) => talk.hold_still(on),
                 Some(Ask::Know(on)) => talk.get_to_know(on),
                 Some(Ask::LetIn(on)) => talk.let_in(on),
                 Some(Ask::Carry) => talk.open_carry(),

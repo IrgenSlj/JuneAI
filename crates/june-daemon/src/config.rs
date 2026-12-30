@@ -7,7 +7,7 @@ use serde_json::{Map, Value};
 use tokio::runtime::Handle;
 
 use crate::disk;
-use crate::own::answers::ANSWERS;
+use crate::own::answers::{ANSWERS, LENGTHS};
 
 static CONFIG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -16,6 +16,10 @@ pub(crate) const KNOWS: &str = "knowsPerson";
 
 /// The setting that opens June's door to other programs.
 pub(crate) const VISITORS: &str = "visitors";
+
+/// The setting for the window's colours, and the one that has it hold still.
+pub(crate) const COLOURS: &str = "colours";
+pub(crate) const STILL: &str = "still";
 
 /// The config for reading: empty when the file is missing, unreadable or
 /// malformed.
@@ -95,9 +99,30 @@ pub async fn remember_choice(dir: &Path, route: &str, model: &str) {
     }
 }
 
+/// The settings that are one of a few names, each with those it takes.
+pub(crate) const NAMED: [(&str, &[&str]); 3] = [
+    ("transparency", &["quiet", "glance", "full"]),
+    (ANSWERS, &LENGTHS),
+    (
+        COLOURS,
+        &[
+            "computer",
+            "white",
+            "charcoal",
+            "ceramic",
+            "amber",
+            "observatory",
+            "hours",
+        ],
+    ),
+];
+
+/// The settings that are on or off.
+pub(crate) const SWITCHES: [&str; 3] = [KNOWS, VISITORS, STILL];
+
 /// `GET /api/settings`: the saved model choice, the transparency setting,
-/// "glance" by default, and whether June gets to know the person and lets other
-/// programs in, once they have said so.
+/// "glance" by default, and the rest of [`NAMED`] and [`SWITCHES`] once the
+/// person has said so.
 pub async fn settings(dir: &Path) -> Value {
     let config = read_config(dir).await;
     let mut out = Map::new();
@@ -111,9 +136,9 @@ pub async fn settings(dir: &Path) -> Value {
             .cloned()
             .unwrap_or_else(|| Value::String("glance".to_string())),
     );
-    for switch in [KNOWS, VISITORS, ANSWERS] {
-        if let Some(set) = config.get(switch) {
-            out.insert(switch.to_owned(), set.clone());
+    for name in NAMED.map(|(name, _)| name).into_iter().chain(SWITCHES) {
+        if let Some(set) = config.get(name) {
+            out.insert(name.to_owned(), set.clone());
         }
     }
     Value::Object(out)

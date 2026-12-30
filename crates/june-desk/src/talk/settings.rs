@@ -1,7 +1,11 @@
 //! The person's settings that the daemon keeps, as far as the window follows
 //! them itself.
 
+use std::path::Path;
+use std::time::SystemTime;
+
 use june_protocol::Endpoint;
+use june_screen::colours::Colours;
 use june_screen::page::{Detail, Length};
 use serde_json::{Value, json};
 
@@ -21,6 +25,11 @@ pub(super) struct Settings {
     pub knows: bool,
     /// Whether June lets other programs in.
     pub visitors: bool,
+    pub colours: Colours,
+    /// Whether the window holds still.
+    pub still: bool,
+    /// Minutes that the wall clock is ahead of UTC.
+    offset: i64,
 }
 
 /// The settings as the daemon has them.
@@ -28,10 +37,11 @@ pub(super) fn read(at: &Endpoint) -> Result<Settings, CallError> {
     http::call(at, PATH, None).map(|settings| of(&settings))
 }
 
-impl Default for Settings {
-    fn default() -> Self {
-        of(&Value::Null)
-    }
+/// The settings as the file in the folder `config` has them, for the first
+/// frames: the window opens in the person's colours, before June answers.
+pub(super) fn saved(config: &Path) -> Settings {
+    let bytes = std::fs::read(config.join("config.json")).unwrap_or_default();
+    of(&serde_json::from_slice(&bytes).unwrap_or_default())
 }
 
 fn of(settings: &Value) -> Settings {
@@ -40,6 +50,9 @@ fn of(settings: &Value) -> Settings {
         answers: Length::read(settings["answers"].as_str().unwrap_or("")),
         knows: settings["knowsPerson"] != false,
         visitors: settings["visitors"] == true,
+        colours: Colours::read(settings["colours"].as_str().unwrap_or("")),
+        still: settings["still"] == true,
+        offset: settings["offset"].as_i64().unwrap_or(0),
     }
 }
 
@@ -83,6 +96,33 @@ impl Talk {
     /// then leave.
     pub fn let_in(&mut self, on: bool) {
         self.set(json!({ "visitors": on }));
+    }
+
+    /// The colours the window wears.
+    pub fn colours(&self) -> Colours {
+        self.settings.colours
+    }
+
+    /// Wears these from now on.
+    pub fn wear(&mut self, colours: Colours) {
+        self.set(json!({ "colours": colours.name() }));
+    }
+
+    /// Whether the window holds still.
+    pub fn is_still(&self) -> bool {
+        self.settings.still
+    }
+
+    /// Has the window hold still from now on, or move.
+    pub fn hold_still(&mut self, on: bool) {
+        self.set(json!({ "still": on }));
+    }
+
+    /// The minute of the day on the wall clock at `now`.
+    pub fn minute(&self, now: SystemTime) -> u32 {
+        let since = now.duration_since(SystemTime::UNIX_EPOCH);
+        let minutes = since.map_or(0, |since| since.as_secs() / 60) as i64;
+        (minutes + self.settings.offset).rem_euclid(24 * 60) as u32
     }
 
     fn set(&self, setting: Value) {

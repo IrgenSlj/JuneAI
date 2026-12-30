@@ -15,8 +15,8 @@ use serde_json::{Value, json};
 use super::routes::{self, OnThread, Route};
 use super::{App, greet, renew};
 use crate::carry::{self, served};
+use crate::clock;
 use crate::lock::{LockError, VaultLock};
-use crate::own::answers::{ANSWERS, LENGTHS};
 use crate::own::{self, reminders};
 use crate::{config, events, news, paths, readiness, receipts, tasks, vault, visits, web};
 
@@ -56,7 +56,7 @@ impl App {
                 self.close_folders().map_err(web::HttpError::internal)?;
                 ok(&self.vault_info())
             }
-            Route::Settings => ok(&config::settings(&self.config_dir).await),
+            Route::Settings => self.settings().await,
             Route::PutSettings => self.put_settings(body).await,
             Route::Receipts => self.list_receipts(query).await,
             Route::VerifyReceipts => {
@@ -428,56 +428,49 @@ impl App {
 
     async fn put_settings(&self, body: Incoming) -> Result<web::Resp, web::HttpError> {
         let request = web::read_json(body, web::MAX_BODY).await?;
-        let transparency = match request.get("transparency") {
-            None => None,
-            Some(Value::String(value)) if matches!(value.as_str(), "quiet" | "glance" | "full") => {
-                Some(value.clone())
+        let mut changes = Vec::new();
+        for (name, takes) in config::NAMED {
+            let Some(set) = request.get(name) else {
+                continue;
+            };
+            if !takes.iter().any(|one| set == one) {
+                let (last, first) = takes.split_last().unwrap_or((&"", &[]));
+                let why = format!("{name} must be {} or {last}", first.join(", "));
+                return Err(web::HttpError::new(400, why));
             }
-            Some(_) => {
-                return Err(web::HttpError::new(
-                    400,
-                    "transparency must be quiet, glance or full",
-                ));
-            }
-        };
-        let answers = request.get(ANSWERS);
-        if answers.is_some_and(|answers| !LENGTHS.iter().any(|length| answers == length)) {
-            let why = "answers must be short, normal or long";
-            return Err(web::HttpError::new(400, why));
+            changes.push((name, set));
         }
-        let mut switches = Vec::new();
-        for switch in [config::KNOWS, config::VISITORS] {
-            match request.get(switch) {
-                None => {}
-                Some(Value::Bool(on)) => switches.push((switch, *on)),
-                Some(_) => {
-                    let why = format!("{switch} must be true or false");
-                    return Err(web::HttpError::new(400, why));
-                }
+        for switch in config::SWITCHES {
+            let Some(set) = request.get(switch) else {
+                continue;
+            };
+            if !set.is_boolean() {
+                let why = format!("{switch} must be true or false");
+                return Err(web::HttpError::new(400, why));
             }
+            changes.push((switch, set));
         }
         config::update_config(&self.config_dir, |config| {
-            for (switch, on) in switches {
-                config.insert(switch.to_owned(), on.into());
-            }
-            if let Some(answers) = answers {
-                config.insert(ANSWERS.to_owned(), answers.clone());
-            }
-            if let Some(transparency) = &transparency {
-                config.insert(
-                    "transparency".to_owned(),
-                    Value::String(transparency.clone()),
-                );
+            for (name, set) in changes {
+                config.insert(name.to_owned(), set.clone());
             }
         })
         .await
         .map_err(web::HttpError::internal)?;
         // June may ask something, or no longer, and visitors may have to go.
         self.news.send_replace(());
-        Ok(web::json_response(
-            StatusCode::OK,
-            &config::settings(&self.config_dir).await,
-        ))
+        self.settings().await
+    }
+
+    /// The settings, and the `offset` of the wall clock from UTC in minutes,
+    /// by which the window keeps the hours of its colours.
+    async fn settings(&self) -> Result<web::Resp, web::HttpError> {
+        let mut settings = config::settings(&self.config_dir).await;
+        let now = clock::now_ms();
+        if let Some(local) = clock::local_at(now) {
+            settings["offset"] = ((local - now) / 60_000).into();
+        }
+        Ok(web::json_response(StatusCode::OK, &settings))
     }
 
     async fn list_receipts(&self, query: Option<&str>) -> Result<web::Resp, web::HttpError> {

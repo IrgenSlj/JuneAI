@@ -424,6 +424,22 @@ fn reduce_motion_drops_pulse_and_tremor_and_cuts_gaze() {
 }
 
 #[test]
+fn an_eye_that_is_open_holds_still_when_asked_and_moves_again() {
+    let mut eye = Eye::new(3, false);
+    show(&mut eye, State::Error);
+    run(&mut eye, 3.0, MS);
+    let mut moves = |on: bool| {
+        eye.set_reduce_motion(on);
+        let gaze: Vec<_> = run(&mut eye, 2.0, MS).iter().map(|f| f.gaze).collect();
+        gaze[1..].iter().any(|one| *one != gaze[1])
+    };
+    assert_eq!(
+        [moves(true), moves(false), moves(true)],
+        [false, true, false]
+    );
+}
+
+#[test]
 fn tremor_moves_gaze_only_when_asked() {
     let mut eye = Eye::new(3, false);
     show(&mut eye, State::Error);

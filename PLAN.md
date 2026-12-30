@@ -124,18 +124,14 @@ comes before all of these.
    searches: price, terms, what they keep, a key of the person's or none. *Done when* a
    search in a test is asked for, shown, refused and allowed, its receipt holds the words
    sent, a page that gives June an order changes nothing, and the answer names its sources.
-2. **U3e** The colours in the settings: white or charcoal as the computer is (the default since
-   2026-12-30), always one of them, a colour family, or the families by the time of day; and
-   still or moving. *Done when* the window changes by the clock on a test's time, and a
-   choice holds after it closes.
-3. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
+2. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
    2026-12-24). Until then June leaves them out of the list and refuses one asked for by name.
    *Done when* they stand in a group of their own that says where the words go, the same rules
    hold for them as for every other route that leaves the computer, a routine never picks one by
    itself, and Ollama's own models here still say that nothing is sent anywhere.
-4. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+3. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
-   The review uses U3f's screen, so it comes after it.
+   The review uses the card of a held change (U3f).
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
 as the first outside connection, health, recall, consolidation and a model router.
