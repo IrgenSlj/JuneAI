@@ -38,3 +38,19 @@ fn a_reminder_shows_in_full_until_the_person_presses_done() {
     let ticked = lines.replace("[ ]", "[x]");
     desk.until(|_| std::fs::read_to_string(&file).unwrap() == ticked);
 }
+
+#[test]
+fn june_says_hello_only_once_nothing_else_waits() {
+    let root = TempDir::new();
+    let folder = root.0.join("vault/reminders");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("2026.md"), "- [ ] 2026-01-03 09:00 tea\n").unwrap();
+
+    let _host = Host::new(&root, Some(scripted(Vec::new())), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    let seen = desk.until(|seen| shows(seen, "tea"));
+    assert!(!shows(&seen, "more") && !shows(&seen, "Hello"));
+    desk.press(find(&seen, "Done").at.center());
+    desk.until(|seen| shows(seen, "Hello, I am June"));
+}

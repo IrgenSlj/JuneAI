@@ -33,17 +33,18 @@ impl Desk {
 impl Talk {
     /// What June has told and the person has not opened, newest first. What
     /// they have seen is gone at once, before June's next list says so. June
-    /// asks nothing where they cannot answer, nor beside a task.
+    /// asks nothing where they cannot answer, nor beside a task or while
+    /// anything else waits for them.
     pub fn news(&self) -> impl Iterator<Item = &News> {
+        let asks = |news: &News| matches!(news.kind, Kind::Hello | Kind::Question);
         let gone = [self.thread.as_deref(), self.news.seen.as_deref()];
-        let told = self.news.told.iter();
+        let waits = move |news: &&News| !gone.contains(&Some(&news.thread[..]));
+        let told = self.news.told.iter().filter(waits);
         let free = matches!(self.phase, Phase::Ready(_))
             && self.sent.is_none()
-            && !page::is_running(&self.conversation);
-        told.filter(move |news| {
-            let asks = matches!(news.kind, Kind::Hello | Kind::Question);
-            (free || !asks) && !gone.contains(&Some(&news.thread[..]))
-        })
+            && !page::is_running(&self.conversation)
+            && told.clone().all(asks);
+        told.filter(move |news| free || !asks(news))
     }
 
     /// Whether the person can turn to another conversation: nothing they
