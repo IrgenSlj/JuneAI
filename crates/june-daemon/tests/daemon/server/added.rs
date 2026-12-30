@@ -280,7 +280,8 @@ async fn a_program_june_cannot_use_is_told_why() {
     for (line, folder, why) in [
         ("perl ~/plants/plants.pl", "~", "too much"),
         ("perl ~/plants/plants.pl", &vault, "June's own folder"),
-        ("perl ~/plants/plants.pl", "~/nowhere", "No such file"),
+        ("perl ~/plants/plants.pl", "~/nowhere", "nothing at"),
+        ("/bin/ls", "", "does not answer as a program with tools"),
         ("/usr/bin/true", "", "ended without a word"),
         ("npx some-server", "", "install that program first"),
     ] {

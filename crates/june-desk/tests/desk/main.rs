@@ -23,5 +23,7 @@ mod setup;
 mod stage;
 mod system;
 mod talk;
+#[cfg(target_os = "macos")] // Only there can June keep a program to its folders.
+mod tools;
 mod undo;
 mod window;

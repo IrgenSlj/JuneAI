@@ -32,6 +32,7 @@ mod keys;
 mod models;
 mod receipts;
 mod settings;
+mod tools;
 
 /// The tile's corner, from the design file.
 const TILE_RADIUS: u8 = 14;
@@ -190,6 +191,9 @@ impl Stage {
                 Some(Ask::HoldStill(on)) => talk.hold_still(on),
                 Some(Ask::Know(on)) => talk.get_to_know(on),
                 Some(Ask::LetIn(on)) => talk.let_in(on),
+                Some(Ask::LookAtTool) => talk.look_at_new_tool(),
+                Some(Ask::AddTool) => talk.add_tool(),
+                Some(Ask::RemoveTool(name)) => talk.remove_tool(&name),
                 Some(Ask::Carry) => talk.open_carry(),
                 None => {}
             },

@@ -31,11 +31,13 @@ mod models;
 mod news;
 mod receipts;
 mod settings;
+mod tools;
 mod undo;
 pub use carry::{Carry, Looked, Mine, Parts, Phrase, Private, Shut, Skill, Talks, Wish};
 pub use cover::{Behind, Cover};
 pub use models::{Change, Models};
 pub use receipts::Receipts;
+pub use tools::{New as NewTool, Tools};
 pub use undo::Undo;
 
 /// How long a call waits for the task before it to let go of the
@@ -86,7 +88,7 @@ pub enum Phase {
 pub enum Drawer {
     Receipts(Receipts),
     Cover(Cover),
-    Settings(Models),
+    Settings(Box<Models>),
     Carry(Box<Carry>),
 }
 
@@ -155,6 +157,8 @@ enum Told {
     Receipts(String, Result<Record, String>),
     /// What came of a `.june` file or a skill.
     Carry(carry::News),
+    /// What came of a program the person adds.
+    Tools(tools::News),
     Failed(String),
 }
 
@@ -595,6 +599,7 @@ impl Talk {
             Told::Undone(item, undone) => self.hear_undone(item, undone),
             Told::Receipts(thread, read) => self.read(&thread, read),
             Told::Carry(news) => self.hear_carry(news),
+            Told::Tools(news) => self.hear_tools(news),
             Told::Failed(why) => self.note = Some(why),
         }
     }

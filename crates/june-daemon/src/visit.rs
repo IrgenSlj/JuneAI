@@ -21,7 +21,7 @@ use crate::{clock, endpoint, random};
 
 const HOW: &str = "June keeps one person's notes, habits and reminders on their own computer. You are a guest: do only what the person asked. Each call carries `said`, their own words that it answers, unchanged; June refuses to save what they did not ask for. They see each call in June, and `undo` takes your last one back.";
 
-const CLOSED: &str = "June closed the door: she was stopped, or the person switched it off.";
+const CLOSED: &str = "June closed the door: it was stopped, or the person switched it off.";
 
 /// Serves the program at standard input and output until it goes or the door
 /// closes.

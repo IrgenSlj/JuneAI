@@ -27,8 +27,8 @@ see the reminder only in the window. Reminders do not work on Windows yet. Check
 the model says and saves read English only, and a small local model still makes
 mistakes.
 
-**Planned:** a notification for reminders, getting to know you, your own
-skills and tools, and a calendar. The [plan](PLAN.md#next-in-order) has the
+**Planned:** a notification for reminders, a search of the web that asks first,
+and a calendar. The [plan](PLAN.md#next-in-order) has the
 order, the [feature map](docs/features.md) the longer view.
 
 ## Try it

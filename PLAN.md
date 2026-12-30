@@ -124,9 +124,6 @@ comes before all of these.
    searches: price, terms, what they keep, a key of the person's or none. *Done when* a
    search in a test is asked for, shown, refused and allowed, its receipt holds the words
    sent, a page that gives June an order changes nothing, and the answer names its sources.
-2. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
-   added, reviewed, used and removed without editing a file of June's.
-   The review uses the card of a held change (U3f).
 
 Then the rest of daily life, planned with the founder first: the day page, food, a calendar
 as the first outside connection, health, recall, consolidation and a model router.

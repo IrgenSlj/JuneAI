@@ -6,7 +6,7 @@ use std::sync::{Arc, PoisonError};
 use june_screen::models::Offers;
 use june_screen::page;
 
-use super::{Drawer, Model, Phase, Talk, Told};
+use super::{Drawer, Model, Phase, Talk, Told, Tools};
 use crate::link::http::{self, CallError};
 use crate::link::key;
 
@@ -25,6 +25,8 @@ pub struct Models {
     pub changing: Option<String>,
     /// What came of the last change, and at which provider.
     pub said: Option<(String, String)>,
+    /// The programs the person added.
+    pub tools: Tools,
 }
 
 /// A change to a provider's key.
@@ -63,12 +65,13 @@ impl Talk {
 
     fn open_at(&mut self, first: bool) {
         if self.can_open_settings() {
-            self.drawer = Some(Drawer::Settings(Models {
+            self.drawer = Some(Drawer::Settings(Box::new(Models {
                 first,
                 ..Models::default()
-            }));
+            })));
             self.look_again();
             self.look_at_fetch();
+            self.look_at_tools();
             self.look_at_background();
             // June may have changed one on the person's word.
             self.look_at_settings();

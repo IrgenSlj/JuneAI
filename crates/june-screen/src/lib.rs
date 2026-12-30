@@ -40,6 +40,7 @@ pub mod relief;
 pub mod reply;
 mod states;
 pub mod steps;
+pub mod tools;
 
 pub use conversation::Conversation;
 pub use eye::{Desk, Eye, Frame, GazeTargets};

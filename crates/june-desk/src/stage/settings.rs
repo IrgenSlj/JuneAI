@@ -62,6 +62,10 @@ pub(super) enum Ask {
     Know(bool),
     /// Let other programs in, or no longer.
     LetIn(bool),
+    /// Look at the program they named, add what June saw, or remove one.
+    LookAtTool,
+    AddTool,
+    RemoveTool(String),
     /// Open the skills and the June file.
     Carry,
     /// They came back to the window, and may have changed what runs.
@@ -130,7 +134,7 @@ impl Stage {
             said: models.said.as_ref(),
             asked: look.then_some(Ask::Look),
         };
-        let read = models.read.as_ref();
+        let (read, tools) = (models.read.as_ref(), &mut models.tools);
         let models_first = models.first || now.choice.is_none();
         let area = ScrollArea::vertical()
             .id_salt("settings")
@@ -156,6 +160,7 @@ impl Stage {
                 shown.asked = Some(Ask::Carry);
             }
             top.y += Button::HEIGHT + GAP;
+            self.tools(ui, tools, &mut shown.asked, &mut top, width);
             self.programs(ui, now.lets_in, &mut shown.asked, &mut top, width);
             if !models_first {
                 self.offers(ui, read, &mut shown, &mut top, width);

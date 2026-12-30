@@ -16,6 +16,9 @@ const PLACES: [&str; 4] = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/
 /// How far above its script a program's own folder may start.
 const ABOVE: usize = 4;
 
+/// How the names of scripts end.
+const SCRIPTS: [&str; 9] = ["cjs", "js", "mjs", "php", "pl", "py", "rb", "sh", "ts"];
+
 /// What a line starts.
 #[derive(Debug, PartialEq)]
 pub(super) struct Started {
@@ -83,10 +86,18 @@ pub(super) fn read(line: &str, home: &Path) -> Result<Started, String> {
         let script = real(Path::new(script))?;
         reads.push(own_folder(&script, home)?);
         files.push(script);
+    } else if let Some(script) = argv[1..].iter().find(|word| is_script(word)) {
+        return Err(format!("there is nothing at {script}"));
     }
     reads.sort();
     reads.dedup();
     Ok(Started { argv, reads, files })
+}
+
+/// Whether `word` can only be meant as the path of a script.
+fn is_script(word: &str) -> bool {
+    let kind = Path::new(word).extension().and_then(|kind| kind.to_str());
+    word.starts_with('/') && kind.is_some_and(|kind| SCRIPTS.contains(&kind))
 }
 
 fn spelled_out(word: &str, home: &Path) -> String {
@@ -208,8 +219,10 @@ fn own_folder(script: &Path, home: &Path) -> Result<PathBuf, String> {
 
 /// The path with every link followed.
 pub(super) fn real(path: &Path) -> Result<PathBuf, String> {
-    path.canonicalize()
-        .map_err(|error| format!("{}: {error}", path.display()))
+    path.canonicalize().map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => format!("there is nothing at {}", path.display()),
+        _ => format!("{}: {error}", path.display()),
+    })
 }
 
 fn text(path: &Path) -> Result<String, String> {
@@ -244,6 +257,7 @@ mod tests {
             ("", "write the line"),
             ("npx -y some-server", "install that program first"),
             ("/nowhere/at/all", "no program at"),
+            ("perl ~/tool.pl /nowhere", "nothing at /nobody/tool.pl"),
             ("./server", "whole path"),
             ("june-test-is-not-there", "found no program"),
         ] {

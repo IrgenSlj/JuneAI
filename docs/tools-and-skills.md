@@ -1,7 +1,6 @@
 # Tools and skills
 
-How June gets a tool, a skill or a feature, and what each must bring. Not built yet: changing
-settings (F7) and own tools (F8); the order is in the
+How June gets a tool, a skill or a feature, and what each must bring. What comes next is in the
 [plan](../PLAN.md#next-in-order).
 
 ## June's own tools
@@ -149,7 +148,8 @@ skill can ask for a tool; it can never grant one.
 ## A person's own tools
 
 The person names a program that speaks MCP over its input and output, and, if it
-should work on something, one folder. Code: `added.rs`, `server/tools.rs`.
+should work on something, one folder, in the settings under "Tools of your own". Code:
+`added.rs`, `server/tools.rs`; in the window `talk/tools.rs`, `stage/tools.rs`.
 
 - **Look, then add.** `POST /api/tools/look` starts the program behind walls, asks for
   its tools and keeps nothing. The answer is all that the model would read: each tool's

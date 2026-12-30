@@ -39,7 +39,12 @@ pub(super) fn listed(program: &Program) -> Result<Vec<CatalogTool>, String> {
                 .to_owned()
         }
         Failure::Timeout => "June started it and got no answer".to_owned(),
-        failure => format!("June started it and could not read its answer: {failure}"),
+        Failure::Mcp(McpError::Remote { .. } | McpError::MessageSize) => {
+            format!("June started it, and it did not tell its tools: {failure}")
+        }
+        _ => "June started it, but it does not answer as a program with tools (an MCP server) \
+              does"
+            .to_owned(),
     })
 }
 
@@ -76,7 +81,7 @@ fn cage(reads: &[&Path], changes: &[&Path]) -> Result<Cage, String> {
 #[cfg(not(target_os = "macos"))]
 fn cage(_: &[&Path], _: &[&Path]) -> Result<Cage, String> {
     Err(
-        "June adds programs only on a Mac for now: only there can she keep one to its folders"
+        "June adds programs only on a Mac for now: only there can it keep one to its folders"
             .into(),
     )
 }
