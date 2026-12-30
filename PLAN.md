@@ -88,8 +88,9 @@ conversation.
 **The engine and the window**
 
 - The outbox commits through fake writers only, and no routine ships.
-- Compaction between runs is written and tested but no program uses it; its summaries
-  must carry scope. A source withdrawn later is not rechecked.
+- A long conversation goes on without its oldest exchanges, so June forgets what was said
+  there unless it was saved. A summary between runs is written and tested, but no program
+  uses it; its summaries must carry scope. A source withdrawn later is not rechecked.
 - The desk draws no tables or links in replies, and lacks a list of conversations, times of day (they need
   the system's time zone) and screen readers (they need more `eframe` packages).
 - `june chat` cannot steer, and is refused while another June serves its vault.
@@ -126,7 +127,7 @@ comes before all of these.
    (founder, 2026-12-24); the fact card gets its "Fix" with it, until then the person edits
    the file. *Done when* the words the person changed are the ones saved, and
    the receipt shows both.
-4. **U3e** The colours in the settings: white or black as the computer is (the default since
+4. **U3e** The colours in the settings: white or charcoal as the computer is (the default since
    2026-12-30), always one of them, a colour family, or the families by the time of day; and
    still or moving. *Done when* the window changes by the clock on a test's time, and a
    choice holds after it closes.
@@ -174,7 +175,7 @@ and U6. The settings are plain until then (founder, 2026-12-24).
 
 | Slice | Work | Done when |
 | --- | --- | --- |
-| **U0f** Moments | White or black is the everyday look, colour a choice (founder, 2026-12-30); the others are moments with a trigger. Everyday: braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the back panel and the period screens uses seven-segment or LCD looks. |
+| **U0f** Moments | White or charcoal is the everyday look, colour a choice (founder, 2026-12-30); the others are moments with a trigger. Everyday: braille and ASCII touches. Screensaver: the centre eye on the family's sky. Night: the black eye in dark glass for quiet hours, sleep and late night. Multitask: the split stage while several outputs run. Share and customise: the ten period screens as filters on an exported still, or pinned as the person's look. | Each moment enters on its trigger in a recorded stream and leaves on its end; nothing but the back panel and the period screens uses seven-segment or LCD looks. |
 | **U2** Memory and skills | View and edit `me/`; the skills drawer; the usage meter. | An edit on the desk is what the next turn loads. |
 | **U5** Back panel, the rest | "Unscrew the back" of June (founder, 2026-12-22): a terminal-style view of every step as it happens, what June was offered, what it picked and what a rule refused, each request that left the computer, and a lamp per part. June's own commands work there; it is no system shell. A model's written thoughts are labelled as such, never as the proven reason. | A fault shown in the panel names itself and offers the command that repairs it; the panel shows no key. |
 | **U6** The eye's path | The eye moves only up and down between the windows, changing size, never side to side; it takes the centre at its largest when June is idle, when June speaks first and when the person calls it (founder, 2026-12-22). It grows step by step into June's mark. | A recorded stream moves the eye with no sideways travel. |

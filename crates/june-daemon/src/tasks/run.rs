@@ -196,7 +196,7 @@ impl Place {
         match (gate.turn, frames, saved) {
             (Some(_), Some(frames), Ok(_)) if oversized => handle.block_on(frames.failure(
                 "context",
-                "the conversation no longer fits the model's context window; the next request was not sent",
+                "your message and what June read for it are longer than this model can read, so June did not send them",
             )),
             (Some(turn), Some(frames), Ok(Some(thread))) => {
                 handle.block_on(turn.finish(frames, &thread, gate.route, &self.model, gate.log.seq))

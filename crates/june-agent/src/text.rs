@@ -19,6 +19,9 @@ pub const NOT_RUN_RESUME: &str = "not run: June stopped before this call started
 /// Stands in for a result body cleared to fit the context.
 pub const CLEARED: &str =
     "cleared: June removed this result to save room; call the tool again if you need it";
+/// Heads the first message a request keeps of a conversation past the limit.
+pub const LEFT_OUT: &str = "(June: this conversation is longer than you can read, so its \
+    earlier messages are not shown. If you need one, ask.)\n\n";
 /// Asks the model to summarise the replies and results above.
 pub const SUMMARISE: &str = "June needs room in the context. Summarise the tool calls and \
     results above that no earlier summary covers, for your own later use: what you did, what \

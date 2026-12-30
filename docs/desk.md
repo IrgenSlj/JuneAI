@@ -64,8 +64,8 @@ rail's layout cell for 10 s; Cmd+Z or the cue undoes it, and the layout
 history keeps it after the cue fades. These specifics are platform
 defaults until the founder's UI studies.
 
-June opens in white when the computer is in its bright mode and in black when
-it is dark, and changes with it (founder, 2026-12-30); colour is left to what
+June opens in white when the computer is in its bright mode and in charcoal, the
+soft dark of a terminal, when it is dark, and changes with it (founder, 2026-12-30); colour is left to what
 carries meaning: the eye, a held change, a state. Three palette families by
 time of day (ceramic, smoked amber, observatory) are there to be chosen, with
 text at WCAG 4.5:1 and graphics

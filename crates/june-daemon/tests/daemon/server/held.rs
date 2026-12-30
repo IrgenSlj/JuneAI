@@ -356,3 +356,26 @@ async fn a_model_june_tested_answers_without_thinking_first() {
         assert_eq!(saw.lock().unwrap().effort, effort, "{model}");
     }
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_long_conversation_goes_on_and_says_what_it_leaves_out() {
+    let (june, thread, saw) = june(8_192, Duration::ZERO).await;
+    let long = "Tell me more of the sea. ".repeat(120);
+    let mut left = Vec::new();
+    for turn in 0..12 {
+        let reply = june
+            .turn(&thread, "a-model", &format!("{turn}: {long}"))
+            .await;
+        let mut events = (reply.body.lines())
+            .filter_map(|line| line.strip_prefix("data: "))
+            .filter_map(|data| serde_json::from_str::<Value>(data).ok());
+        let label = events.find(|event| event["type"] == "label");
+        left.push(label.unwrap()["label"]["shortened"].as_u64().unwrap());
+    }
+    let replies = asked(&saw);
+    let replies = replies.iter().filter(|path| path.ends_with("completions"));
+    assert_eq!(replies.count(), 12, "each message is answered");
+    assert_eq!(left[0], 0, "the first fits");
+    assert!(left.is_sorted(), "{left:?}");
+    assert!(*left.last().unwrap() >= 6, "{left:?}");
+}

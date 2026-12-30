@@ -359,7 +359,7 @@ the host. Keep schedule events outside the loop.
 
 ## Context engine (`june-harness`)
 
-*Partly built: within a run. Not yet: compaction between runs, a skills catalog, a memory index, spills to disk.*
+*Partly built: within a run, and a long conversation goes on without its oldest exchanges. Not yet: a summary of what is left out, a memory index, spills to disk.*
 
 - [Agent profiles](harness-development.md#agent-profiles) constrain
   compilation. Keep the requested target, its mandatory steps and its
@@ -375,6 +375,12 @@ the host. Keep schedule events outside the loop.
 - Budget the output reservation, instruction and tool cost, and recent
   history against the selected model's measured context capacity. Set
   compaction thresholds per profile after measuring the fixture runs.
+- A conversation past the limit goes on (`june-agent`, `cut`): the results of
+  earlier exchanges are cleared first, then the oldest exchanges are left out
+  whole, a quarter of the limit at a time so that requests keep one beginning.
+  Within the run old results are cleared, then replies are summed up. Model and
+  person are told; the vault keeps every word. Only a message that is too long
+  together with what June read for it ends a run `oversized`.
 - Bound tool output first. Keep evidence references for narrower reads
   and add scope-bound, deletable spills when the host needs them.
 - Foreground compaction cuts at a completed conversation or tool-batch
@@ -550,9 +556,9 @@ The console uses `POST /tasks`. The streaming `POST /turns` adapter
 selects the same chat node, compiler, owner and receipt gate. Its label
 reports the selected conversation and draft in `totalChars`, the
 compiled instructions in `systemChars`, every part of the request in
-`reads`, and in `withheld` the earlier
-exchanges left out for another route, key or profile, which `POST /tasks`
-also returns. Both take an optional `profile`, the id of an agent profile
+`reads`, in `withheld` the earlier exchanges left out for another route,
+key or profile, and in `shortened` the oldest ones left out because the
+model cannot read them all. `POST /tasks` also returns both counts. Both take an optional `profile`, the id of an agent profile
 in the host's catalog: an unknown one is refused, and none keeps the
 default. The preview runs the pure first
 step without a credential or a write. The streaming label comes from the

@@ -1,4 +1,4 @@
-//! The window: the conversation on the stage in one family, white or black as
+//! The window: the conversation on the stage in one family, white or charcoal as
 //! the computer is bright or dark, the rail as a row of tiles and the eye, driven by a recording or a live conversation.
 
 use crate::composer::Composer;
@@ -52,7 +52,7 @@ impl Feed {
 /// How the desk starts.
 #[derive(Debug)]
 pub struct Options {
-    /// Without one the window is white or black, as the computer is.
+    /// Without one the window is white or charcoal, as the computer is.
     pub family: Option<Family>,
     pub hues: Hues,
     pub reduce_motion: bool,
@@ -296,7 +296,7 @@ impl Desk {
         let rail_colour = self.surface(Surface::Rail);
         painter.rect_filled(points(grid, arrangement.rail), 0.0, colour(rail_colour));
         for &(cell, at) in &arrangement.cells {
-            // On white or black an empty tile is two stray lines.
+            // On white or charcoal an empty tile is two stray lines.
             if cell != Cell::Eye && !self.family.is_plain() {
                 tile(painter, points(grid, at), rail_colour);
             }

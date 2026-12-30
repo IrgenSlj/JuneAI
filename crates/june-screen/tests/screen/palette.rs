@@ -1,6 +1,6 @@
 use june_screen::colour::{Oklab, Rgb, contrast};
 use june_screen::palette::{
-    BLACK, CERAMIC, EMBER_4, Family, INK, INK2_MIX_MAX, Kind, Meaning, PALETTE, PAPER,
+    CERAMIC, CHARCOAL, EMBER_4, Family, INK, INK2_MIX_MAX, Kind, Meaning, PALETTE, PAPER,
     SMOKED_AMBER, Surface, Swatch, TEAL_7, TERRACOTTA_5, TERRACOTTA_6, TUBE_GLOW, WHITE,
     fit_lightness,
 };
@@ -128,8 +128,8 @@ fn a_held_card_reads_and_stands_out_in_every_family() {
 }
 
 #[test]
-fn a_bright_screen_is_white_and_a_dark_one_black_behind_everything_but_the_messages() {
-    for (dark, main) in [(false, WHITE), (true, BLACK)] {
+fn a_bright_screen_is_white_and_a_dark_one_charcoal_behind_everything_but_the_messages() {
+    for (dark, main) in [(false, WHITE), (true, CHARCOAL)] {
         let family = Family::plain(dark);
         assert_eq!(family.is_dark(), dark);
         for surface in Surface::ALL {

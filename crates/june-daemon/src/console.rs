@@ -15,7 +15,7 @@ use http::StatusCode;
 use http_body_util::BodyExt;
 use hyper::body::Incoming;
 use june_llm::SseDecoder;
-use june_protocol::{Cue, Event, EventBody, ItemKind, ItemStatus, WaitingOn};
+use june_protocol::{Cue, Event, EventBody, ItemKind, ItemStatus, LeftOut, WaitingOn};
 use serde_json::{Value, json};
 use tokio::sync::mpsc::Receiver;
 
@@ -36,10 +36,6 @@ const LET_GO: Duration = Duration::from_secs(5);
 
 /// The largest answer read from the daemon.
 const MAX_ANSWER: usize = 64 * 1024;
-
-/// What a reply that leaves earlier exchanges out says first.
-const LEFT_OUT_ONE: &str = "1 earlier exchange used another route or key, so June leaves it out";
-const LEFT_OUT_MANY: &str = "earlier exchanges used another route or key, so June leaves them out";
 
 /// One conversation with the daemon on `port`.
 pub struct Console {
@@ -101,6 +97,7 @@ impl Console {
         out: &mut impl Write,
     ) -> Result<(), String> {
         let mut events = None;
+        let mut told = LeftOut::default();
         loop {
             write!(out, "you> ")
                 .and_then(|()| out.flush())
@@ -126,9 +123,12 @@ impl Console {
                 continue;
             }
             match self.start(message).await {
-                Ok(0) => {}
-                Ok(1) => writeln!(out, "· {LEFT_OUT_ONE}").map_err(shown)?,
-                Ok(n) => writeln!(out, "· {n} {LEFT_OUT_MANY}").map_err(shown)?,
+                Ok(left_out) => {
+                    if let Some(words) = left_out.words(told) {
+                        writeln!(out, "· {words}").map_err(shown)?;
+                    }
+                    told = left_out;
+                }
                 Err(error) => {
                     writeln!(out, "· {error}").map_err(shown)?;
                     continue;
@@ -145,8 +145,8 @@ impl Console {
     }
 
     /// Starts a task for `message`. Returns how many earlier exchanges the
-    /// task leaves out because they used another route or key.
-    async fn start(&self, message: &str) -> Result<u64, String> {
+    /// task leaves out.
+    async fn start(&self, message: &str) -> Result<LeftOut, String> {
         let path = format!("/api/threads/{}/tasks", self.thread);
         let mut body = json!({
             "route": self.route,
@@ -164,7 +164,7 @@ impl Console {
         }
         // The task runs either way: an unreadable count shows none.
         let started = answer(response).await.unwrap_or_default();
-        Ok(started["withheld"].as_u64().unwrap_or(0))
+        Ok(serde_json::from_value(started).unwrap_or_default())
     }
 
     /// Posts `body`, retrying while the task before it still holds the

@@ -15,6 +15,7 @@ mod endpoint;
 mod event;
 mod ids;
 mod item;
+mod left_out;
 mod rpc;
 
 pub use cue::{Cue, WaitingOn};
@@ -23,6 +24,7 @@ pub use endpoint::Endpoint;
 pub use event::{Event, EventBody};
 pub use ids::{CallId, ItemId, OutboxId, Seq, TaskId, ThreadId, TurnId};
 pub use item::{Item, ItemKind, ItemStatus, ReleaseMode};
+pub use left_out::LeftOut;
 pub use rpc::Method;
 
 /// Protocol version. A change that an older client cannot read bumps it.

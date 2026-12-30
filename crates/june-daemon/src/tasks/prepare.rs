@@ -14,6 +14,7 @@ use june_harness::node::{Host, Model, RunSpec, compile};
 use june_harness::schedule::Slot;
 use june_harness::task::{Meter, Pricing, Record, Remote, Scope, Task};
 use june_llm::Protocol;
+use june_protocol::LeftOut;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -298,8 +299,7 @@ impl Start {
     /// The task, scoped to `key_id` when its requests leave the device and
     /// to its profile when it names one; the list of what its model reads; and
     /// how many earlier exchanges it leaves out because they ran under another
-    /// scope. Every remote route
-    /// needs a key; only the preview, which records nothing, may pass none,
+    /// scope or are more than the model can read. Every remote route needs a key; only the preview, which records nothing, may pass none,
     /// and then shares no exchange.
     pub(super) fn task(
         &self,
@@ -309,7 +309,7 @@ impl Start {
         thread: Option<&Thread>,
         route: &Route,
         key_id: Option<&str>,
-    ) -> (Task, Vec<Line>, usize) {
+    ) -> (Task, Vec<Line>, LeftOut) {
         let price = prices::pricing(route, &self.model);
         let local = !route.leaves_device;
         let remote = key_id.filter(|_| !local).map(|account| Remote {
@@ -332,11 +332,15 @@ impl Start {
             );
         }
         let meter = Meter { protocol, price };
-        let (mut task, lines) = reads.task(meter, history, self.request.as_deref());
+        let (mut task, lines, shortened) = reads.task(meter, history, self.request.as_deref());
         if let Some(scope) = scope {
             task = task.scoped(scope);
         }
-        (task, lines, withheld)
+        let left_out = LeftOut {
+            withheld: withheld as u64,
+            shortened,
+        };
+        (task, lines, left_out)
     }
 }
 

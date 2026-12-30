@@ -8,7 +8,9 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use june_protocol::{Cue, Endpoint, Event, EventBody, Item, ItemId, ItemKind, OutboxId, decided};
+use june_protocol::{
+    Cue, Endpoint, Event, EventBody, Item, ItemId, ItemKind, LeftOut, OutboxId, decided,
+};
 use june_screen::models::Offers;
 use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
@@ -115,7 +117,7 @@ enum Told {
     Made(String),
     Started {
         thread: String,
-        withheld: u64,
+        left_out: LeftOut,
     },
     /// The skipped routine runs in this conversation.
     Ran(String),
@@ -179,6 +181,8 @@ pub struct Talk {
     thread: Option<String>,
     /// A task has begun in the conversation, so it can be followed.
     begun: bool,
+    /// What the last task did not read of it, as the person was told.
+    left_out: LeftOut,
     link: Option<Link>,
     attached: Option<Instant>,
     conversation: Conversation,
@@ -232,6 +236,7 @@ impl Talk {
             phase: Phase::Opening,
             thread: None,
             begun: false,
+            left_out: LeftOut::default(),
             link: None,
             attached: None,
             conversation: Conversation::default(),
@@ -328,6 +333,7 @@ impl Talk {
     fn put_away(&mut self) {
         self.link = None;
         self.thread = None;
+        self.left_out = LeftOut::default();
         self.begun = false;
         self.conversation = Conversation::default();
         self.sent = None;
@@ -438,8 +444,8 @@ impl Talk {
                 "continue": true,
             });
             let started = when_free(at, &format!("/api/threads/{thread}/tasks"), &body)?;
-            let withheld = started["withheld"].as_u64().unwrap_or(0);
-            tell(Told::Started { thread, withheld });
+            let left_out = serde_json::from_value(started).unwrap_or_default();
+            tell(Told::Started { thread, left_out });
             Ok(())
         };
         self.line.run(Told::NotSent, move |at, tell| {
@@ -546,9 +552,10 @@ impl Talk {
                 }
             }
             Told::Made(thread) => self.thread = Some(thread),
-            Told::Started { thread, withheld } => {
+            Told::Started { thread, left_out } => {
                 self.taken();
-                self.note = left_out(withheld);
+                self.note = left_out.words(self.left_out);
+                self.left_out = left_out;
                 self.begun = true;
                 if self.link.is_none() {
                     self.listen(thread);
@@ -897,14 +904,4 @@ fn when_free(at: &Endpoint, path: &str, body: &Value) -> Result<Value, CallError
 
 fn text(value: &Value, key: &str) -> String {
     value[key].as_str().unwrap_or_default().to_owned()
-}
-
-fn left_out(exchanges: u64) -> Option<String> {
-    match exchanges {
-        0 => None,
-        1 => Some("1 earlier exchange used another route or key, so June leaves it out".into()),
-        n => Some(format!(
-            "{n} earlier exchanges used another route or key, so June leaves them out"
-        )),
-    }
 }

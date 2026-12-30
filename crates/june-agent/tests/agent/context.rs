@@ -4,12 +4,12 @@
 use crate::support;
 
 use june_agent::{
-    Config, Effect, Entry, Input, Origin, Outcome, Run, ToolEffect, ToolResult, build_request,
+    Config, Effect, Entry, Input, Origin, Outcome, Run, ToolEffect, ToolResult, build_request, cut,
     estimate, text,
 };
 use june_llm::{Event, FauxProvider, Input as Wire, Message, Part, Request, Script, StopReason};
 use serde_json::json;
-use support::{Driver, config, def};
+use support::{Driver, Trigger, config, def};
 
 /// Each result takes about 1000 tokens.
 const BODY: usize = 3000;
@@ -297,41 +297,81 @@ fn a_summary_that_spends_the_budget_is_kept_and_nothing_more_is_sent() {
     ));
 }
 
+/// A reply of about `tokens` that calls `read` once for each of `ids`.
+fn long(ids: &[&str], tokens: usize) -> Script {
+    let mut script = Script::text(&"y".repeat(tokens * 3));
+    script
+        .parts
+        .extend(ids.iter().flat_map(|id| read(id).parts));
+    script
+        .parts
+        .retain(|part| *part != Part::Text(String::new()));
+    script
+}
+
 #[test]
 fn a_summary_stops_at_a_user_message_between_replies() {
-    let reply = |id: &str| Entry::Assistant {
-        parts: read(id).parts,
-        stop: StopReason::ToolUse,
-        usage: Default::default(),
-    };
-    let result = |id: &str| Entry::Result {
-        call_id: id.into(),
-        name: "read".into(),
-        result: body(id),
-        reason: None,
-    };
-    let user = |text: &str, origin| Entry::User {
-        text: text.into(),
-        origin,
-    };
-    let history = vec![
-        user("go", Origin::Prompt),
-        reply("r1"),
-        result("r1"),
-        user("only the blue ones", Origin::Steer),
-        reply("r2"),
-        result("r2"),
-        reply("r3"),
-        result("r3"),
+    let replies = vec![
+        long(&["r1"], 1000),
+        long(&["r2"], 1000),
+        long(&["r3"], 1000),
+        Script::text("read r1"),
+        Script::text("done"),
     ];
-    let mut run = Run::new(limited(100), history);
-    let mut out = Vec::new();
-    run.step(Input::Prompt("go on".into()), &mut out);
-    let Some(Effect::Summarise(request)) = out.last() else {
-        panic!("expected a summary request, got {out:?}")
-    };
+    let mut driver = Driver::new(limited(3000), Vec::new(), replies);
+    driver.tool("read", Box::new(|_| Some(ToolResult::ok("ok"))));
+    let steer = Input::Steer("only the blue ones".into());
+    driver.hook(Trigger::Tools(0), vec![steer]);
+    driver.run_all(Input::Prompt("go".into()));
+    let request = &driver.summaries[0];
     assert_eq!(request.messages.len(), 4, "go, r1 and its result, the ask");
-    assert_eq!(request.messages[2], cleared_result("r1"));
+    assert_eq!(bodies(request), [("r1", false)]);
+}
+
+#[test]
+fn one_summary_stands_for_all_the_replies_it_covers() {
+    let replies = vec![
+        long(&["r1"], 500),
+        long(&["r2", "r3"], 500),
+        long(&["r4"], 2000),
+        Script::text("read three"),
+        Script::text("done"),
+    ];
+    let mut driver = Driver::new(limited(3000), Vec::new(), replies);
+    driver.tool("read", Box::new(|_| Some(ToolResult::ok("ok"))));
+    driver.run_all(Input::Prompt("go".into()));
+    let covered = ["r1", "r2", "r3"].map(str::to_owned).to_vec();
+    let text = "read three".to_owned();
+    let summary = Entry::Summary {
+        text,
+        call_ids: covered,
+    };
+    assert!(driver.run.entries().contains(&summary));
+    assert_eq!(
+        bodies(&driver.summaries[0]),
+        [("r1", false), ("r2", false), ("r3", false)]
+    );
+    let last = driver.requests.last().unwrap();
+    assert_eq!(last.messages[0], Wire::User("go".into()));
+    let note = format!("{}read three", text::SUMMARY);
+    assert_eq!(last.messages[1], Wire::User(note), "it stands once");
+    assert_eq!(bodies(last), [("r4", false)]);
+    assert_eq!(last.messages.len(), 4);
+}
+
+#[test]
+fn a_request_exactly_at_the_limit_is_sent_as_it_is() {
+    let (whole, _) = reads(u32::MAX, no_summaries());
+    let size = estimate(&whole.requests[3]);
+    let (driver, _) = reads(size, no_summaries());
+    assert_eq!(driver.requests, whole.requests);
+    let (driver, _) = reads(size - 1, no_summaries());
+    assert_eq!(cleared(&driver), [["r1"]]);
+
+    let config = limited(estimate(&whole.requests[0]));
+    let mut driver = Driver::new(config, Vec::new(), vec![Script::text("done")]);
+    driver.run_all(Input::Prompt("go".into()));
+    assert_eq!(driver.end.unwrap().outcome, Outcome::Answered);
 }
 
 #[test]
@@ -340,4 +380,127 @@ fn without_a_limit_nothing_is_cleared() {
     assert!(cleared(&driver).is_empty());
     assert!(driver.summaries.is_empty());
     assert!(bodies(&driver.requests[3]).iter().all(|(_, gone)| !gone));
+}
+
+/// `count` finished exchanges, each of about 200 tokens.
+fn talked(count: usize) -> Vec<Entry> {
+    let exchange = |n: usize| {
+        [
+            Entry::User {
+                text: format!("question {n} {}", "q".repeat(285)),
+                origin: Origin::Prompt,
+            },
+            Entry::Assistant {
+                parts: vec![Part::Text(format!("answer {n} {}", "a".repeat(285)))],
+                stop: StopReason::Stop,
+                usage: Default::default(),
+            },
+            Entry::End(Outcome::Answered),
+        ]
+    };
+    (0..count).flat_map(exchange).collect()
+}
+
+/// What the person's first message in `request` says.
+fn first(request: &Request) -> &str {
+    match &request.messages[0] {
+        Wire::User(text) => text,
+        other => panic!("a request begins with the person, not {other:?}"),
+    }
+}
+
+#[test]
+fn a_long_conversation_goes_on_without_its_oldest_exchanges() {
+    let config = limited(2000);
+    let mut driver = Driver::new(config.clone(), talked(30), vec![Script::text("done")]);
+    driver.run_all(Input::Prompt("and now?".into()));
+    assert_eq!(driver.end.as_ref().unwrap().outcome, Outcome::Answered);
+    assert!(driver.summaries.is_empty(), "no model call is spent on it");
+    let request = &driver.requests[0];
+    assert!(estimate(request) <= 2000);
+    assert!(estimate(request) > 1000, "it keeps what it has room for");
+    let head = first(request);
+    assert!(head.starts_with(text::LEFT_OUT), "the model is told");
+    assert!(head[text::LEFT_OUT.len()..].starts_with("question "));
+    let last = request.messages.last().unwrap();
+    assert_eq!(*last, Wire::User("and now?".into()));
+}
+
+#[test]
+fn a_conversation_that_fits_is_sent_whole() {
+    let config = limited(2000);
+    let entries = talked(3);
+    assert_eq!(cut(&config, &entries), 0);
+    assert!(first(&build_request(&config, &entries)).starts_with("question 0"));
+}
+
+#[test]
+fn what_is_left_out_moves_in_steps_so_requests_keep_one_beginning() {
+    let config = limited(2000);
+    let cuts: Vec<usize> = (1..60).map(|n| cut(&config, &talked(n))).collect();
+    assert!(cuts.is_sorted(), "nothing left out comes back: {cuts:?}");
+    let mut moves = cuts.clone();
+    moves.dedup();
+    assert!(moves.len() > 10, "it goes on moving");
+    assert!(moves.len() * 2 <= cuts.len(), "not at each one: {moves:?}");
+}
+
+#[test]
+fn the_latest_message_always_stays() {
+    let mut entries = talked(4);
+    entries.push(Entry::User {
+        text: "z".repeat(9000),
+        origin: Origin::Prompt,
+    });
+    assert_eq!(cut(&limited(1000), &entries), entries.len() - 1);
+}
+
+/// An exchange in which June read one page of about `tokens`.
+fn looked(id: &str, tokens: usize) -> Vec<Entry> {
+    vec![
+        Entry::User {
+            text: format!("read {id}"),
+            origin: Origin::Prompt,
+        },
+        Entry::Assistant {
+            parts: read(id).parts,
+            stop: StopReason::ToolUse,
+            usage: Default::default(),
+        },
+        Entry::Result {
+            call_id: id.into(),
+            name: "read".into(),
+            result: ToolResult::ok(&"x".repeat(tokens * 3)),
+            reason: None,
+        },
+        Entry::Assistant {
+            parts: vec![Part::Text(format!("{id} is read"))],
+            stop: StopReason::Stop,
+            usage: Default::default(),
+        },
+        Entry::End(Outcome::Answered),
+    ]
+}
+
+#[test]
+fn old_results_go_before_any_words_do() {
+    let history = [looked("r1", 1400), talked(3)].concat();
+    let mut driver = Driver::new(limited(2000), history, vec![Script::text("done")]);
+    driver.run_all(Input::Prompt("and now?".into()));
+    assert_eq!(cleared(&driver), [["r1"]]);
+    assert_eq!(first(&driver.requests[0]), "read r1", "no words are lost");
+}
+
+#[test]
+fn what_this_run_read_outlives_the_oldest_exchanges() {
+    let replies = vec![read("n1"), read("n2"), Script::text("done")];
+    let mut driver = Driver::new(limited(2000), talked(30), replies);
+    let page = ToolResult::ok(&"x".repeat(1500));
+    driver.tool("read", Box::new(move |_| Some(page.clone())));
+    driver.run_all(Input::Prompt("and now?".into()));
+    assert!(cleared(&driver).is_empty());
+    let last = driver.requests.last().unwrap();
+    assert_eq!(bodies(last), [("n1", false), ("n2", false)]);
+    assert!(estimate(last) <= 2000);
+    assert_eq!(driver.end.unwrap().outcome, Outcome::Answered);
 }

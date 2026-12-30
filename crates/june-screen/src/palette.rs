@@ -75,8 +75,8 @@ impl Meaning {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
     White,
-    /// As black as the eye's relief still shows on.
-    Black,
+    /// The soft dark of a terminal, never pitch black (founder, 2026-12-30).
+    Charcoal,
     /// Day: sunrise to an hour before sunset.
     Ceramic,
     /// Evening: an hour before sunset to quiet hours.
@@ -137,16 +137,16 @@ struct Spec {
 }
 
 const WHITE_SPEC: Spec = Spec {
-    ink: BLACK_2,
+    ink: CHARCOAL,
     meaning: CERAMIC_SPEC.meaning,
     surfaces: plain(WHITE, WHITE_2, WHITE_3),
     chips: CERAMIC_SPEC.chips,
 };
 
-const BLACK_SPEC: Spec = Spec {
+const CHARCOAL_SPEC: Spec = Spec {
     ink: WHITE_3,
     meaning: [TUBE_GLOW, CORAL_BODY, TEAL_3, HELD_AMBER, TUBE_GLOW],
-    surfaces: plain(BLACK, BLACK_2, BLACK_3),
+    surfaces: plain(CHARCOAL, CHARCOAL_2, CHARCOAL_3),
     chips: OBSERVATORY_SPEC.chips,
 };
 
@@ -221,7 +221,7 @@ const OBSERVATORY_SPEC: Spec = Spec {
 impl Family {
     pub const ALL: [Family; 5] = [
         Family::White,
-        Family::Black,
+        Family::Charcoal,
         Family::Ceramic,
         Family::SmokedAmber,
         Family::Observatory,
@@ -229,11 +229,15 @@ impl Family {
 
     /// The family of a screen the person keeps dark, or bright.
     pub fn plain(dark: bool) -> Family {
-        if dark { Family::Black } else { Family::White }
+        if dark {
+            Family::Charcoal
+        } else {
+            Family::White
+        }
     }
 
     pub fn is_plain(self) -> bool {
-        matches!(self, Family::White | Family::Black)
+        matches!(self, Family::White | Family::Charcoal)
     }
 
     pub fn is_dark(self) -> bool {
@@ -243,7 +247,7 @@ impl Family {
     fn spec(self) -> &'static Spec {
         match self {
             Family::White => &WHITE_SPEC,
-            Family::Black => &BLACK_SPEC,
+            Family::Charcoal => &CHARCOAL_SPEC,
             Family::Ceramic => &CERAMIC_SPEC,
             Family::SmokedAmber => &SMOKED_AMBER_SPEC,
             Family::Observatory => &OBSERVATORY_SPEC,
@@ -432,7 +436,7 @@ palette! {
     WHITE "white" 0xFFFFFF [1.0, 0.0, 0.0];
     WHITE_2 "white_2" 0xF6F6F6 [0.973, 0.0, 0.0];
     WHITE_3 "white_3" 0xEAEAEA [0.937, 0.0, 0.0];
-    BLACK "black" 0x010101 [0.067, 0.0, 0.0];
-    BLACK_2 "black_2" 0x161616 [0.2, 0.0, 0.0];
-    BLACK_3 "black_3" 0x262626 [0.269, 0.0, 0.0];
+    CHARCOAL "charcoal" 0x282C34 [0.293, 0.016, 264.3];
+    CHARCOAL_2 "charcoal_2" 0x323740 [0.336, 0.017, 262.3];
+    CHARCOAL_3 "charcoal_3" 0x383E49 [0.363, 0.021, 262.6];
 }

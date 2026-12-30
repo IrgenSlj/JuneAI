@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 
 use june_llm::{Input as Wire, Part, Request};
 
-use crate::entry::Entry;
+use crate::entry::{Entry, Origin};
 use crate::text;
 use crate::tool::ToolDef;
 
@@ -23,18 +23,21 @@ pub struct Config {
     /// is the host's.
     pub turn_limit: Option<u32>,
     /// Most tokens one request may take by [`estimate`](crate::estimate);
-    /// past it the run clears old tool results, then summarises old
-    /// replies, and ends `Oversized` rather than send a request still past
-    /// it. `None` means no limit.
+    /// past it the run clears old tool results, leaves out the oldest
+    /// exchanges, then summarises old replies, and ends `Oversized` rather
+    /// than send a request still past it. `None` means no limit.
     pub context: Option<u32>,
 }
 
 /// The request for the next model call. Each assistant reply with calls is
 /// followed by its results in call order; results that match no call of
 /// that reply are dropped, and a cleared result's body is replaced. A
-/// summary stands where the first reply it covers stood.
+/// summary stands where the first reply it covers stood. Of a conversation
+/// past the limit the oldest exchanges are left out ([`cut`]).
 pub fn build_request(config: &Config, entries: &[Entry]) -> Request {
-    let messages = render(entries).into_iter().map(|(_, message)| message);
+    let messages = kept(config, entries)
+        .into_iter()
+        .map(|(_, message)| message);
     request(config, messages.collect(), config.max_tokens)
 }
 
@@ -50,7 +53,7 @@ pub(crate) fn summary_request(
         .iter()
         .rposition(|entry| calls(entry).any(|id| call_ids.iter().any(|c| c == id)))
         .unwrap_or(0);
-    let mut messages: Vec<Wire> = render(entries)
+    let mut messages: Vec<Wire> = kept(config, entries)
         .into_iter()
         .take_while(|(index, _)| *index <= last)
         .map(|(_, message)| message)
@@ -72,6 +75,61 @@ fn request(config: &Config, messages: Vec<Wire>, max_tokens: Option<u32>) -> Req
         max_tokens,
         disable_thinking: config.disable_thinking,
     }
+}
+
+/// The index of the first entry that the next request shows: 0 while the
+/// conversation fits, else where a later message of the person's begins, so
+/// that what is before it is left out whole. It is worked out from the
+/// entries alone and moves by a quarter of the limit at a time, so that the
+/// requests between two moves keep one beginning. The latest message always
+/// stays.
+pub fn cut(config: &Config, entries: &[Entry]) -> usize {
+    cut_of(config, entries, &render(entries))
+}
+
+fn cut_of(config: &Config, entries: &[Entry], messages: &[(usize, Wire)]) -> usize {
+    let Some(limit) = config.context else {
+        return 0;
+    };
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let limit = limit.saturating_mul(BYTES_PER_TOKEN);
+    let said: usize = messages.iter().map(|(_, message)| bytes(message)).sum();
+    let size = fixed(&request(config, Vec::new(), None)) + said;
+    if size <= limit {
+        return 0;
+    }
+    let over = size + text::LEFT_OUT.len() - limit;
+    let step = (limit / 4).max(1);
+    let goal = over.div_ceil(step) * step;
+    let begins = |index: &usize| {
+        let prompt = Origin::Prompt;
+        matches!(&entries[*index], Entry::User { origin, .. } if *origin == prompt)
+    };
+    let (mut before, mut cut) = (0, 0);
+    for (index, message) in messages {
+        if begins(index) {
+            cut = *index;
+            if before >= goal {
+                break;
+            }
+        }
+        before += bytes(message);
+    }
+    cut
+}
+
+/// The messages of the next request, as [`render`] gives them, from the
+/// [`cut`] on.
+pub(crate) fn kept(config: &Config, entries: &[Entry]) -> Vec<(usize, Wire)> {
+    let mut messages = render(entries);
+    let cut = cut_of(config, entries, &messages);
+    if cut > 0 {
+        messages.retain(|(index, _)| *index >= cut);
+        if let Some((_, Wire::User(text))) = messages.first_mut() {
+            text.insert_str(0, text::LEFT_OUT);
+        }
+    }
+    messages
 }
 
 /// Each message of the next request, with the index of the entry it
@@ -184,13 +242,18 @@ pub(crate) fn cleared(entries: &[Entry]) -> BTreeSet<&str> {
 /// high until each profile has a measured ratio.
 pub fn estimate(request: &Request) -> u32 {
     let messages: usize = request.messages.iter().map(bytes).sum();
+    tokens(fixed(request) + messages)
+}
+
+/// The bytes of what stands before the messages.
+fn fixed(request: &Request) -> usize {
     let tools: usize = request
         .tools
         .iter()
         .map(|tool| tool.name.len() + tool.description.len() + tool.parameters.to_string().len())
         .sum();
     let system = request.system.as_ref().map_or(0, String::len);
-    tokens(system + messages + tools)
+    system + tools
 }
 
 /// The bytes of one message, as [`estimate`] counts them.

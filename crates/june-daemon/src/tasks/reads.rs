@@ -5,7 +5,7 @@
 //!
 //! What the run itself adds, its replies and results, is the loop's.
 
-use june_agent::{Config, Entry, Origin, build_request, estimate};
+use june_agent::{Config, Entry, Origin, build_request, cut, estimate};
 use june_harness::node::RunSpec;
 use june_harness::task::{Meter, Task};
 use june_llm::{Input as Wire, Request};
@@ -78,13 +78,14 @@ impl Reads {
     }
 
     /// The task that starts from these parts, the conversation's `earlier`
-    /// entries and the person's `message`, with the whole list.
+    /// entries and the person's `message`, with the whole list, and how many
+    /// of the oldest exchanges are more than the model can read.
     pub(super) fn task(
         self,
         meter: Meter,
         earlier: Vec<Entry>,
         message: Option<&str>,
-    ) -> (Task, Vec<Line>) {
+    ) -> (Task, Vec<Line>, u64) {
         let Self {
             spec,
             bare,
@@ -100,17 +101,29 @@ impl Reads {
             let tokens = estimate(&build_request(&alone, entries));
             lines.extend((tokens > 0).then_some(Line { part, tokens }));
         };
-        add(Part::Earlier, &earlier);
         let message = message.map(|text| Entry::User {
             text: text.to_owned(),
             origin: Origin::Prompt,
         });
+        let all = [earlier.as_slice(), message.as_slice()].concat();
+        let (gone, kept) = earlier.split_at(cut(&spec.config, &all).min(earlier.len()));
+        let begins = |entry: &&Entry| {
+            matches!(
+                entry,
+                Entry::User {
+                    origin: Origin::Prompt,
+                    ..
+                }
+            )
+        };
+        let shortened = gone.iter().filter(begins).count() as u64;
+        add(Part::Earlier, kept);
         add(Part::Message, message.as_slice());
         let mut task = Task::new(spec, meter).continuing(earlier);
         if let Some(system) = bare {
             task = task.bare(system);
         }
-        (task, lines)
+        (task, lines, shortened)
     }
 }
 

@@ -9,6 +9,7 @@ use june_core::{
 };
 use june_harness::task::{Effect, Input};
 use june_llm::{Input as Wire, Part, Request};
+use june_protocol::LeftOut;
 use june_runtime::{Follow, Gate};
 use serde_json::{Value, json};
 use tokio::runtime::Handle;
@@ -54,7 +55,7 @@ pub(crate) async fn preview(
         Vec::new()
     };
     let key_id = chat.key_id(&preset).await?;
-    let (mut task, lines, withheld) = start.task(
+    let (mut task, lines, left_out) = start.task(
         reads,
         preset.protocol,
         &records,
@@ -72,7 +73,7 @@ pub(crate) async fn preview(
     );
     match effects.last() {
         Some(Effect::CallModel(request)) => {
-            Ok(label(&preset.route, request, thread, &(lines, withheld)))
+            Ok(label(&preset.route, request, thread, &(lines, left_out)))
         }
         _ => Err(HttpError::new(
             409,
@@ -83,13 +84,12 @@ pub(crate) async fn preview(
 
 /// Both previews describe the actual request. Keep the conversation counts
 /// separate from the compiled instructions so existing clients can read them.
-/// `list` is what the model reads, and how many earlier exchanges were left
-/// out for another route or key.
+/// `list` is what the model reads, and how many earlier exchanges it does not.
 fn label(
     route: &Route,
     request: &Request,
     thread: Option<&Thread>,
-    list: &(Vec<Line>, usize),
+    list: &(Vec<Line>, LeftOut),
 ) -> Value {
     let mut opening = thread
         .filter(|_| !route.leaves_device)
@@ -117,7 +117,8 @@ fn label(
         "totalChars": total,
         "systemChars": request.system.as_deref().map_or(0,utf16_len),
         "reads": reads::label(&list.0, request),
-        "withheld": list.1,
+        "withheld": list.1.withheld,
+        "shortened": list.1.shortened,
     })
 }
 
@@ -129,7 +130,7 @@ pub(super) struct Turn {
     pub stage: &'static str,
     user: Option<String>,
     text: String,
-    list: (Vec<Line>, usize),
+    list: (Vec<Line>, LeftOut),
 }
 
 impl Turn {
@@ -139,7 +140,7 @@ impl Turn {
         before: usize,
         config_dir: PathBuf,
         text: String,
-        list: (Vec<Line>, usize),
+        list: (Vec<Line>, LeftOut),
     ) -> Self {
         Self {
             frames,

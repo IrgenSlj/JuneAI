@@ -57,8 +57,8 @@ These hold in every slice and are tested where they live.
 - **Native desk.** The desk is a Rust program, not a web page (2026-12-12),
   drawn with egui and egui-wgpu, as in the sister apps (2026-12-16).
 - **The look** (founder, 2026-12-16 and 17; values in
-  [the desk](desk.md)). White in the computer's bright mode and black in its
-  dark one, by default (2026-12-30); lively colour is a choice, and terminal
+  [the desk](desk.md)). White in the computer's bright mode and charcoal, the
+  soft dark of a terminal, in its dark one, by default (2026-12-30); lively colour is a choice, and terminal
   looks are moments. The whole eye takes the colour of its ground and
   only the iris carries colour and state, warm by default. The merge changes
   colour, never mechanism: controls, housing, seven blades and heptagonal

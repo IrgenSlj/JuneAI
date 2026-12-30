@@ -29,7 +29,7 @@ const BISECTIONS: u32 = 40;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
     White,
-    Black,
+    Charcoal,
     Ceramic,
     SmokedAmber,
     Observatory,
@@ -39,7 +39,7 @@ pub enum Setting {
 impl Setting {
     pub const ALL: [Setting; 6] = [
         Setting::White,
-        Setting::Black,
+        Setting::Charcoal,
         Setting::Ceramic,
         Setting::SmokedAmber,
         Setting::Observatory,
@@ -51,7 +51,7 @@ impl Setting {
     pub fn grounds(self) -> Vec<Rgb> {
         let family = match self {
             Setting::White => Family::White,
-            Setting::Black => Family::Black,
+            Setting::Charcoal => Family::Charcoal,
             Setting::Ceramic => Family::Ceramic,
             Setting::SmokedAmber => Family::SmokedAmber,
             Setting::Observatory => Family::Observatory,
@@ -67,13 +67,13 @@ impl Setting {
         .to_vec()
     }
 
-    /// The colours in [`SETS`]: white takes the day's and black the night's.
+    /// The colours in [`SETS`]: white takes the day's and charcoal the observatory's.
     fn set(self) -> &'static [[u32; 3]; 11] {
         match self {
             Setting::White | Setting::Ceramic => &SETS[0],
             Setting::SmokedAmber => &SETS[1],
-            Setting::Observatory => &SETS[2],
-            Setting::Black | Setting::Night => &SETS[3],
+            Setting::Charcoal | Setting::Observatory => &SETS[2],
+            Setting::Night => &SETS[3],
         }
     }
 }
@@ -82,7 +82,7 @@ impl From<Family> for Setting {
     fn from(family: Family) -> Setting {
         match family {
             Family::White => Setting::White,
-            Family::Black => Setting::Black,
+            Family::Charcoal => Setting::Charcoal,
             Family::Ceramic => Setting::Ceramic,
             Family::SmokedAmber => Setting::SmokedAmber,
             Family::Observatory => Setting::Observatory,

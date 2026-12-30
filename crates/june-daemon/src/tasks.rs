@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use june_agent::Outcome as RunOutcome;
 use june_harness::schedule::Slot;
 use june_harness::task::{Open, Outcome};
+use june_protocol::LeftOut;
 use serde_json::Value;
 use tokio::runtime::Handle;
 use tokio::sync::{Notify, oneshot, watch};
@@ -163,7 +164,7 @@ pub async fn start(
     root: PathBuf,
     id: String,
     body: &Value,
-) -> Result<usize, HttpError> {
+) -> Result<LeftOut, HttpError> {
     let start = Start::parse(body)?;
     let asked = start.request.is_some();
     let choice = asked.then(|| (start.route.clone(), start.model.clone()));

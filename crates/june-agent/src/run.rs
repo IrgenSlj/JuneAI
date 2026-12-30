@@ -1,13 +1,14 @@
 //! The run state machine.
 
 use std::collections::VecDeque;
+use std::ops::Range;
 
 use june_llm::{Failure, Message, Part, Request, StopReason, Usage};
 use serde_json::Value;
 
 use crate::entry::{Entry, Origin, Outcome, Reason, Rule, ToolResult};
 use crate::request::{
-    Config, build_request, bytes, calls, cleared, estimate, render, summary_request, tokens,
+    Config, build_request, bytes, calls, cleared, cut, estimate, kept, summary_request, tokens,
 };
 use crate::text;
 
@@ -292,7 +293,7 @@ impl Run {
             .flatten()
             .map(String::as_str)
             .collect();
-        let messages = render(&self.entries);
+        let messages = kept(&self.config, &self.entries);
         let mut call_ids: Vec<String> = Vec::new();
         size = size.saturating_add(note);
         for (index, entry) in self.entries.iter().enumerate().take(latest).skip(start) {
@@ -359,14 +360,34 @@ impl Run {
         self.send(out);
     }
 
-    /// Over the context limit, clears the oldest result bodies before the
-    /// latest reply until the request takes three quarters of the limit, so
-    /// the next requests keep a stable prefix.
+    /// Over the context limit, clears the oldest result bodies until the
+    /// request takes three quarters of the limit, so the next requests keep
+    /// a stable prefix: first those of earlier exchanges, before any
+    /// exchange is left out, and those of this run only when it is too long
+    /// by itself. The results of the latest reply stay.
     fn clear_to_fit(&mut self, out: &mut Vec<Effect>) {
         let Some(limit) = self.config.context else {
             return;
         };
-        let mut size = estimate(&build_request(&self.config, &self.entries));
+        let whole = Config {
+            context: None,
+            ..self.config.clone()
+        };
+        // What the last request before this run showed.
+        let asked = self.entries[..self.began]
+            .iter()
+            .rposition(|entry| matches!(entry, Entry::Assistant { .. }))
+            .unwrap_or(0);
+        let shown = cut(&self.config, &self.entries[..asked]);
+        let size = estimate(&build_request(&whole, &self.entries[shown..]));
+        self.clear(shown..self.began, size, limit, out);
+        let size = estimate(&build_request(&self.config, &self.entries));
+        self.clear(self.began..self.entries.len(), size, limit, out);
+    }
+
+    /// Clears the oldest results `among` the entries, if a request of `size`
+    /// is past the `limit`.
+    fn clear(&mut self, among: Range<usize>, mut size: u32, limit: u32, out: &mut Vec<Effect>) {
         if size <= limit {
             return;
         }
@@ -378,7 +399,10 @@ impl Run {
             .unwrap_or(0);
         let done = cleared(&self.entries);
         let mut call_ids = Vec::new();
-        for entry in &self.entries[..latest] {
+        for entry in self.entries[..latest.min(among.end)]
+            .iter()
+            .skip(among.start)
+        {
             if size <= target {
                 break;
             }

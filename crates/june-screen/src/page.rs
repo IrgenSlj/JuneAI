@@ -243,7 +243,9 @@ pub(crate) fn ended(code: &str) -> String {
     let words = match code {
         "budget" => "Stopped: this task's limit is used up",
         "unmetered" => "Stopped: the model did not say how much it used",
-        "oversized" => "Stopped: the conversation is too long for this model",
+        "oversized" => {
+            "Stopped: this message and what June read for it are too long for this model"
+        }
         "interrupted" => "Stopped before the end",
         "cut" => "The reply is cut: it reached the model's length limit",
         "model_failed" => "The model failed",

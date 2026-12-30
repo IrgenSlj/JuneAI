@@ -6,7 +6,7 @@ use eframe::egui::{Color32, Context, Pos2, RawInput, Rect, Theme, Vec2};
 use june_desk::app::{Desk, Opens, Options};
 use june_desk::replay::Replay;
 use june_screen::iris::Hues;
-use june_screen::palette::{BLACK, Family, LIMEWASH, WHITE};
+use june_screen::palette::{CHARCOAL, Family, LIMEWASH, WHITE};
 
 const DAY: &str = include_str!("../../../../tests/fixtures/desk/day.events.jsonl");
 const SIZE: Vec2 = Vec2::new(1200.0, 720.0);
@@ -49,20 +49,20 @@ fn grounds(family: Option<Family>, themes: &[Option<Theme>]) -> Vec<Color32> {
 }
 
 #[test]
-fn the_window_is_white_or_black_as_the_computer_is_and_changes_with_it() {
+fn the_window_is_white_or_charcoal_as_the_computer_is_and_changes_with_it() {
     let colour = |swatch: june_screen::palette::Swatch| {
         let [r, g, b] = swatch.rgb.0;
         Color32::from_rgb(r, g, b)
     };
-    let (white, black) = (colour(WHITE), colour(BLACK));
+    let (white, dark) = (colour(WHITE), colour(CHARCOAL));
     let themes = [
         None,
         Some(Theme::Dark),
         Some(Theme::Dark),
         Some(Theme::Light),
     ];
-    assert_eq!(grounds(None, &themes), [white, black, black, white]);
-    assert_eq!(grounds(None, &[Some(Theme::Dark)]), [black]);
+    assert_eq!(grounds(None, &themes), [white, dark, dark, white]);
+    assert_eq!(grounds(None, &[Some(Theme::Dark)]), [dark]);
     let day = grounds(Some(Family::Ceramic), &[Some(Theme::Dark)]);
     assert_eq!(day, [colour(LIMEWASH)]);
 }

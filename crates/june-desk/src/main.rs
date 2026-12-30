@@ -72,11 +72,11 @@ fn run(started: Instant) -> Result<(), String> {
             "--family" => {
                 options.family = Some(match args.next().as_deref() {
                     Some("white") => Family::White,
-                    Some("black") => Family::Black,
+                    Some("charcoal") => Family::Charcoal,
                     Some("day") => Family::Ceramic,
                     Some("evening") => Family::SmokedAmber,
                     Some("night") => Family::Observatory,
-                    _ => return Err("--family takes white, black, day, evening or night".into()),
+                    _ => return Err("--family takes white, charcoal, day, evening or night".into()),
                 })
             }
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),

@@ -97,7 +97,7 @@ pub(super) async fn launch(
     id: String,
     mut start: Start,
     frames: Option<Frames>,
-) -> Result<Option<usize>, HttpError> {
+) -> Result<Option<LeftOut>, HttpError> {
     let reservation = chat.reserve_turn(&id)?;
     start.knows = config::knows(&chat.config_dir).await;
     let (provider, mut limits, http) = chat.task_model(&start.route, &start.model).await?;
@@ -141,7 +141,7 @@ pub(super) async fn launch(
     // Only the person tells June of themselves, and a fact is a thing saved.
     let told = message.filter(|_| !routine && start.hears(&offered));
     let told = told.map(str::to_owned);
-    let (task, lines, withheld) = start.task(
+    let (task, lines, left_out) = start.task(
         reads,
         provider.protocol,
         conversation.records(),
@@ -173,7 +173,7 @@ pub(super) async fn launch(
             conversation.records().len(),
             chat.config_dir.clone(),
             start.request.clone().unwrap_or_default(),
-            (lines, withheld),
+            (lines, left_out),
         )
     });
     let ready = Ready {
@@ -204,5 +204,5 @@ pub(super) async fn launch(
         reservation,
     };
     tokio::task::spawn_blocking(move || ready.run());
-    Ok(Some(withheld))
+    Ok(Some(left_out))
 }

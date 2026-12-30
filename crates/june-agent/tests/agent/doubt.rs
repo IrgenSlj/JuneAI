@@ -113,3 +113,35 @@ fn a_refusal_is_withdrawn_and_asked_for_once_more_without_tools() {
         assert!(!out.contains(&withdrawn) && run.is_done());
     }
 }
+
+#[test]
+fn asking_once_more_is_one_time_a_run_and_counts_as_a_turn() {
+    let begin = |turns: u32| {
+        let mut config = config(vec![def("read", vec![ToolEffect::Read])]);
+        config.turn_limit = Some(turns);
+        let mut run = Run::new(config, Vec::new())
+            .refute(Box::new(|own| {
+                let last = format!("{:?}", own.last());
+                let untrue = || Doubt::Untrue("Nothing was saved.".into());
+                match last.contains("I have no tool") {
+                    true => Some(Doubt::Refused),
+                    false => last.contains("I saved it").then(untrue),
+                }
+            }))
+            .bare("You have no tools here.".into());
+        run.step(Input::Prompt("I swam.".into()), &mut Vec::new());
+        run.step(said("I have no tool for that."), &mut Vec::new());
+        run
+    };
+    // It was asked again for a refusal, so not again for an untrue reply.
+    let mut run = begin(9);
+    run.step(said("I saved it."), &mut Vec::new());
+    assert!(run.is_done());
+
+    // The second request was the last one allowed.
+    let mut run = begin(2);
+    run.step(Input::Steer("And ran.".into()), &mut Vec::new());
+    let mut out = Vec::new();
+    run.step(said("Well done."), &mut out);
+    assert!(matches!(out.last(), Some(Effect::Done(end)) if end.outcome == Outcome::Budget));
+}

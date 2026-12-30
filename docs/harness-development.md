@@ -198,7 +198,7 @@ A key saved by a build before scopes, over one saved after, keeps the old id:
 that build does not know the id is there.
 
 A remote task with no settled key reuses no exchange. The count left out
-reaches the start's answer, both labels and the console. When compaction
+reaches the start's answer, both labels, the window and the console. When compaction
 between runs joins the path, it runs on the selected history only.
 
 ## Compile a small prompt for the task
