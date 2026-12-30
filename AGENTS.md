@@ -114,7 +114,8 @@ leads; their word beats these rules and any tool default.
 - **Work.** One step at a time, each with a done-when test that passes before the step counts.
   Commit to `main` and push each green step, then go on: read CI once when the next step starts,
   never wait on it. No versions, tags or releases unless the owner asks. Work on through the plan
-  alone; stop when a talk with the owner would serve better than a guess.
+  alone; stop when a talk with the owner would serve better than a guess. Before you ask, do all
+  that does not hang on the answer; then ask everything at once.
 - **Context.** Compact or clear between steps, with the next step as the hand-off; split a step
   that outgrows that. Read by address (search, then the range). Keep output small: quiet checks
   (`-q`), counts before lists, several reads in one command.
@@ -123,7 +124,7 @@ leads; their word beats these rules and any tool default.
   change it; data and generated files are exempt.
 - **Tests.** Tests are the contract. A new test fails before its fix. A test you did not write
   changes only when the task says so, and the report names it. A golden-file update shows its
-  diff.
+  diff. After a second red run in a row, find the cause before you run again.
 - **Feedback.** In a test session, write the owner's comments down and fix only what stops the test.
   Then sort them: those about one place become one step, and its module is named before any code.
   Over a round, five numbers may not grow: files over 1,000 lines, functions over 100, the share of
@@ -133,7 +134,8 @@ leads; their word beats these rules and any tool default.
   supply-chain checks and slow suites (mutation, model checking, browsers, phones, release builds)
   run as advice or nightly; fix what they find when you next touch that code.
 - **Speed.** Measure before you tune; the numbers before and after go in the commit. Edit and
-  test one crate; the full check runs once per step.
+  test one crate; the full check runs once per step. What takes over 30 seconds runs in the
+  background while you go on with the next part.
 - **Numbers.** A number told to the owner comes from a saved result (a file, a commit, a CI run),
   never from memory; without one, say that it is an estimate.
 - **Effort.** High. One level up only to retry a verified failure, best after a compaction or
