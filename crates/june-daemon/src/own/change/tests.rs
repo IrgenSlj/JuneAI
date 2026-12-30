@@ -386,6 +386,24 @@ fn an_answer_to_junes_question_takes_out_the_one_they_mean() {
     let lock = "notes/2026-12-22-bike-lock.md";
     let said = "The one about the bike.";
     holds_and_goes_back(said, out::TAKE_OUT, asked.clone(), lock, "4711", "");
+    // Two fit the model's words; theirs are in the text of one.
+    let vault = full();
+    for (name, text) in [("code", "It is E4."), ("man", "His name is Piet.")] {
+        let file = format!("notes/2026-12-28-cellar-{name}.md");
+        std::fs::write(vault.0.join(file), format!("# Cellar {name}\n\n{text}\n")).unwrap();
+    }
+    let cellar = json!({"what": "cellar note"});
+    let open = call(
+        &vault,
+        "Delete the cellar note",
+        out::TAKE_OUT,
+        cellar.clone(),
+    );
+    assert!(open.content.contains("2 fit"), "{}", open.content);
+    let taken = call(&vault, "The one about Piet.", out::TAKE_OUT, cellar);
+    assert!(taken.content.contains("cellar-man"), "{}", taken.content);
+    assert!(!vault.0.join("notes/2026-12-28-cellar-man.md").exists());
+    assert!(vault.0.join("notes/2026-12-28-cellar-code.md").exists());
     for said in [
         "The one I like is the bike.",
         "The bike lock is a good one.",

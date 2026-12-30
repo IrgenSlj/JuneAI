@@ -544,6 +544,16 @@ pub(super) fn named_note(root: &Path, title: &str, said: &str) -> Result<Note, S
             ),
         });
     }
+    if fits.len() > 1 && picks(&plain(said)) {
+        // Their answer may name what only the text of one says.
+        let words = subject(said);
+        let told = |note: &Note| {
+            let text = plain(&note.text);
+            shared(&text.split(' ').map(str::to_owned).collect(), &words)
+        };
+        let most = fits.iter().map(told).max().unwrap_or(0);
+        fits.retain(|note| told(note) == most);
+    }
     let note = one(fits, |note| note.file.clone())?;
     if note.file.matches('/').count() > 1 {
         return Err(format!(
@@ -553,6 +563,14 @@ pub(super) fn named_note(root: &Path, title: &str, said: &str) -> Result<Note, S
         ));
     }
     Ok(note)
+}
+
+/// Whether the plain `words` only answer June's question which of several
+/// goes: "the one about Piet".
+pub(super) fn picks(words: &str) -> bool {
+    let words: Vec<&str> = words.split(' ').collect();
+    matches!(words[..], ["the" | "that", "one", by, ..] if words.len() < 8
+        && is_in(by, "about at called for from in named of on with"))
 }
 
 fn telling_title(note: &Note) -> BTreeSet<String> {

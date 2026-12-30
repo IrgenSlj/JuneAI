@@ -7,8 +7,8 @@ use june_agent::{ToolDef, ToolEffect, ToolResult};
 use serde_json::{Value, json};
 
 use super::change::{
-    OUTS, Wish, about, named_note, narrow, none_open, nothing, one, shared, subject, told, told_at,
-    wish,
+    OUTS, Wish, about, named_note, narrow, none_open, nothing, one, picks, shared, subject, told,
+    told_at, wish,
 };
 use super::claims::is_in;
 use super::notes::{asks_for, is_same, plain, telling};
@@ -69,14 +69,6 @@ fn take_out(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolR
             Err(_) => take_note(root, what, said),
         },
     }
-}
-
-/// Whether the plain `words` only answer June's question which of several
-/// goes: "the one about Piet".
-fn picks(words: &str) -> bool {
-    let words: Vec<&str> = words.split(' ').collect();
-    matches!(words[..], ["the" | "that", "one", by, ..] if words.len() < 8
-        && is_in(by, "about at called for from in named of on with"))
 }
 
 /// Takes out an entry of the habit that `what` names; none if none fits.
