@@ -11,6 +11,9 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 pub const VERSION: &str = "2026-07-28";
+/// The version asked of a server that wants a greeting first: the last one
+/// that has it, which the servers of today speak.
+const GREETED: &str = "2025-06-18";
 /// Maximum size of one encoded message in either direction.
 pub const MAX_MESSAGE_BYTES: usize = 256 * 1024;
 
@@ -60,6 +63,44 @@ pub struct CatalogTool {
     pub name: String,
     pub description: Option<String>,
     pub input_schema: Value,
+    #[serde(default)]
+    pub annotations: Value,
+}
+
+/// What a server of an older version answers to its greeting.
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hello {
+    pub protocol_version: String,
+}
+
+/// What a line from a server is, other than the reply June waits for.
+#[derive(Debug, Eq, PartialEq)]
+pub enum Aside {
+    /// It says something and waits for nothing.
+    Notice,
+    /// It asks June something; this is the answer.
+    Asks(String),
+}
+
+impl Aside {
+    /// Reads `line`; none if it is a reply. June tells a server that she is
+    /// there, and nothing else.
+    pub fn read(line: &[u8]) -> Option<Self> {
+        let line: Value = serde_json::from_slice(line).ok()?;
+        let method = line["method"].as_str()?;
+        let Some(id) = line.get("id") else {
+            return Some(Self::Notice);
+        };
+        let answer = match method {
+            "ping" => json!({ "jsonrpc": "2.0", "id": id, "result": {} }),
+            _ => {
+                let error = json!({ "code": -32601, "message": "June answers no such request" });
+                json!({ "jsonrpc": "2.0", "id": id, "error": error })
+            }
+        };
+        Some(Self::Asks(answer.to_string()))
+    }
 }
 
 /// A tool explicitly bound by local configuration to one authorized server.
@@ -127,6 +168,21 @@ impl<T: serde::de::DeserializeOwned> Request<T> {
 }
 
 impl Client<'_> {
+    /// The greeting that a server of an older version waits for. Once it is
+    /// answered, June sends [`Client::GREETED`].
+    pub fn greet(&self, server: &str, id: u64) -> Result<Request<Hello>, McpError> {
+        let me = json!({ "name": self.name, "version": self.version });
+        let params = json!({
+            "protocolVersion": GREETED,
+            "capabilities": {},
+            "clientInfo": me,
+        });
+        self.request(server, id, "initialize", params)
+    }
+
+    /// The word that ends the greeting; nothing answers it.
+    pub const GREETED: &'static str = r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#;
+
     pub fn list(
         &self,
         server: &str,
@@ -198,8 +254,14 @@ impl CatalogTool {
         sha256_hex(&canonical_json(&self.input_schema))
     }
 
+    /// Whether the server says that the tool only reads. Only the person can
+    /// decide to believe it.
+    pub fn says_read_only(&self) -> bool {
+        self.annotations["readOnlyHint"] == true
+    }
+
     /// Only caller-reviewed aliases, descriptions and effect declarations are
-    /// advertised. The host should pin the reviewed schema before binding.
+    /// advertised, with the input schema [`closed`]. The host should pin the reviewed schema before binding.
     pub fn bind(
         self,
         server: &str,
@@ -226,7 +288,7 @@ impl CatalogTool {
             ToolSpec {
                 name: alias.into(),
                 description: description.into(),
-                parameters: self.input_schema,
+                parameters: closed(self.input_schema),
             },
             effects,
         )
@@ -237,6 +299,44 @@ impl CatalogTool {
             definition,
         })
     }
+}
+
+/// `schema` as June offers it: an object takes only what it names, unless the
+/// server says otherwise, and the limits that June does not check are left to
+/// the server, which checks what it gets.
+fn closed(mut schema: Value) -> Value {
+    const LEFT_OUT: [&str; 6] = [
+        "pattern",
+        "multipleOf",
+        "uniqueItems",
+        "minProperties",
+        "maxProperties",
+        "$id",
+    ];
+    let Some(map) = schema.as_object_mut() else {
+        return schema;
+    };
+    map.retain(|word, _| !LEFT_OUT.contains(&&word[..]));
+    if map.get("type").is_some_and(|kind| kind == "object") {
+        let more = map.entry("additionalProperties").or_insert(json!(false));
+        if *more == json!(true) {
+            *more = json!(false);
+        }
+    }
+    for (word, inner) in map {
+        *inner = match (&word[..], inner.take()) {
+            ("properties", Value::Object(named)) => {
+                let named = named.into_iter().map(|(name, it)| (name, closed(it)));
+                Value::Object(named.collect())
+            }
+            ("anyOf" | "oneOf" | "allOf", Value::Array(all)) => {
+                Value::Array(all.into_iter().map(closed).collect())
+            }
+            ("items" | "additionalProperties" | "not", inner) => closed(inner),
+            (_, other) => other,
+        };
+    }
+    schema
 }
 
 impl BoundTool {

@@ -63,7 +63,7 @@ pub struct Rule {
 
 /// Tool names a node allows and denies. A missing `allow` leaves the
 /// ancestors' list in place; an empty one allows no tools.
-#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ToolScope {
     pub allow: Option<BTreeSet<String>>,

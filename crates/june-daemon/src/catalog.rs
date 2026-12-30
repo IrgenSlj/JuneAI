@@ -9,7 +9,9 @@
 //! June has no handler, only a writer that acts once the person approves.
 //! The routines it holds wake
 //! on their slots, some only after a source has changed. The daemon serves
-//! [`Catalog::shipped`]: June's own tools, and no routine.
+//! [`Catalog::shipped`]: June's own tools, and no routine. Beside them stand
+//! the programs the person [added](crate::added), which may change at any
+//! time.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -24,6 +26,7 @@ use june_runtime::{Answer, Found, Tool, Tools, Writer};
 use serde_json::Value;
 use tokio::sync::Notify;
 
+use crate::added::{self, Program, Reader};
 use crate::clock::TimeZone;
 use crate::own::{self, Moment};
 
@@ -51,6 +54,9 @@ pub struct Catalog {
     nudged: Notify,
     attention: Option<(Attention, TimeZone)>,
     granted: Arc<Mutex<BTreeSet<String>>>,
+    /// The programs the person added. Their tools are granted while they
+    /// are here.
+    added: Mutex<Vec<Arc<Program>>>,
 }
 
 /// A routine the person approved: when it wakes and the task each of its
@@ -191,7 +197,12 @@ impl Catalog {
     /// waiting call to `tool` has; if not, why. A preview's change is the
     /// host's own, which nobody can edit here.
     pub(crate) fn fits(&self, tool: &str, arguments: &Value) -> Result<(), String> {
-        let Some((def, None)) = self.tools.get(tool) else {
+        let def = match self.tools.get(tool) {
+            Some((def, None)) => Some(def.clone()),
+            Some(_) => None,
+            None => self.added(tool).and_then(|(_, def)| def),
+        };
+        let Some(def) = def else {
             return Err("this change cannot be edited".to_owned());
         };
         match def.schema().check(arguments).first() {
@@ -207,9 +218,10 @@ impl Catalog {
         if !locked(&self.granted).contains(tool) {
             return refused(NOT_GRANTED);
         }
-        match self.writers.get(tool) {
-            Some(writer) => writer.commit(request, approval),
-            None => refused(NO_WRITER),
+        match (self.writers.get(tool), self.added(tool)) {
+            (Some(writer), _) => writer.commit(request, approval),
+            (None, Some((program, _))) => added::act(&program, tool, approval),
+            (None, None) => refused(NO_WRITER),
         }
     }
 
@@ -315,6 +327,41 @@ impl Catalog {
         attention.spend(spent, zone.clock(now_ms)?)
     }
 
+    /// Offers the tools of `programs`, and of no other that was added before.
+    /// June's own tools keep their names whatever a program calls its own.
+    pub(crate) fn add_all(&self, programs: Vec<Program>) {
+        let mut added = locked(&self.added);
+        let mut granted = locked(&self.granted);
+        for tool in added.iter().flat_map(|program| &program.tools) {
+            granted.remove(&tool.name);
+        }
+        let programs = programs.into_iter().map(|mut program| {
+            program
+                .tools
+                .retain(|tool| !self.tools.contains_key(&tool.name));
+            Arc::new(program)
+        });
+        *added = programs.collect();
+        let tools = added.iter().flat_map(|program| &program.tools);
+        granted.extend(tools.map(|tool| tool.name.clone()));
+    }
+
+    /// The names of the tools of added programs.
+    pub(crate) fn added_names(&self) -> BTreeSet<String> {
+        let added = locked(&self.added);
+        let tools = added.iter().flat_map(|program| &program.tools);
+        tools.map(|tool| tool.name.clone()).collect()
+    }
+
+    /// The program that brought `tool`, with its definition.
+    fn added(&self, tool: &str) -> Option<(Arc<Program>, Option<ToolDef>)> {
+        let added = locked(&self.added);
+        added.iter().find_map(|program| {
+            let tool = program.tools.iter().find(|one| one.name == tool)?;
+            Some((Arc::clone(program), tool.definition()))
+        })
+    }
+
     /// Withdraws the grant of tool `name`.
     pub fn revoke(&self, name: &str) {
         locked(&self.granted).remove(name);
@@ -328,7 +375,10 @@ impl Catalog {
         variables: &BTreeSet<String>,
         compile: impl FnOnce(Host<'_>) -> R,
     ) -> R {
-        let registry: Vec<ToolDef> = self.tools.values().map(|(def, _)| def.clone()).collect();
+        let mut registry: Vec<ToolDef> = self.tools.values().map(|(def, _)| def.clone()).collect();
+        for program in locked(&self.added).iter() {
+            registry.extend(program.tools.iter().filter_map(added::Tool::definition));
+        }
         let granted = locked(&self.granted).clone();
         let checks = self.checks.keys().cloned().collect();
         compile(Host {
@@ -346,6 +396,7 @@ impl Catalog {
     /// grants first.
     pub(crate) fn router(&self, sources: &BTreeSet<String>, now: &Arc<Moment>) -> Tools {
         let mut tools = Tools::new();
+        let mut readers: BTreeMap<String, Arc<Mutex<Reader>>> = BTreeMap::new();
         for def in &now.offered {
             let name = &def.spec().name;
             match self.tools.get(name) {
@@ -354,7 +405,18 @@ impl Catalog {
                     tools.add(name, move |call: &Call| handler.call(call));
                 }
                 Some(_) => tools.hold(name),
-                None => {}
+                None if def.acts_outside() => tools.hold(name),
+                None => {
+                    let Some((program, _)) = self.added(name) else {
+                        continue;
+                    };
+                    // One start serves all the tools of a program.
+                    let reader = readers.entry(program.name.clone());
+                    let reader =
+                        reader.or_insert_with(|| Arc::new(Mutex::new(Reader::new(program))));
+                    let reader = Arc::clone(reader);
+                    tools.add(name, move |call: &Call| locked(&reader).call(call));
+                }
             }
         }
         let granted = Arc::clone(&self.granted);

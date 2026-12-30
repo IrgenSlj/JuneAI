@@ -120,6 +120,10 @@ impl App {
             Route::Fact => self.fact(body).await,
             Route::Asked => self.asked().await,
             Route::Undo => self.undo(body).await,
+            Route::Tools => self.added().await,
+            Route::LookAtTools => self.look_at_tools(body).await,
+            Route::AddTools => self.add_tools(body).await,
+            Route::RemoveTools => self.remove_tools(body).await,
             Route::VisitTools => {
                 visits::may_enter(&self.config_dir).await?;
                 ok(&tasks::visitor_tools(&self.chat, self.vault.get().as_deref()).await?)

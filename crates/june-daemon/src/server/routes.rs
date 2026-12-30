@@ -32,6 +32,11 @@ pub(super) enum Route {
     Fact,
     Asked,
     Undo,
+    /// The programs the person added.
+    Tools,
+    LookAtTools,
+    AddTools,
+    RemoveTools,
     /// The tools of June for a visiting program.
     VisitTools,
     /// What a `.june` file from here would hold.
@@ -92,6 +97,10 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("POST", "facts", Route::Fact),
     ("POST", "asked/done", Route::Asked),
     ("POST", "undo", Route::Undo),
+    ("GET", "tools", Route::Tools),
+    ("POST", "tools/look", Route::LookAtTools),
+    ("POST", "tools/add", Route::AddTools),
+    ("POST", "tools/remove", Route::RemoveTools),
     ("GET", "visits/tools", Route::VisitTools),
     ("GET", "carry", Route::Carry),
     ("GET", "carry/file", Route::CarryFile),

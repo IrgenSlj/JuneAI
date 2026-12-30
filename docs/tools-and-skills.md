@@ -124,7 +124,7 @@ skill can ask for a tool; it can never grant one.
 | | Built in | The person's own |
 | --- | --- | --- |
 | Skill | A reviewed node with `SKILL.md` and `node.json` | A folder in the vault's `skills/`. `SKILL.md` alone is enough: without `node.json` it gets the narrowest limits, no tools and no authority |
-| Tool | A Rust adapter in the daemon's catalog, for what June does itself | A local MCP server, the one way in for outside code. June shows its tools and what each may do; the person approves, and June pins that version |
+| Tool | A Rust adapter in the daemon's catalog, for what June does itself | A local MCP server, the one way in for outside code. June shows its tools and what each may do; the person adds it, and June pins that version ([how](#a-persons-own-tools)) |
 
 - **Loading** (`own/skills.rs`). A skill is read when the message is sent, so a
   folder dropped into `skills/` works in the next one. Its text goes to the model
@@ -144,9 +144,39 @@ skill can ask for a tool; it can never grant one.
 - **A broken skill stops only itself.** June leaves its folder aside, names it
   in the readiness list with what is wrong, and works with the rest. Only the
   core and the chat node must load; where the vault has none, June's own stand in.
-- **Own tools start confined:** no network, only the folders named, macOS only.
-  A server that needs the network waits for a reviewed egress path.
 - **No store.** Skills and tools come from files the person placed.
+
+## A person's own tools
+
+The person names a program that speaks MCP over its input and output, and, if it
+should work on something, one folder. Code: `added.rs`, `server/tools.rs`.
+
+- **Look, then add.** `POST /api/tools/look` starts the program behind walls, asks for
+  its tools and keeps nothing. The answer is all that the model would read: each tool's
+  words and inputs, without letters that nobody can see, and the folders it reads. Its
+  `seal` stands for the whole. `POST /api/tools/add` looks again and adds only what has
+  that seal. `GET /api/tools` lists them, `POST /api/tools/remove` takes one away; both
+  count from the next message, and a removed tool is refused at once.
+- **The walls** (`env::Confined`, macOS only): no network, no other program, and to read
+  only its own folder, its parts and the folder it was given. A program that fetches or
+  starts another (`npx`, `uvx`) is refused with words. One that needs the network waits
+  for a reviewed way out.
+- **What it may change.** A tool that its program calls read-only runs unasked, and then
+  the folder it was given cannot be written: the claim is held, not believed. Every other
+  call waits for the person, who can change it first (as with any held change), and only
+  that one call can write there. If it then fails, June says that she cannot tell what it
+  did.
+- **Pinned.** June keeps the hash of the program, of its script and of what each tool
+  takes. If one differs, she does not start it and says so; the person looks again. Files
+  beside the script are read by the program and not hashed: the walls hold for them too.
+- **Only in the person's own chat.** No routine, visitor or vault can call an added tool:
+  the list stands in `tools.json` beside June's settings, does not travel in a `.june`
+  file, and a vault that names such a tool gets nothing.
+- **Bounds.** 8 tools a program, 16 in all; 300 letters of words a tool; 15 seconds to
+  look, 30 for a call; 8,000 letters of an answer. An answer is marked as external data.
+- **A sample to try:** [`plants.pl`](examples/plants.pl). Put it in a folder of its own
+  with a folder `data` that holds `plants.txt`, one plant a line. The line is
+  `perl ~/plants/plants.pl ~/plants/data` and the folder `~/plants/data`.
 
 ## The door for other programs
 

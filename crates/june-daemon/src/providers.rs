@@ -59,7 +59,7 @@ impl Preset {
 const CHECKED: &str = "2026-11-15";
 
 /// Ollama itself says "unauthorized", and no more that a person can use.
-const SIGNED_OUT: &str = "Ollama is not signed in, so its computers did not answer. Type `ollama signin` in the Terminal, then ask me again.";
+const SIGNED_OUT: &str = "Ollama is not signed in, so its computers did not answer. In the Terminal, type ollama signin, then ask me again.";
 
 fn local(id: &'static str, name: &'static str, host: &'static str) -> Route {
     Route {
@@ -122,14 +122,14 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
         route: Route {
             billing: "your Ollama account",
             data_note_source: Some(DataSource {
-                url: "https://ollama.com/privacy",
+                url: "https://ollama.com/pricing",
                 checked: "2026-12-30",
             }),
             ..remote(
                 OLLAMA_AWAY,
                 "Ollama's computers",
                 "ollama.com",
-                "Ollama says it keeps what you send only while it answers, never trains on it, and may do so in the United States. It asks you to sign in first: type `ollama signin` in the Terminal.",
+                "Ollama says it keeps what you send only while it answers, and never trains on it. Its computers are mostly in the United States. Sign in to Ollama first: in the Terminal, type ollama signin",
                 "",
                 "sign-in",
                 None,

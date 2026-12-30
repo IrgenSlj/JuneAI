@@ -408,8 +408,8 @@ the host. Keep schedule events outside the loop.
 - Metadata: effects (read, write, send, spend, delete), `replay`, callers
   (model, tools, both), exposure (eager or deferred), argument schema,
   output schema, card schema. Effects decide concurrency: only read-only
-  tools are eligible to run together. An MCP server's read-only hint counts only for a
-  server the user trusts.
+  tools are eligible to run together. An added program's read-only hint is held, not
+  believed: such a call runs where nothing can be written.
 - Effects also decide what waits. A tool that sends, spends, deletes or
   declares nothing, and any MCP tool that is not read-only, never runs on
   the model's word: the router holds the call, the person reads its exact
@@ -434,7 +434,7 @@ the host. Keep schedule events outside the loop.
 
 ## Skills, routines and extensions
 
-*Partly built: June's own tools and the machinery for routines and MCP. Not yet: a shipped routine, a person's own tools (F8).*
+*Partly built: June's own tools and the machinery for routines and MCP. Not yet: a shipped routine.*
 
 June's own tools, what each does and who allows it are in
 [tools and skills](tools-and-skills.md#what-june-ships).

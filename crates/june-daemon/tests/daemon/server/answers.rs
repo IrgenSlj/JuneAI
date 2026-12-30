@@ -24,7 +24,7 @@ async fn set(port: u16) -> Value {
     json(&get(port, "/api/settings").await)["answers"].clone()
 }
 
-async fn put(port: u16, body: &str) -> u16 {
+pub(super) async fn put(port: u16, body: &str) -> u16 {
     let put = super::http::call(port, "/api/settings", "PUT", Some(TOKEN), None, Some(body));
     put.await.status
 }

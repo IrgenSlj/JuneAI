@@ -1,0 +1,170 @@
+//! A program that the person added, at work: confined, and started anew for
+//! each task that calls one of its tools.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use june_agent::{Call, ToolResult};
+use june_harness::mcp::{CatalogTool, McpError};
+use june_harness::task::{Approval, Commit};
+use june_runtime::Answer;
+#[cfg(target_os = "macos")]
+use june_runtime::env::Confined as Cage;
+#[cfg(not(target_os = "macos"))]
+use june_runtime::env::Local as Cage;
+use june_runtime::mcp::{Config, Failure, Pin, Server};
+use serde_json::Value;
+
+use super::{Program, Tool};
+
+/// How long June waits for a program: one that was just started, while the
+/// person looks at the window, and one at work.
+const LOOK: Duration = Duration::from_secs(15);
+const WORK: Duration = Duration::from_secs(30);
+
+/// The most letters of an answer that a model gets to read.
+const MOST: usize = 8000;
+
+/// The code of a call after which nobody can say what the program did.
+pub(crate) const UNCLEAR: &str = "unclear";
+
+/// All that the program at `program` offers now.
+pub(super) fn listed(program: &Program) -> Result<Vec<CatalogTool>, String> {
+    let mut server = open(program, Vec::new(), false, LOOK)?;
+    server.catalogue().map_err(|failure| match failure {
+        Failure::Unreachable => {
+            "June started it, and it ended without a word. It has no network and cannot start \
+             another program; one that needs either does not work with June"
+                .to_owned()
+        }
+        Failure::Timeout => "June started it and got no answer".to_owned(),
+        failure => format!("June started it and could not read its answer: {failure}"),
+    })
+}
+
+/// `program` behind its walls, which let it change its folder only if it
+/// `acts`.
+fn open(
+    program: &Program,
+    pins: Vec<Pin>,
+    acts: bool,
+    timeout: Duration,
+) -> Result<Server<Cage>, String> {
+    let mut reads: Vec<&Path> = program.reads.iter().map(AsRef::as_ref).collect();
+    let folder = program.folder.as_deref();
+    reads.extend(folder.filter(|_| !acts));
+    let changes: Vec<&Path> = folder.filter(|_| acts).into_iter().collect();
+    let cage = cage(&reads, &changes)?;
+    let config = Config {
+        id: program.name.clone(),
+        argv: program.argv.clone(),
+        allow: Vec::new(),
+        client: ("june".to_owned(), env!("CARGO_PKG_VERSION").to_owned()),
+        pages: 8,
+        tools: 64,
+        timeout,
+    };
+    Ok(Server::new(config, pins, cage))
+}
+
+#[cfg(target_os = "macos")]
+fn cage(reads: &[&Path], changes: &[&Path]) -> Result<Cage, String> {
+    Cage::new(reads, changes).map_err(|error| format!("one of its folders is gone: {error}"))
+}
+
+#[cfg(not(target_os = "macos"))]
+fn cage(_: &[&Path], _: &[&Path]) -> Result<Cage, String> {
+    Err(
+        "June adds programs only on a Mac for now: only there can she keep one to its folders"
+            .into(),
+    )
+}
+
+/// The same for a call to one of its tools, if it still is what was added.
+fn started(program: &Program, tools: &[&Tool], acts: bool) -> Result<Server<Cage>, String> {
+    if !program.unchanged() {
+        return Err(format!(
+            "the program `{}` changed since the person added it, so June did not start it. They \
+             can look at it again in the settings",
+            program.name
+        ));
+    }
+    let pins = tools.iter().map(|tool| Pin {
+        alias: tool.name.clone(),
+        remote: tool.remote.clone(),
+        description: tool.words.clone(),
+        effects: Vec::new(),
+        schema: tool.schema.clone(),
+    });
+    open(program, pins.collect(), acts, WORK)
+}
+
+/// The tools of one program that only look something up, for one task. It is
+/// started at the first call and ends with the task.
+pub(crate) struct Reader {
+    program: Arc<Program>,
+    server: Option<Server<Cage>>,
+}
+
+impl Reader {
+    pub fn new(program: Arc<Program>) -> Self {
+        let server = None;
+        Self { program, server }
+    }
+
+    fn answer(&mut self, call: &Call) -> Result<ToolResult, String> {
+        let program = Arc::clone(&self.program);
+        let reads: Vec<&Tool> = program.tools.iter().filter(|tool| tool.reads).collect();
+        let tool = reads.iter().find(|tool| tool.name == call.name);
+        let tool = tool.ok_or("the program does not have this tool")?;
+        let mut server = match self.server.take() {
+            Some(server) => server,
+            None => started(&program, &reads, false)?,
+        };
+        let mut result = server.answer(&tool.name, &tool.remote, call.arguments.clone());
+        self.server = Some(server);
+        if let Some((end, _)) = result.content.char_indices().nth(MOST) {
+            result.content.truncate(end);
+            result
+                .content
+                .push_str("\n[June left out the rest: it is too long]");
+        }
+        result.structured = None;
+        Ok(result)
+    }
+}
+
+impl june_runtime::Tool for Reader {
+    fn call(&mut self, call: &Call) -> Answer {
+        let answer = self.answer(call);
+        Answer::Done(answer.unwrap_or_else(|why| ToolResult::error(&format!("{why}."))))
+    }
+}
+
+/// Calls the tool `name` of `program` as the person approved.
+pub(crate) fn act(program: &Program, name: &str, approval: &Approval) -> Commit {
+    let refused = |code: &str| Commit::Refused { code: code.into() };
+    let Some(tool) = program.tools.iter().find(|tool| tool.name == name) else {
+        return refused("missing");
+    };
+    let Ok(arguments) = serde_json::from_str::<Value>(&approval.proposal) else {
+        return refused("arguments");
+    };
+    let Ok(mut server) = started(program, &[tool], true) else {
+        return refused("changed");
+    };
+    // Until it has listed its tools, it was asked to do nothing.
+    if server.offer().is_err() {
+        return refused("not_started");
+    }
+    match server.call(name, arguments) {
+        Ok(reply) if !reply.is_error => Commit::Done {
+            revision: approval.revision + 1,
+        },
+        Err(Failure::Withheld(_) | Failure::Mcp(McpError::InvalidArguments)) => {
+            refused("not_offered")
+        }
+        _ => refused(UNCLEAR),
+    }
+}

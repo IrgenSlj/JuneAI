@@ -135,6 +135,17 @@ impl Library {
         self.nodes.get(id)
     }
 
+    /// Has the core allow `tools` as well, which the person added by hand and
+    /// no file of the library names.
+    pub fn allow(&mut self, tools: impl IntoIterator<Item = String> + Clone) {
+        let cores = self.nodes.values_mut();
+        for core in cores.filter(|node| node.spec.kind == NodeKind::Core) {
+            let scope = core.spec.tools.get_or_insert_default();
+            let allow = scope.allow.get_or_insert_default();
+            allow.extend(tools.clone());
+        }
+    }
+
     /// Nodes in ID order.
     pub fn nodes(&self) -> impl Iterator<Item = &Node> {
         self.nodes.values()

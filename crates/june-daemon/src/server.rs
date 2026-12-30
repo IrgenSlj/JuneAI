@@ -23,7 +23,7 @@ use crate::net::{HttpClient, Io};
 use crate::providers::{self, Preset};
 use crate::secrets::Secrets;
 use crate::static_files::StaticFile;
-use crate::{chat::Chat, config, live, paths, static_files, tasks, vault, web};
+use crate::{added, chat::Chat, config, live, paths, static_files, tasks, vault, web};
 
 pub struct ServerOptions {
     pub token: String,
@@ -52,6 +52,7 @@ pub struct ServerOptions {
 
 mod api;
 mod routes;
+mod tools;
 mod wake;
 
 pub struct RunningServer {
@@ -165,6 +166,10 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
                 crate::note!("june: not opening {}: {error}", root.display());
             }
         }
+    }
+    match added::read(&config_dir).await {
+        Ok(programs) => options.catalog.add_all(programs),
+        Err(error) => crate::note!("june: no added program can be used: {error}"),
     }
     let chat = Arc::new(Chat::new(
         vault.clone(),

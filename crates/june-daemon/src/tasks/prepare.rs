@@ -309,7 +309,14 @@ impl Start {
         // Only the person changes how June answers, and only in so many words.
         let theirs = self.slot.is_none() && self.route != Route::visitor().id;
         let sets = theirs && own::answers::asked(message).is_some();
-        let library = skills.library;
+        // A program that the person added serves their own chat, and there it
+        // needs no word in the vault. No file in a vault can call it.
+        let added = catalog.added_names();
+        let calls = theirs && self.target == console::NODE;
+        let mut library = skills.library;
+        if calls {
+            library.allow(added.iter().cloned());
+        }
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
         let model = Model {
             name: &self.model,
@@ -325,6 +332,9 @@ impl Start {
                 }
                 if !sets {
                     granted.remove(own::answers::SET);
+                }
+                if !calls {
+                    granted.retain(|name| !added.contains(name));
                 }
                 let host = Host {
                     granted: &granted,

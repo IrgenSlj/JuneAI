@@ -14,6 +14,7 @@ use june_llm::{Message, Request};
 use june_runtime::{Found, Gate, Journal, Tools};
 
 use super::{Conversation, Ports, SendGate, Stopped};
+use crate::added::UNCLEAR;
 use crate::catalog::Catalog;
 
 /// What the person's word comes to, given what the host knows.
@@ -70,7 +71,8 @@ impl Conversation {
 
     /// Carries the task of `held`, compiled again as `spec`, to its end:
     /// `catalog`'s writer applies the change, unless `answered` already
-    /// holds its answer, and the task's checks run. With `changed` the
+    /// holds its answer, and the task's checks run. A change of which nobody
+    /// can say whether it was applied stays unsettled. With `changed` the
     /// person has put this proposal in the place of the preview's.
     pub fn release(
         &mut self,
@@ -96,10 +98,22 @@ impl Conversation {
             interrupted: &|| false,
         };
         let first = answered.map_or(Input::Decided(true), Input::Committed);
-        let mut commit = |approval: &_| Ok(catalog.commit(&held.tool, &request, approval));
-        match self.drive(task, first, ports, &mut commit)? {
-            Stopped::Done(outcome) => Ok(outcome),
-            Stopped::Parked(_) => Err(io::Error::other("a decision made a new preview")),
+        let mut unclear = false;
+        let mut commit = |approval: &_| match catalog.commit(&held.tool, &request, approval) {
+            // The journal then ends as after a crash in the middle of it.
+            Commit::Refused { code } if code == UNCLEAR => {
+                unclear = true;
+                Err(io::Error::other(
+                    "nobody can say what became of this change",
+                ))
+            }
+            commit => Ok(commit),
+        };
+        match self.drive(task, first, ports, &mut commit) {
+            Err(_) if unclear => Ok(Outcome::Open(Open::Unsettled(held.approval.clone()))),
+            Err(error) => Err(error),
+            Ok(Stopped::Done(outcome)) => Ok(outcome),
+            Ok(Stopped::Parked(_)) => Err(io::Error::other("a decision made a new preview")),
         }
     }
 }

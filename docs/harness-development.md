@@ -350,7 +350,7 @@ hosts perform the effect. What is still to wire, and what proves it:
 
 | Capability | Still to do | Acceptance |
 | --- | --- | --- |
-| MCP over HTTP | Add Streamable HTTP when a named integration needs it, with its auth and egress paths tested. Legacy handshake and interactive requests can follow interoperability evidence. | Repeated cursors, mismatched response IDs, changed schemas and revoked grants fail typed. Requests for input reach the caller, with no automatic follow-up. The fake sees no call on append or receipt failure. |
+| MCP over HTTP | Add Streamable HTTP when a named integration needs it, with its auth and egress paths tested. Interactive requests can follow interoperability evidence; over stdio, a server of the version before is greeted as it expects. | Repeated cursors, mismatched response IDs, changed schemas and revoked grants fail typed. Requests for input reach the caller, with no automatic follow-up. The fake sees no call on append or receipt failure. |
 | Script budget | Deduct a script's instructions and calls from the task's budget once a node grants `script`. | Exhausted fuel, a denied alias, a stale resume ID and an oversized result stop safely; each subcall keeps its own effect, approval and receipt. |
 | Cache measurement | Compare warm and cold first-token latency, and the logical prefix (`Request::extends_prefix`) with the provider's counters. | Changed system text, schemas or compacted history never counts as an unchanged prefix. A reported zero stays distinct from a missing metric. Cache reads, writes and summary calls are counted per verified result. |
 

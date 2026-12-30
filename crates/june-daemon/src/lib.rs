@@ -12,6 +12,7 @@ macro_rules! note {
     }};
 }
 
+mod added;
 #[cfg(target_os = "macos")]
 pub mod background;
 pub mod carry;

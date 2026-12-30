@@ -26,6 +26,8 @@ pub const TESTS: &[Test] = tests![
     a_request_for_input_or_bad_arguments_keeps_the_child,
     a_stopped_server_is_unreachable,
     only_allowed_variables_reach_the_child,
+    a_server_of_an_older_version_is_greeted_and_its_notices_are_passed_over,
+    a_schema_that_leaves_the_door_open_is_closed_and_one_june_cannot_read_is_withheld,
 ];
 
 fn list_schema(changed: bool) -> Value {
@@ -58,6 +60,9 @@ pub fn serve(mode: &str, rest: &[String]) {
     note(log, &format!("start {}", names.join(",")));
     if mode == "exit" {
         return;
+    }
+    if mode == "older" || mode == "strict" {
+        return older(mode == "strict", log);
     }
     for line in std::io::stdin().lock().lines() {
         if log.with_file_name("stop").exists() {
@@ -107,6 +112,70 @@ pub fn serve(mode: &str, rest: &[String]) {
     }
 }
 
+/// What a server written elsewhere may say of its input: open, and with words
+/// that June's schemas do not use.
+fn open_schema() -> Value {
+    json!({
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "forecastArguments",
+        "type": "object",
+        "properties": {
+            "city": {"type": "string", "title": "City", "pattern": "^[A-Z]"},
+            "where": {"type": "object", "properties": {"lat": {"type": "number"}}},
+        },
+        "required": ["city"],
+    })
+}
+
+/// A server of the version before: it wants a greeting first, and says other
+/// things between its replies. A `strict` one leaves at any other first word.
+fn older(strict: bool, log: &Path) {
+    let mut greeted = false;
+    let mut lines = std::io::stdin().lock().lines();
+    while let Some(line) = lines.next() {
+        let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let method = request["method"].as_str().unwrap();
+        note(log, method);
+        let id = &request["id"];
+        let result = match method {
+            "initialize" => json!({
+                "protocolVersion": request["params"]["protocolVersion"],
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "older", "version": "1"},
+            }),
+            "notifications/initialized" => {
+                greeted = true;
+                continue;
+            }
+            _ if !greeted && strict => return,
+            _ if !greeted => {
+                let error = json!({"code": -32602, "message": "not initialized"});
+                say(&json!({"jsonrpc": "2.0", "id": id, "error": error}).to_string());
+                continue;
+            }
+            "tools/list" => json!({"tools": [
+                {"name": "forecast", "inputSchema": open_schema(),
+                 "annotations": {"readOnlyHint": true}},
+                {"name": "odd", "inputSchema": {"type": "object", "$ref": "#/$defs/a"}},
+            ]}),
+            _ => {
+                say(r#"{"jsonrpc":"2.0","method":"notifications/message","params":{"data":"Hm"}}"#);
+                say(r#"{"jsonrpc":"2.0","id":"theirs","method":"ping"}"#);
+                let pong: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+                assert_eq!(
+                    pong,
+                    json!({"jsonrpc": "2.0", "id": "theirs", "result": {}})
+                );
+                say(r#"{"jsonrpc":"2.0","id":7,"method":"roots/list"}"#);
+                let refused: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+                assert_eq!(refused["error"]["code"], -32601, "{refused}");
+                json!({"content": [{"type": "text", "text": "Rain"}]})
+            }
+        };
+        say(&json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string());
+    }
+}
+
 fn note(log: &Path, line: &str) {
     let mut file = std::fs::OpenOptions::new()
         .create(true)
@@ -133,6 +202,7 @@ fn pin(alias: &str, remote: &str, effects: Vec<ToolEffect>, schema: Value) -> Pi
         name: remote.to_owned(),
         description: None,
         input_schema: schema,
+        annotations: Value::Null,
     };
     Pin {
         alias: alias.to_owned(),
@@ -337,7 +407,8 @@ fn a_stopped_server_is_unreachable() {
         exits.call("agenda_list", day("2026-12-16")),
         Err(Failure::Unreachable)
     );
-    assert_eq!(starts(&dir), 2);
+    // Each of the two asks tries once more, with a greeting.
+    assert_eq!(starts(&dir), 4);
     assert!(requests(&dir).is_empty());
 }
 
@@ -353,4 +424,60 @@ fn only_allowed_variables_reach_the_child() {
     });
     server.offer().unwrap();
     assert_eq!(log(&dir)[0], "start CARGO_PKG_NAME");
+}
+
+fn a_server_of_an_older_version_is_greeted_and_its_notices_are_passed_over() {
+    for mode in ["older", "strict"] {
+        let dir = TempDir::new();
+        let pins = vec![pin(
+            "forecast",
+            "forecast",
+            vec![ToolEffect::Read],
+            open_schema(),
+        )];
+        let mut server = Server::new(config(mode, &dir), pins, Local);
+        let reply = server.call("forecast", json!({"city": "Porto"})).unwrap();
+        assert_eq!(reply.content[0]["text"], "Rain", "{mode}");
+        server.call("forecast", json!({"city": "Porto"})).unwrap();
+        assert_eq!(
+            requests(&dir),
+            [
+                "tools/list",
+                "initialize",
+                "notifications/initialized",
+                "tools/list",
+                "tools/call",
+                "tools/call",
+            ],
+            "{mode}"
+        );
+        assert_eq!(starts(&dir), 2, "{mode}");
+    }
+}
+
+fn a_schema_that_leaves_the_door_open_is_closed_and_one_june_cannot_read_is_withheld() {
+    let dir = TempDir::new();
+    let odd = json!({"type": "object", "$ref": "#/$defs/a"});
+    let pins = vec![
+        pin(
+            "forecast",
+            "forecast",
+            vec![ToolEffect::Read],
+            open_schema(),
+        ),
+        pin("odd", "odd", Vec::new(), odd),
+    ];
+    let mut server = Server::new(config("older", &dir), pins, Local);
+    let listed = server.catalogue().unwrap();
+    assert_eq!(listed.len(), 2);
+    assert!(listed[0].says_read_only() && !listed[1].says_read_only());
+    let offer = server.offer().unwrap();
+    assert_eq!(offer.withheld, [("odd".to_owned(), Withheld::Invalid)]);
+    let schema = &offer.tools[0].spec().parameters;
+    assert_eq!(schema["additionalProperties"], false);
+    assert_eq!(schema["properties"]["where"]["additionalProperties"], false);
+    for wrong in [json!({"town": "Porto"}), json!({"city": "Porto", "x": 1})] {
+        let refused = server.call("forecast", wrong);
+        assert_eq!(refused, Err(Failure::Mcp(McpError::InvalidArguments)));
+    }
 }
