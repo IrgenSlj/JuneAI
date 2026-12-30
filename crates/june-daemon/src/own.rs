@@ -7,13 +7,14 @@
 //! [`readiness`](crate::readiness); one tool takes out of them all. What a call did is told by its result
 //! and shown to the person in words from here, never from the model.
 
+use std::collections::BTreeSet;
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::PoisonError;
 
 use june_agent::{Call, Doubt, Entry, Refute, ToolDef, ToolEffect, ToolResult};
 use june_core::{civil_date, parse_date};
-use june_llm::ToolSpec;
+use june_llm::{Part, ToolSpec};
 use june_runtime::rights;
 use serde_json::{Value, json};
 
@@ -106,15 +107,32 @@ pub(crate) async fn first_look(now: &Moment) -> Vec<Call> {
 }
 
 /// What doubts a reply to `message`: it says that June saved something, and
-/// no tool among those `offered` did; or it refuses, and none was tried.
+/// no tool among those `offered` did; or it refuses, and none was tried; or
+/// it has no words, and no tool changed anything either.
 pub(crate) fn refute(offered: &[ToolDef], message: &str) -> Refute {
     let write = offered.iter().filter(|def| !def.read_only());
-    let untrue = claims::refute(message, write.map(|def| def.spec().name.clone()).collect());
+    let write: BTreeSet<String> = write.map(|def| def.spec().name.clone()).collect();
+    let untrue = claims::refute(message, write.clone());
     Box::new(move |entries| {
         let text = untrue.as_ref().and_then(|untrue| untrue(entries));
         let refused = || refusals::refused(entries).then_some(Doubt::Refused);
-        text.map(Doubt::Untrue).or_else(refused)
+        let silent = || is_silent(entries, &write).then_some(Doubt::Silent);
+        text.map(Doubt::Untrue).or_else(refused).or_else(silent)
     })
+}
+
+/// Whether the run's last reply is empty and the person has nothing else to
+/// look at: after a change, its card says what happened.
+fn is_silent(entries: &[Entry], write: &BTreeSet<String>) -> bool {
+    let words = |part: &Part| matches!(part, Part::Text(text) if !text.trim().is_empty());
+    let Some((Entry::Assistant { parts, .. }, before)) = entries.split_last() else {
+        return false;
+    };
+    let did = |entry: &Entry| {
+        matches!(entry, Entry::Result { name, result, .. }
+            if !result.is_error && write.contains(name))
+    };
+    !parts.iter().any(words) && !before.iter().any(did)
 }
 
 /// Whether a task offered these tools may save what the person said.

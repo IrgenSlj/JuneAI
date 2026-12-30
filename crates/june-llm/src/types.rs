@@ -40,12 +40,15 @@ pub enum Failure {
     Incomplete,
     Provider(String),
     Malformed(String),
+    /// The model wrote nothing, asked twice.
+    Empty,
 }
 
 impl fmt::Display for Failure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Incomplete => formatter.write_str("the provider stream ended before completion"),
+            Self::Empty => formatter.write_str("the model gave an empty answer"),
             Self::Provider(message) | Self::Malformed(message) => formatter.write_str(message),
         }
     }

@@ -68,3 +68,4 @@
 {"entry":{"text":"Nothing was saved.","type":"refuted"},"type":"run","v":1}
 {"entry":{"type":"withdrawn"},"type":"run","v":1}
 {"proposal":"{\"text\":\"theirs\"}","type":"changed","v":1}
+{"entry":{"outcome":{"failure":{"type":"empty"},"type":"failed"},"type":"end"},"type":"run","v":1}

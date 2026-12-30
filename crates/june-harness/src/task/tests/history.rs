@@ -1,3 +1,4 @@
+use super::park::{approval, calls, proposed};
 use super::*;
 use june_llm::Input as Wire;
 
@@ -61,4 +62,45 @@ fn a_continuing_task_sends_the_earlier_turns_on_its_node_and_checks_its_own_answ
         panic!("{out:?}")
     };
     assert_eq!(checks.answer, "Ada.");
+}
+
+#[test]
+fn a_preview_that_waited_says_that_it_is_not_done() {
+    let mut task = new_task(json!({"kind": "task"}));
+    let mut records: Vec<Record> = appended(&start(&mut task, Some("Water it."))).collect();
+    records.extend(appended(&feed(&mut task, calls(&[("c1", "w")]))));
+    records.extend(appended(&feed(&mut task, proposed("c1", 3))));
+    // A second look at the same preview adds nothing.
+    records.push(Record::Parked(approval("c1", 3)));
+    let told: Vec<String> = history(&records, "proc")
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::Result { result, .. } => Some(result.content.clone()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].matches("NOT DONE YET").count(), 1, "{told:?}");
+
+    let preview = told[0].split_once("changed. ").unwrap().1;
+    for (approved, head) in [(true, ""), (false, "NOT DONE. ")] {
+        let mut entries = history(&records, "proc");
+        let before = entries.len();
+        decided(
+            &mut entries,
+            &approval("c1", 3),
+            &[Record::Decided { approved }],
+        );
+        assert_eq!(entries.len(), before + 1);
+        let result = entries.iter().find_map(|entry| match entry {
+            Entry::Result { result, .. } => Some(result.content.as_str()),
+            _ => None,
+        });
+        let result = result.unwrap();
+        assert!(
+            result.starts_with(head) && result.ends_with(preview),
+            "{result}"
+        );
+        assert!(!result.contains("YET"), "{result}");
+    }
 }

@@ -40,7 +40,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use june_agent::{Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::task::{Commit, Open, Outcome, Record};
-use june_llm::{Part, StopReason};
+use june_llm::{Failure, Part, StopReason};
 use serde_json::json;
 
 use crate::tools;
@@ -407,6 +407,7 @@ pub fn outcome_code(outcome: &Outcome) -> &'static str {
         Open::Run(RunOutcome::Answered | RunOutcome::Terminated) => "run_ended",
         Open::Run(RunOutcome::Cut) => "cut",
         Open::Run(RunOutcome::Refused) => "model_refused",
+        Open::Run(RunOutcome::Failed(Failure::Empty)) => "empty_answer",
         Open::Run(RunOutcome::Failed(_)) => "model_failed",
         Open::Run(RunOutcome::Budget) | Open::Budget(_) => "budget",
         Open::Run(RunOutcome::Oversized) => "oversized",

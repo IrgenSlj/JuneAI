@@ -258,6 +258,8 @@ fn every_shape() -> Vec<Record> {
     records.push(Record::Changed {
         proposal: "{\"text\":\"theirs\"}".into(),
     });
+    let empty = RunOutcome::Failed(Failure::Empty);
+    records.push(Record::Run(Entry::End(empty)));
     records
 }
 

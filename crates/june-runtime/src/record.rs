@@ -258,6 +258,7 @@ fn run_outcome(outcome: &RunOutcome) -> Value {
 fn failure_value(failure: &Failure) -> Value {
     match failure {
         Failure::Incomplete => Object::tagged("incomplete"),
+        Failure::Empty => Object::tagged("empty"),
         Failure::Provider(message) => Object::tagged("provider").with("message", message.as_str()),
         Failure::Malformed(message) => {
             Object::tagged("malformed").with("message", message.as_str())
@@ -687,6 +688,7 @@ fn run_outcome_from(fields: &Fields) -> Result<RunOutcome, Error> {
 fn failure_from(fields: &Fields) -> Result<Failure, Error> {
     Ok(match fields.kind()? {
         "incomplete" => Failure::Incomplete,
+        "empty" => Failure::Empty,
         "provider" => Failure::Provider(fields.string("message")?),
         "malformed" => Failure::Malformed(fields.string("message")?),
         other => return Err(fields.unknown("type", other)),

@@ -95,6 +95,9 @@ pub enum Doubt {
     Untrue(String),
     /// It refuses what may need no tool.
     Refused,
+    /// It has no words. Some model servers drop a call to a tool that was not
+    /// offered, and what is left is empty.
+    Silent,
 }
 
 /// Looks at a run's own entries, a reply without calls last.
@@ -156,7 +159,7 @@ impl Run {
         self
     }
 
-    /// Lets the run withdraw a refusal ([`Doubt::Refused`]) and ask once more
+    /// Lets the run withdraw a refusal or an empty reply and ask once more
     /// with no tools, `system` in place of the system text. A small model
     /// that is offered tools takes a question for a task that lacks one.
     pub fn bare(mut self, system: String) -> Self {
@@ -518,19 +521,28 @@ impl Run {
             let doubt = self.refute.as_ref().and_then(|refute| refute(own));
             let may_ask = !self.refuted && !self.is_spent();
             let mut again = false;
-            match doubt {
+            match doubt.clone() {
                 Some(Doubt::Untrue(text)) => {
                     again = may_ask;
                     self.refuted = true;
                     self.append(Entry::Refuted { text }, out);
                 }
-                Some(Doubt::Refused) if may_ask && !self.steering_queued() => {
+                Some(Doubt::Refused | Doubt::Silent) if may_ask && !self.steering_queued() => {
                     if let Some(system) = self.bare.take() {
                         self.refuted = true;
                         self.append(Entry::Withdrawn, out);
                         self.ask_bare(system, out);
                         return;
                     }
+                    if doubt == Some(Doubt::Silent) {
+                        again = true;
+                        self.refuted = true;
+                        self.append(Entry::Withdrawn, out);
+                    }
+                }
+                Some(Doubt::Silent) if !self.steering_queued() => {
+                    self.end(Outcome::Failed(Failure::Empty), out);
+                    return;
                 }
                 _ => {}
             }

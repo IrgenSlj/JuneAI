@@ -1,7 +1,7 @@
 //! Replies that the host will not have stand: an untrue one, and a refusal.
 
 use june_agent::{Doubt, Effect, Entry, Input, Outcome, Run, ToolEffect};
-use june_llm::{Part, StopReason, Usage};
+use june_llm::{Failure, Part, StopReason, Usage};
 
 use crate::support::{config, def};
 
@@ -144,4 +144,47 @@ fn asking_once_more_is_one_time_a_run_and_counts_as_a_turn() {
     let mut out = Vec::new();
     run.step(said("Well done."), &mut out);
     assert!(matches!(out.last(), Some(Effect::Done(end)) if end.outcome == Outcome::Budget));
+}
+
+#[test]
+fn an_empty_reply_is_asked_for_once_more_and_a_second_one_fails() {
+    let begin = |bare: bool| {
+        let config = config(vec![def("read", vec![ToolEffect::Read])]);
+        let mut run = Run::new(config, Vec::new()).refute(Box::new(|own| {
+            let empty = |part: &Part| matches!(part, Part::Text(text) if text.is_empty());
+            let silent = matches!(own.last(), Some(Entry::Assistant { parts, .. })
+                if parts.iter().all(empty));
+            silent.then_some(Doubt::Silent)
+        }));
+        if bare {
+            run = run.bare("You have no tools here.".into());
+        }
+        run.step(Input::Prompt("Look again.".into()), &mut Vec::new());
+        run
+    };
+    let withdrawn = Effect::Append(Entry::Withdrawn);
+    for bare in [true, false] {
+        let mut out = Vec::new();
+        let mut run = begin(bare);
+        run.step(said(""), &mut out);
+        assert!(out.contains(&withdrawn));
+        let Some(Effect::CallModel(request)) = out.last() else {
+            panic!("{out:?}");
+        };
+        assert_eq!(request.tools.is_empty(), bare);
+        let mut other = begin(bare);
+        other.step(said(""), &mut Vec::new());
+
+        run.step(said("Two."), &mut out);
+        let Some(Effect::Done(end)) = out.last() else {
+            panic!("{out:?}");
+        };
+        assert_eq!(end.outcome, Outcome::Answered);
+
+        other.step(said(""), &mut out);
+        let Some(Effect::Done(end)) = out.last() else {
+            panic!("{out:?}");
+        };
+        assert_eq!(end.outcome, Outcome::Failed(Failure::Empty));
+    }
 }

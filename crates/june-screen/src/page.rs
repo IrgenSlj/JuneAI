@@ -285,6 +285,7 @@ pub(crate) fn ended(code: &str) -> String {
         "interrupted" => "Stopped before the end",
         "cut" => "The reply is cut: it reached the model's length limit",
         "model_failed" => "The model failed",
+        "empty_answer" => "The model gave an empty answer twice. Ask in other words",
         "model_refused" => "The model refused",
         "tool_failed" => "A tool the task needs failed",
         "checks" => "A check did not pass",

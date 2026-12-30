@@ -259,6 +259,28 @@ async fn a_refusal_is_asked_for_once_more_without_tools_and_never_shown() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_empty_answer_is_asked_for_once_more_unless_a_tool_changed_something() {
+    let note = json!({"title": "Boiler code", "text": "The boiler code is E4."});
+    let script = vec![
+        says(""),
+        says("Basil and a fern."),
+        calls("save_note", note),
+        says(""),
+    ];
+    let talk = "Which plants do I have?\nNote that the boiler code is E4.";
+    let said = say(None, talk, script).await;
+    assert_eq!(said.asked.len(), 4);
+    assert!(said.asked[1].get("tools").is_none());
+    assert!(said.shown.contains("Basil and a fern."), "{}", said.shown);
+    said.june.server.close().await;
+
+    // Empty again: June says so.
+    let said = say(None, "And flowers?", vec![says(""), says(" ")]).await;
+    assert!(said.shown.contains("empty_answer"), "{}", said.shown);
+    said.june.server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_refusal_that_stands_is_shown() {
     // June asks once more for one message, here because of the untrue reply.
     let script = vec![

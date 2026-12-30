@@ -17,7 +17,7 @@ use std::path::Path;
 
 use june_agent::{Entry, Origin};
 use june_core::{Role, Thread, Turn, next_turn_id, serialize_thread, thread_path};
-use june_harness::task::{Open, Outcome, Record, Scope, decision, history, text_history};
+use june_harness::task::{Open, Outcome, Record, Scope, decided, history, text_history};
 use june_protocol::{EventBody, ItemKind, ItemStatus, ThreadId};
 use june_runtime::Projection;
 use serde_json::{Map, Value, json};
@@ -211,7 +211,7 @@ pub(crate) fn select(
             if whole.iter().any(|numbers| numbers.contains(preview))
                 && let Some(Record::Parked(approval)) = index.and_then(|i| records.get(i))
             {
-                entries.push(decision(approval, exchange));
+                decided(&mut entries, approval, exchange);
             }
             continue;
         }

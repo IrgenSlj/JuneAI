@@ -391,7 +391,12 @@ as its idempotency key, such as a mail's `Message-ID`.
 Only fake writers exist; each real one must pass the same crash tests.
 A task that continues the conversation reads what each decision came to,
 as data after the turns before it, when it may see the task that made the
-preview.
+preview. The preview itself says first that it is not done yet, or was
+declined: a small model reads a preview as the deed.
+An empty reply is withdrawn and asked for once more, without tools where the
+route has the plain system text; a second one fails the run as `empty`, unless
+a tool changed something in it. Some model servers drop a call to a tool that
+was not offered and send nothing.
 
 - The run is a short execution unit. A durable task records its goal,
   completed checks, evidence references, approved and pending work,

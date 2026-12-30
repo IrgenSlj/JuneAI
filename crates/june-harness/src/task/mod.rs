@@ -78,7 +78,7 @@ mod run;
 
 pub use budget::{Charge, Limit, Meter, Pricing, Spent};
 pub use held::{Held, held};
-pub use history::{decision, history, text_history};
+pub use history::{decided, history, text_history};
 pub use resume::resume;
 
 /// The result of a data step whose call would have to wait.

@@ -162,6 +162,10 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **C2** A summary for what a long conversation grows out of: written after the
   answer, made void by an edit, erased with the conversation, and cut short for the next
   message. With one `qwen3:8b` answered 12 of 12 questions about the left-out half, without 2.
+- **L5** No empty and no false answer about a change that waits (2026-12-30, `qwen3:8b`): a
+  call to a tool that is gone came back as nothing, and June asks once more; "Did you note
+  it?" while the change waits was a false yes in 8 of 8, and with the fact before the
+  preview in none; after a decline 16 of 16 say so.
 - **F9 door** Another program may visit: `june mcp` against a running June saves, finds and
   undoes a note; a save nobody asked for is refused as for June's model; closed, it says
   nothing on its standard output; closing it ends the visit (four tests of the daemon, one of the window).
@@ -245,6 +249,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **M2g** The models that Ollama runs on its own computers stand in a group of their own, outside
   this computer: eleven with a known price, asked through the Ollama here, under every rule for
   what leaves; signed out, June says how to sign in
+- **F8** A tool of the person's own: a program is looked at behind walls, read on a card,
+  added as it was seen, used by June, kept over a restart and removed, all in the window. It
+  has no network; a call that changes something waits for the person (macOS only so far).
 - **U3f** A held change can be changed before it is approved: its words stand in fields, the changed
   ones are sent, and the journal and the conversation keep both (a receipt holds hashes only). The
   fact card has "Fix": the person's own words are filed in place of what June noted.
