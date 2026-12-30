@@ -5,6 +5,7 @@ mod asks;
 mod background;
 mod carry;
 mod composer;
+mod cover;
 mod feed;
 #[cfg(unix)]
 mod keys;

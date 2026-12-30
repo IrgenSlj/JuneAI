@@ -1,7 +1,7 @@
 {"seq":4294967296,"body":{"type":"upsert","item":{"id":"1.0","thread":"t1","turn":"1","status":"done","kind":{"type":"user_text","text":"What is on today?"}}}}
 {"seq":6442450943,"body":{"type":"cue","cue":{"type":"thinking"}}}
-{"seq":12884901888,"body":{"type":"upsert","item":{"id":"3.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"events.0","name":"calendar.list","arguments":{"from":"2026-12-15","to":"2026-12-16"}}}}}
-{"seq":12884901889,"body":{"type":"upsert","item":{"id":"3.1","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"events.1","name":"calendar.list","arguments":{"from":"2026-12-15","to":"2026-12-17"}}}}}
+{"seq":12884901888,"body":{"type":"upsert","item":{"id":"3.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"events.0","name":"calendar.list","arguments":{"from":"2026-12-15","to":"2026-12-16"},"own":true}}}}
+{"seq":12884901889,"body":{"type":"upsert","item":{"id":"3.1","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_call","call":"events.1","name":"calendar.list","arguments":{"from":"2026-12-15","to":"2026-12-17"},"own":true}}}}
 {"seq":15032385535,"body":{"type":"cue","cue":{"type":"working","tools":2}}}
 {"seq":17179869184,"body":{"type":"upsert","item":{"id":"4.0","thread":"t1","turn":"2","status":"done","kind":{"type":"tool_result","call":"events.0","text":"2 events","is_error":false,"details":{"card":"events"}}}}}
 {"seq":19327352831,"body":{"type":"cue","cue":{"type":"working","tools":1}}}

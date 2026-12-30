@@ -132,9 +132,10 @@ fn line(event: &Event) -> String {
     match &event.body {
         EventBody::Upsert { item } => {
             let (kind, text) = match &item.kind {
-                ItemKind::UserText { text } => ("user", text),
-                ItemKind::AssistantText { text } => ("reply", text),
-                other => panic!("a text item, not {other:?}"),
+                ItemKind::UserText { text } => ("user", text.clone()),
+                ItemKind::AssistantText { text } => ("reply", text.clone()),
+                ItemKind::RunSpec { nodes, .. } => ("loaded", nodes.join(", ")),
+                other => panic!("a text item or what was loaded, not {other:?}"),
             };
             format!("upsert {} {:?} {kind}: {text}", item.id.0, item.status)
         }
@@ -205,11 +206,12 @@ async fn a_task_started_over_http_streams_its_reply_live_and_holds_the_conversat
 
     let events = format!("/api/threads/{id}/events");
     let mut watching = Stream::get(port, &events, None).await;
-    let asked = watching.take(3).await;
+    let asked = watching.take(4).await;
     assert_eq!(
         asked.iter().map(line).collect::<Vec<_>>(),
         [
             "upsert 1.0 Done user: What is due today?",
+            "upsert 1.1 Done loaded: core, reply",
             "cue Thinking",
             "upsert 3.live Streaming reply: Nothing",
         ]
@@ -218,7 +220,7 @@ async fn a_task_started_over_http_streams_its_reply_live_and_holds_the_conversat
     assert_eq!(lines(&mut watching, 1).await, ["append 3.live:  is due."]);
 
     // A client back from the reply's first event gets its whole text.
-    let last = asked[2].seq.0.to_string();
+    let last = asked[3].seq.0.to_string();
     let mut back = Stream::get(port, &events, Some(&last)).await;
     let caught_up = ["upsert 3.live Streaming reply: Nothing is due."];
     assert_eq!(lines(&mut back, 1).await, caught_up);
@@ -233,9 +235,9 @@ async fn a_task_started_over_http_streams_its_reply_live_and_holds_the_conversat
     assert_eq!(lines(&mut back, 3).await, committed);
     // A client that comes later sees only what was committed.
     let mut later = Stream::get(port, &events, None).await;
-    let held = lines(&mut later, 4).await;
-    assert_eq!(held[..2], asked[..2].iter().map(line).collect::<Vec<_>>());
-    assert_eq!(held[2..], committed[1..]);
+    let held = lines(&mut later, 5).await;
+    assert_eq!(held[..3], asked[..3].iter().map(line).collect::<Vec<_>>());
+    assert_eq!(held[3..], committed[1..]);
     assert!(later.quiet().await);
 
     let request = upstream.await.unwrap();
@@ -264,8 +266,8 @@ async fn an_interrupt_mid_reply_aborts_the_task_and_frees_the_conversation() {
     assert_eq!(post(port, &route, &start("reply")).await.status, 202);
     // The live item shows the daemon has read the reply's start.
     let mut events = Stream::get(port, &format!("/api/threads/{id}/events"), None).await;
-    let shown = lines(&mut events, 3).await;
-    assert_eq!(shown[2], "upsert 3.live Streaming reply: Nothing");
+    let shown = lines(&mut events, 4).await;
+    assert_eq!(shown[3], "upsert 3.live Streaming reply: Nothing");
     assert_eq!(post(port, &interrupt, "{}").await.status, 202);
     // The stream shows the task settled: stopped, not failed.
     let stopped = lines(&mut events, 3).await;
@@ -438,7 +440,7 @@ async fn a_closing_daemon_stops_its_tasks_and_writes_their_threads_first() {
     assert_eq!(post(port, &route, &start("reply")).await.status, 202);
     let mut events = Stream::get(port, &format!("/api/threads/{id}/events"), None).await;
     assert_eq!(
-        lines(&mut events, 3).await[2],
+        lines(&mut events, 4).await[3],
         "upsert 3.live Streaming reply: Nothing"
     );
 

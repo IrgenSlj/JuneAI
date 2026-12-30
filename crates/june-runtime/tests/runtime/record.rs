@@ -32,12 +32,14 @@ fn every_shape() -> Vec<Record> {
                 (s("today"), json!("2026-12-15")),
             ]),
             request: Some(s("What is on today?")),
+            loaded: None,
         },
         Record::Started {
             target: s("week-planning"),
             prompt_id: digest,
             variables: BTreeMap::new(),
             request: None,
+            loaded: None,
         },
         Record::Dispatched {
             step: s("events"),

@@ -23,6 +23,7 @@ impl Talk {
     pub fn receipts(&self) -> Option<&Receipts> {
         match &self.drawer {
             Some(Drawer::Receipts(receipts)) => Some(receipts),
+            Some(Drawer::Cover(cover)) => Some(&cover.receipts),
             _ => None,
         }
     }
@@ -34,8 +35,7 @@ impl Talk {
 
     /// Reads the open drawer's receipts once more, one reading at a time.
     pub(super) fn read_again(&mut self) {
-        let (Some(Drawer::Receipts(receipts)), Some(thread)) = (&mut self.drawer, &self.thread)
-        else {
+        let (Some(receipts), Some(thread)) = (open(&mut self.drawer), &self.thread) else {
             return;
         };
         receipts.stale = receipts.reading;
@@ -54,13 +54,22 @@ impl Talk {
 
     pub(super) fn read(&mut self, thread: &str, read: Result<Record, String>) {
         let ours = self.thread.as_deref() == Some(thread);
-        if ours && let Some(Drawer::Receipts(receipts)) = &mut self.drawer {
+        if ours && let Some(receipts) = open(&mut self.drawer) {
             receipts.read = Some(read);
             receipts.reading = false;
             if receipts.stale {
                 self.read_again();
             }
         }
+    }
+}
+
+/// The receipts that show, in their own drawer or behind the cover.
+fn open(drawer: &mut Option<Drawer>) -> Option<&mut Receipts> {
+    match drawer {
+        Some(Drawer::Receipts(receipts)) => Some(receipts),
+        Some(Drawer::Cover(cover)) => Some(&mut cover.receipts),
+        _ => None,
     }
 }
 

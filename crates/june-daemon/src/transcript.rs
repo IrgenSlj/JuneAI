@@ -414,6 +414,7 @@ mod tests {
             prompt_id: PromptId::parse(&"0123456789abcdef".repeat(4)).unwrap(),
             variables: BTreeMap::new(),
             request: Some(text.into()),
+            loaded: None,
         }];
         records.extend(scope.map(Record::Scope));
         records.extend([

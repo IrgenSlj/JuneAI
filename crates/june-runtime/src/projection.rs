@@ -61,6 +61,8 @@ pub struct Projection {
     running: usize,
     /// The model's last tool results, by call: a preview's is its summary.
     results: HashMap<String, Item>,
+    /// June makes the next reply's calls itself.
+    looks: bool,
     /// The items of the reply that the last record held, if it held one.
     said: Vec<ItemId>,
     /// The previews whose tasks may still need the person, by record.
@@ -96,6 +98,7 @@ impl Projection {
             cue: None,
             running: 0,
             results: HashMap::new(),
+            looks: false,
             said: Vec::new(),
             held: BTreeMap::new(),
             current: 0,
@@ -173,7 +176,11 @@ impl Projection {
             bodies.extend(said.into_iter().map(|item| EventBody::Remove { item }));
         }
         let replies = matches!(record, Record::Run(Entry::Assistant { .. }));
-        for (k, (status, kind)) in items(record).into_iter().enumerate() {
+        let own = replies && std::mem::take(&mut self.looks);
+        for (k, (status, mut kind)) in items(record).into_iter().enumerate() {
+            if let ItemKind::ToolCall { own: june, .. } = &mut kind {
+                *june |= own;
+            }
             let item = self.item(format!("{n}.{k}"), status, kind);
             if let ItemKind::ToolResult { call, .. } = &item.kind {
                 self.results.insert(call.0.clone(), item.clone());
@@ -253,7 +260,8 @@ impl Projection {
                 }
             }
             Record::End(Outcome::Open(Open::Awaiting(_))) => {}
-            Record::Started { .. } => {
+            Record::Started { loaded, .. } => {
+                self.looks = loaded.as_ref().is_some_and(|loaded| loaded.looks);
                 self.results.clear();
                 self.current = 0;
             }
@@ -378,15 +386,27 @@ fn items(record: &Record) -> Vec<(ItemStatus, ItemKind)> {
     let done = |kind| vec![(ItemStatus::Done, kind)];
     match record {
         Record::Started {
-            request: Some(text),
+            prompt_id,
+            request,
+            loaded,
             ..
-        } => done(ItemKind::UserText { text: text.clone() }),
+        } => {
+            let said = request.clone().map(|text| ItemKind::UserText { text });
+            let rules = loaded.as_ref().map(|loaded| ItemKind::RunSpec {
+                prompt_id: prompt_id.as_str().to_owned(),
+                nodes: loaded.nodes.clone(),
+                eager: loaded.tools.clone(),
+                deferred: Vec::new(),
+            });
+            let kinds = said.into_iter().chain(rules);
+            kinds.map(|kind| (ItemStatus::Done, kind)).collect()
+        }
         Record::Dispatched { calls, .. } => calls
             .iter()
             .map(|call| {
                 (
                     ItemStatus::Done,
-                    tool_call(&call.id, &call.name, &call.arguments),
+                    tool_call(&call.id, &call.name, &call.arguments, true),
                 )
             })
             .collect(),
@@ -440,15 +460,16 @@ fn reply(part: &Part) -> ItemKind {
             name,
             arguments,
             ..
-        } => tool_call(id, name, arguments),
+        } => tool_call(id, name, arguments, false),
     }
 }
 
-fn tool_call(id: &str, name: &str, arguments: &serde_json::Value) -> ItemKind {
+fn tool_call(id: &str, name: &str, arguments: &serde_json::Value, own: bool) -> ItemKind {
     ItemKind::ToolCall {
         call: CallId::from(id),
         name: name.to_owned(),
         arguments: arguments.clone(),
+        own,
     }
 }
 

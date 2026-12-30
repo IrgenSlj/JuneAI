@@ -15,8 +15,9 @@
 //! undoes them.
 //! [`Conversation`] holds the items a stream of events has built, and
 //! [`page`] the blocks that show them; [`receipts`] says where its requests
-//! went, and [`models`] what can answer. Pure: time comes from the caller, the random source is seeded, and
-//! nothing here does I/O.
+//! went, [`steps`] what June did for one of them, and [`models`] what can
+//! answer. Pure: time comes from the caller, the random source is seeded,
+//! and nothing here does I/O.
 
 #![forbid(unsafe_code)]
 
@@ -35,6 +36,7 @@ pub mod rail;
 pub mod receipts;
 pub mod relief;
 mod states;
+pub mod steps;
 
 pub use conversation::Conversation;
 pub use eye::{Desk, Eye, Frame, GazeTargets};

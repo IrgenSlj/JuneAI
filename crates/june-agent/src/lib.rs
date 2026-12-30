@@ -46,7 +46,7 @@ pub mod schema;
 pub mod text;
 mod tool;
 
-pub use entry::{Entry, Origin, Outcome, Reason, ToolResult};
+pub use entry::{Entry, Origin, Outcome, Reason, Rule, ToolResult};
 pub use request::{Config, build_request, estimate};
 pub use resume::resume;
 pub use run::{Call, Doubt, Effect, End, Input, Pending, Refute, Run};

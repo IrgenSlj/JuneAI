@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use june_agent::{Call, ToolResult};
+use june_agent::{Call, Rule, ToolResult};
 use june_harness::task::{Approval, Input};
 
 use crate::script::{self, Script};
@@ -106,7 +106,9 @@ impl Tools {
             Some(script) if call.name == script::NAME => {
                 let result = script.run(&call, &mut |subcall| match self.answer(subcall) {
                     Answer::Done(result) => result,
-                    Answer::Proposed { .. } => ToolResult::error("June refused: a write waits."),
+                    Answer::Proposed { .. } => {
+                        ToolResult::refused(Rule::OneWaits, "June refused: a write waits.")
+                    }
                 });
                 self.script = Some(script);
                 Answer::Done(result)
@@ -123,7 +125,7 @@ impl Tools {
             Answer::Proposed { .. } if self.waits.is_some_and(|other| held || other) => {
                 Input::ToolDone {
                     call_id: call.id,
-                    result: ToolResult::error(ONE_WAITS),
+                    result: ToolResult::refused(Rule::OneWaits, ONE_WAITS),
                 }
             }
             Answer::Done(result) => Input::ToolDone {
@@ -156,10 +158,10 @@ impl Tools {
         match self.granted.get_mut(&call.name).filter(|_| live) {
             Some(Some(tool)) => tool.call(call),
             Some(None) => held(call),
-            None => Answer::Done(ToolResult::error(&format!(
-                "June refused: `{}` is not granted now.",
-                call.name
-            ))),
+            None => Answer::Done(ToolResult::refused(
+                Rule::Allowed,
+                &format!("June refused: `{}` is not granted now.", call.name),
+            )),
         }
     }
 }

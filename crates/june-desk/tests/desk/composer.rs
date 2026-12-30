@@ -33,6 +33,7 @@ pub struct Desk {
     stage: Stage,
     composer: Composer,
     pub talk: Talk,
+    pub tile: Rect,
     eye: Eye,
     time: f64,
     rest: f64,
@@ -54,6 +55,7 @@ impl Desk {
             stage: Stage::new(Family::Ceramic),
             composer: Composer::new(Family::Ceramic),
             talk: Talk::new(Daemon::new(root.config(), june), model, || ()),
+            tile: TILE,
             eye: Eye::new(1, false),
             time: 0.0,
             rest: 0.0,
@@ -75,11 +77,12 @@ impl Desk {
         self.time += 1.0 / 60.0;
         self.talk.step(&mut self.eye, true);
         let (stage, composer, talk) = (&mut self.stage, &mut self.composer, &mut self.talk);
+        let tile = self.tile;
         let (seen, rest, gave) =
             window::frame_dropping(&self.ctx, self.time, events, files, |ui| {
-                stage.tile(ui, TILE);
-                let foot = composer.show(ui, TILE, talk);
-                let above = TILE.with_max_y(TILE.max.y - foot);
+                stage.tile(ui, tile);
+                let foot = composer.show(ui, tile, talk);
+                let above = tile.with_max_y(tile.max.y - foot);
                 stage.live(ui, above, talk);
             });
         self.rest = rest;

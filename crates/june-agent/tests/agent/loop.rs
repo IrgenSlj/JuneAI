@@ -876,6 +876,7 @@ fn invalid_arguments_are_rejected_with_the_exact_text_and_corrected() {
     let (result, reason) = rejected.expect("a result for the rejected call");
     assert_eq!(result.content, expected);
     assert!(result.is_error);
+    assert_eq!(result.details, Some(json!({"rule": "values"})));
     assert_eq!(reason, Some(Reason::Rejected));
     assert!(d.requests[1].messages.iter().any(|message| matches!(
         message,

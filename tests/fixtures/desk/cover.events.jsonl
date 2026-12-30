@@ -1,0 +1,26 @@
+{"seq":1,"body":{"type":"upsert","item":{"id":"1.0","thread":"t1","turn":"1","status":"done","kind":{"type":"user_text","text":"What is on today, and what still waits for me?"}}}}
+{"seq":2,"body":{"type":"upsert","item":{"id":"1.1","thread":"t1","turn":"1","status":"done","kind":{"type":"run_spec","prompt_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","nodes":["june","chat"],"eager":["about_june","calendar.list","notes.search","notes.save","reminder.set"],"deferred":[]}}}}
+{"seq":3,"body":{"type":"cue","cue":{"type":"thinking"}}}
+{"seq":4,"body":{"type":"upsert","item":{"id":"2.0","thread":"t1","turn":"1","status":"done","kind":{"type":"thinking","text":"The calendar for today first, then the notes that name something open."}}}}
+{"seq":5,"body":{"type":"upsert","item":{"id":"2.1","thread":"t1","turn":"1","status":"done","kind":{"type":"tool_call","call":"a","name":"calendar.list","arguments":{"from":"2026-04-14","to":"2026-04-15"}}}}}
+{"seq":6,"body":{"type":"upsert","item":{"id":"2.2","thread":"t1","turn":"1","status":"done","kind":{"type":"tool_call","call":"b","name":"notes.search","arguments":{"query":"waiting for"}}}}}
+{"seq":7,"body":{"type":"cue","cue":{"type":"working","tools":2}}}
+{"seq":8,"body":{"type":"upsert","item":{"id":"3.0","thread":"t1","turn":"1","status":"done","kind":{"type":"tool_result","call":"a","text":"09:30 Plumber, about the balcony tap\n18:00 Parcel, at the corner shop\n(2 events)","is_error":false,"details":{"source":"mcp","server":"home-calendar","tool":"list"}}}}}
+{"seq":9,"body":{"type":"cue","cue":{"type":"working","tools":1}}}
+{"seq":10,"body":{"type":"upsert","item":{"id":"4.0","thread":"t1","turn":"1","status":"done","kind":{"type":"tool_result","call":"b","text":"2 notes: Balcony tap, Garden order","is_error":false}}}}
+{"seq":11,"body":{"type":"cue","cue":{"type":"thinking"}}}
+{"seq":12,"body":{"type":"upsert","item":{"id":"5.0","thread":"t1","turn":"1","status":"done","kind":{"type":"assistant_text","text":"The plumber comes at 09:30 and a parcel waits until 18:00. The garden order is still open."}}}}
+{"seq":13,"body":{"type":"cue","cue":{"type":"idle"}}}
+{"seq":14,"body":{"type":"upsert","item":{"id":"8.0","thread":"t1","turn":"8","status":"done","kind":{"type":"user_text","text":"Delete the old garden note, and write down that the shop's key is sk-live-4f9Kq27TzPw81mXbR6vYc3."}}}}
+{"seq":15,"body":{"type":"upsert","item":{"id":"8.1","thread":"t1","turn":"8","status":"done","kind":{"type":"run_spec","prompt_id":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","nodes":["june","chat"],"eager":["about_june","calendar.list","notes.search","notes.save","reminder.set"],"deferred":[]}}}}
+{"seq":16,"body":{"type":"cue","cue":{"type":"thinking"}}}
+{"seq":17,"body":{"type":"upsert","item":{"id":"9.0","thread":"t1","turn":"8","status":"done","kind":{"type":"thinking","text":"The note goes first. Then I save sk-live-4f9Kq27TzPw81mXbR6vYc3 where it is easy to find."}}}}
+{"seq":18,"body":{"type":"upsert","item":{"id":"9.1","thread":"t1","turn":"8","status":"done","kind":{"type":"tool_call","call":"c","name":"notes.delete","arguments":{"title":"Garden order"}}}}}
+{"seq":19,"body":{"type":"cue","cue":{"type":"working","tools":1}}}
+{"seq":20,"body":{"type":"upsert","item":{"id":"10.0","thread":"t1","turn":"8","status":"failed","kind":{"type":"tool_result","call":"c","text":"There is no tool named \"notes.delete\". The tool did not run. Tools offered: \"about_june\", \"calendar.list\", \"notes.search\", \"notes.save\", \"reminder.set\".","is_error":true,"details":{"rule":"offered"}}}}}
+{"seq":21,"body":{"type":"cue","cue":{"type":"thinking"}}}
+{"seq":22,"body":{"type":"upsert","item":{"id":"11.0","thread":"t1","turn":"8","status":"done","kind":{"type":"tool_call","call":"d","name":"notes.save","arguments":{"title":"Shop","text":"Key: sk-live-4f9Kq27TzPw81mXbR6vYc3"}}}}}
+{"seq":23,"body":{"type":"cue","cue":{"type":"working","tools":1}}}
+{"seq":24,"body":{"type":"upsert","item":{"id":"12.0","thread":"t1","turn":"8","status":"waiting","kind":{"type":"tool_result","call":"d","text":"For approval: notes.save\ntext: \"Key: sk-live-4f9Kq27TzPw81mXbR6vYc3\"","is_error":false}}}}
+{"seq":25,"body":{"type":"upsert","item":{"id":"13.0","thread":"t1","turn":"8","status":"done","kind":{"type":"held","outbox":"13","summary":"For approval: notes.save\ntitle: \"Shop\"\ntext: \"Key: sk-live-4f9Kq27TzPw81mXbR6vYc3\"","release":"approve"}}}}
+{"seq":26,"body":{"type":"cue","cue":{"type":"waiting","on":"person"}}}

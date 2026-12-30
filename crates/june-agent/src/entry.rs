@@ -1,7 +1,7 @@
 //! The entries a run appends to its conversation.
 
 use june_llm::{Failure, Part, StopReason, Usage};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 /// One journal entry of a conversation.
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -83,6 +83,39 @@ impl ToolResult {
         Self {
             is_error: true,
             ..Self::ok(content)
+        }
+    }
+
+    /// An error result for a call that June's `rule` stopped; the person can
+    /// look the rule up by its name.
+    pub fn refused(rule: Rule, content: &str) -> Self {
+        Self {
+            details: Some(json!({ "rule": rule.name() })),
+            ..Self::error(content)
+        }
+    }
+}
+
+/// A rule that stops a call before its tool runs.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Rule {
+    /// Only a tool that was offered runs.
+    Offered,
+    /// A tool runs only with the values it asks for.
+    Values,
+    /// Only a tool that the person allows runs.
+    Allowed,
+    /// One change at a time waits for the person's word.
+    OneWaits,
+}
+
+impl Rule {
+    pub fn name(self) -> &'static str {
+        match self {
+            Rule::Offered => "offered",
+            Rule::Values => "values",
+            Rule::Allowed => "allowed",
+            Rule::OneWaits => "one_waits",
         }
     }
 }

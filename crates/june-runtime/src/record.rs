@@ -15,7 +15,7 @@ use std::fmt;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Approval, Commit, Limit, Open, Outcome, Record, Remote, Scope};
+use june_harness::task::{Approval, Commit, Limit, Loaded, Open, Outcome, Record, Remote, Scope};
 use june_llm::{Failure, Part, StopReason, Usage};
 use serde_json::{Map, Value};
 
@@ -91,11 +91,13 @@ fn record_object(record: &Record) -> Object {
             prompt_id,
             variables,
             request,
+            loaded,
         } => Object::tagged("started")
             .with("target", target.as_str())
             .with("prompt_id", prompt_id.as_str())
             .with("variables", Map::from_iter(variables.clone()))
-            .maybe("request", request.as_deref()),
+            .maybe("request", request.as_deref())
+            .maybe("loaded", loaded.as_ref().map(loaded_object)),
         Record::Dispatched { step, calls } => Object::tagged("dispatched")
             .with("step", step.as_str())
             .with("calls", calls.iter().map(call).collect::<Vec<_>>()),
@@ -438,6 +440,13 @@ impl<'a> Fields<'a> {
     }
 }
 
+fn loaded_object(loaded: &Loaded) -> Object {
+    Object::plain()
+        .with("nodes", loaded.nodes.clone())
+        .with("tools", loaded.tools.clone())
+        .with("looks", loaded.looks)
+}
+
 fn record(fields: &Fields) -> Result<Record, Error> {
     Ok(match fields.kind()? {
         "started" => Record::Started {
@@ -450,6 +459,14 @@ fn record(fields: &Fields) -> Result<Record, Error> {
                 .map(|(name, value)| (name.clone(), value.clone()))
                 .collect::<BTreeMap<_, _>>(),
             request: fields.maybe("request", Fields::string)?,
+            loaded: fields.maybe("loaded", |fields, key| {
+                let loaded = fields.object(key, "loaded")?;
+                Ok(Loaded {
+                    nodes: loaded.strings("nodes")?,
+                    tools: loaded.strings("tools")?,
+                    looks: loaded.bool("looks")?,
+                })
+            })?,
         },
         "dispatched" => Record::Dispatched {
             step: fields.string("step")?,

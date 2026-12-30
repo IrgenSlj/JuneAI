@@ -204,6 +204,7 @@ fn a_revoked_grant_is_refused_before_the_server_sees_the_call() {
         refused.content,
         "June refused: `agenda_list` is not granted now."
     );
+    assert_eq!(refused.details, Some(json!({"rule": "allowed"})));
     let added = tools.run(Call {
         id: "c2".into(),
         name: "agenda_add".into(),

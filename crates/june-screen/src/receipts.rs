@@ -19,6 +19,8 @@ pub struct Record {
 /// One request.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Line {
+    /// The receipt's place in June's record.
+    pub seq: u64,
     /// When its receipt was written, in milliseconds since the Unix epoch.
     pub at: i64,
     /// Where it went, and the model it asked.
@@ -75,6 +77,7 @@ impl Record {
                 }
             };
             lines.push(Line {
+                seq: receipt["seq"].as_u64().unwrap_or(0),
                 at: receipt["at"].as_str().and_then(millis).unwrap_or(0),
                 to: match meta["model"].as_str() {
                     Some(model) => format!("{place} · {model}"),

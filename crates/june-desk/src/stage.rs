@@ -26,6 +26,7 @@ use crate::talk::{Drawer, Phase, Talk, Undo};
 use crate::turn::{Act, Card, Turn};
 
 mod carry;
+mod cover;
 mod keys;
 mod models;
 mod receipts;
@@ -155,6 +156,7 @@ impl Stage {
         });
         talk.dropped(&files);
         let undo = talk.can_take_back_file();
+        let behind = talk.behind();
         match talk.drawer_mut() {
             Some(Drawer::Settings(models)) => match self.settings(ui, at, models, &now) {
                 Some(Ask::Choose(model)) => talk.choose(model),
@@ -167,7 +169,12 @@ impl Stage {
                 Some(Ask::Carry) => talk.open_carry(),
                 None => {}
             },
-            Some(Drawer::Receipts(receipts)) => self.receipts(ui, at, receipts),
+            Some(Drawer::Receipts(receipts)) => {
+                if self.receipts(ui, at, receipts) {
+                    talk.open_cover();
+                }
+            }
+            Some(Drawer::Cover(cover)) => self.cover(ui, at, cover, behind.as_ref()),
             Some(Drawer::Carry(carry)) => {
                 if let Some(wish) = self.carry(ui, at, carry, undo) {
                     talk.wish(wish);

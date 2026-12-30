@@ -143,6 +143,7 @@ pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
                 call,
                 name,
                 arguments,
+                ..
             } => {
                 calls.insert(call, blocks.len());
                 Shows::Tool(Tool {
@@ -238,7 +239,7 @@ fn is_speaking(conversation: &Conversation) -> bool {
 }
 
 /// How a task ended, in words, from the engine's outcome code.
-fn ended(code: &str) -> String {
+pub(crate) fn ended(code: &str) -> String {
     let words = match code {
         "budget" => "Stopped: this task's limit is used up",
         "unmetered" => "Stopped: the model did not say how much it used",
@@ -260,7 +261,7 @@ fn ended(code: &str) -> String {
 }
 
 /// A call's arguments as `name value` pairs on one line.
-fn one_line(arguments: &Value) -> String {
+pub(crate) fn one_line(arguments: &Value) -> String {
     let word = |value: &Value| match value {
         Value::String(text) => text.split_whitespace().collect::<Vec<_>>().join(" "),
         other => other.to_string(),

@@ -219,6 +219,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   removed in the models drawer, through `june key` on standard input.
 - **U3d** Settings: one button at the foot leads to every choice in the window; how much of
   June's work shows (little, some, all) now does what it says.
+- **U5a** Look behind the cover: the steps of one message in order, what was offered and
+  picked, which rule refused, and what left the computer; no key shows.
 
 ## Measurements behind a decision
 

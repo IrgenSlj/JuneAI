@@ -154,6 +154,13 @@ boundary only after a new permission check.
   restart and erasure with pinned fixtures. Client protocol versions are
   independent.
 
+### What a task loaded
+
+A `started` record names the nodes whose rules were merged, the tools offered to the model,
+and whether June makes the first calls itself. A journal from before 2026-12-30 has none of
+it, and the window says so. A call that a rule of June's stops carries the rule's name in its
+result's details, which the model never reads: `offered`, `values`, `allowed`, `one_waits`.
+
 ### Scope records
 
 A task whose route leaves the device appends a `scope` record right after

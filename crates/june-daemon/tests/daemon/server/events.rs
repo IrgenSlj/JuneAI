@@ -31,6 +31,7 @@ fn conversation() -> Vec<Record> {
             prompt_id: PromptId::parse(&"0123456789abcdef".repeat(4)).unwrap(),
             variables: BTreeMap::new(),
             request: Some("What is on today?".into()),
+            loaded: None,
         },
         Record::Run(Entry::User {
             text: "What is on today?".into(),

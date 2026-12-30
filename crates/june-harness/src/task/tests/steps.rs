@@ -360,3 +360,32 @@ fn a_scoped_task_appends_its_scope_with_the_start_before_any_other_effect() {
     let scoped = |e: &Effect| matches!(e, Effect::Append(Record::Scope(_)));
     assert!(!out.iter().any(scoped));
 }
+
+#[test]
+fn a_task_writes_down_what_it_loaded_and_offered_when_it_starts() {
+    let look = Call {
+        id: String::new(),
+        name: "about_june".into(),
+        arguments: json!({}),
+    };
+    for (calls, looks) in [(vec![], false), (vec![look], true)] {
+        let mut task = new_task(json!({"kind": "task"})).opening(calls);
+        let offered: Vec<String> = task
+            .spec
+            .config
+            .tools
+            .iter()
+            .map(|t| t.spec().name.clone())
+            .collect();
+        let out = start(&mut task, Some("Plan my week."));
+        let Effect::Append(Record::Started {
+            loaded: Some(loaded),
+            ..
+        }) = &out[0]
+        else {
+            panic!("{out:?}")
+        };
+        assert_eq!(loaded.nodes.last().map(String::as_str), Some("proc"));
+        assert_eq!((&loaded.tools, loaded.looks), (&offered, looks));
+    }
+}

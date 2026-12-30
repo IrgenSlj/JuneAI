@@ -3,20 +3,23 @@
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use eframe::egui::text::TextFormat;
-use eframe::egui::{Pos2, Rect, ScrollArea, Ui, UiBuilder, Vec2};
+use eframe::egui::{Id, Pos2, Rect, ScrollArea, Ui, UiBuilder, Vec2};
 use june_screen::receipts::{Line, age};
 
 use super::{MARK, Stage, mark_at};
-use crate::ink::{self, BODY_LINE, GAP, On, PAD, lay_out};
+use crate::ink::{self, BODY_LINE, Button, GAP, On, PAD, Weight, lay_out};
 use crate::talk::Receipts;
 
 /// The room for a request's age.
 const AGE: f32 = 96.0;
+/// The way to the steps June took.
+const BEHIND: &str = "Look behind the cover";
 
 impl Stage {
     /// Draws the receipts in `at`, the part of the tile that the
-    /// conversation leaves to them.
-    pub(super) fn receipts(&mut self, ui: &mut Ui, at: Rect, receipts: &Receipts) {
+    /// conversation leaves to them. True when the person asks to look behind
+    /// the cover.
+    pub(super) fn receipts(&mut self, ui: &mut Ui, at: Rect, receipts: &Receipts) -> bool {
         // The held changes are out of view meanwhile.
         self.seen.clear();
         let (left, width) = ink::column(at.min.x, at.max.x);
@@ -27,12 +30,12 @@ impl Stage {
             None => {
                 let small = self.look.small(On::Tile);
                 self.say(&ui, "Reading the receipts", small, &mut top, width);
-                return;
+                return false;
             }
             Some(Err(why)) => {
                 let body = self.look.body(On::Tile);
                 self.say(&ui, why, body, &mut top, width);
-                return;
+                return false;
             }
             Some(Ok(record)) => record,
         };
@@ -44,8 +47,13 @@ impl Stage {
             body
         };
         self.say(&ui, &record.proof.words, proof, &mut top, width);
+        let way = Button::new(&ui, &self.look, On::Tile, Weight::Quiet, BEHIND);
+        let height = way.size().y;
+        let behind = way.show(&ui, Id::unique("behind"), top);
+        top.y += height + GAP / 2.0;
         let rows = Rect::from_min_max(Pos2::new(at.min.x, top.y + GAP), at.max);
         self.requests(&mut ui, rows, &record.lines);
+        behind
     }
 
     /// Words from `top` down, which moves past them.
@@ -83,7 +91,7 @@ impl Stage {
     }
 
     /// One request's row. Returns how long its age stays true.
-    fn request(&self, ui: &Ui, at: Pos2, width: f32, line: &Line, now: i64) -> Duration {
+    pub(super) fn request(&self, ui: &Ui, at: Pos2, width: f32, line: &Line, now: i64) -> Duration {
         let mut format = self.look.small(On::Tile);
         if line.away {
             // What left the computer stands out, with a dot and in full ink.

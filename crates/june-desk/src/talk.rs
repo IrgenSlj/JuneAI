@@ -23,12 +23,14 @@ use crate::turn::Act;
 mod asks;
 mod background;
 mod carry;
+mod cover;
 mod models;
 mod news;
 mod receipts;
 mod settings;
 mod undo;
 pub use carry::{Carry, Looked, Mine, Parts, Skill, Wish};
+pub use cover::{Behind, Cover};
 pub use models::{Change, Models};
 pub use receipts::Receipts;
 pub use undo::Undo;
@@ -80,6 +82,7 @@ pub enum Phase {
 /// What can show in place of the conversation.
 pub enum Drawer {
     Receipts(Receipts),
+    Cover(Cover),
     Settings(Models),
     Carry(Carry),
 }

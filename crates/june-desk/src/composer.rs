@@ -142,6 +142,7 @@ impl Composer {
         };
         let close = talk.drawer().map(|drawer| match drawer {
             Drawer::Receipts(_) => "Close receipts",
+            Drawer::Cover(_) => "Close cover",
             Drawer::Settings(_) => "Close settings",
             Drawer::Carry(_) => "Close file",
         });

@@ -30,6 +30,7 @@ fn a_continuing_task_sends_the_earlier_turns_on_its_node_and_checks_its_own_answ
         prompt_id,
         variables,
         request: Some("Elsewhere.".into()),
+        loaded: None,
     });
     records.push(Record::Run(Entry::User {
         text: "Elsewhere.".into(),

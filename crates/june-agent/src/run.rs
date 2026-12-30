@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use june_llm::{Failure, Message, Part, Request, StopReason, Usage};
 use serde_json::Value;
 
-use crate::entry::{Entry, Origin, Outcome, Reason, ToolResult};
+use crate::entry::{Entry, Origin, Outcome, Reason, Rule, ToolResult};
 use crate::request::{
     Config, build_request, bytes, calls, cleared, estimate, render, summary_request, tokens,
 };
@@ -546,7 +546,8 @@ impl Run {
                     .iter()
                     .map(|tool| tool.spec().name.as_str())
                     .collect();
-                let result = ToolResult::error(&text::unknown_tool(name, &offered));
+                let result =
+                    ToolResult::refused(Rule::Offered, &text::unknown_tool(name, &offered));
                 self.june_result(&call, result, Reason::Rejected, out);
                 continue;
             };
@@ -562,7 +563,7 @@ impl Run {
             };
             let read_only = tool.read_only();
             if let Some(content) = rejection {
-                let result = ToolResult::error(&content);
+                let result = ToolResult::refused(Rule::Values, &content);
                 self.june_result(&call, result, Reason::Rejected, out);
                 continue;
             }

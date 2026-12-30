@@ -48,6 +48,9 @@ pub enum ItemKind {
         call: CallId,
         name: String,
         arguments: Value,
+        /// June made the call itself, before it asked the model.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        own: bool,
     },
     /// `text` is what the model saw; `details` is for the client only.
     ToolResult {

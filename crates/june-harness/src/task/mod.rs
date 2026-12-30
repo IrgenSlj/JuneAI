@@ -183,6 +183,8 @@ pub enum Record {
         prompt_id: PromptId,
         variables: BTreeMap<String, Value>,
         request: Option<String>,
+        /// None in a journal from before June wrote it down.
+        loaded: Option<Loaded>,
     },
     /// Written before the calls of one data-step batch go to the host.
     Dispatched {
@@ -219,6 +221,17 @@ pub enum Record {
     /// before any effect. A task without one stayed on the device under the
     /// default profile, as every task before scopes did.
     Scope(Scope),
+}
+
+/// What a task's model reads and may call, as the person can look it up.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct Loaded {
+    /// The nodes whose rules were merged, the target last.
+    pub nodes: Vec<String>,
+    /// The tools offered to the model.
+    pub tools: Vec<String>,
+    /// June makes the first calls itself, before it asks the model.
+    pub looks: bool,
 }
 
 /// Who may see a task's exchanges again. An older reader refuses the
@@ -510,11 +523,22 @@ impl Task {
             prompt_id: self.spec.prompt_id.clone(),
             variables: variables.clone(),
             request: request.clone(),
+            loaded: Some(self.loaded()),
         }));
         out.extend(self.scope.take().map(|s| Effect::Append(Record::Scope(s))));
         self.variables = variables;
         self.request = request;
         self.advance(out);
+    }
+
+    fn loaded(&self) -> Loaded {
+        let nodes = self.spec.revisions.iter().map(|(node, _)| node.clone());
+        let tools = self.spec.config.tools.iter();
+        Loaded {
+            nodes: nodes.collect(),
+            tools: tools.map(|tool| tool.spec().name.clone()).collect(),
+            looks: !self.opening.is_empty(),
+        }
     }
 
     /// Runs steps from `next` until one waits on the host or the task ends.

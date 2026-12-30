@@ -5,11 +5,11 @@ use std::collections::BTreeMap;
 
 use june_agent::{Call, Entry, Origin, Outcome as RunOutcome, ToolResult};
 use june_harness::prompt::PromptId;
-use june_harness::task::{Approval, Commit, Open, Outcome, Record, resume};
+use june_harness::task::{Approval, Commit, Loaded, Open, Outcome, Record, resume};
 use june_llm::{Part, StopReason, Usage};
 use june_protocol::{Cue, Event, EventBody, Item, ItemKind, ItemStatus, ThreadId, WaitingOn};
 use june_runtime::Projection;
-use june_runtime::record::decode;
+use june_runtime::record::{decode, encode};
 use serde_json::json;
 
 const V1: &str = include_str!("../../../../tests/fixtures/journal/v1.jsonl");
@@ -63,6 +63,7 @@ fn started(request: &str) -> Record {
         prompt_id: PromptId::parse(&"0123456789abcdef".repeat(4)).unwrap(),
         variables: BTreeMap::new(),
         request: Some(request.into()),
+        loaded: None,
     }
 }
 
@@ -537,4 +538,42 @@ fn the_format_1_fixture_projects_to_its_pinned_events() {
             "a client reads it back"
         );
     }
+}
+
+#[test]
+fn the_start_says_what_was_offered_and_whose_the_first_calls_are() {
+    let call = |id: &str| {
+        let part = Part::ToolCall {
+            id: id.into(),
+            name: "about_june".into(),
+            arguments: json!({}),
+            malformed: None,
+        };
+        reply(vec![part], StopReason::ToolUse)
+    };
+    let mut begun = started("Which model are you?");
+    let Record::Started { loaded, .. } = &mut begun else {
+        unreachable!()
+    };
+    *loaded = Some(Loaded {
+        nodes: vec!["june".into(), "chat".into()],
+        tools: vec!["about_june".into()],
+        looks: true,
+    });
+    let mut line = Vec::new();
+    encode(&begun, &mut line);
+    assert_eq!(decode(line.trim_ascii_end()).unwrap(), begun);
+    let items: Vec<Item> = client(&project(&[begun, call("a"), call("b")]))
+        .items
+        .into_values()
+        .collect();
+    let ItemKind::RunSpec { nodes, eager, .. } = &items[1].kind else {
+        panic!("{items:?}")
+    };
+    assert_eq!(
+        (nodes.len(), &eager[..]),
+        (2, &["about_june".to_owned()][..])
+    );
+    let own = |item: &Item| matches!(item.kind, ItemKind::ToolCall { own: true, .. });
+    assert!(own(&items[2]) && !own(&items[3]), "June looks once");
 }
