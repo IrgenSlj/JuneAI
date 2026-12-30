@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use crate::node::spec::{Budget, Caveats};
+use super::spec::{Budget, Caveats};
 
 /// Typed data for now: a file format waits until an editor needs one.
 #[derive(Clone, Debug, Eq, PartialEq)]

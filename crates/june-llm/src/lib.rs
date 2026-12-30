@@ -15,10 +15,11 @@ mod partial_json;
 mod price;
 mod sse;
 mod types;
+mod wire;
 
 pub use anthropic::DEFAULT_MAX_TOKENS;
 pub use catalog::{ListRequest, ModelInfo, ModelPage, list_request, parse_models};
-pub use codec::{Auth, Decoder, WireRequest, auth, decoder, encode};
+pub use codec::{Auth, auth, decoder, encode};
 pub use faux::{FauxProvider, Script};
 pub use partial_json::parse_partial;
 pub use price::{Price, Rates};

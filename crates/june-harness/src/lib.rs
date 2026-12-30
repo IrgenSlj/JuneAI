@@ -6,7 +6,6 @@ pub mod compaction;
 pub mod mcp;
 pub mod model;
 pub mod node;
-pub mod profile;
 pub mod prompt;
 pub mod schedule;
 pub mod scope;

@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use june_agent::{Call, ToolDef, ToolResult};
 use june_harness::node::Host;
-use june_harness::profile::Profile;
+use june_harness::node::profile::Profile;
 use june_harness::schedule::{Attention, Cron, Schedule, Slot, Spent};
 use june_harness::task::{Approval, Checks, Commit};
 use june_runtime::{Answer, Found, Tool, Tools, Writer};

@@ -5,11 +5,29 @@ use std::collections::BTreeSet;
 use june_llm::{Input as Wire, Part, Request};
 
 use crate::entry::Entry;
-use crate::run::Config;
 use crate::text;
+use crate::tool::ToolDef;
 
 /// Bytes per token in [`estimate`]: low, so the estimate errs high.
 const BYTES_PER_TOKEN: usize = 3;
+
+/// What a run needs from its host.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Config {
+    pub model: String,
+    pub system: Option<String>,
+    pub tools: Vec<ToolDef>,
+    pub max_tokens: Option<u32>,
+    pub disable_thinking: bool,
+    /// Model calls allowed in one run; `None` means no limit. The default
+    /// is the host's.
+    pub turn_limit: Option<u32>,
+    /// Most tokens one request may take by [`estimate`](crate::estimate);
+    /// past it the run clears old tool results, then summarises old
+    /// replies, and ends `Oversized` rather than send a request still past
+    /// it. `None` means no limit.
+    pub context: Option<u32>,
+}
 
 /// The request for the next model call. Each assistant reply with calls is
 /// followed by its results in call order; results that match no call of

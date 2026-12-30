@@ -7,9 +7,9 @@
 use serde_json::{Value, json};
 
 use crate::assembler::Assembler;
-use crate::codec::{Decoder, WireRequest, ordered_object};
 use crate::sse::SseDecoder;
 use crate::types::{Event, Failure, Input, Part, Request, StopReason, Usage};
+use crate::wire::{Decoder, WireRequest, ordered_object};
 
 /// The version header, shared by the encoder and the model catalog.
 pub(crate) const VERSION: &str = "2026-10-21";

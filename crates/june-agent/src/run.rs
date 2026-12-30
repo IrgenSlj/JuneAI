@@ -7,28 +7,9 @@ use serde_json::Value;
 
 use crate::entry::{Entry, Origin, Outcome, Reason, ToolResult};
 use crate::request::{
-    build_request, bytes, calls, cleared, estimate, render, summary_request, tokens,
+    Config, build_request, bytes, calls, cleared, estimate, render, summary_request, tokens,
 };
 use crate::text;
-use crate::tool::ToolDef;
-
-/// What a run needs from its host.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Config {
-    pub model: String,
-    pub system: Option<String>,
-    pub tools: Vec<ToolDef>,
-    pub max_tokens: Option<u32>,
-    pub disable_thinking: bool,
-    /// Model calls allowed in one run; `None` means no limit. The default
-    /// is the host's.
-    pub turn_limit: Option<u32>,
-    /// Most tokens one request may take by [`estimate`](crate::estimate);
-    /// past it the run clears old tool results, then summarises old
-    /// replies, and ends `Oversized` rather than send a request still past
-    /// it. `None` means no limit.
-    pub context: Option<u32>,
-}
 
 /// What the host tells the loop.
 #[derive(Clone, Debug, PartialEq)]

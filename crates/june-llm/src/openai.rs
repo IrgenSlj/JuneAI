@@ -3,9 +3,9 @@
 use serde_json::{Value, json};
 
 use crate::assembler::Assembler;
-use crate::codec::{Decoder, WireRequest, ordered_object};
 use crate::sse::SseDecoder;
 use crate::types::{Event, Failure, Input, Part, Request, StopReason, Usage};
+use crate::wire::{Decoder, WireRequest, ordered_object};
 
 pub(crate) fn encode(request: &Request) -> WireRequest {
     let mut messages = Vec::new();

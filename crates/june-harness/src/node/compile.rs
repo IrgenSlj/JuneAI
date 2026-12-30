@@ -12,10 +12,10 @@ use june_agent::{Config, ToolDef, ToolEffect};
 use serde_json::Value;
 
 use super::library::{Library, Node};
+use super::profile::Profile;
 use super::spec::{
     Arg, Autonomy, Budget, Caveats, DataClass, Effect, Egress, NodeSpec, Rule, Step,
 };
-use crate::profile::Profile;
 use crate::prompt::PromptId;
 use crate::scope::{ScopeError, ToolRequest, select_tools};
 

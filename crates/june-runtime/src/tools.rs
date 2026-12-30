@@ -104,7 +104,10 @@ impl Tools {
     pub fn run(&mut self, call: Call) -> Input {
         let answer = match self.script.take() {
             Some(script) if call.name == script::NAME => {
-                let result = script.run(&call, self);
+                let result = script.run(&call, &mut |subcall| match self.answer(subcall) {
+                    Answer::Done(result) => result,
+                    Answer::Proposed { .. } => ToolResult::error("June refused: a write waits."),
+                });
                 self.script = Some(script);
                 Answer::Done(result)
             }
@@ -148,7 +151,7 @@ impl Tools {
     }
 
     /// Performs `call` on a granted tool, or refuses it.
-    pub(crate) fn answer(&mut self, call: &Call) -> Answer {
+    fn answer(&mut self, call: &Call) -> Answer {
         let live = self.live.as_ref().is_none_or(|live| live(&call.name));
         match self.granted.get_mut(&call.name).filter(|_| live) {
             Some(Some(tool)) => tool.call(call),

@@ -1,7 +1,7 @@
 //! The `script` tool: one bounded program over the task's read-only tools.
 //!
 //! The model sends a [`Vm`] program. Each call it yields goes through
-//! [`Tools`], so a withdrawn grant refuses it as it would a direct call.
+//! [`Tools`](crate::Tools), so a withdrawn grant refuses it as it would a direct call.
 //! Only the returned value reaches the model; every subcall, with its
 //! arguments and full result, goes to the result's details. A subcall that
 //! fails or is refused, and any program error, ends the script with an error
@@ -14,7 +14,6 @@ use june_llm::ToolSpec;
 use serde_json::{Value, json};
 
 use crate::record;
-use crate::tools::{Answer, Tools};
 
 /// The tool name the model calls.
 pub const NAME: &str = "script";
@@ -63,10 +62,14 @@ impl Script {
         ToolDef::new(spec, vec![ToolEffect::Read]).expect("the script schema compiles")
     }
 
-    /// Runs the program in `call`, dispatching each subcall through `tools`.
-    pub(crate) fn run(&self, call: &Call, tools: &mut Tools) -> ToolResult {
+    /// Runs the program in `call`, handing each subcall to `answer`.
+    pub(crate) fn run(
+        &self,
+        call: &Call,
+        answer: &mut dyn FnMut(&Call) -> ToolResult,
+    ) -> ToolResult {
         let mut subcalls = Vec::new();
-        let outcome = self.drive(call, tools, &mut subcalls);
+        let outcome = self.drive(call, answer, &mut subcalls);
         let mut result = match outcome {
             Ok(value) => ToolResult {
                 content: value.to_string(),
@@ -82,7 +85,7 @@ impl Script {
     fn drive(
         &self,
         call: &Call,
-        tools: &mut Tools,
+        answer: &mut dyn FnMut(&Call) -> ToolResult,
         subcalls: &mut Vec<Value>,
     ) -> Result<Value, String> {
         let program = call.arguments.get("program").unwrap_or(&Value::Null);
@@ -102,10 +105,7 @@ impl Script {
                 name,
                 arguments,
             };
-            let result = match tools.answer(&subcall) {
-                Answer::Done(result) => result,
-                Answer::Proposed { .. } => ToolResult::error("June refused: a write waits."),
-            };
+            let result = answer(&subcall);
             subcalls.push(json!({
                 "call": record::call(&subcall),
                 "result": record::tool_result(&result),

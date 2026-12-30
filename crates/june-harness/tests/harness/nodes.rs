@@ -4,9 +4,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use june_agent::{Entry, ToolDef, ToolEffect, ToolResult};
+use june_harness::node::profile::Profile;
 use june_harness::node::spec::{Autonomy, Budget, Caveats, Egress};
 use june_harness::node::{CompileError, Host, Library, Lint, Model, RunSpec, compile};
-use june_harness::profile::Profile;
 use june_harness::scope::ScopeError;
 use june_harness::task::{Effect, Input, Meter, Open, Outcome, Pricing, Record, Task};
 use june_llm::{Message, Part, Protocol, StopReason, ToolSpec, Usage};

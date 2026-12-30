@@ -3,6 +3,7 @@
 pub mod compile;
 pub mod frontmatter;
 pub mod library;
+pub mod profile;
 pub mod spec;
 #[cfg(test)]
 pub(crate) mod testing;

@@ -8,8 +8,8 @@ use std::path::Path;
 
 use june_agent::{Call, ToolResult};
 use june_core::{IdKind, format_id};
+use june_harness::node::profile::Profile;
 use june_harness::node::spec::{Budget, Caveats};
-use june_harness::profile::Profile;
 use june_harness::task::{Record, Scope};
 use june_runtime::{Answer, Follow};
 use serde_json::json;

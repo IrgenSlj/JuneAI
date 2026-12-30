@@ -73,7 +73,7 @@ both a false claim and an accurate description of a proposed change.
 ## Agent profiles
 
 One assistant, several ways of working (founder, 2026-12-18). A
-[profile](../crates/june-harness/src/profile.rs) is typed data that `compile`
+[profile](../crates/june-harness/src/node/profile.rs) is typed data that `compile`
 meets after the target. The catalog holds the profiles and the sources the
 person authorised; a start names a profile by id, each tool handler is made
 with the task's sources, and the scope record names the profile.
