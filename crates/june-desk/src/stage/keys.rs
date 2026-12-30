@@ -48,7 +48,7 @@ impl Stage {
                 let save = Button::new(ui, &self.look, On::Tile, weight, "Save key");
                 let room = width - save.size().x - GAP;
                 let field = Rect::from_min_size(*top, Vec2::new(room, Button::HEIGHT));
-                let entered = self.typed(ui, id, field, typed);
+                let entered = self.typed(ui, id, field, &format!("Key for {}", offer.name), typed);
                 let at = Pos2::new(field.max.x + GAP, top.y);
                 if save.show(ui, id.with("save"), at) || entered && written {
                     shown.asked = Some(Ask::ChangeKey);
@@ -92,8 +92,16 @@ impl Stage {
     }
 
     /// The field `id` in the outline `at`, which shows a dot for each letter
-    /// of the key or pass phrase. True when Enter ends it.
-    pub(super) fn typed(&self, ui: &mut Ui, id: Id, at: Rect, key: &mut String) -> bool {
+    /// of the key or pass phrase; a screen reader calls it `name`. True when
+    /// Enter ends it.
+    pub(super) fn typed(
+        &self,
+        ui: &mut Ui,
+        id: Id,
+        at: Rect,
+        name: &str,
+        key: &mut String,
+    ) -> bool {
         let edge = Stroke::new(1.0, self.look.faint[On::Tile as usize]);
         let radius = at.height() / 2.0;
         ui.painter()
@@ -114,6 +122,7 @@ impl Stage {
         // Its undo history would hold the key after the field has gone.
         field.state.clear_undoer();
         field.state.store(ui.ctx(), id);
-        field.response.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
+        let field = field.response.response.accessible_name(name);
+        field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter))
     }
 }

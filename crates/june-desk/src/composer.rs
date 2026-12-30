@@ -31,6 +31,8 @@ const NEAR: f32 = 6.0;
 const BEGIN: &str = "New conversation";
 /// The same where the mark needs the room.
 const BEGIN_SHORT: &str = "New";
+/// In the empty field, and its name for a screen reader.
+const MESSAGE: &str = "Message June";
 /// The least of a model's name that the mark shows.
 const NAME: &str = "a-name";
 const NOTICE: &str =
@@ -303,7 +305,7 @@ impl Composer {
             color: self.look.faint[On::Tile as usize],
             ..body.clone()
         };
-        let hint = lay_out(&ui, "Message June", faint, at.width(), 1);
+        let hint = lay_out(&ui, MESSAGE, faint, at.width(), 1);
         let mut lay = |ui: &Ui, text: &dyn TextBuffer, wrap: f32| {
             lay_out(ui, text.as_str(), body.clone(), wrap, usize::MAX)
         };
@@ -319,7 +321,7 @@ impl Composer {
         ScrollArea::vertical()
             .id_salt("draft")
             .max_height(at.height())
-            .show(&mut ui, |ui| ui.add(field));
+            .show(&mut ui, |ui| ui.add(field).accessible_name(MESSAGE));
     }
 }
 

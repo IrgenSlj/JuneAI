@@ -378,7 +378,7 @@ impl View {
         let note = match cue {
             Cue::Idle if self.stopped => Some("stopped".to_owned()),
             Cue::Idle => None,
-            Cue::Error { code } => Some(format!("ended: {code}")),
+            Cue::Error { code } => Some(june_protocol::ended(code)),
             _ if self.cue.as_ref() == Some(cue) => None,
             Cue::Thinking => Some("thinking".to_owned()),
             Cue::Working { .. } => Some("working".to_owned()),

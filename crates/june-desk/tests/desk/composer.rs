@@ -48,6 +48,7 @@ impl Desk {
     /// The desk with the model asked for on its command line.
     pub fn asking(root: &TempDir, model: Option<Choice>) -> Self {
         let ctx = Context::default();
+        ctx.enable_accesskit();
         fonts::install(&ctx);
         let june = serve(&root.june(), &root.config());
         Self {
@@ -109,6 +110,13 @@ impl Desk {
         let seen = self.until(|seen| shows(seen, "qwen3:8b"));
         assert!(matches!(self.talk.phase(), Phase::Ready(_)));
         seen
+    }
+
+    /// Whether a screen reader has these names, and no others, for the fields.
+    pub fn names(&self, fields: &[&str]) {
+        let mut fields = fields.to_vec();
+        fields.sort_unstable();
+        assert_eq!(window::fields(&self.ctx), fields);
     }
 
     pub fn write(&mut self, words: &str) {

@@ -10,22 +10,22 @@
 #![forbid(unsafe_code)]
 
 mod cue;
-mod decision;
 mod endpoint;
 mod event;
 mod ids;
 mod item;
 mod left_out;
 mod rpc;
+mod words;
 
 pub use cue::{Cue, WaitingOn};
-pub use decision::decided;
 pub use endpoint::Endpoint;
 pub use event::{Event, EventBody};
 pub use ids::{CallId, ItemId, OutboxId, Seq, TaskId, ThreadId, TurnId};
 pub use item::{Item, ItemKind, ItemStatus, ReleaseMode};
 pub use left_out::LeftOut;
 pub use rpc::Method;
+pub use words::{decided, ended, plainly};
 
 /// Protocol version. A change that an older client cannot read bumps it.
 pub const VERSION: u32 = 1;

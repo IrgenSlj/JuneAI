@@ -99,6 +99,7 @@ fn a_cleared_key_does_not_come_back() {
     desk.key(Key::Z, Modifiers::COMMAND);
     let seen = desk.frame(Vec::new());
     find(&seen, "Save key");
+    desk.names(&["Message June", "Key for OpenAI"]);
     assert!(!shows(&seen, "•"));
 
     // Nothing typed is nothing to save.

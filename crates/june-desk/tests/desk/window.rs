@@ -1,13 +1,16 @@
 //! Frames of a window that is never opened, and the words seen in them.
 
+use eframe::egui::accesskit::Role;
 use eframe::egui::epaint::Shape;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use eframe::egui::{
-    Context, DroppedFile, Event, Modifiers, OutputCommand, PointerButton, Pos2, RawInput, Rect, Ui,
-    Vec2, ViewportId,
+    Context, DroppedFile, Event, Id, Modifiers, OutputCommand, PointerButton, Pos2, RawInput, Rect,
+    Ui, Vec2, ViewportId,
 };
+
+const FIELDS: &str = "fields";
 
 /// Words on the stage, where they are, and how much of them shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -80,6 +83,25 @@ pub fn frame_dropping(
         ..Default::default()
     };
     let mut output = ctx.run_ui(input, |ui| draw(ui));
+    if let Some(tree) = output.platform_output.accesskit_update.take() {
+        let typed = [
+            Role::TextInput,
+            Role::MultilineTextInput,
+            Role::PasswordInput,
+        ];
+        let fields = tree.nodes.iter();
+        let fields = fields.filter(|(_, node)| typed.contains(&node.role()));
+        let names = fields.map(|(_, node)| {
+            let by = node.labelled_by().first();
+            let by = by.and_then(|by| tree.nodes.iter().find(|(id, _)| id == by));
+            let by = by.and_then(|(_, node)| node.value().or(node.label()));
+            node.label().or(by).unwrap_or_default().to_owned()
+        });
+        // The tree lists them in no order.
+        let mut names: Vec<String> = names.collect();
+        names.sort_unstable();
+        ctx.data_mut(|data| data.insert_temp(Id::unique(FIELDS), names));
+    }
     let root = &output.viewport_output[&ViewportId::ROOT];
     let rest = root.repaint_delay.as_secs_f64();
     let mut seen = Vec::new();
@@ -96,6 +118,11 @@ pub fn frame_dropping(
     let asked = std::mem::take(&mut output.platform_output.commands);
     output.drop_without_applying_deltas();
     (seen, rest, asked)
+}
+
+/// The names a screen reader has for the fields of the last frame.
+pub fn fields(ctx: &Context) -> Vec<String> {
+    ctx.data(|data| data.get_temp(Id::unique(FIELDS)).unwrap_or_default())
 }
 
 /// The events of two frames that press the primary button at `at` and let

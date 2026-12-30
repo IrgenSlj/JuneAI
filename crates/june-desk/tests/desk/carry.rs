@@ -132,6 +132,7 @@ fn what_is_private_goes_and_comes_under_a_pass_phrase() {
     press(&mut from, "Memories: out");
     press(&mut from, "Conversations: out");
     from.until(|seen| shows(seen, "Conversations: 1."));
+    from.names(&["Message June", "Pass phrase", "The same once more"]);
     let phrase = "four plain words here";
     fill(&mut from, "Pass phrase", phrase);
     fill(&mut from, "The same once more", "four plain words hers");
@@ -151,6 +152,7 @@ fn what_is_private_goes_and_comes_under_a_pass_phrase() {
     to.frame_dropping(Vec::new(), std::slice::from_ref(&file));
     let label = "It has a lock. Type its pass phrase.";
     to.until(|seen| shows(seen, label));
+    to.names(&["Message June", label]);
     to.frame(Vec::new());
     to.write("four other words here");
     press(&mut to, "Unlock");
@@ -204,6 +206,25 @@ fn a_file_is_found_in_the_downloads_and_a_damaged_one_changes_nothing() {
     assert!(!shows(&seen, "other.txt"));
     press(&mut desk, "torn.june");
     desk.until(|seen| shows(seen, "Nothing was changed"));
+}
+
+#[test]
+fn what_came_of_a_file_and_its_undo_stand_in_view() {
+    let from = TempDir::new();
+    for one in 0..30 {
+        let text = format!("---\nname: s{one}\ndescription: One.\n---\n\nWords.\n");
+        put(&from, &format!("skills/s{one}/SKILL.md"), &text);
+    }
+    let made = make(&from.0.join("vault"), &json!({}), &from.0, &Part::PLAIN).unwrap();
+    let root = TempDir::new();
+    let (_host, mut desk) = june(&root);
+    let file = root.0.join("theirs.june");
+    std::fs::write(&file, made.shut(None).unwrap()).unwrap();
+    desk.ready();
+    desk.frame_dropping(Vec::new(), std::slice::from_ref(&file));
+    press(&mut desk, "Open it");
+    let seen = desk.until(|seen| seen.iter().any(|seen| seen.words == "Undo"));
+    assert!(find(&seen, "Undo").is_whole(), "{seen:#?}");
 }
 
 #[test]

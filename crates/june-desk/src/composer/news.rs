@@ -168,7 +168,7 @@ impl Composer {
         let at = Pos2::new(card.min.x + PAD.x, card.center().y - high / 2.0);
         let at = Rect::from_min_size(at, Vec2::new(room, high));
         let edge = self.look.faint[On::June as usize];
-        ink::field(ui, id, at, text, &body, edge);
+        ink::field(ui, id, at, text, &body, edge).accessible_name("What June noted");
         let press = answers(ui, card, buttons);
         (card.min.y, press.or(entered.then_some(Press::Yes)))
     }

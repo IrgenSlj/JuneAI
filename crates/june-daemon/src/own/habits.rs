@@ -260,7 +260,7 @@ fn read_habits(root: &Path, asked: &Value, today: Option<i64>) -> ToolResult {
     entries.retain(|entry| entry.day <= to && is_named(&entry.habit, &habit));
     entries.sort_by_key(|entry| entry.day);
     let earlier = entries.partition_point(|entry| entry.day < from);
-    let last = entries.drain(..earlier).next_back();
+    let last = entries.drain(..earlier).rfind(|entry| !entry.is_not_done());
     let mut told = if names.is_empty() {
         "No habit is saved yet.".to_owned()
     } else if let Some(last) = last.filter(|_| entries.is_empty()) {
@@ -296,9 +296,13 @@ fn told(entries: &[Entry]) -> String {
     }
     let mut told = "Sums:".to_owned();
     for (habit, entries) in habits {
-        let days: BTreeSet<i64> = entries.iter().map(|entry| entry.day).collect();
+        let on = |not: bool| {
+            let entries = entries.iter().filter(|entry| entry.is_not_done() == not);
+            entries.map(|entry| entry.day).collect::<BTreeSet<i64>>()
+        };
+        let (days, without) = (on(false), on(true));
         let mut totals: Vec<(String, f64)> = Vec::new();
-        for entry in &entries {
+        for entry in entries.iter().filter(|entry| !entry.is_not_done()) {
             let Some(amount) = entry.amount else {
                 continue;
             };
@@ -319,6 +323,9 @@ fn told(entries: &[Entry]) -> String {
             entries.len(),
             days.len()
         ));
+        if !without.is_empty() {
+            told.push_str(&format!(", days without it {}", without.len()));
+        }
         for (unit, amount) in totals {
             told.push_str(&format!(", total {}", measure(amount, &unit)));
         }
@@ -538,6 +545,11 @@ pub(super) struct Entry {
 }
 
 impl Entry {
+    /// Whether it says that they did not do it that day: "No coffee today".
+    fn is_not_done(&self) -> bool {
+        self.amount == Some(0.0)
+    }
+
     /// Reads `2026-12-22 walk: 30 minutes, in the park`, as the person may
     /// write it too.
     fn parse(line: &str) -> Option<Self> {
@@ -946,6 +958,24 @@ mod tests {
         assert!(day("Yesterday I ran 5 km.", asked.clone()).contains(": 2026-12-01 run"));
         asked["day"] = json!("the day before yesterday");
         assert!(day("Ran 5 km two days ago", asked).contains(": 2026-12-22 run"));
+    }
+
+    #[test]
+    fn a_day_without_a_habit_is_no_day_of_it() {
+        let vault = Vault::new();
+        std::fs::create_dir(vault.0.join(FOLDER)).unwrap();
+        let lines = "- 2026-12-19 run: 5 km\n- 2026-12-20 run: 0 km\n- 2026-12-21 run: 0\n";
+        std::fs::write(vault.year(), lines).unwrap();
+        let read = vault.read(json!({"habit": "run"}));
+        assert!(
+            read.contains("- run: entries 3, days 1, days without it 2, total 5 km\n"),
+            "{read}"
+        );
+        let last = vault.read(json!({"habit": "run", "from": "today"}));
+        assert!(
+            last.ends_with("on Saturday: 2026-12-19 run: 5 km"),
+            "{last}"
+        );
     }
 
     #[test]

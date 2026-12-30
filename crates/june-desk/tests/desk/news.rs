@@ -254,6 +254,7 @@ fn a_fact_june_got_wrong_is_fixed_on_its_card() {
     let seen = desk.until(|seen| shows(seen, card));
     desk.press(find(&seen, "Fix").at.center());
     desk.until(|seen| shows(seen, "Their sister is a vet."));
+    desk.names(&["What June noted", "Message June"]);
     desk.key(Key::End, Modifiers::NONE);
     desk.write(" Her name is Eva.");
     desk.key(Key::Enter, Modifiers::NONE);

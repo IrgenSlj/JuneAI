@@ -120,7 +120,9 @@ pub fn read(conversation: &Conversation, back: usize) -> Option<Run> {
         Some(Cue::Thinking) if !items.last().is_some_and(is_reply) => {
             run.add(What::Asked, String::new(), State::Now);
         }
-        Some(Cue::Error { code }) => run.add(What::Ended, page::ended(code), State::Failed),
+        Some(Cue::Error { code }) => {
+            run.add(What::Ended, june_protocol::ended(code), State::Failed)
+        }
         _ => {}
     }
     Some(run)

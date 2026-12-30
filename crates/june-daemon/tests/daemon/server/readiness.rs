@@ -66,7 +66,7 @@ async fn why_a_model_failed_is_told_in_the_words_of_its_server() {
     chat.talk(&mut said, &mut stops, &mut out).await.unwrap();
     let out = String::from_utf8(out).unwrap();
     assert!(out.contains("What went wrong: "), "{out}");
-    assert!(out.contains("no\n· ended: model_failed"), "{out}");
+    assert!(out.contains("no\n· The model failed"), "{out}");
 }
 
 const CHOSEN: &str = r#"{"route":"ollama","model":"a-model"}"#;

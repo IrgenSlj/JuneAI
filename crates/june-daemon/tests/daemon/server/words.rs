@@ -37,6 +37,24 @@ fn help_is_given_wherever_it_is_asked_for() {
 }
 
 #[test]
+fn the_version_is_told_in_one_line() {
+    for words in ["--version", "-V", "version"] {
+        let told = format!("june {}\n", june_daemon::crate_version());
+        assert_eq!(june(words), (true, told), "{words}");
+    }
+}
+
+#[test]
+fn a_file_that_is_not_there_is_told_without_a_number_of_the_system() {
+    let (done, said) = june("import nowhere/theirs.june --vault .");
+    assert!(
+        !done && said.contains("theirs.june cannot be read: "),
+        "{said}"
+    );
+    assert!(!said.contains("os error"), "{said}");
+}
+
+#[test]
 fn a_word_that_does_not_fit_is_named_or_kept_quiet() {
     for (words, why) in [
         ("--port", "--port needs a value"),

@@ -8,6 +8,7 @@ use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use june_protocol::{Endpoint, plainly};
 use serde_json::{Value, json};
 
 use super::{Drawer, Talk, Told, text};
@@ -176,9 +177,22 @@ pub struct Carry {
     pub reads: Option<String>,
     /// What came of the last press.
     pub said: Option<String>,
+    /// It is new, and comes into view where the person has scrolled away.
+    pub is_news: bool,
     /// The file made last.
     pub made: Option<PathBuf>,
     pub busy: bool,
+}
+
+impl Looked {
+    /// Where June opens it, with what the person chose.
+    fn opens(&self) -> String {
+        let over = if self.over { "&settings=file" } else { "" };
+        let compact = if self.compact { "&compact=yes" } else { "" };
+        let phrase = if self.is_locked { "&phrase=first" } else { "" };
+        let (parts, seen) = (self.with.named(), &self.seen);
+        format!("/api/carry/open?parts={parts}&seen={seen}{over}{compact}{phrase}")
+    }
 }
 
 /// What the person asks for in the drawer.
@@ -234,6 +248,7 @@ impl Talk {
                 found: None,
                 reads: None,
                 said: None,
+                is_news: false,
                 made: None,
                 busy: false,
             })));
@@ -313,7 +328,7 @@ impl Talk {
                 if let Some(file) = &carry.made
                     && let Err(error) = system::reveal(file)
                 {
-                    carry.said = Some(error.to_string());
+                    carry.said = Some(plainly(&error.to_string()));
                 }
                 return;
             }
@@ -335,12 +350,7 @@ impl Talk {
                 }
                 self.line.run(failed, move |at, tell| {
                     let bytes = http::fetch(at, &path, asked.as_ref(), LARGEST)?;
-                    tell(news(match put(&folder, &bytes) {
-                        Ok(file) => News::Made(file),
-                        Err(error) => {
-                            News::Failed(format!("{}: {error}", folder.to_string_lossy()))
-                        }
-                    }));
+                    tell(news(kept(&folder, &bytes)));
                     Ok(())
                 });
             }
@@ -356,27 +366,7 @@ impl Talk {
                 carry.shut = None;
                 carry.reads = None;
                 self.line.run(failed, move |at, tell| {
-                    let name = file.file_name().unwrap_or_default().to_string_lossy();
-                    let bytes = match whole(&file) {
-                        Ok(bytes) => bytes,
-                        Err(error) => {
-                            tell(news(News::Failed(format!("{name}: {error}"))));
-                            return Ok(());
-                        }
-                    };
-                    let told = http::hand(at, "/api/carry/look", &bytes)?;
-                    let (name, bytes) = (name.into_owned(), Arc::new(bytes));
-                    tell(news(if told["locked"] == true {
-                        let phrase = Phrase::default();
-                        News::Shut(Shut {
-                            name,
-                            bytes,
-                            phrase,
-                            is_new: true,
-                        })
-                    } else {
-                        News::Looked(looked(name, bytes, false, &told))
-                    }));
+                    tell(news(look_into(at, &file)?));
                     Ok(())
                 });
             }
@@ -398,18 +388,7 @@ impl Talk {
                 let Some(looked) = carry.looked.clone().filter(|looked| looked.with.any()) else {
                     return;
                 };
-                let path = format!(
-                    "/api/carry/open?parts={}&seen={}{}{}{}",
-                    looked.with.named(),
-                    looked.seen,
-                    if looked.over { "&settings=file" } else { "" },
-                    if looked.compact { "&compact=yes" } else { "" },
-                    if looked.is_locked {
-                        "&phrase=first"
-                    } else {
-                        ""
-                    },
-                );
+                let path = looked.opens();
                 self.line.run(failed, move |at, tell| {
                     let done = http::hand(at, &path, &looked.bytes)?;
                     tell(news(News::Opened(arrived(&done), done["undo"].clone())));
@@ -445,6 +424,8 @@ impl Talk {
         let sets = |undo: &Value| !undo["settings"]["lastChoice"].is_null();
         let mut chooses = false;
         let mut looks = true;
+        // A switch leaves the person where they are, among the skills.
+        let switched = matches!(news, News::Switched(_));
         match &news {
             News::Opened(_, undo) => {
                 chooses = sets(undo);
@@ -468,10 +449,12 @@ impl Talk {
                 "Taken back, but for what changed since: {}.",
                 left.join(", ")
             )),
-            News::Switched(said) | News::Failed(said) => Some(said.clone()),
+            News::Switched(said) => Some(said.clone()),
+            News::Failed(said) => Some(plainly(said)),
             News::Found(Err(error)) => Some(format!(
-                "June cannot look into {}: {error}",
-                self.downloads.to_string_lossy()
+                "June cannot look into {}: {}",
+                self.downloads.to_string_lossy(),
+                plainly(&error.to_string())
             )),
             _ => None,
         };
@@ -493,6 +476,7 @@ impl Talk {
                     _ => {}
                 }
                 carry.busy = false;
+                carry.is_news = said.is_some() && !switched;
                 carry.said = said;
                 if looks {
                     self.look_at_mine();
@@ -509,6 +493,35 @@ impl Talk {
             self.open();
         }
     }
+}
+
+/// What came of putting the file of `bytes` into `folder`.
+fn kept(folder: &Path, bytes: &[u8]) -> News {
+    match put(folder, bytes) {
+        Ok(file) => News::Made(file),
+        Err(error) => News::Failed(format!("{}: {error}", folder.to_string_lossy())),
+    }
+}
+
+/// What June finds in `file`, or that it has a lock.
+fn look_into(at: &Endpoint, file: &Path) -> Result<News, http::CallError> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    let bytes = match whole(file) {
+        Ok(bytes) => bytes,
+        Err(error) => return Ok(News::Failed(format!("{name}: {error}"))),
+    };
+    let told = http::hand(at, "/api/carry/look", &bytes)?;
+    let (name, bytes) = (name.into_owned(), Arc::new(bytes));
+    if told["locked"] != true {
+        return Ok(News::Looked(looked(name, bytes, false, &told)));
+    }
+    let phrase = Phrase::default();
+    Ok(News::Shut(Shut {
+        name,
+        bytes,
+        phrase,
+        is_new: true,
+    }))
 }
 
 fn is_june(file: &Path) -> bool {

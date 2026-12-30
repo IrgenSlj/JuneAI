@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 
-use june_protocol::{Cue, ItemId, ItemKind, ItemStatus, OutboxId, WaitingOn};
+use june_protocol::{Cue, ItemId, ItemKind, ItemStatus, OutboxId, WaitingOn, ended};
 use serde_json::Value;
 
 use crate::Conversation;
@@ -282,31 +282,6 @@ fn is_speaking(conversation: &Conversation) -> bool {
         item.status == ItemStatus::Streaming
             && matches!(&item.kind, ItemKind::AssistantText { text } if !text.is_empty())
     })
-}
-
-/// How a task ended, in words, from the engine's outcome code.
-pub(crate) fn ended(code: &str) -> String {
-    let words = match code {
-        "budget" => "Stopped: this task's limit is used up",
-        "unmetered" => "Stopped: the model did not say how much it used",
-        "oversized" => {
-            "Stopped: this message and what June read for it are too long for this model"
-        }
-        "interrupted" => "Stopped before the end",
-        "cut" => "The reply is cut: it reached the model's length limit",
-        "model_failed" => "The model failed",
-        "empty_answer" => "The model gave an empty answer twice. Ask in other words",
-        "model_refused" => "The model refused",
-        "tool_failed" => "A tool the task needs failed",
-        "checks" => "A check did not pass",
-        "missing" | "not_array" | "invalid" => "A result did not have the form the task needs",
-        "empty_prompt" => "There was nothing to ask the model",
-        "stale" => "Nothing was applied: it changed since June looked",
-        "commit_refused" => "Refused: nothing was applied",
-        "unsettled" => "June cannot tell whether this was applied: look before you ask again",
-        _ => return format!("Ended: {code}"),
-    };
-    words.to_owned()
 }
 
 /// A call's arguments as `name value` pairs on one line.

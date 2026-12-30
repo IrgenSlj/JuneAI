@@ -27,11 +27,10 @@ Finished work is one line each in [landed.md](docs/landed.md); experiments are i
 
 ### Handoff
 
-1. **The founder tests the build on 2026-12-31**: the look, an ordinary day, a held change, the
-   settings, a tool of their own, another model, the notification. What they find comes before
-   any new feature, and the designs still missing are made then.
-2. Then [Next, in order](#next-in-order). The look behind the cover is there in June's present
-   style; the founder's design may replace it.
+1. **The founder tests the build when they find time**: the look, an ordinary day, a held change,
+   the settings, a tool of their own, another program, the notification. What they find comes
+   before any new feature, and the designs still missing are made then.
+2. Until then only faults already seen; then [Next, in order](#next-in-order).
 
 Try the desk with `cargo build --release -p june-daemon -p june-desk`, then
 `target/release/june-desk`; or `june chat --vault DIR`, with `--resume` for the last
@@ -138,8 +137,8 @@ not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 
 ### Tidy when you next touch it
 
-- About 27 public items are used by tests alone, 18 of them in `june-screen` (counted
-  2026-12-23).
+- 25 public items are used by tests alone (2026-12-30). The 13 of `relief.rs` hold the eye's
+  shader to its numbers, so they stay.
 - Files near the 1,000 lines: `loop.rs` 918, `providers.rs` 915, `talk.rs` 905. Split by
   subject.
 

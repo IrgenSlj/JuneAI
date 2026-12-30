@@ -52,7 +52,10 @@ impl Stage {
         self.seen.clear();
         let mut ui = ui.new_child(UiBuilder::new().max_rect(at));
         ui.set_clip_rect(at.intersect(ui.clip_rect()));
-        let area = ScrollArea::vertical().id_salt("carry").auto_shrink(false);
+        let mut area = ScrollArea::vertical().id_salt("carry").auto_shrink(false);
+        if std::mem::take(&mut carry.is_news) {
+            area = area.vertical_scroll_offset(0.0);
+        }
         area.show(&mut ui, |ui| {
             let origin = ui.min_rect().min;
             let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
@@ -185,7 +188,7 @@ impl Stage {
         let at = Rect::from_min_size(pen.top, Vec2::new(pen.width, Button::HEIGHT));
         pen.top.y += Button::HEIGHT + GAP;
         let id = pen.id.with(("phrase", name));
-        self.typed(ui, id, at, &mut phrase.0) && !pen.busy
+        self.typed(ui, id, at, name, &mut phrase.0) && !pen.busy
     }
 
     /// A file with a lock, before its pass phrase.

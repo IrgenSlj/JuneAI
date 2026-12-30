@@ -276,7 +276,11 @@ async fn an_empty_answer_is_asked_for_once_more_unless_a_tool_changed_something(
 
     // Empty again: June says so.
     let said = say(None, "And flowers?", vec![says(""), says(" ")]).await;
-    assert!(said.shown.contains("empty_answer"), "{}", said.shown);
+    assert!(
+        said.shown.contains("The model gave an empty answer twice"),
+        "{}",
+        said.shown
+    );
     said.june.server.close().await;
 }
 

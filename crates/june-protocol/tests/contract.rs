@@ -153,3 +153,18 @@ fn an_answer_without_the_counts_says_nothing_is_left_out() {
     let read: LeftOut = serde_json::from_str(r#"{"thread":"t"}"#).unwrap();
     assert_eq!(read, LeftOut::default());
 }
+
+#[test]
+fn an_error_of_the_system_is_told_without_its_number() {
+    for (told, plain) in [
+        ("a: No such file (os error 2)", "a: No such file"),
+        ("a (os error 13), b (os error -5).", "a, b."),
+        (
+            "a (os error x) and (os error )",
+            "a (os error x) and (os error )",
+        ),
+        ("nothing of it", "nothing of it"),
+    ] {
+        assert_eq!(june_protocol::plainly(told), plain);
+    }
+}

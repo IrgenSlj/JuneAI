@@ -1,21 +1,12 @@
-//! `june-desk [RECORDING] [--route ROUTE --model MODEL] [--family
-//! day|evening|night] [--spectrum] [--reduce-motion] [--stats] [--shot FILE]
-//! [--at SECONDS] [--size WIDTHxHEIGHT] [--press NAME] [--type WORDS]`: opens
-//! the desk on the person's last conversation, and starts June's daemon if
-//! none runs. `--route` and `--model` pick the model that answers. With a
-//! RECORDING it plays that protocol v1 stream instead, one cue a beat. The
-//! iris is warm unless `--spectrum` gives it the design file's hues.
-//!
-//! `--shot` saves a picture of the desk after `--at` seconds, by default one,
-//! without opening a window, and prints what stands there. `--press` a
-//! control by its name and `--type` words first, in turn, as often as needed.
+//! `june-desk`: opens the desk on the person's last conversation, and starts
+//! June's daemon if none runs. [`USAGE`] tells the rest.
 
 use june_desk::app::{Desk, Opens, Options};
 use june_desk::link::daemon::{Daemon, serve};
 use june_desk::replay::Replay;
 use june_desk::shot::{Deed, Shot};
 use june_desk::talk::Choice;
-use june_protocol::Endpoint;
+use june_protocol::{Endpoint, plainly};
 use june_screen::iris::Hues;
 use june_screen::palette::Family;
 use std::collections::VecDeque;
@@ -23,12 +14,14 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::{Instant, SystemTime};
 
+const USAGE: &str = "usage: june-desk [RECORDING] [--route ROUTE --model MODEL] [--family white|charcoal|day|evening|night] [--spectrum] [--reduce-motion] [--stats] [--shot FILE] [--at SECONDS] [--size WIDTHxHEIGHT] [--press NAME] [--type WORDS]\n       june-desk --version\n\n--route and --model pick the model that answers.\nA RECORDING is a protocol v1 stream to play instead of a live conversation, one cue a beat.\n--family keeps one set of colours, by day and by night; --spectrum gives the iris the design file's hues.\n--shot saves a picture after --at seconds, by default one, without opening a window, and prints what stands there. --press a control by its name and --type words first, in turn, as often as needed.";
+
 fn main() -> ExitCode {
     let started = Instant::now();
     match run(started) {
         Ok(()) => ExitCode::SUCCESS,
         Err(message) => {
-            eprintln!("june-desk: {message}");
+            eprintln!("june-desk: {}", plainly(&message));
             ExitCode::FAILURE
         }
     }
@@ -50,6 +43,14 @@ fn run(started: Instant) -> Result<(), String> {
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            "-h" | "--help" => {
+                println!("{USAGE}");
+                return Ok(());
+            }
+            "-V" | "--version" => {
+                println!("june-desk {}", env!("CARGO_PKG_VERSION"));
+                return Ok(());
+            }
             "--stats" => options.stats = Some(started),
             "--reduce-motion" => options.reduce_motion = true,
             "--spectrum" => options.hues = Hues::Spectrum,
