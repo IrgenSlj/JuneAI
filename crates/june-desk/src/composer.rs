@@ -100,6 +100,13 @@ impl Composer {
             let small = self.look.small(On::Tile);
             foot = self.say(ui, &note, small, Pos2::new(left, foot - NEAR), width);
         }
+        if let Some(words) = talk.visitors() {
+            let (top, pressed) = self.visitors(ui, &words, Pos2::new(left, foot - NEAR), width);
+            if pressed {
+                talk.let_in(false);
+            }
+            foot = top;
+        }
         let newest = talk.news().next().cloned();
         if let Some(mut newest) = newest {
             if newest.kind == Kind::Hello
@@ -130,7 +137,7 @@ impl Composer {
                 Kind::Reminder => talk.tick(&newest.thread),
                 Kind::Skipped => talk.run_skipped(&newest.thread),
                 Kind::Ended => talk.open_news(&newest.thread),
-                Kind::Fact { .. } | Kind::Hello | Kind::Question => {}
+                Kind::Fact { .. } | Kind::Hello | Kind::Question | Kind::Visitor => {}
             }
             foot = top;
         }
@@ -222,7 +229,7 @@ impl Composer {
             Kind::Skipped => ("Run now", on, 4),
             Kind::Fact { waits: true } => ("Keep", true, 4),
             Kind::Fact { waits: false } => ("Good", true, 4),
-            Kind::Ended => ("Open", on, 1),
+            Kind::Ended | Kind::Visitor => ("Open", on, 1),
             Kind::Hello | Kind::Question => ("Answer", on, 4),
         };
         let other = match told.kind {
@@ -272,6 +279,25 @@ impl Composer {
         let at = Pos2::new(foot.x, foot.y - galley.size().y);
         ui.painter().galley(at, galley, ink);
         at.y
+    }
+
+    /// The sign that other programs are in, which ends at `foot`, with the
+    /// button that sends them away. Returns its top, and whether that was
+    /// pressed.
+    fn visitors(&self, ui: &Ui, words: &str, foot: Pos2, width: f32) -> (f32, bool) {
+        let close = Button::new(ui, &self.look, On::Tile, Weight::Outlined, "Close the door");
+        let room = width - close.size().x - GAP;
+        let words = lay_out(ui, words, self.look.body(On::Tile), room, 4);
+        let tall = words.size().y.max(Button::HEIGHT);
+        let row = above(foot, Vec2::new(width, tall));
+        let at = Pos2::new(row.min.x, row.center().y - words.size().y / 2.0);
+        ui.painter()
+            .galley(at, words, self.look.ink[On::Tile as usize]);
+        let at = Pos2::new(
+            row.max.x - close.size().x,
+            row.center().y - close.size().y / 2.0,
+        );
+        (row.min.y, close.show(ui, Id::unique("close the door"), at))
     }
 
     /// A message on its way, as the conversation will show it, in a card that

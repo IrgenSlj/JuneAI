@@ -148,6 +148,26 @@ skill can ask for a tool; it can never grant one.
   A server that needs the network waits for a reviewed egress path.
 - **No store.** Skills and tools come from files the person placed.
 
+## The door for other programs
+
+Another AI program on this computer can use June's tools (`june mcp`, over MCP on standard
+input and output). It is closed until the person opens it in the settings.
+
+- **The visitor sits where the model sits.** Each call is a task in a conversation of its
+  own, "Visit from …": the core's list of tools, the grants, the journal and the tools' own
+  checks are those of June's model (`tasks/visit.rs`). The person reads there what it did
+  and can undo it.
+- **The person's words come with each call**, in `said`. A tool that saves only what was asked
+  for holds the call against them. A program that lies there is not stopped by this: the rule
+  is against a model's mistakes, the switch and the sign are against a program.
+- **It counts as elsewhere.** June cannot see where a visitor takes what it reads, so each
+  result leaves a receipt before it goes, and what June knows of the person is not told.
+- **The sign.** A program is in for as long as it holds a stream open; no call runs without
+  one. The window shows who is in, with the button that closes the door, and that ends the
+  stream at once.
+- **What the switch does not do.** A program that runs as the person can read their files with
+  or without June. The switch decides what June does for it.
+
 ## June knows itself
 
 The facts in every request stay short. For more, June has one read-only tool

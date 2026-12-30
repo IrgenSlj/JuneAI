@@ -1,6 +1,7 @@
 //! The settings: every choice of the person's in one place, a press away.
 
 use eframe::egui::{Key, Modifiers, OutputCommand};
+use june_core::{IdKind, format_id};
 use june_daemon::catalog::Catalog;
 use serde_json::Value;
 
@@ -131,4 +132,54 @@ fn getting_to_know_the_person_is_on_until_a_press_and_stays_off() {
     open(&mut desk);
     press(&mut desk, "Get to know me");
     desk.until(|seen| shows(seen, "Stop getting to know me"));
+}
+
+/// A program that visits June for as long as the stream is held.
+fn visit(host: &Host) -> std::io::BufReader<std::net::TcpStream> {
+    use std::io::{BufRead, Write};
+    let at = &host.endpoint;
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", at.port)).unwrap();
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    let who = r#"{"who":"Big model"}"#;
+    let id = format_id(IdKind::Thread, 1_765_000_000_000, 7);
+    write!(
+        stream,
+        "POST /api/threads/{id}/visit HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nx-june-token: {}\r\n\
+         content-type: application/json\r\ncontent-length: {}\r\n\r\n{who}",
+        at.port,
+        at.token,
+        who.len()
+    )
+    .unwrap();
+    let mut stream = std::io::BufReader::new(stream);
+    let mut told = String::new();
+    stream.read_line(&mut told).unwrap();
+    assert!(told.contains("200"), "{told}");
+    stream
+}
+
+#[test]
+fn a_program_that_visits_shows_a_sign_until_the_person_closes_the_door() {
+    let root = TempDir::new();
+    let host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    let seen = open(&mut desk);
+    assert!(shows(&seen, "No other program gets in."));
+    press(&mut desk, "Open the door");
+    desk.until(|seen| shows(seen, "Another AI program on this computer may use"));
+    press(&mut desk, "Close settings");
+    let seen = desk.until(|seen| !shows(seen, "Other programs"));
+    assert!(!shows(&seen, "is visiting"));
+
+    let mut stream = visit(&host);
+    let sign = "“Big model” is visiting, and may do what June may.";
+    desk.until(|seen| shows(seen, sign));
+    press(&mut desk, "Close the door");
+    desk.until(|seen| !shows(seen, sign));
+    // June let go of the program too: its stream ends with an empty chunk.
+    let mut lines = std::io::BufRead::lines(&mut stream).map(Result::unwrap);
+    assert!(lines.any(|line| line == "0"));
 }

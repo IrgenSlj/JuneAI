@@ -106,6 +106,8 @@ struct App {
     live: Arc<live::Hub>,
     /// Woken when the news June has told may have changed.
     news: watch::Sender<()>,
+    /// The programs that are in now.
+    visits: Arc<crate::visits::Visits>,
     /// A thread request shares it from its fence check through its write or
     /// admission; an erasure confirmation holds it alone.
     erasing: tokio::sync::RwLock<()>,
@@ -188,6 +190,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         running: running.clone(),
         live: Arc::default(),
         news: watch::Sender::new(()),
+        visits: Arc::default(),
         erasing: tokio::sync::RwLock::default(),
         statics: Mutex::new(HashMap::new()),
         log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),

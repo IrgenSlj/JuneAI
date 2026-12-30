@@ -21,6 +21,9 @@ const DETAILS: &str = "Little shows the words alone. Some adds each thought and 
 const KNOWS: &str = "Getting to know you";
 const NOTES: &str = "June notes what you tell of yourself, on this computer only, and shows you each note. The notes are files in the folder me; health, money, faith, politics and sexuality are left out.";
 const NOTES_NOTHING: &str = "June notes nothing about you, and answers without the notes it has. They stay in the folder me until you delete them.";
+const PROGRAMS: &str = "Other programs";
+const LETS_IN: &str = "Another AI program on this computer may use June's tools: it reads and saves your notes, habits and reminders as June does. What it reads may leave this computer. A sign shows while one is in.";
+const LETS_NONE: &str = "No other program gets in. Open the door to let another AI program on this computer use June's tools, through the command june mcp.";
 const SKILLS: &str = "Your skills, and June in one file";
 const CARRY: &str = "Switch skills on, or take them and June's settings to another computer.";
 
@@ -37,6 +40,8 @@ pub(super) enum Ask {
     Show(Detail),
     /// Get to know the person, or no longer.
     Know(bool),
+    /// Let other programs in, or no longer.
+    LetIn(bool),
     /// Open the skills and the June file.
     Carry,
     /// They came back to the window, and may have changed what runs.
@@ -56,6 +61,8 @@ pub(super) struct Now {
     pub detail: Detail,
     /// Whether June gets to know the person.
     pub knows: bool,
+    /// Whether June lets other programs in.
+    pub lets_in: bool,
 }
 
 /// What shows beside the offers, and what the person asks there.
@@ -120,6 +127,7 @@ impl Stage {
                 shown.asked = Some(Ask::Carry);
             }
             top.y += Button::HEIGHT + GAP;
+            self.programs(ui, now.lets_in, &mut shown.asked, &mut top, width);
             if !models_first {
                 self.offers(ui, read, &mut shown, &mut top, width);
             }
@@ -168,6 +176,21 @@ impl Stage {
         let switch = Button::new(ui, &self.look, On::Tile, Weight::Outlined, words);
         if switch.show(ui, ui.scope_id().with("knows"), *top) {
             *asked = Some(Ask::Know(!on));
+        }
+        top.y += Button::HEIGHT + GAP;
+    }
+
+    /// Whether June lets other programs in, and the switch for it.
+    fn programs(&self, ui: &Ui, on: bool, asked: &mut Option<Ask>, top: &mut Pos2, width: f32) {
+        let (says, words) = match on {
+            true => (LETS_IN, "Close the door"),
+            false => (LETS_NONE, "Open the door"),
+        };
+        self.say(ui, PROGRAMS, self.look.body(On::Tile), top, width);
+        self.say(ui, says, self.look.aside(), top, width);
+        let switch = Button::new(ui, &self.look, On::Tile, Weight::Outlined, words);
+        if switch.show(ui, ui.scope_id().with("programs"), *top) {
+            *asked = Some(Ask::LetIn(!on));
         }
         top.y += Button::HEIGHT + GAP;
     }

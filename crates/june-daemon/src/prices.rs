@@ -205,10 +205,10 @@ pub(crate) fn find(route: &str, model: &str) -> Option<&'static Model> {
         .find(|row| row.route == route && row.ids.contains(&model))
 }
 
-/// What a task on `model` over `route` costs: nothing on this device, the
-/// table's rates elsewhere, or unknown.
+/// What a task on `model` over `route` costs: nothing on this device or for a
+/// visitor, the table's rates elsewhere, or unknown.
 pub(crate) fn pricing(route: &Route, model: &str) -> Pricing {
-    if !route.leaves_device {
+    if !route.leaves_device || route.is_visitor() {
         return Pricing::Free;
     }
     find(route.id, model).map_or(Pricing::Unknown, |row| Pricing::Priced(row.rates))

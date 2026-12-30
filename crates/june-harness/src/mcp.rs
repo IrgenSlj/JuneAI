@@ -2,6 +2,8 @@
 //! Server output is external data. The runtime owns connection identity,
 //! pagination limits, egress, live grants and any follow-up interaction.
 
+pub mod server;
+
 use june_agent::{ToolDef, ToolEffect};
 use june_core::{canonical_json, sha256_hex};
 use june_llm::ToolSpec;

@@ -68,6 +68,8 @@ pub enum Kind {
     Hello,
     /// What June asks about something the person said.
     Question,
+    /// Another program that is in now, which shows as a sign of its own.
+    Visitor,
 }
 
 /// A followed stream. Dropping it ends its thread.
@@ -329,6 +331,8 @@ fn read_news(data: &str) -> serde_json::Result<Update> {
             (Kind::Hello, "begin", String::new())
         } else if item["question"].is_string() {
             (Kind::Question, "begin", text(item, "question"))
+        } else if item["visitor"].is_string() {
+            (Kind::Visitor, "visitor", text(item, "visitor"))
         } else {
             (Kind::Ended, "id", title)
         };

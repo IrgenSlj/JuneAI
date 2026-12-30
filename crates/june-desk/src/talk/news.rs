@@ -40,11 +40,23 @@ impl Talk {
         let gone = [self.thread.as_deref(), self.news.seen.as_deref()];
         let waits = move |news: &&News| !gone.contains(&Some(&news.thread[..]));
         let told = self.news.told.iter().filter(waits);
+        let told = told.filter(|news| news.kind != Kind::Visitor);
         let free = matches!(self.phase, Phase::Ready(_))
             && self.sent.is_none()
             && !page::is_running(&self.conversation)
             && told.clone().all(asks);
         told.filter(move |news| free || !asks(news))
+    }
+
+    /// What to say of the other programs that are in now, if any.
+    pub fn visitors(&self) -> Option<String> {
+        let told = self.news.told.iter();
+        let mut names = told.filter(|news| news.kind == Kind::Visitor);
+        let first = &names.next()?.title;
+        Some(match names.count() {
+            0 => format!("“{first}” is visiting, and may do what June may."),
+            more => format!("“{first}” and {more} more are visiting, and may do what June may."),
+        })
     }
 
     /// Whether the person can turn to another conversation: nothing they

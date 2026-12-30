@@ -149,10 +149,13 @@ mod prepare;
 mod reads;
 mod run;
 mod turn;
+mod visit;
 use launch::launch;
 pub(crate) use outbox::decide;
 use prepare::Start;
 pub(crate) use turn::preview;
+pub(crate) use visit::{call as visitor_call, tools as visitor_tools, visit};
+
 /// Starts a task on conversation `id` in the vault at `root`. It returns
 /// once the conversation is held and its switch registered, so a second
 /// start gets 409 and an interrupt reaches the task. The model of a task

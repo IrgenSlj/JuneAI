@@ -130,6 +130,44 @@ fn enum_and_const() {
 }
 
 #[test]
+fn a_list_or_an_object_is_the_same_only_when_all_of_it_is() {
+    let list = || json!({"const": [1, 2]});
+    ok(list(), json!([1, 2]));
+    for other in [
+        json!([1, 3]),
+        json!([3, 2]),
+        json!([3, 4]),
+        json!([1]),
+        json!([]),
+    ] {
+        assert_eq!(x_lines(list(), other.clone()).len(), 1, "{other}");
+    }
+    let object = || json!({"const": {"a": 1, "b": 2}});
+    ok(object(), json!({"b": 2, "a": 1}));
+    for other in [
+        json!({"a": 1, "b": 3}),
+        json!({"a": 1, "c": 2}),
+        json!({"a": 1}),
+    ] {
+        assert_eq!(x_lines(object(), other.clone()).len(), 1, "{other}");
+    }
+}
+
+#[test]
+fn a_list_of_ten_choices_is_shown_whole() {
+    let line = |count: i64| {
+        let choices: Vec<i64> = (0..count).collect();
+        x_lines(json!({ "enum": choices }), json!(99)).remove(0)
+    };
+    assert!(line(10).contains("8, 9, got number 99"), "{}", line(10));
+    assert!(
+        line(11).contains("8, 9, ..., got number 99"),
+        "{}",
+        line(11)
+    );
+}
+
+#[test]
 fn numeric_bounds() {
     ok(json!({"minimum": 1}), json!(1));
     ok(json!({"maximum": 5}), json!(5));
@@ -448,6 +486,27 @@ fn unions_report_the_closest_branch() {
             "/x: matches none of the 2 allowed shapes; errors are for the closest",
         ]
     );
+}
+
+#[test]
+fn a_shape_that_names_itself_is_the_closest_though_it_has_more_problems() {
+    let shapes = json!({"oneOf": [
+        {"type": "object", "additionalProperties": {},
+         "properties": {"n": {"type": "integer"}, "any": {}}},
+        {"type": "object", "properties": {
+            "kind": {"const": "b"}, "n": {"type": "integer"}, "m": {"type": "integer"}},
+         "additionalProperties": {}}
+    ]});
+    let named = x_lines(shapes, json!({"kind": "b", "n": "x", "m": "y"}));
+    assert_eq!(named.len(), 3, "{named:?}");
+    assert!(named.iter().any(|line| line.starts_with("/x/m:")));
+
+    let plain = json!({"anyOf": [
+        {"type": "number", "minimum": 10, "enum": [12]},
+        {"type": "string"}
+    ]});
+    let plain = x_lines(plain, json!(5));
+    assert_eq!(plain.len(), 2, "the fewest problems win: {plain:?}");
 }
 
 #[test]

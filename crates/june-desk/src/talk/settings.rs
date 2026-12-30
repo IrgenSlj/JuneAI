@@ -17,6 +17,8 @@ pub(super) struct Settings {
     pub detail: Detail,
     /// Whether June gets to know the person.
     pub knows: bool,
+    /// Whether June lets other programs in.
+    pub visitors: bool,
 }
 
 /// The settings as the daemon has them.
@@ -34,6 +36,7 @@ fn of(settings: &Value) -> Settings {
     Settings {
         detail: Detail::read(settings["transparency"].as_str().unwrap_or("")),
         knows: settings["knowsPerson"] != false,
+        visitors: settings["visitors"] == true,
     }
 }
 
@@ -56,6 +59,17 @@ impl Talk {
     /// Has June get to know the person from now on, or no longer.
     pub fn get_to_know(&mut self, on: bool) {
         self.set(json!({ "knowsPerson": on }));
+    }
+
+    /// Whether June lets other programs in.
+    pub fn lets_in(&self) -> bool {
+        self.settings.visitors
+    }
+
+    /// Lets other programs in from now on, or no longer: those that are in
+    /// then leave.
+    pub fn let_in(&mut self, on: bool) {
+        self.set(json!({ "visitors": on }));
     }
 
     fn set(&self, setting: Value) {

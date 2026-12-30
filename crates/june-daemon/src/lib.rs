@@ -55,6 +55,8 @@ pub mod static_files;
 mod tasks;
 pub mod transcript;
 pub mod vault;
+pub mod visit;
+mod visits;
 pub mod web;
 
 pub use june_runtime::rights;

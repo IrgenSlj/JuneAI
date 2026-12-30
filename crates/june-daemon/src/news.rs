@@ -25,6 +25,7 @@ use crate::config;
 use crate::disk;
 use crate::own::{asks, me, reminders};
 use crate::vault::{self, VaultState};
+use crate::visits::Visits;
 use crate::web;
 
 pub(crate) const DIR: &str = "news";
@@ -140,21 +141,23 @@ pub(crate) async fn list(root: &Path, knows: bool) -> io::Result<Vec<Value>> {
     Ok(listed)
 }
 
-/// Streams the news June has told in the vault served now: the whole list
-/// as one event, again each time it differs once `changed` says that it may.
+/// Streams the news June has told in the vault served now, and who visits: the
+/// whole list as one event, again each time it differs once `changed` says that it may.
 pub(crate) fn stream(
     vault: Arc<VaultState>,
     config_dir: PathBuf,
+    visits: Arc<Visits>,
     changed: watch::Receiver<()>,
 ) -> Receiver<Bytes> {
     let (sender, receiver) = mpsc::channel(1);
-    tokio::spawn(send(vault, config_dir, changed, sender));
+    tokio::spawn(send(vault, config_dir, visits, changed, sender));
     receiver
 }
 
 async fn send(
     vault: Arc<VaultState>,
     config_dir: PathBuf,
+    visits: Arc<Visits>,
     mut changed: watch::Receiver<()>,
     sender: Sender<Bytes>,
 ) {
@@ -166,6 +169,7 @@ async fn send(
             Err(error) => return crate::note!("june: following the news stopped: {error}"),
         };
         told.retain(|item| item["told"] == true);
+        told.extend(visits.signs());
         let told = Some(Value::from(told));
         if sent != told {
             let data = told.as_ref().map(Value::to_string).unwrap_or_default();

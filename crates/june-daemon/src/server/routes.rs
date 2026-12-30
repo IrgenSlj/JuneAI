@@ -28,6 +28,8 @@ pub(super) enum Route {
     Fact,
     Asked,
     Undo,
+    /// The tools of June for a visiting program.
+    VisitTools,
     /// What a `.june` file from here would hold.
     Carry,
     CarryFile,
@@ -55,6 +57,9 @@ pub(super) enum OnThread {
     Label,
     Branch,
     Decide,
+    /// A program is in for as long as it reads the stream.
+    Visit,
+    VisitCall,
 }
 
 /// The method, the path after `/api/`, and what answers. `*` stands for one
@@ -80,6 +85,7 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("POST", "facts", Route::Fact),
     ("POST", "asked/done", Route::Asked),
     ("POST", "undo", Route::Undo),
+    ("GET", "visits/tools", Route::VisitTools),
     ("GET", "carry", Route::Carry),
     ("GET", "carry/file", Route::CarryFile),
     ("POST", "carry/file", Route::LockedFile),
@@ -117,6 +123,12 @@ const TABLE: &[(&str, &str, Route)] = &[
         "POST",
         "threads/*/outbox/*",
         Route::Thread(OnThread::Decide),
+    ),
+    ("POST", "threads/*/visit", Route::Thread(OnThread::Visit)),
+    (
+        "POST",
+        "threads/*/visit/call",
+        Route::Thread(OnThread::VisitCall),
     ),
 ];
 

@@ -36,6 +36,7 @@ mod skipped;
 mod steer;
 mod tasks;
 mod turns;
+mod visits;
 mod words;
 
 use crate::brief;

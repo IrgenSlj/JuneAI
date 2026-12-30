@@ -107,6 +107,7 @@ All the same size and weight; none is the default.
 | Web | Search and read the web; act on pages in an isolated browser later | R |
 | Connectors | Calendar, mail, contacts, health, files synced to local copies June reads offline; changes wake routines | L-R |
 | MCP client | Configured servers supply scoped tools through the same dispatcher | E |
+| Door for other programs | `june mcp`: another AI program on this computer uses June's tools under June's rules, while the person has it open | E |
 | Tool scripts | Bounded general-purpose scripts combine scoped tools and return a small result | E |
 | Telegram | First external messaging channel, paired to the owner and scheduled [last](../PLAN.md#last) | X |
 | More channels | iMessage, Signal, mail, voice | X |

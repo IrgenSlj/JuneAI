@@ -13,7 +13,7 @@ use crate::providers::Provider;
 
 /// Opens conversation `id` for the person, or by claiming a routine's slot;
 /// none when the slot was claimed before.
-async fn open(
+pub(super) async fn open(
     root: &Path,
     id: &str,
     slot: Option<Slot>,
@@ -44,7 +44,7 @@ async fn fits(chat: &Chat, start: &Start) -> Result<(), HttpError> {
 
 /// The file of thread `id`, its text and what it says, if there is one. A
 /// message `sent` to it needs one, and only June's own threads go on here.
-async fn thread_file(
+pub(super) async fn thread_file(
     root: &Path,
     id: &str,
     sent: bool,

@@ -13,6 +13,9 @@
 //! `june key set|remove <route>` stores or removes a provider's API key; the
 //! key is read from standard input, never from an argument.
 //!
+//! `june mcp` lets another program on this computer use June's tools; see
+//! [`june_daemon::visit`].
+//!
 //! `june doctor` says what June needs and whether it has it; see
 //! [`june_daemon::doctor`].
 //!
@@ -36,12 +39,12 @@ use june_daemon::net::HttpClient;
 use june_daemon::secrets::{self, MemorySecrets, Secrets};
 use june_daemon::{
     RunningServer, ServerOptions, carry, clock, computer, doctor, endpoint, key, note, paths,
-    providers, random, start,
+    providers, random, start, visit,
 };
 use june_protocol::Endpoint;
 use tokio::sync::mpsc;
 
-const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june doctor [--config-dir DIR]\n       june key set <route> | june key remove <route>\n       june export FILE | june import FILE\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune doctor says what June needs, whether it has it and how to repair what is missing.\njune chat uses the best model Ollama has here by June's own tests; --model names another. Those June tested answer without thinking first, unless --thinking default.\njune export puts June's set-up and your skills in one .june file, without keys or private things; june import opens one, and its skills arrive switched off. Both take --help.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
+const USAGE: &str = "usage: june serve [--port N] [--static DIR] [--config-dir DIR] [--exit-with-stdin] [--when-free] [--memory-secrets]\n       june background [on|off]\n       june chat [--vault DIR] [--route ROUTE] [--model MODEL] [--thinking default|off] [--config-dir DIR] [--resume]\n       june doctor [--config-dir DIR]\n       june key set <route> | june key remove <route>\n       june mcp [--config-dir DIR]\n       june export FILE | june import FILE\n\njune background on keeps June running from login to logout, so its routines run with no window open; off ends that. With neither it says whether June runs so.\njune doctor says what June needs, whether it has it and how to repair what is missing.\njune chat uses the best model Ollama has here by June's own tests; --model names another. Those June tested answer without thinking first, unless --thinking default.\njune mcp is for another program on this computer to start: it offers June's tools over the Model Context Protocol, while June runs and her settings let other programs in.\njune export puts June's set-up and your skills in one .june file, without keys or private things; june import opens one, and its skills arrive switched off. Both take --help.\n--vault opens and remembers a vault; --resume continues its last conversation.\n--memory-secrets keeps API keys in memory only, for tests; keys are otherwise kept in the macOS Keychain.";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -142,6 +145,11 @@ async fn run() -> Result<(), String> {
         "key" => run_key(&words.rest, words.memory_secrets).await,
         "background" => run_background(words.turn.as_deref(), words.config_dir),
         "doctor" => run_doctor(words).await,
+        "mcp" => {
+            let dir = words.config_dir;
+            let dir = dir.unwrap_or_else(|| paths::default_config_dir(&paths::home_dir()));
+            visit::run(&dir).await
+        }
         "chat" => run_chat(words).await,
         "serve" => serve(words).await,
         _ => Err(format!("unknown command\n{USAGE}")),

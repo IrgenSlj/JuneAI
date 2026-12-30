@@ -41,6 +41,26 @@ impl Route {
         .collect()
     }
 
+    /// The way to a program that `june mcp` lets in. June cannot see where it
+    /// takes what it reads, so it counts as elsewhere.
+    pub(crate) fn visitor() -> Self {
+        Self {
+            id: "visitor",
+            name: "A visiting program",
+            kind: "visitor",
+            host: "a program on this computer".to_owned(),
+            leaves_device: true,
+            billing: "none (June pays nothing)",
+            data_note: "What a visiting program reads may leave this computer.",
+            data_note_source: None,
+            key_page: None,
+        }
+    }
+
+    pub(crate) fn is_visitor(&self) -> bool {
+        self.kind == "visitor"
+    }
+
     pub(crate) fn is_local(&self) -> bool {
         self.kind == "local"
     }

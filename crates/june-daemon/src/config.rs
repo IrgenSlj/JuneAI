@@ -12,6 +12,9 @@ static CONFIG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// The setting that lets June file and use facts of the person.
 pub(crate) const KNOWS: &str = "knowsPerson";
 
+/// The setting that opens June's door to other programs.
+pub(crate) const VISITORS: &str = "visitors";
+
 /// The config for reading: empty when the file is missing, unreadable or
 /// malformed.
 pub async fn read_config(dir: &Path) -> Map<String, Value> {
@@ -91,8 +94,8 @@ pub async fn remember_choice(dir: &Path, route: &str, model: &str) {
 }
 
 /// `GET /api/settings`: the saved model choice, the transparency setting,
-/// "glance" by default, and whether June gets to know the person, once they
-/// have said so.
+/// "glance" by default, and whether June gets to know the person and lets other
+/// programs in, once they have said so.
 pub async fn settings(dir: &Path) -> Value {
     let config = read_config(dir).await;
     let mut out = Map::new();
@@ -106,8 +109,10 @@ pub async fn settings(dir: &Path) -> Value {
             .cloned()
             .unwrap_or_else(|| Value::String("glance".to_string())),
     );
-    if let Some(knows) = config.get(KNOWS) {
-        out.insert(KNOWS.to_owned(), knows.clone());
+    for switch in [KNOWS, VISITORS] {
+        if let Some(set) = config.get(switch) {
+            out.insert(switch.to_owned(), set.clone());
+        }
     }
     Value::Object(out)
 }
@@ -115,6 +120,11 @@ pub async fn settings(dir: &Path) -> Value {
 /// Whether June gets to know the person: yes, unless they switched it off.
 pub(crate) async fn knows(dir: &Path) -> bool {
     read_config(dir).await.get(KNOWS) != Some(&Value::Bool(false))
+}
+
+/// Whether June lets other programs in: no, until the person says so.
+pub(crate) async fn visitors(dir: &Path) -> bool {
+    read_config(dir).await.get(VISITORS) == Some(&Value::Bool(true))
 }
 
 async fn write_config(dir: &Path, config: &Map<String, Value>) -> std::io::Result<()> {

@@ -112,6 +112,24 @@ impl Start {
         })
     }
 
+    /// One call of the visiting program `who`, for the words `said`. It has
+    /// its own memory, so it gets nothing of what was said before.
+    pub(super) fn visitor(who: &str, said: &str) -> Self {
+        Self {
+            route: Route::visitor().id.to_owned(),
+            model: who.to_owned(),
+            target: console::NODE.into(),
+            request: Some(said.to_owned()),
+            variables: BTreeMap::new(),
+            profile: None,
+            continues: false,
+            disable_thinking: false,
+            title: format!("Visit from {who}"),
+            slot: None,
+            knows: false,
+        }
+    }
+
     /// The task `routine` starts in `slot`.
     pub(super) fn routine(routine: &Routine, slot: Slot) -> Self {
         Self {

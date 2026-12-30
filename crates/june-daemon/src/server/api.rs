@@ -17,7 +17,7 @@ use super::{App, greet, renew};
 use crate::carry::{self, served};
 use crate::lock::{LockError, VaultLock};
 use crate::own::{self, reminders};
-use crate::{config, events, news, paths, readiness, receipts, tasks, vault, web};
+use crate::{config, events, news, paths, readiness, receipts, tasks, vault, visits, web};
 
 type Answer = Result<web::Resp, web::HttpError>;
 
@@ -93,18 +93,25 @@ impl App {
             Route::News => {
                 let knows = config::knows(&self.config_dir).await;
                 let news = news::list(&self.root()?, knows).await;
-                ok(&Value::from(news.map_err(web::HttpError::internal)?))
+                let mut news = news.map_err(web::HttpError::internal)?;
+                news.extend(self.visits.signs());
+                ok(&Value::from(news))
             }
             Route::NewsEvents => {
                 self.root()?;
                 let (vault, changed) = (Arc::clone(&self.vault), self.news.subscribe());
-                let told = news::stream(vault, self.config_dir.clone(), changed);
+                let visits = Arc::clone(&self.visits);
+                let told = news::stream(vault, self.config_dir.clone(), visits, changed);
                 Ok(web::sse_response(told))
             }
             Route::ReminderDone => self.reminder_done(body).await,
             Route::Fact => self.fact(body).await,
             Route::Asked => self.asked().await,
             Route::Undo => self.undo(body).await,
+            Route::VisitTools => {
+                visits::may_enter(&self.config_dir).await?;
+                ok(&tasks::visitor_tools(&self.chat, self.vault.get().as_deref()).await?)
+            }
             Route::Carry
             | Route::CarryFile
             | Route::LockedFile
@@ -215,7 +222,47 @@ impl App {
                 let id = id.to_owned();
                 ok(&tasks::decide(&self.chat, running, root, id, call, &request).await?)
             }
+            OnThread::Visit => {
+                let request = web::read_json(body, web::MAX_BODY).await?;
+                visits::may_enter(&self.config_dir).await?;
+                let who = request["who"].as_str().unwrap_or_default();
+                let root = self.root()?;
+                let visit = self.visits.enter(&root, id, who, &self.news).await?;
+                let stream = visits::stream(visit, self.config_dir.clone());
+                Ok(web::sse_response(stream))
+            }
+            OnThread::VisitCall => {
+                let request = web::read_json(body, web::MAX_BODY).await?;
+                self.visit_call(id, &request).await
+            }
         }
+    }
+
+    /// One call of the visiting program in conversation `id`.
+    async fn visit_call(&self, id: &str, request: &Value) -> Answer {
+        visits::may_enter(&self.config_dir).await?;
+        let (root, who) = (self.root()?, self.visits.who(id)?);
+        let Some(name) = request["name"].as_str() else {
+            return Err(web::HttpError::new(400, "`name` must name a tool"));
+        };
+        let result = if name == visits::UNDO {
+            let undo = self.visits.take_undo(id);
+            let undone = tokio::task::spawn_blocking(move || visits::undo(&root, undo)).await;
+            undone.map_err(web::HttpError::internal)?
+        } else {
+            match tasks::visitor_call(name, &request["arguments"], who) {
+                Err(wrong) => wrong,
+                Ok(call) => {
+                    let running = Arc::clone(&self.running);
+                    let id = id.to_owned();
+                    tasks::visit(&self.chat, running, root, id, call).await?
+                }
+            }
+        };
+        self.visits.may_undo(id, result.details.as_ref());
+        self.chat.catalog.nudge();
+        self.news.send_replace(());
+        ok(&json!({ "text": result.content, "isError": result.is_error }))
     }
 
     async fn reminder_done(&self, body: Incoming) -> Answer {
@@ -364,19 +411,20 @@ impl App {
                 ));
             }
         };
-        let knows = match request.get(config::KNOWS) {
-            None => None,
-            Some(Value::Bool(knows)) => Some(*knows),
-            Some(_) => {
-                return Err(web::HttpError::new(
-                    400,
-                    "knowsPerson must be true or false",
-                ));
+        let mut switches = Vec::new();
+        for switch in [config::KNOWS, config::VISITORS] {
+            match request.get(switch) {
+                None => {}
+                Some(Value::Bool(on)) => switches.push((switch, *on)),
+                Some(_) => {
+                    let why = format!("{switch} must be true or false");
+                    return Err(web::HttpError::new(400, why));
+                }
             }
-        };
+        }
         config::update_config(&self.config_dir, |config| {
-            if let Some(knows) = knows {
-                config.insert(config::KNOWS.to_owned(), knows.into());
+            for (switch, on) in switches {
+                config.insert(switch.to_owned(), on.into());
             }
             if let Some(transparency) = &transparency {
                 config.insert(
@@ -387,7 +435,7 @@ impl App {
         })
         .await
         .map_err(web::HttpError::internal)?;
-        // June may ask something, or no longer.
+        // June may ask something, or no longer, and visitors may have to go.
         self.news.send_replace(());
         Ok(web::json_response(
             StatusCode::OK,
