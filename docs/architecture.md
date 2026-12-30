@@ -469,7 +469,9 @@ for the transport, approvals and conformance cases.
 Core connectors (calendar, mail, contacts, health, files) sync into local
 copies under `data/`. June reads the local copy: fast, cheap, offline and
 private. A change becomes an event that can wake a routine. Writes (send,
-post, pay, delete, accept) wait in the outbox for explicit release.
+post, pay, delete, accept) wait in the outbox for explicit release. The
+person may change the arguments first: they are checked against the tool's
+schema again, the journal keeps both, and the approval binds the changed ones.
 Allow cancellation before dispatch and offer undo only where the host
 supports it. Record the attempt and check the result. MCP covers the
 long tail.

@@ -39,7 +39,7 @@ in a stage corner or the centre.
 | Cues | The eye's state: idle, listening, thinking, working (open tool calls), waiting on the person, held (count), error (code), quiet; a passed check shows confident for 0.9 s |
 | Text items and live text | The conversation |
 | Tool calls and results | Cards drawn from the result's `details` |
-| Held items | The rail's held cell, where the person releases or drops each |
+| Held items | A card in the conversation: Approve, Change (each word and number in a field) or Decline |
 | Receipts | The receipts drawer, read from the log with `GET /api/receipts?thread={id}`, and the console. Protocol v1's `receipt` item stays unused: the log is the one record |
 | Settings | One place for every choice of the person's, from a button at the foot: the background, how much of June's work shows, how long the answers are, skills and the June file, models and keys. How much shows is the daemon's `transparency`; whatever it is, a step that failed, waits for the person or can be undone shows |
 | Layout proposals | Shown only after `june-screen`'s solver accepts them |

@@ -18,16 +18,16 @@ use june_screen::page::{self, Block, Detail, Shows, Tool, ToolState};
 use june_screen::palette::Family;
 use serde_json::Value;
 
+use self::held::Changing;
 use self::settings::{Ask, Now};
-use crate::ink::{
-    self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
-};
+use crate::ink::{self, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, colour, lay_out};
 use crate::reply;
 use crate::talk::{Drawer, Phase, Talk, Undo};
 use crate::turn::{Act, Card, Turn};
 
 mod carry;
 mod cover;
+mod held;
 mod keys;
 mod models;
 mod receipts;
@@ -71,6 +71,8 @@ pub struct Stage {
     doing: Option<(String, f64)>,
     /// How far each undo is that the person pressed.
     undone: HashMap<ItemId, Undo>,
+    /// The held change whose words the person is changing.
+    changing: Option<Changing>,
 }
 
 /// The person's word on a held change.
@@ -78,6 +80,8 @@ pub struct Stage {
 pub struct Decision {
     pub outbox: OutboxId,
     pub approved: bool,
+    /// The call's arguments, when the person changed them first.
+    pub changed: Option<Value>,
 }
 
 /// What the person pressed in the conversation.
@@ -136,6 +140,7 @@ impl Stage {
             added: 0.0,
             doing: None,
             undone: HashMap::new(),
+            changing: None,
         }
     }
 
@@ -205,9 +210,10 @@ impl Stage {
                 let last = turn.as_ref().map(|turn| (talk.kept(), turn));
                 let pressed = self.words(ui, at, talk.conversation(), talk.deciding(), last);
                 match pressed {
-                    Some(Pressed::Decision(decision)) => {
-                        talk.decide(&decision.outbox, decision.approved);
-                    }
+                    Some(Pressed::Decision(decision)) => match decision.changed {
+                        Some(changed) => talk.approve_as(&decision.outbox, changed),
+                        None => talk.decide(&decision.outbox, decision.approved),
+                    },
                     Some(Pressed::Act(act)) => talk.act(act),
                     Some(Pressed::Undo(item, undo)) => talk.take_back(&item, undo),
                     None => {}
@@ -323,10 +329,13 @@ impl Stage {
                         pressed = undo.map(|undo| Pressed::Undo(block.id.clone(), undo));
                     }
                 }
-                if let Shows::Held { outbox, .. } = &block.shows
+                if let Shows::Held {
+                    outbox, arguments, ..
+                } = &block.shows
                     && self.asks
                 {
-                    let decided = self.ask(ui, card, outbox, deciding.contains(*outbox));
+                    let is_decided = deciding.contains(*outbox);
+                    let decided = self.ask(ui, card, (outbox, *arguments), is_decided);
                     pressed = decided.map(Pressed::Decision).or(pressed);
                 }
             }
@@ -356,39 +365,6 @@ impl Stage {
         // From the top: the blocks painted have moved the cursor already.
         ui.expand_to_include_y(origin.y + y + PAD.y);
         pressed
-    }
-
-    /// The two answers to a held change, at the foot of its `card`.
-    fn ask(&mut self, ui: &Ui, card: Rect, outbox: &OutboxId, decided: bool) -> Option<Decision> {
-        let now = ui.input(|input| input.time);
-        let seen = *self.seen.entry(outbox.clone()).or_insert(now);
-        let left = LOOK_FIRST - (now - seen);
-        if left > 0.0 {
-            ui.ctx()
-                .request_repaint_after(Duration::from_secs_f64(left));
-        }
-        let mut at = card.left_bottom() + Vec2::new(PAD.x, -PAD.y - Button::HEIGHT);
-        let mut decision = None;
-        for (words, weight, approved) in [
-            ("Approve", Weight::Filled, true),
-            ("Decline", Weight::Outlined, false),
-        ] {
-            let weight = if decided || left > 0.0 {
-                Weight::Off
-            } else {
-                weight
-            };
-            let button = Button::new(ui, &self.look, On::Held, weight, words);
-            let wide = button.size().x;
-            if button.show(ui, ui.scope_id().with((&outbox.0, approved)), at) {
-                decision = Some(Decision {
-                    outbox: outbox.clone(),
-                    approved,
-                });
-            }
-            at.x += wide + GAP;
-        }
-        decision
     }
 
     /// The line for what June is doing, with its seconds once it lasts.
@@ -466,7 +442,12 @@ impl Stage {
                 tool.answer.map_or(0, str::len),
                 usize::from(tool.answer.is_some()),
             ),
-            Shows::Held { summary, .. } => (summary.len(), usize::from(self.asks)),
+            Shows::Held {
+                outbox, summary, ..
+            } => {
+                let changing = self.is_changing(outbox).map_or(0, Changing::print);
+                (summary.len(), usize::from(self.asks) + 2 * changing)
+            }
         };
         Print {
             width,
@@ -531,21 +512,9 @@ impl Stage {
                 }
             }
             Shows::Tool(tool) => self.lay_tool(ui, id, tool, width, rows),
-            Shows::Held { summary, .. } => {
-                let wrap = width - 2.0 * PAD.x;
-                let head = lay_out(ui, "HELD FOR YOU", look.label(On::Held), wrap, 1);
-                let below = PAD.y + head.size().y + 2.0;
-                let galley = lay_out(ui, summary, look.body(On::Held), wrap, usize::MAX);
-                let asks = if self.asks { GAP + Button::HEIGHT } else { 0.0 };
-                let height = below + galley.size().y + asks + PAD.y;
-                let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, height));
-                let texts = vec![(PAD.to_pos2(), head), (Pos2::new(PAD.x, below), galley)];
-                Laid {
-                    fill: Some(look.held),
-                    edge: Some(look.held_edge),
-                    ..Laid::new(card, texts)
-                }
-            }
+            Shows::Held {
+                outbox, summary, ..
+            } => self.lay_held(ui, outbox, summary, width),
             Shows::Note(text) => {
                 let galley = lay_out(ui, text, look.small(On::Tile), width - MARK, rows);
                 let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, galley.size().y));

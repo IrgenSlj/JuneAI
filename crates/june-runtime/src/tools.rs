@@ -18,6 +18,7 @@ use std::fmt::Write;
 
 use june_agent::{Call, Rule, ToolResult};
 use june_harness::task::{Approval, Input};
+use serde_json::Value;
 
 use crate::script::{self, Script};
 
@@ -172,20 +173,51 @@ for the person, and only one thing can. Say so, and offer to go on once they hav
 /// The answer to a call that acts outside June: nothing ran, the run ends,
 /// and the person reads each argument as it would be used.
 fn held(call: &Call) -> Answer {
-    let mut content = format!("For approval: {}", call.name);
-    for (name, value) in call.arguments.as_object().into_iter().flatten() {
-        let (name, value) = (plain(name), plain(&value.to_string()));
-        write!(content, "\n{name}: {value}").expect("a string takes text");
-    }
     Answer::Proposed {
         result: ToolResult {
             terminate: true,
-            ..ToolResult::ok(&content)
+            ..ToolResult::ok(&with_arguments(
+                format!("For approval: {}", call.name),
+                &call.arguments,
+            ))
         },
         proposal: call.arguments.to_string(),
         target: call.name.clone(),
         revision: 0,
     }
+}
+
+/// The line `told` and each of `arguments` in a line of its own.
+pub(crate) fn with_arguments(mut told: String, arguments: &Value) -> String {
+    for (name, value) in arguments.as_object().into_iter().flatten() {
+        let (name, value) = (plain(name), plain(&value.to_string()));
+        write!(told, "\n{name}: {value}").expect("a string takes text");
+    }
+    told
+}
+
+/// What the person changed from `old` to `new`, both as they read them.
+pub(crate) fn changed(old: &Value, new: &Value) -> String {
+    let mut told = Vec::new();
+    for (name, value) in new.as_object().into_iter().flatten() {
+        let was = &old[name];
+        if was != value {
+            let (name, was, value) = (
+                plain(name),
+                plain(&was.to_string()),
+                plain(&value.to_string()),
+            );
+            told.push(format!("{name} from {was} to {value}"));
+        }
+    }
+    format!("you changed {}", told.join(", "))
+}
+
+/// The arguments of a call to `tool` that waits, which the person may change;
+/// none for a preview, whose proposal is the host's own handle.
+pub(crate) fn waiting(tool: &str, approval: &Approval) -> Option<Value> {
+    let arguments = serde_json::from_str(&approval.proposal).ok();
+    arguments.filter(|arguments: &Value| arguments.is_object() && approval.target == tool)
 }
 
 /// JSON text with every character spelled out that would hide or reorder

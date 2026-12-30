@@ -21,11 +21,11 @@ pub fn resume(records: &[Record]) -> Vec<Record> {
     let waited = match open.last() {
         Some(Record::Parked(approval)) => Some(Open::Awaiting(approval.clone())),
         Some(Record::Decided { approved: false }) => Some(Open::Declined),
-        Some(Record::Decided { approved: true }) => previewed(open, records).map(Open::Unsettled),
+        Some(Record::Decided { approved: true }) => {
+            previewed(open, &records[..start]).map(Open::Unsettled)
+        }
         // The decision itself was lost, so the preview waits as it did.
-        Some(Record::Reopened { preview }) => held(&records[..start])
-            .into_iter()
-            .find(|held| held.record == *preview)
+        Some(Record::Reopened { .. } | Record::Changed { .. }) => reopened(open, &records[..start])
             .map(
                 |Held {
                      approval,
@@ -75,14 +75,30 @@ pub fn resume(records: &[Record]) -> Vec<Record> {
 
 /// The preview that the task `open` decides: the one it reopened, or else
 /// its own.
-fn previewed(open: &[Record], records: &[Record]) -> Option<Approval> {
-    let reopened = open.iter().find_map(|record| match record {
-        Record::Reopened { preview } => usize::try_from(*preview).ok()?.checked_sub(1),
-        _ => None,
-    });
-    let own = || open.iter().rfind(|r| matches!(r, Record::Parked(_)));
-    match reopened.map_or_else(own, |index| records.get(index))? {
+fn previewed(open: &[Record], before: &[Record]) -> Option<Approval> {
+    if let Some(held) = reopened(open, before) {
+        return Some(held.approval);
+    }
+    open.iter().rev().find_map(|record| match record {
         Record::Parked(approval) => Some(approval.clone()),
         _ => None,
+    })
+}
+
+/// The preview from the records `before` that `open` reopened, as the person
+/// changed it.
+fn reopened(open: &[Record], before: &[Record]) -> Option<Held> {
+    let preview = open.iter().find_map(|record| match record {
+        Record::Reopened { preview } => Some(*preview),
+        _ => None,
+    })?;
+    let mut held = held(before)
+        .into_iter()
+        .find(|held| held.record == preview)?;
+    for record in open {
+        if let Record::Changed { proposal } = record {
+            held.approval.proposal.clone_from(proposal);
+        }
     }
+    Some(held)
 }

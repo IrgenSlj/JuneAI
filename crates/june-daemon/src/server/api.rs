@@ -307,10 +307,18 @@ impl App {
                 "`line` and `keep` must say which and what",
             ));
         };
+        let word = match (keep, &request["fact"]) {
+            (false, _) => own::me::Word::Forget,
+            (true, Value::Null) => own::me::Word::Keep,
+            (true, text) => {
+                let fixed = own::me::fixed(text.as_str().unwrap_or_default());
+                own::me::Word::Fix(fixed.map_err(|why| web::HttpError::new(400, why))?)
+            }
+        };
         let line = line.to_owned();
         // An erasure of the conversation waits until this is done.
         let _admitted = self.erasing.read().await;
-        let decide = move || own::me::decide(&root, &id, &line, keep);
+        let decide = move || own::me::decide(&root, &id, &line, &word);
         let done = tokio::task::spawn_blocking(decide).await;
         let done = done.map_err(web::HttpError::internal)?;
         let done = done.map_err(web::HttpError::internal)?;

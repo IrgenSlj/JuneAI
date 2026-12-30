@@ -41,6 +41,9 @@ use std::collections::{BTreeMap, HashMap};
 use june_agent::{Entry, Origin, Outcome as RunOutcome, Reason, ToolResult};
 use june_harness::task::{Commit, Open, Outcome, Record};
 use june_llm::{Part, StopReason};
+use serde_json::json;
+
+use crate::tools;
 use june_protocol::{
     CallId, Cue, Event, EventBody, Item, ItemId, ItemKind, ItemStatus, OutboxId, ReleaseMode, Seq,
     ThreadId, TurnId, WaitingOn,
@@ -59,8 +62,9 @@ pub struct Projection {
     cue: Option<Cue>,
     /// Tool calls sent and not yet answered.
     running: usize,
-    /// The model's last tool results, by call: a preview's is its summary.
-    results: HashMap<String, Item>,
+    /// The model's last tool results with their tools, by call: a preview's
+    /// is its summary.
+    results: HashMap<String, (String, Item)>,
     /// June makes the next reply's calls itself.
     looks: bool,
     /// The items of the reply that the last record held, if it held one.
@@ -80,6 +84,29 @@ struct Held {
 }
 
 impl Held {
+    /// The person changed the call to `proposal`: what waits is that now, and
+    /// the call's result tells both.
+    fn change(&mut self, proposal: &str) {
+        let ItemKind::Held {
+            summary, arguments, ..
+        } = &mut self.item.kind
+        else {
+            return;
+        };
+        let (Some(old), Ok(new)) = (arguments.as_ref(), serde_json::from_str(proposal)) else {
+            return;
+        };
+        if let Some(ItemKind::ToolResult { details, .. }) =
+            self.result.as_mut().map(|result| &mut result.kind)
+        {
+            *details = Some(json!({ "said": tools::changed(old, &new) }));
+        }
+        // Its first line names the tool.
+        let tool = summary.lines().next().unwrap_or_default();
+        *summary = tools::with_arguments(tool.to_owned(), &new);
+        *arguments = Some(new);
+    }
+
     /// The call's result again, now with `status`.
     fn result(&self, status: ItemStatus) -> Option<EventBody> {
         let item = self.result.clone()?;
@@ -182,8 +209,9 @@ impl Projection {
                 *june |= own;
             }
             let item = self.item(format!("{n}.{k}"), status, kind);
-            if let ItemKind::ToolResult { call, .. } = &item.kind {
-                self.results.insert(call.0.clone(), item.clone());
+            if let Record::Run(Entry::Result { call_id, name, .. }) = record {
+                let result = (name.clone(), item.clone());
+                self.results.insert(call_id.clone(), result);
             }
             if replies {
                 self.said.push(item.id.clone());
@@ -220,15 +248,17 @@ impl Projection {
         match record {
             Record::Parked(approval) => {
                 let n = self.records;
-                let result = self.results.remove(&approval.call_id);
-                let summary = match result.as_ref().map(|result| &result.kind) {
+                let (tool, result) = self.results.remove(&approval.call_id).unzip();
+                let summary = match result.as_ref().map(|result: &Item| &result.kind) {
                     Some(ItemKind::ToolResult { text, .. }) => text.clone(),
                     _ => approval.target.clone(),
                 };
+                let arguments = tool.and_then(|tool| tools::waiting(&tool, approval));
                 let kind = ItemKind::Held {
                     outbox: OutboxId(n.to_string()),
                     summary,
                     release: ReleaseMode::Approve,
+                    arguments,
                 };
                 let item = self.item(format!("{n}.0"), ItemStatus::Done, kind);
                 out.push(EventBody::Upsert { item: item.clone() });
@@ -240,6 +270,13 @@ impl Projection {
                 out.extend(held.result(ItemStatus::Waiting));
                 self.held.insert(n, held);
                 self.current = n;
+            }
+            Record::Changed { proposal } => {
+                if let Some(held) = self.held.get_mut(&self.current) {
+                    held.change(proposal);
+                    let item = held.item.clone();
+                    out.extend(held.shown.then_some(EventBody::Upsert { item }));
+                }
             }
             Record::Decided { approved } => {
                 if let Some(held) = self.held.get_mut(&self.current).filter(|held| held.shown) {

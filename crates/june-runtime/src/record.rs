@@ -117,6 +117,9 @@ fn record_object(record: &Record) -> Object {
             Object::tagged("parked").with("approval", approval_value(approval))
         }
         Record::Reopened { preview } => Object::tagged("reopened").with("preview", *preview),
+        Record::Changed { proposal } => {
+            Object::tagged("changed").with("proposal", proposal.as_str())
+        }
         Record::Decided { approved } => Object::tagged("decided").with("approved", *approved),
         Record::Committed(commit) => {
             Object::tagged("committed").with("commit", commit_value(commit))
@@ -489,6 +492,9 @@ fn record(fields: &Fields) -> Result<Record, Error> {
         "parked" => Record::Parked(approval_from(&fields.object("approval", "approval")?)?),
         "reopened" => Record::Reopened {
             preview: fields.u64("preview")?,
+        },
+        "changed" => Record::Changed {
+            proposal: fields.string("proposal")?,
         },
         "decided" => Record::Decided {
             approved: fields.bool("approved")?,

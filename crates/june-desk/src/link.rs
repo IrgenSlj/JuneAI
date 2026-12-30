@@ -51,6 +51,8 @@ pub struct News {
     pub thread: String,
     pub title: String,
     pub kind: Kind,
+    /// A fact as June noted it; empty for the rest.
+    pub fact: String,
 }
 
 /// What kind of news it is.
@@ -326,6 +328,7 @@ fn read_news(data: &str) -> serde_json::Result<Update> {
                 thread,
                 title,
                 kind,
+                fact: text(item, "fact"),
             };
         } else if item["hello"] == true {
             (Kind::Hello, "begin", String::new())
@@ -340,6 +343,7 @@ fn read_news(data: &str) -> serde_json::Result<Update> {
             thread: text(item, key),
             title,
             kind,
+            fact: String::new(),
         }
     });
     Ok(Update::News(news.collect()))

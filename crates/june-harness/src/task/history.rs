@@ -29,6 +29,10 @@ pub fn history(records: &[Record], target: &str) -> Vec<Entry> {
 const DECIDED: &str = "The person decided on a change you previewed earlier. Only `applied` \
 means that it is in place. After `unknown`, June cannot tell; otherwise nothing was changed.";
 
+/// The same, when they changed it first.
+const CHANGED: &str = " The person changed it first: what is in place is `changed`, not what you \
+wrote.";
+
 /// What became of the preview `approval`, for the tasks that continue the
 /// conversation: its own result still says that it waits. `records` are the
 /// decision's, from its `Reopened`. The host's names in it are data.
@@ -45,14 +49,23 @@ pub fn decision(approval: &Approval, records: &[Record]) -> Entry {
         None if declined => ("declined", approval.revision),
         None => ("unknown", approval.revision),
     };
-    let facts = json!({
+    let changed = records.iter().find_map(|record| match record {
+        Record::Changed { proposal } if outcome == "applied" => Some(proposal),
+        _ => None,
+    });
+    let mut facts = json!({
         "target": approval.target,
         "previewed_revision": approval.revision,
         "current_revision": revision,
         "outcome": outcome,
     });
+    let mut told = DECIDED.to_owned();
+    if let Some(changed) = changed {
+        facts["changed"] = changed.as_str().into();
+        told.push_str(CHANGED);
+    }
     Entry::User {
-        text: format!("{}\n\n{DECIDED}", data("decision", &facts)),
+        text: format!("{}\n\n{told}", data("decision", &facts)),
         origin: Origin::Prompt,
     }
 }

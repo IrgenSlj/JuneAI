@@ -187,6 +187,19 @@ impl Catalog {
         Ok(())
     }
 
+    /// Whether the person may put `arguments` in the place of those that a
+    /// waiting call to `tool` has; if not, why. A preview's change is the
+    /// host's own, which nobody can edit here.
+    pub(crate) fn fits(&self, tool: &str, arguments: &Value) -> Result<(), String> {
+        let Some((def, None)) = self.tools.get(tool) else {
+            return Err("this change cannot be edited".to_owned());
+        };
+        match def.schema().check(arguments).first() {
+            Some(problem) => Err(format!("{}: {}", problem.path, problem.message)),
+            None => Ok(()),
+        }
+    }
+
     /// Has `tool`'s writer apply an approved preview, if the tool is still
     /// granted now.
     pub(crate) fn commit(&self, tool: &str, request: &str, approval: &Approval) -> Commit {

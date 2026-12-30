@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use eframe::egui::text::{LayoutJob, TextFormat, TextWrapping};
 use eframe::egui::{
-    Color32, CursorIcon, FontFamily, FontId, Galley, Id, Pos2, Rect, Role, Sense, Stroke,
-    StrokeKind, Ui, Vec2, WidgetInfo,
+    Color32, CursorIcon, FontFamily, FontId, Frame, Galley, Id, Pos2, Rect, Response, Role, Sense,
+    Stroke, StrokeKind, TextBuffer, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use june_screen::colour::Rgb;
 use june_screen::palette::{Family, Kind, Meaning, Surface};
@@ -260,6 +260,49 @@ impl Button {
 pub(crate) fn yours(ui: &Ui, look: &Look, text: &str, width: f32, rows: usize) -> Arc<Galley> {
     let wrap = width * 0.85 - 2.0 * PAD.x;
     lay_out(ui, text, look.body(On::You), wrap, rows)
+}
+
+/// What the outline of a field in a card leaves around its words.
+const FIELD_ROOM: Vec2 = Vec2::new(10.0, 6.0);
+const FIELD_RADIUS: u8 = 8;
+
+/// How high a field in a card is that holds `text` and is `width` wide.
+pub(crate) fn field_height(ui: &Ui, text: &str, format: &TextFormat, width: f32) -> f32 {
+    let wrap = width - 2.0 * FIELD_ROOM.x;
+    let words = lay_out(ui, text, format.clone(), wrap, usize::MAX);
+    // An empty last line is a line too.
+    let more = if text.ends_with('\n') { BODY_LINE } else { 0.0 };
+    (words.size().y + more).max(BODY_LINE) + 2.0 * FIELD_ROOM.y
+}
+
+/// The field `id` in a card: `text` in `format`, with an outline of `edge`
+/// at `at`.
+pub(crate) fn field(
+    ui: &mut Ui,
+    id: Id,
+    at: Rect,
+    text: &mut String,
+    format: &TextFormat,
+    edge: Color32,
+) -> Response {
+    let edge = Stroke::new(1.0, edge);
+    ui.painter()
+        .rect_stroke(at, FIELD_RADIUS, edge, StrokeKind::Inside);
+    let at = at.shrink2(FIELD_ROOM);
+    let mut ui = ui.new_child(UiBuilder::new().max_rect(at));
+    caret(&mut ui, format.color);
+    let mut lay = |ui: &Ui, text: &dyn TextBuffer, wrap: f32| {
+        lay_out(ui, text.as_str(), format.clone(), wrap, usize::MAX)
+    };
+    ui.add(
+        TextEdit::multiline(text)
+            .id(id)
+            .layouter(&mut lay)
+            .frame(Frame::NONE)
+            .margin(Vec2::ZERO)
+            .desired_rows(1)
+            .desired_width(at.width()),
+    )
 }
 
 /// A caret in `ink` that stands still: a blink would keep the desk drawing

@@ -65,6 +65,9 @@ pub enum ItemKind {
         outbox: OutboxId,
         summary: String,
         release: ReleaseMode,
+        /// The call's arguments, when the person may change them first.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        arguments: Option<Value>,
     },
     /// A request that left the machine: the receipt hash and where it went.
     Receipt {

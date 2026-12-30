@@ -1,7 +1,7 @@
 //! What a routine ended with, on a desk that is open: it comes once June may
 //! speak, is read in place of the conversation, and leads back to it.
 
-use eframe::egui::Event;
+use eframe::egui::{Event, Key, Modifiers};
 use june_core::{IdKind, format_id};
 use june_daemon::catalog::Catalog;
 use june_daemon::clock;
@@ -230,6 +230,40 @@ fn a_fact_june_heard_shows_in_their_words_and_is_kept_or_forgotten_with_a_press(
     let held = |file: &str| std::fs::read_to_string(vault.join(file)).unwrap_or_default();
     desk.until(|seen| !shows(seen, "chess") && !held("me/interests.md").contains("chess"));
     desk.until(|_| held("me/people.md").contains("My sister Eva is a vet"));
+}
+
+#[test]
+fn a_fact_june_got_wrong_is_fixed_on_its_card() {
+    let root = TempDir::new();
+    let vault = root.0.join("vault");
+    let id = format_id(IdKind::Thread, clock::now_ms(), 7);
+    let line = format!("- Their sister is a vet. “My sister is a vet” (2026-12-24, {id})");
+    let fact = json!({ "fact": "Their sister is a vet.", "words": "My sister is a vet",
+        "file": "me/people.md", "line": line, "waits": true });
+    std::fs::create_dir_all(vault.join("heard")).unwrap();
+    std::fs::write(vault.join("heard").join(&id), json!([fact]).to_string()).unwrap();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let card = "May I remember “My sister is a vet”?";
+    let seen = desk.until(|seen| shows(seen, card));
+    desk.press(find(&seen, "Fix").at.center());
+    // The field holds what June noted, and Back changes nothing.
+    let seen = desk.until(|seen| shows(seen, "Their sister is a vet."));
+    assert!(!shows(&seen, "Keep") && !shows(&seen, card));
+    desk.press(find(&seen, "Back").at.center());
+    let seen = desk.until(|seen| shows(seen, card));
+    desk.press(find(&seen, "Fix").at.center());
+    desk.until(|seen| shows(seen, "Their sister is a vet."));
+    desk.key(Key::End, Modifiers::NONE);
+    desk.write(" Her name is Eva.");
+    desk.key(Key::Enter, Modifiers::NONE);
+    desk.until(|seen| !shows(seen, "sister"));
+    let held = || std::fs::read_to_string(vault.join("me/people.md")).unwrap_or_default();
+    let new = "Their sister is a vet. Her name is Eva.";
+    desk.until(|_| held().contains(&format!("- {new} “{new}” (2026-12-24, {id})")));
+    // The message field has the keys again, and nothing was written there.
+    desk.write("Hi");
+    assert_eq!(desk.talk.draft, "Hi");
 }
 
 /// A vault in which June asks `open`.

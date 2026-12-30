@@ -279,3 +279,51 @@ async fn a_routine_spends_nothing_while_the_person_is_away() {
     assert_eq!(paid.done(), []);
     server.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_words_the_person_changed_are_the_ones_sent_and_both_are_kept() {
+    let sent = Outside::default();
+    let mut catalog = mailbox();
+    let send = def("outside", vec![ToolEffect::Send]);
+    catalog.action(send, sent.clone()).unwrap();
+    let home = home();
+    let theirs = json!({"to": "eva@example.com", "text": "See you at six."});
+    let mine = json!({"to": "eva@example.com", "text": "See you at seven."});
+    let (server, id) = obeyed(&home, catalog, From::Chat, &theirs).await;
+    let outbox = waiting(&home, &id);
+    let path = format!("/api/threads/{id}/outbox/{outbox}");
+    let word = async |arguments: &Value| {
+        let body = json!({ "approved": true, "arguments": arguments }).to_string();
+        wait_until("the task ends", Duration::from_secs(5), || async {
+            let answer = post(server.port, &path, &body).await;
+            (answer.status != 409).then_some(answer)
+        })
+        .await
+    };
+
+    // What the tool would not take from the model, it does not from them.
+    for wrong in [json!({"to": 7}), json!("all"), json!({"bcc": "x"})] {
+        let refused = word(&wrong).await;
+        assert_eq!(refused.status, 400, "{wrong}: {}", refused.body);
+    }
+    assert_eq!(sent.done(), [], "and it still waits");
+
+    let answer = word(&mine).await;
+    assert_eq!(answer.status, 200, "{}", answer.body);
+    assert_eq!(sent.done(), [(format!("{id}:{outbox}"), mine.clone())]);
+    let journal = home.journal(&id).unwrap();
+    let changed = Record::Changed {
+        proposal: mine.to_string(),
+    };
+    assert!(journal.contains(&changed));
+    // The conversation shows what it was and what it became.
+    let mut projection = june_runtime::Projection::new(id.as_str().into());
+    let mut events = Vec::new();
+    for record in &journal {
+        projection.record(record, &mut events);
+    }
+    let told = serde_json::to_string(&events).unwrap();
+    let both = r#"you changed text from "See you at six." to "See you at seven.""#;
+    assert!(told.contains(&json!(both).to_string()), "{told}");
+    server.close().await;
+}

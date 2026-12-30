@@ -14,9 +14,12 @@ use june_screen::palette::Family;
 use crate::ink::{
     self, BODY_LINE, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
-use crate::link::{Kind, News};
 use crate::talk::{Drawer, Model, Phase, Sent, Talk};
 use crate::turn::Card;
+
+mod news;
+
+use news::Fixing;
 
 /// The most rows the field grows to; more scroll inside it. A sent message
 /// shows as many.
@@ -34,8 +37,6 @@ const NOTICE: &str =
     "June is an AI program, not a person. What it says can be wrong: check what matters.";
 /// Said under a message for the task that runs.
 const WAITS: &str = "June reads this after its current step";
-/// How an answer to June's hello begins.
-const NAMED: &str = "My name is ";
 /// Said at all times.
 const MARK: &str = "June · AI";
 
@@ -45,6 +46,7 @@ pub struct Composer {
     typing: bool,
     /// June wrote how an answer begins: the caret goes after it.
     at_end: bool,
+    fixing: Option<Fixing>,
 }
 
 impl Composer {
@@ -53,6 +55,7 @@ impl Composer {
             look: Look::new(family),
             typing: false,
             at_end: false,
+            fixing: None,
         }
     }
 
@@ -107,40 +110,7 @@ impl Composer {
             }
             foot = top;
         }
-        let newest = talk.news().next().cloned();
-        if let Some(mut newest) = newest {
-            if newest.kind == Kind::Hello
-                && let Phase::Ready(model) = talk.phase()
-            {
-                newest.title = hello(model);
-                NAMED.clone_into(&mut newest.thread);
-            }
-            let more = talk.news().count() - 1;
-            let on = match newest.kind {
-                // An answer does not write over their words.
-                Kind::Hello | Kind::Question => talk.draft.trim().is_empty(),
-                _ => talk.can_turn(),
-            };
-            let at = Pos2::new(left, foot - GAP);
-            let (top, pressed, left) = self.news(ui, at, width, &newest, more, on);
-            match newest.kind {
-                Kind::Fact { .. } if left || pressed => {
-                    talk.answer_fact(&newest.thread, pressed);
-                }
-                Kind::Hello | Kind::Question if left => talk.answer_question(None),
-                Kind::Hello | Kind::Question if pressed => {
-                    talk.answer_question(Some(&newest.thread));
-                    self.at_end = true;
-                }
-                _ if left => talk.leave(&newest.thread),
-                _ if !pressed => {}
-                Kind::Reminder => talk.tick(&newest.thread),
-                Kind::Skipped => talk.run_skipped(&newest.thread),
-                Kind::Ended => talk.open_news(&newest.thread),
-                Kind::Fact { .. } | Kind::Hello | Kind::Question | Kind::Visitor => {}
-            }
-            foot = top;
-        }
+        foot = self.tell(ui, Pos2::new(left, foot), width, talk);
         if let Some(sent) = talk.sent() {
             foot = self.sent(ui, sent, Pos2::new(left, foot - GAP), width);
         }
@@ -209,67 +179,6 @@ impl Composer {
             ui.painter()
                 .galley(at, galley, self.look.faint[On::Tile as usize]);
         }
-    }
-
-    /// The newest thing June has told of, and how many `more` there are, in
-    /// a card that ends at `foot` with a button that opens it, runs it, keeps
-    /// it or, for a reminder, says that it is done. Returns its top, whether
-    /// the button was pressed, and whether the one that turns it down was.
-    fn news(
-        &self,
-        ui: &Ui,
-        foot: Pos2,
-        width: f32,
-        told: &News,
-        more: usize,
-        on: bool,
-    ) -> (f32, bool, bool) {
-        let (word, on, rows) = match told.kind {
-            Kind::Reminder => ("Done", true, 4),
-            Kind::Skipped => ("Run now", on, 4),
-            Kind::Fact { waits: true } => ("Keep", true, 4),
-            Kind::Fact { waits: false } => ("Good", true, 4),
-            Kind::Ended | Kind::Visitor => ("Open", on, 1),
-            Kind::Hello | Kind::Question => ("Answer", on, 4),
-        };
-        let other = match told.kind {
-            Kind::Skipped => Some("Leave it"),
-            Kind::Fact { .. } => Some("Forget"),
-            Kind::Hello | Kind::Question => Some("Not now"),
-            _ => None,
-        };
-        let weight = if on { Weight::Outlined } else { Weight::Off };
-        let open = Button::new(ui, &self.look, On::June, weight, word);
-        let leave = other.map(|words| Button::new(ui, &self.look, On::June, Weight::Quiet, words));
-        let more = match more {
-            0 => String::new(),
-            more => format!("and {more} more"),
-        };
-        let more = lay_out(ui, &more, self.look.small(On::June), f32::INFINITY, 1);
-        let from = foot.x + PAD.x;
-        let across = foot.x + width - PAD.x - open.size().x;
-        let apart = leave.as_ref().map_or(0.0, |leave| leave.size().x + GAP);
-        let room = across - apart - from - more.size().x - 2.0 * GAP;
-        let title = lay_out(ui, &told.title, self.look.body(On::June), room, rows);
-        let tall = title.size().y.max(Button::HEIGHT) + 2.0 * PAD.y;
-        let card = above(foot, Vec2::new(width, tall));
-        ui.painter()
-            .rect_filled(card, CARD_RADIUS, colour(self.look.june));
-        let at = Pos2::new(across, card.center().y - open.size().y / 2.0);
-        let left = leave.is_some_and(|leave| {
-            let at = Pos2::new(across - apart, at.y);
-            leave.show(ui, Id::unique("leave"), at)
-        });
-        let beside = from + title.size().x + GAP;
-        for (x, words, ink) in [
-            (from, title, self.look.ink),
-            (beside, more, self.look.faint),
-        ] {
-            let down = card.center().y - words.size().y / 2.0;
-            ui.painter()
-                .galley(Pos2::new(x, down), words, ink[On::June as usize]);
-        }
-        (card.min.y, open.show(ui, Id::unique("news"), at), left)
     }
 
     /// Words in `format` that end at `foot`. Returns their top.
@@ -417,16 +326,6 @@ impl Composer {
 /// A box of `size` whose lower left corner is `foot`.
 fn above(foot: Pos2, size: Vec2) -> Rect {
     Rect::from_min_size(Pos2::new(foot.x, foot.y - size.y), size)
-}
-
-/// June's hello, which says where the person's words go.
-fn hello(model: &Model) -> String {
-    let stay = if model.leaves_device {
-        format!("Your words go to {}.", model.provider)
-    } else {
-        "Your words stay on this computer.".to_owned()
-    };
-    format!("Hello, I am June. What shall I call you, and what can I help with first? {stay}")
 }
 
 /// Where the model runs. Its name comes after: a line too long loses its end.

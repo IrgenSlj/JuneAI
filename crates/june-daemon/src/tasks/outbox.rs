@@ -20,6 +20,9 @@ use crate::web::HttpError;
 /// showed, so nobody approves another one unseen. An approval compiles the
 /// task's node again first: when the node, the profile or the grants no
 /// longer offer the tool, nothing is recorded and the preview still waits.
+/// `arguments`, where the body has them, are the call's as the person changed
+/// them: they must fit the tool as the model's had to, and only a call that
+/// acts outside June has any (400).
 /// A preview that no longer waits is gone (410); a conversation whose task
 /// still runs is busy (409).
 pub(crate) async fn decide(
@@ -34,6 +37,7 @@ pub(crate) async fn decide(
         .get("approved")
         .and_then(Value::as_bool)
         .ok_or_else(|| HttpError::new(400, "approved must be true or false"))?;
+    let changed = body.get("arguments").filter(|_| approved).cloned();
     let gone = || HttpError::new(410, "this change no longer waits for a decision");
     let reservation = chat.reserve_turn(&id)?;
     let (held_root, held_id) = (root.clone(), id.clone());
@@ -81,7 +85,16 @@ pub(crate) async fn decide(
                     format!("`{}` may not change anything now", held.tool),
                 ));
             }
-            Some((spec, answered))
+            // The same words once more are no change.
+            let before: Option<Value> = serde_json::from_str(&held.approval.proposal).ok();
+            let changed = changed.filter(|_| answered.is_none());
+            let changed = changed.filter(|changed| before.as_ref() != Some(changed));
+            if let Some(changed) = &changed {
+                let fits = chat.catalog.fits(&held.tool, changed);
+                fits.map_err(|why| HttpError::new(400, why))?;
+            }
+            let changed = changed.map(|changed| changed.to_string());
+            Some((spec, answered, changed))
         }
     };
 
@@ -94,7 +107,9 @@ pub(crate) async fn decide(
         let mut conversation = conversation;
         let result = match release {
             None => conversation.decline(&held),
-            Some((spec, answered)) => conversation.release(&held, spec, answered, &catalog),
+            Some((spec, answered, changed)) => {
+                conversation.release(&held, spec, answered, changed, &catalog)
+            }
         };
         running.end(&id);
         drop(conversation);

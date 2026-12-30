@@ -577,3 +577,70 @@ fn the_start_says_what_was_offered_and_whose_the_first_calls_are() {
     let own = |item: &Item| matches!(item.kind, ItemKind::ToolCall { own: true, .. });
     assert!(own(&items[2]) && !own(&items[3]), "June looks once");
 }
+
+#[test]
+fn a_waiting_call_can_be_changed_and_then_tells_both() {
+    let theirs = json!({"to": "eva", "text": "at six"});
+    let mine = json!({"to": "eva", "text": "at seven"});
+    let call = |target: &str, proposal: String| Approval {
+        call_id: "c1".into(),
+        proposal,
+        target: target.into(),
+        revision: 0,
+    };
+    let result = Record::Run(Entry::Result {
+        call_id: "c1".into(),
+        name: "send".into(),
+        result: ToolResult::ok("For approval: send\ntext: \"at six\"\nto: \"eva\""),
+        reason: None,
+    });
+    let held = |records: &[Record]| {
+        let items = client(&project(records)).items.into_values();
+        let mut held = items.filter_map(|item| match item.kind {
+            ItemKind::Held {
+                summary, arguments, ..
+            } => Some((summary, arguments)),
+            _ => None,
+        });
+        held.next()
+    };
+    let approval = call("send", theirs.to_string());
+    let awaiting = Record::End(Outcome::Open(Open::Awaiting(approval.clone())));
+    let mut records = vec![
+        started("Tell Eva."),
+        result.clone(),
+        Record::Parked(approval),
+        awaiting,
+    ];
+    assert_eq!(held(&records).unwrap().1, Some(theirs));
+
+    // June stopped after the change was kept: it waits as changed.
+    records.push(Record::Reopened { preview: 3 });
+    records.push(Record::Changed {
+        proposal: mine.to_string(),
+    });
+    let (summary, arguments) = held(&records).unwrap();
+    assert_eq!(
+        summary,
+        "For approval: send\ntext: \"at seven\"\nto: \"eva\""
+    );
+    assert_eq!(arguments, Some(mine));
+    records.push(Record::Decided { approved: true });
+    records.push(Record::Committed(Commit::Done { revision: 1 }));
+    assert_eq!(held(&records), None);
+    let told: Vec<serde_json::Value> = client(&project(&records))
+        .items
+        .into_values()
+        .filter_map(|item| match item.kind {
+            ItemKind::ToolResult { details, .. } => details,
+            _ => None,
+        })
+        .collect();
+    let both = r#"you changed text from "at six" to "at seven""#;
+    assert_eq!(told, [json!({ "said": both })]);
+
+    // The handle of a host's preview is nothing to edit.
+    let sheet = call("sheet:week", "{\"plan\":1}".to_owned());
+    let records = [started("Plan."), result, Record::Parked(sheet)];
+    assert_eq!(held(&records).unwrap().1, None);
+}

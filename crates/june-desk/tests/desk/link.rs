@@ -183,6 +183,7 @@ fn the_news_comes_whole_again_from_a_restarted_daemon() {
         thread: String::new(),
         title: String::new(),
         kind: Kind::Hello,
+        fact: String::new(),
     };
     let whole = [Update::Attached, Update::News(vec![hello])];
     let next = || link.wait(LIMIT).unwrap();

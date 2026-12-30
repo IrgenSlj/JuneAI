@@ -5,8 +5,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
@@ -24,7 +24,7 @@ use june_harness::task::{Approval, Commit};
 use june_llm::ToolSpec;
 use june_protocol::{Endpoint, VERSION};
 use june_runtime::{Answer, Found, Writer};
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::runtime::Runtime;
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -248,6 +248,34 @@ pub fn notes(note: Note) -> Catalog {
     catalog.tool(tool, propose).unwrap();
     catalog.writer("notes.add", note).unwrap();
     catalog
+}
+
+/// A catalog whose `mail.send` acts outside June: `sent` keeps the arguments
+/// of each call that the person approves.
+pub fn mail(sent: Sent) -> Catalog {
+    let words = json!({"type": "string"});
+    let properties = json!({"to": words, "text": words, "copies": {"type": "integer"}});
+    let spec = ToolSpec {
+        name: "mail.send".into(),
+        description: "Synthetic mail.".into(),
+        parameters: json!({"type": "object", "properties": properties, "additionalProperties": false}),
+    };
+    let mut catalog = Catalog::default();
+    let tool = ToolDef::new(spec, vec![ToolEffect::Send]).unwrap();
+    catalog.action(tool, sent).unwrap();
+    catalog
+}
+
+/// What was sent.
+#[derive(Clone, Default)]
+pub struct Sent(pub Arc<Mutex<Vec<Value>>>);
+
+impl Writer for Sent {
+    fn commit(&self, _: &str, approval: &Approval) -> Commit {
+        let arguments = serde_json::from_str(&approval.proposal).unwrap();
+        self.0.lock().unwrap().push(arguments);
+        Commit::Done { revision: 1 }
+    }
 }
 
 /// `catalog` with two routines that run the brief node, each once its source

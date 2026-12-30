@@ -485,6 +485,16 @@ impl Talk {
 
     /// Gives the person's word on the held change `outbox`.
     pub fn decide(&mut self, outbox: &OutboxId, approved: bool) {
+        self.send_word(outbox, json!({ "approved": approved }));
+    }
+
+    /// Approves the held change `outbox` with these arguments, as the person
+    /// changed them.
+    pub fn approve_as(&mut self, outbox: &OutboxId, arguments: Value) {
+        self.send_word(outbox, json!({ "approved": true, "arguments": arguments }));
+    }
+
+    fn send_word(&mut self, outbox: &OutboxId, body: Value) {
         let Some(thread) = &self.thread else { return };
         if !self.deciding.insert(outbox.clone()) {
             return;
@@ -494,7 +504,6 @@ impl Talk {
         let (failed, outbox) = (outbox.clone(), outbox.clone());
         let failed = move |why| Told::Decided(failed, why);
         self.line.run(failed, move |at, tell| {
-            let body = json!({ "approved": approved });
             let answer = when_free(at, &path, &body)?;
             tell(Told::Decided(outbox, decided(&text(&answer, "outcome"))));
             Ok(())

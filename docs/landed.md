@@ -239,6 +239,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   removed in the models drawer, through `june key` on standard input.
 - **U3c** A model for this computer fetched from the window: a new person presses once, sees how
   much is here, can stop it, and gets a first answer with it; no terminal and no web page.
+- **U3f** A held change can be changed before it is approved: its words stand in fields, the changed
+  ones are sent, and the journal and the conversation keep both (a receipt holds hashes only). The
+  fact card has "Fix": the person's own words are filed in place of what June noted.
 - **F7** June adjusts herself: "answer shorter from now on" sets how long her answers are, shows
   Undo and stands in the settings; a text the person brings cannot ask for it.
 - **U3d** Settings: one button at the foot leads to every choice in the window; how much of

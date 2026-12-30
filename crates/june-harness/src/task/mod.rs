@@ -31,7 +31,7 @@
 //!   sees the batch first. When the run ends answered or stopped, the task
 //!   appends `Parked` before `Park` and waits for `Decided`. An
 //!   approval is appended as `Decided` before `Commit`; the host applies the
-//!   preview only at the approved revision and answers with `Committed`.
+//!   preview, as the person may have [`changed`](Task::change) it, only at the approved revision and answers with `Committed`.
 //!   A stale answer starts one fresh run with the first prompt and the
 //!   stale facts; a second ends the task `Stale`. Abort while parked ends
 //!   the task; while committing, the host's answer is recorded first.
@@ -210,6 +210,11 @@ pub enum Record {
     Reopened {
         preview: u64,
     },
+    /// The person changed the preview they decide on: this is the proposal
+    /// now. It holds even when June stops before they decided.
+    Changed {
+        proposal: String,
+    },
     /// Written before an approved preview goes to the host.
     Decided {
         approved: bool,
@@ -345,6 +350,8 @@ pub struct Task {
     reinspected: bool,
     /// The preview a decision reopened the task for, until it is recorded.
     reopened: Option<u64>,
+    /// The person's change to that preview, until it is recorded.
+    changed: Option<String>,
     /// Every answered model request, across runs.
     charges: Vec<Charge>,
     /// The last request sent, for the prefix comparison.
@@ -409,6 +416,7 @@ impl Task {
             pending: None,
             reinspected: false,
             reopened: None,
+            changed: None,
             charges: Vec::new(),
             previous: None,
             in_flight: None,
@@ -448,6 +456,16 @@ impl Task {
     /// [`Run::refute`]).
     pub fn refute(mut self, refute: Refute) -> Self {
         self.refute = Some(refute);
+        self
+    }
+
+    /// Puts the person's `proposal` in the place of the one that a reopened
+    /// task's preview made. It is recorded with their approval.
+    pub fn change(mut self, proposal: String) -> Self {
+        if let State::Parked { approval, .. } = &mut self.state {
+            approval.proposal.clone_from(&proposal);
+            self.changed = Some(proposal);
+        }
         self
     }
 

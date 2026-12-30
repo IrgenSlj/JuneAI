@@ -69,6 +69,11 @@ pub fn held(records: &[Record]) -> Vec<Held> {
                 });
             }
             Record::Reopened { preview } => current = waiting.remove(preview),
+            Record::Changed { proposal } => {
+                if let Some(held) = &mut current {
+                    held.approval.proposal.clone_from(proposal);
+                }
+            }
             Record::End(Outcome::Open(open @ (Open::Awaiting(_) | Open::Unsettled(_)))) => {
                 if let Some(mut held) = current.take() {
                     held.unsettled |= matches!(open, Open::Unsettled(_));

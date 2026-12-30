@@ -255,6 +255,9 @@ fn every_shape() -> Vec<Record> {
         text: s("Nothing was saved."),
     }));
     records.push(Record::Run(Entry::Withdrawn));
+    records.push(Record::Changed {
+        proposal: "{\"text\":\"theirs\"}".into(),
+    });
     records
 }
 

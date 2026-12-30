@@ -80,6 +80,9 @@ async fn a_fact_is_shown_as_it_is_made_and_kept_or_forgotten_at_their_word() {
     assert_eq!(held(&june.vault, "people.md"), "", "it waits for Keep");
     assert!(held(&june.vault, "interests.md").contains("“I play chess”"));
 
+    let empty = json!({ "heard": thread, "line": sister["line"], "keep": true, "fact": " " });
+    let empty = post(port, "/api/facts", &empty.to_string()).await;
+    assert_eq!(empty.status, 400, "{}", empty.body);
     assert_eq!(answer(port, sister, true).await, json!({ "done": true }));
     assert!(held(&june.vault, "people.md").contains("“My sister Eva is a vet”"));
     assert_eq!(answer(port, chess, false).await, json!({ "done": true }));

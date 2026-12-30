@@ -330,10 +330,16 @@ fn a_task_that_waits_for_the_person_no_longer_runs() {
         outbox: "3".into(),
         summary: "Add a line to notes/tea.md".into(),
         release: ReleaseMode::Approve,
+        arguments: None,
     };
     let on = june_protocol::WaitingOn::Person;
     let shown = conversation(vec![(ItemStatus::Done, held)], Some(Cue::Waiting { on }));
-    let [Shows::Held { outbox, summary }] = shows(&shown)[..] else {
+    let [
+        Shows::Held {
+            outbox, summary, ..
+        },
+    ] = shows(&shown)[..]
+    else {
         panic!("{:?}", shows(&shown));
     };
     assert_eq!(

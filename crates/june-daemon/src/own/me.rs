@@ -196,9 +196,36 @@ pub(crate) fn shown(root: &Path) -> io::Result<Vec<Value>> {
     Ok(all)
 }
 
-/// The person's word on the fact that `line` tells, heard in conversation
-/// `id`: it stays, or no trace of it does in `me/`. False if none is shown.
-pub(crate) fn decide(root: &Path, id: &str, line: &str, keep: bool) -> io::Result<bool> {
+/// The person's word on a fact.
+#[derive(Clone, Debug)]
+pub(crate) enum Word {
+    Keep,
+    Forget,
+    /// It is kept as they write it, a line of [`fixed`].
+    Fix(String),
+}
+
+/// What the person wrote in place of a fact, as one line.
+pub(crate) fn fixed(text: &str) -> Result<String, String> {
+    // A quote with these marks would read as the words it was told in.
+    let line = line(&text.replace(['“', '”'], "\""), MOST)?;
+    match line.is_empty() {
+        true => Err("a fact needs words; Forget takes it away".into()),
+        false => Ok(line),
+    }
+}
+
+/// `line` with the fact `text` in the person's own words of now. The day and
+/// the conversation stay.
+fn reworded(line: &str, text: &str) -> String {
+    let from = line.rfind(" (").map_or("", |at| &line[at..]);
+    format!("- {text} “{text}”{from}")
+}
+
+/// The person's `word` on the fact that `line` tells, heard in conversation
+/// `id`: it stays, stays as they wrote it, or no trace of it does in `me/`.
+/// False if none is shown.
+pub(crate) fn decide(root: &Path, id: &str, line: &str, word: &Word) -> io::Result<bool> {
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
     let mut shown = read(root, id)?;
     let Some(at) = shown.iter().position(|item| item["line"] == line) else {
@@ -206,14 +233,22 @@ pub(crate) fn decide(root: &Path, id: &str, line: &str, keep: bool) -> io::Resul
     };
     let item = shown.remove(at);
     let file = item["file"].as_str().unwrap_or("me/about.md");
-    match (keep, item["waits"] == true) {
-        (true, true) => add_line(root, file, head(file), line)?,
+    match (word, item["waits"] == true) {
+        (Word::Keep, true) => add_line(root, file, head(file), line)?,
+        (Word::Keep, false) | (Word::Forget, true) => {}
         // One they edited or took out by hand is theirs.
-        (false, false) => _ = undo::change_line(root, file, line, None)?,
-        _ => {}
+        (Word::Forget, false) => _ = undo::change_line(root, file, line, None)?,
+        (Word::Fix(text), waits) => {
+            let (head, new) = (head(file), reworded(line, text));
+            let to = Some((file, head, new.as_str()));
+            if waits || undo::change_line(root, file, line, to)?.is_none() {
+                add_line(root, file, head, &new)?;
+            }
+        }
     }
     write(root, id, &shown)?;
-    if !keep {
+    // What June would ask is about the fact as she heard it.
+    if !matches!(word, Word::Keep) {
         asks::erase(root, id)?;
     }
     Ok(true)
@@ -297,11 +332,14 @@ mod tests {
             (&json!(ID), &json!(false))
         );
         let row = item["line"].as_str().unwrap();
-        assert!(decide(root, ID, row, false).unwrap());
+        assert!(decide(root, ID, row, &Word::Forget).unwrap());
         assert!(!held(&vault, "me/interests.md").contains("chess"));
         assert!(shown(root).unwrap().is_empty());
         assert!(!root.join(HEARD).join(ID).exists());
-        assert!(!decide(root, ID, row, true).unwrap(), "answered once");
+        assert!(
+            !decide(root, ID, row, &Word::Keep).unwrap(),
+            "answered once"
+        );
         assert!(!held(&vault, "me/interests.md").contains("chess"));
     }
 
@@ -328,11 +366,47 @@ mod tests {
                 assert!(hear(root, ID, DAY, vec![fact(words, said, about)]).unwrap());
                 assert!(!root.join(FOLDER).exists(), "{words}");
                 let item = shown(root).unwrap().remove(0);
-                assert!(decide(root, ID, item["line"].as_str().unwrap(), keep).unwrap());
+                let word = if keep { Word::Keep } else { Word::Forget };
+                assert!(decide(root, ID, item["line"].as_str().unwrap(), &word).unwrap());
                 assert_eq!(held(&vault, file).contains(words), keep, "{words}");
                 assert!(shown(root).unwrap().is_empty());
             }
         }
+    }
+
+    #[test]
+    fn a_fact_the_person_fixes_is_filed_in_their_words_alone() {
+        let play = fact("I play chess", "The person plays chess.", "me");
+        let sister = fact(
+            "My sister Eva is a vet",
+            "Their sister Eva is a vet.",
+            "family",
+        );
+        for (heard, file, by_hand) in [
+            (&play, "me/interests.md", false),
+            (&play, "me/interests.md", true),
+            (&sister, "me/people.md", false),
+        ] {
+            let vault = talked();
+            let root = vault.0.as_path();
+            let heard = fact(&heard.words, &heard.fact, &heard.about);
+            assert!(hear(root, ID, DAY, vec![heard]).unwrap());
+            if by_hand {
+                std::fs::write(root.join(file), "# Mine\n").unwrap();
+            }
+            let item = shown(root).unwrap().remove(0);
+            let new = fixed("  It is “go”,\n not that. ").unwrap();
+            assert_eq!(new, "It is \"go\", not that.");
+            let row = item["line"].as_str().unwrap();
+            assert!(decide(root, ID, row, &Word::Fix(new.clone())).unwrap());
+            let text = held(&vault, file);
+            let rows: Vec<&str> = text.lines().filter(|line| line.starts_with("- ")).collect();
+            let [row] = rows[..] else { panic!("{text}") };
+            assert_eq!(row, format!("- {new} “{new}” ({}, {ID})", iso(DAY)));
+            assert_eq!(known(root), [new]);
+            assert!(shown(root).unwrap().is_empty());
+        }
+        assert!(fixed(" \n").is_err() && fixed(&"x".repeat(MOST + 1)).is_err());
     }
 
     #[test]

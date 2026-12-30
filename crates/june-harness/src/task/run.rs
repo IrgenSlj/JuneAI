@@ -92,6 +92,8 @@ impl Task {
         };
         let (approval, answer) = (approval.clone(), answer.clone());
         self.reopened(out);
+        let changed = self.changed.take().filter(|_| approved);
+        out.extend(changed.map(|proposal| Effect::Append(Record::Changed { proposal })));
         out.push(Effect::Append(Record::Decided { approved }));
         if !approved {
             return self.finish(Outcome::Open(Open::Declined), out);

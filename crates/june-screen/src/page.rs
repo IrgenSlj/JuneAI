@@ -32,6 +32,8 @@ pub enum Shows<'a> {
     Held {
         outbox: &'a OutboxId,
         summary: &'a str,
+        /// What the person may change of it first.
+        arguments: Option<&'a Value>,
     },
     Note(&'a str),
 }
@@ -209,8 +211,15 @@ pub fn blocks(conversation: &Conversation) -> Vec<Block<'_>> {
                 continue;
             }
             ItemKind::Held {
-                outbox, summary, ..
-            } => Shows::Held { outbox, summary },
+                outbox,
+                summary,
+                arguments,
+                ..
+            } => Shows::Held {
+                outbox,
+                summary,
+                arguments: arguments.as_ref(),
+            },
             ItemKind::Notice { text, .. } => Shows::Note(text),
             ItemKind::Thinking { text: None }
             | ItemKind::Receipt { .. }

@@ -70,18 +70,23 @@ impl Conversation {
 
     /// Carries the task of `held`, compiled again as `spec`, to its end:
     /// `catalog`'s writer applies the change, unless `answered` already
-    /// holds its answer, and the task's checks run.
+    /// holds its answer, and the task's checks run. With `changed` the
+    /// person has put this proposal in the place of the preview's.
     pub fn release(
         &mut self,
         held: &Held,
         spec: RunSpec,
         answered: Option<Commit>,
+        changed: Option<String>,
         catalog: &Catalog,
     ) -> io::Result<Outcome> {
-        let task =
+        let mut task =
             Task::reopen(spec, &self.records, held, answered.is_some()).ok_or_else(|| {
                 io::Error::other("the task that made this change is not in the journal")
             })?;
+        if let Some(changed) = changed {
+            task = task.change(changed);
+        }
         let request = self.request(held);
         let ports = Ports {
             model: &mut |_: &Request, _| -> Message { unreachable!("the gate is shut") },

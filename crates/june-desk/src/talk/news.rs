@@ -108,11 +108,11 @@ impl Talk {
     }
 
     /// Tells June whether to `keep` the fact it names `key`: the conversation
-    /// it was heard in and its line.
-    pub fn answer_fact(&mut self, key: &str, keep: bool) {
+    /// it was heard in and its line; or to keep it as they `fixed` it.
+    pub fn answer_fact(&mut self, key: &str, keep: bool, fixed: Option<&str>) {
         self.news.told.retain(|news| news.thread != key);
         let (heard, line) = key.split_once(' ').unwrap_or_default();
-        let asked = json!({ "heard": heard, "line": line, "keep": keep });
+        let asked = json!({ "heard": heard, "line": line, "keep": keep, "fact": fixed });
         self.line.run(Told::Failed, move |at, _| {
             http::call(at, "/api/facts", Some(&asked))?;
             Ok(())

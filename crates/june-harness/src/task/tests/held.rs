@@ -141,3 +141,72 @@ fn previews_wait_through_later_tasks_until_each_is_decided() {
     records.extend(appended(feed(&mut task, Input::Decided(false))));
     assert_eq!(waiting(&records), [(second, false)]);
 }
+
+#[test]
+fn what_the_person_changed_is_what_the_host_gets_even_after_a_crash() {
+    let (_, mut records) = parked(json!([{"k": "x"}]));
+    let preview = records.len() as u64;
+    records.extend(resume(&records));
+    let theirs = || "theirs".to_owned();
+    let is_theirs = |approval: &Approval| approval.proposal == "theirs";
+
+    let mut task = reopen(&records, false).change(theirs());
+    let effects = feed(&mut task, Input::Decided(true));
+    let word = [
+        Record::Reopened { preview },
+        Record::Changed { proposal: theirs() },
+        Record::Decided { approved: true },
+    ];
+    let expected = word.iter().cloned().map(Effect::Append);
+    assert_eq!(effects[..3], expected.collect::<Vec<_>>());
+    assert!(matches!(&effects[3], Effect::Commit(approval) if is_theirs(approval)));
+
+    // June may stop after each record: the change is kept with the preview.
+    for kept in 2..=3 {
+        let mut records = records.clone();
+        records.extend_from_slice(&word[..kept]);
+        let closing = resume(&records);
+        let [Record::End(Outcome::Open(open))] = &closing[..] else {
+            panic!("{closing:?}");
+        };
+        let unsettled = match open {
+            Open::Awaiting(approval) if is_theirs(approval) => false,
+            Open::Unsettled(approval) if is_theirs(approval) => true,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(unsettled, kept == 3);
+        records.extend(closing);
+        assert_eq!(waiting(&records), [(preview, unsettled)]);
+        assert!(is_theirs(&held(&records)[0].approval));
+        // Approved once more as it stands, it is still theirs.
+        let again = feed(&mut reopen(&records, false), Input::Decided(true));
+        assert!(matches!(&again[2], Effect::Commit(approval) if is_theirs(approval)));
+    }
+
+    // A change that is then declined goes nowhere.
+    let mut declined = reopen(&records, false).change(theirs());
+    let effects = feed(&mut declined, Input::Decided(false));
+    assert!(
+        !appended(effects)
+            .iter()
+            .any(|r| matches!(r, Record::Changed { .. }))
+    );
+}
+
+#[test]
+fn the_model_is_told_what_the_person_made_of_its_words() {
+    let told = |records: &[Record]| match decision(&approval("c1", 3), records) {
+        Entry::User { text, .. } => text,
+        other => panic!("{other:?}"),
+    };
+    let changed = Record::Changed {
+        proposal: "theirs".into(),
+    };
+    let done = Record::Committed(Commit::Done { revision: 4 });
+    let yes = Record::Decided { approved: true };
+    let applied = told(&[changed.clone(), yes.clone(), done.clone()]);
+    assert!(applied.contains(r#""changed":"theirs""#) && applied.contains("not what you wrote"));
+    for other in [vec![yes.clone(), done], vec![changed, yes]] {
+        assert!(!told(&other).contains("theirs"));
+    }
+}
