@@ -7,7 +7,8 @@ use june_agent::{ToolDef, ToolEffect, ToolResult};
 use serde_json::{Value, json};
 
 use super::change::{
-    OUTS, about, named_note, narrow, none_open, nothing, one, shared, subject, told, told_at,
+    OUTS, Wish, about, named_note, narrow, none_open, nothing, one, shared, subject, told, told_at,
+    wish,
 };
 use super::claims::is_in;
 use super::notes::{asks_for, is_same, plain, telling};
@@ -18,6 +19,8 @@ pub(super) const TAKE_OUT: &str = "take_out";
 
 const ALSO: &str = "clear done drop forget mark mistake out scrap take tick";
 const UNASKED: &str = "Nothing was taken out: they did not ask for that. Answer what they said.";
+const CHANGE: &str = "Nothing was taken out: they want it changed. Call save_habit with the new \
+     value, or save_note or set_reminder for those. It takes the old one's place.";
 const ONE_AT_A_TIME: &str = "June takes out one thing at a time. Say so, and ask which one goes \
      first.";
 
@@ -42,7 +45,10 @@ fn take_out(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolR
     let what = asked["what"].as_str().unwrap_or_default();
     let words = plain(said);
     let says = |list: &str| words.split(' ').any(|word| is_in(word, list));
-    if !asks_for(said, OUTS) && !says(ALSO) {
+    if wish(said, true) == Some(Wish::Change) {
+        return ToolResult::error(CHANGE);
+    }
+    if !asks_for(said, OUTS) && !says(ALSO) && !picks(&words) {
         return ToolResult::error(UNASKED);
     }
     if says("all every everything") {
@@ -63,6 +69,14 @@ fn take_out(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolR
             Err(_) => take_note(root, what, said),
         },
     }
+}
+
+/// Whether the plain `words` only answer June's question which of several
+/// goes: "the one about Piet".
+fn picks(words: &str) -> bool {
+    let words: Vec<&str> = words.split(' ').collect();
+    matches!(words[..], ["the" | "that", "one", by, ..] if words.len() < 8
+        && is_in(by, "about at called for from in named of on with"))
 }
 
 /// Takes out an entry of the habit that `what` names; none if none fits.

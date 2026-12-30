@@ -147,6 +147,9 @@ fn save_note(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> Tool
     if text.chars().count() > TEXT {
         return ToolResult::error("Nothing was saved. The note is too long; save it in parts.");
     }
+    if change::adds(said) {
+        return change::add(root, said, &title, text);
+    }
     if wish.is_some() {
         return change::note(root, said, &title, text);
     }

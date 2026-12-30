@@ -326,6 +326,12 @@ fn a_listing_past_its_bounds_fails() {
     })
     .offer();
     assert_eq!(tools.unwrap_err(), Failure::TooManyTools);
+    let just = server(Config {
+        tools: 2,
+        ..config("agenda", &dir)
+    })
+    .offer();
+    assert!(just.is_ok(), "as many as allowed");
 }
 
 fn a_timeout_ends_the_child_and_the_next_call_lists_a_new_one() {

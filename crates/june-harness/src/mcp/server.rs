@@ -225,6 +225,19 @@ mod tests {
     }
 
     #[test]
+    fn an_id_is_a_whole_number_or_words() {
+        let ping = |id: Value| json!({ "jsonrpc": "2.0", "id": id, "method": "initialize" });
+        for id in [json!(-3), json!(3), json!(u64::MAX), json!("three")] {
+            let heard = read(&mut june(), &ping(id.clone())).unwrap().unwrap();
+            assert_eq!(heard.id, id);
+        }
+        for id in [json!(1.5), json!(null), json!([3])] {
+            let told = error(read(&mut june(), &ping(id)));
+            assert_eq!(told["error"]["code"], -32600);
+        }
+    }
+
+    #[test]
     fn a_program_of_today_asks_without_a_greeting() {
         let mut server = june();
         let ask = |method: &str, more: Value| {

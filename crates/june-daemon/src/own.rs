@@ -95,6 +95,13 @@ pub(crate) async fn first_look(now: &Moment) -> Vec<Call> {
     {
         return vec![look];
     }
+    if offers(habits::SAVE) {
+        let (root, message) = (now.root.clone(), now.said.clone());
+        let look = move || change::first_look(&root, &message);
+        if let Some(call) = tokio::task::spawn_blocking(look).await.ok().flatten() {
+            return vec![call];
+        }
+    }
     let skill = offers(skills::READ).then(|| skills::first_look(&now.said, &now.skills));
     let skill = skill.flatten().into_iter();
     if !offers(notes::FIND) {

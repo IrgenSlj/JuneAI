@@ -49,7 +49,9 @@ what June ships, and `own/` holds one file for each family.
   also the person's own; a word that few notes hold decides which comes first.
 - **Changing and taking out** (`own/change.rs`, `own/out.rs`). When the person's
   own words ask for a change, the tool that saves such a thing puts the new line
-  where the old one was; what they left out stays. `take_out` removes one entry,
+  where the old one was; what they left out stays. A correction that holds both
+  numbers ("3 coffees, not 2") and fits one newest entry is done by June's code
+  before the model reads the message. `take_out` removes one entry,
   reminder or note, or ticks a reminder. June's code picks the old line; when more
   than one fits, or none, nothing changes and June asks. Every write is read back
   from the file before June says that it is done, and a claim to have changed

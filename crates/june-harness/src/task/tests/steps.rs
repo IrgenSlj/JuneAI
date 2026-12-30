@@ -389,3 +389,20 @@ fn a_task_writes_down_what_it_loaded_and_offered_when_it_starts() {
         assert_eq!((&loaded.tools, loaded.looks), (&offered, looks));
     }
 }
+
+#[test]
+fn after_an_abort_no_waiting_write_begins() {
+    let steps = json!([
+        {"id": "list", "tool": "a", "bind": "rows"},
+        {"id": "hold", "tool": "w", "for_each": "rows", "args": {"text": "{item}!"}},
+    ]);
+    let mut task = new_task(json!({"steps": steps}));
+    start(&mut task, None);
+    let out = feed(&mut task, done("list", json!(["x", "y"])));
+    assert_eq!(batches(&out), [["hold.0"]]);
+    let out = feed(&mut task, Input::Abort);
+    assert_eq!(out, [Effect::CancelTools(vec!["hold.0".into()])]);
+    let out = feed(&mut task, done("hold.0", json!(null)));
+    assert!(batches(&out).is_empty(), "{out:?}");
+    assert_eq!(ended(&out), Some(&Outcome::Open(Open::Aborted)));
+}

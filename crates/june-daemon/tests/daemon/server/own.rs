@@ -486,6 +486,25 @@ async fn a_walk_changed_by_word_is_one_line_and_undo_brings_the_old_one_back() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_corrected_number_is_put_right_before_the_model_reads_the_message() {
+    let walk = json!({"habit": "walk", "amount": 5, "unit": "km", "day": "2026-12-20"});
+    let words = "I walked 5 km.\nActually the walk was 6 km, not 5.";
+    let script = vec![
+        calls("save_habit", walk),
+        says("Saved."),
+        says("6 km it is."),
+    ];
+    let said = say(None, words, script).await;
+    assert_eq!(said.asked.len(), 3, "one request for the correction");
+    let told = result(&said.asked[2]);
+    assert!(told.starts_with("Changed in the habits file"), "{told}");
+    let file = std::fs::read_to_string(said.root.join("habits/2026.md")).unwrap();
+    assert!(file.ends_with("- 2026-12-20 walk: 6 km\n"), "{file}");
+    assert!(said.shown.contains("6 km it is."), "{}", said.shown);
+    said.june.server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_skill_dropped_into_the_vault_works_in_the_next_message() {
     let vault = TempDir::new();
     let first = say(Some(&vault.path), "Make some tea.", vec![says("Hot.")]).await;

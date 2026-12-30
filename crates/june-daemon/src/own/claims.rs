@@ -46,7 +46,9 @@ pub(super) type Untrue = Box<dyn Fn(&[Entry]) -> Option<String> + Send>;
 /// this run.
 pub(super) fn refute(message: &str, write: BTreeSet<String>) -> Option<Untrue> {
     let changes = change::wish(message, true).is_some();
-    if !changes && !may_ask_to_save(message) {
+    let saves = changes || may_ask_to_save(message);
+    // "Done." alone says that something was, also where no word asks for it.
+    if !saves && !says_something(message) {
         return None;
     }
     Some(Box::new(move |entries| {
@@ -61,6 +63,7 @@ pub(super) fn refute(message: &str, write: BTreeSet<String>) -> Option<Untrue> {
             return None;
         };
         let mut said = parts.iter().filter_map(|part| match part {
+            Part::Text(text) if !saves && plain(text) != "done" => None,
             Part::Text(text) => claimed(text, changes).filter(|claim| !wrote(claim)),
             _ => None,
         });
@@ -99,12 +102,23 @@ pub(super) fn is_in(word: &str, list: &str) -> bool {
 fn may_ask_to_save(message: &str) -> bool {
     let words = plain(message);
     let first = words.split(' ').next().unwrap_or_default();
-    let elsewhere = [ASKING, LOOKS_BACK, ASKS_FOR_TEXT];
-    if first.starts_with("thank") || elsewhere.iter().any(|list| is_in(first, list)) {
+    if !says_something(message) {
         return false;
     }
     let names = telling(message).iter().any(|word| !is_in(word, NODS));
     (names || is_in(first, TAKES)) && claimed(message, false).is_none()
+}
+
+/// Whether `message` is more than a question, thanks, a nod or a text to write.
+fn says_something(message: &str) -> bool {
+    let words = plain(message);
+    let first = words.split(' ').next().unwrap_or_default();
+    let elsewhere = [ASKING, LOOKS_BACK, ASKS_FOR_TEXT];
+    !first.starts_with("thank")
+        && !elsewhere.iter().any(|list| is_in(first, list))
+        && !words
+            .split(' ')
+            .all(|word| is_in(word, NODS) || is_in(word, "bye no ok"))
 }
 
 /// What to tell the person if `reply` says that June has saved something, or
@@ -207,6 +221,18 @@ mod tests {
         assert_eq!(said(SET, set), None);
         assert_eq!(said(SET, "I've saved the reminder."), None);
         assert_eq!(said("save_note", "I've saved it."), None);
+    }
+
+    #[test]
+    fn a_bare_done_is_untrue_when_nothing_was_done() {
+        let done = [reply("Done.")];
+        for message in ["I did not run yesterday.", "Go dark please."] {
+            let refute = refute(message, ["save_note".to_owned()].into()).unwrap();
+            assert_eq!(refute(&done).as_deref(), Some(UNSAVED), "{message}");
+            assert_eq!(refute(&[wrote(false), reply("Done.")]), None);
+            assert_eq!(refute(&[reply("That is all right.")]), None);
+        }
+        assert!(refute("Is it done?", BTreeSet::new()).is_none());
     }
 
     #[test]

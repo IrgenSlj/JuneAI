@@ -83,7 +83,11 @@ fn a_preview_that_waited_says_that_it_is_not_done() {
     assert_eq!(told[0].matches("NOT DONE YET").count(), 1, "{told:?}");
 
     let preview = told[0].split_once("changed. ").unwrap().1;
-    for (approved, head) in [(true, ""), (false, "NOT DONE. ")] {
+    // Approved with no word from the host: nobody can tell.
+    for (approved, head, outcome) in [
+        (true, "", "\"unknown\""),
+        (false, "NOT DONE. ", "\"declined\""),
+    ] {
         let mut entries = history(&records, "proc");
         let before = entries.len();
         decided(
@@ -92,6 +96,8 @@ fn a_preview_that_waited_says_that_it_is_not_done() {
             &[Record::Decided { approved }],
         );
         assert_eq!(entries.len(), before + 1);
+        let last = format!("{:?}", entries.last()).replace("\\\"", "\"");
+        assert!(last.contains(outcome), "{last}");
         let result = entries.iter().find_map(|entry| match entry {
             Entry::Result { result, .. } => Some(result.content.as_str()),
             _ => None,

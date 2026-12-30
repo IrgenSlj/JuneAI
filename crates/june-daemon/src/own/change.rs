@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 use std::io;
 use std::path::Path;
 
-use june_agent::ToolResult;
+use june_agent::{Call, ToolResult};
 use june_core::parse_date;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::claims::{TAKES, is_in};
 use super::notes::{self, Note, is_same, plain, telling};
@@ -42,12 +42,89 @@ pub(super) const UNCLEAR: &str = "Nothing was saved or changed. Do they want an 
      another one saved? Ask them in one short question.";
 /// What the model reads when several things fit: an answer such as "the
 /// second" would not tell a tool that a change is meant.
-const ASK_WHICH: &str = "Ask them to say it again with the one they mean, by its day, its time or \
-     its number.";
+const ASK_WHICH: &str = "Tell them each of these in a few words, and ask them to say the whole \
+     wish again with the one they mean.";
 
 /// What the person asks for in `said`: as what they begin with, or, when a
 /// line may only add up, `anywhere` in it.
 pub(super) fn wish(said: &str, anywhere: bool) -> Option<Wish> {
+    asked(said, anywhere).or_else(|| corrects(said).then_some(Wish::Change))
+}
+
+/// Whether `said` puts one number in the place of another: "it was 6 km, not
+/// 5", "not 5 but 6". One that begins with a wish to save is new.
+fn corrects(said: &str) -> bool {
+    const NEW: &str = "alarm jot log note record remember remind save set";
+    let words = plain(said);
+    let words: Vec<&str> = words.split(' ').collect();
+    let begins = words.iter().find(|word| !is_in(word, POLITE));
+    if begins.is_none_or(|word| is_in(word, NEW)) {
+        return false;
+    }
+    let has_number = |words: &[&str]| {
+        let digit = |word: &&str| word.starts_with(|c: char| c.is_ascii_digit());
+        words.iter().any(digit)
+    };
+    let nots = (0..words.len()).filter(|at| words[*at] == "not");
+    let mut nots = nots.filter(|at| has_number(&words[at + 1..words.len().min(at + 3)]));
+    nots.any(|at| has_number(&words[..at]) || has_number(&words[words.len().min(at + 3)..]))
+}
+
+/// The call that June's own code makes for a correction with both numbers in
+/// it, "it was 6 km, not 5". A small model reaches for the tool that takes
+/// things out. None unless every word is about one entry, the newest of its
+/// habit; one that names no habit has to be the newest of all.
+pub(super) fn first_look(root: &Path, said: &str) -> Option<Call> {
+    const SMALL: &str = "a about an but had have i in is just meant my of only that the think was \
+         were it not";
+    if said.contains('?') || !corrects(said) {
+        return None;
+    }
+    let after = |tail: &str| numbers(tail).first().copied();
+    let was = after(said.to_lowercase().split_once("not ")?.1)?;
+    let mut others = numbers(said);
+    others.retain(|number| *number != was);
+    let [new] = others[..] else {
+        return None;
+    };
+    let words = plain(said);
+    let words = words.split(' ').filter(|word| {
+        let digit = word.starts_with(|c: char| c.is_ascii_digit());
+        !digit && !is_in(word, POLITE) && !is_in(word, SMALL)
+    });
+    let words = Vec::from_iter(words);
+    let is_of = |word: &str, name: &str| {
+        let name = plain(name);
+        name.split(' ')
+            .any(|part| part == word || is_same(part, word))
+    };
+    let (lines, _) = habits::lines(root).ok()?;
+    let newest = |habit: Option<&str>| {
+        let of = lines
+            .iter()
+            .filter(|(_, entry)| habit.is_none_or(|name| entry.habit == name));
+        of.map(|(_, entry)| entry.day).max()
+    };
+    let mut fits = lines.iter().map(|(_, entry)| entry).filter(|entry| {
+        let named = words.iter().any(|word| is_of(word, &entry.habit));
+        let about = |word: &&str| is_of(word, &entry.habit) || is_of(word, &entry.unit);
+        !words.is_empty()
+            && entry.amount == Some(was)
+            && words.iter().all(about)
+            && newest(named.then_some(&entry.habit)) == Some(entry.day)
+    });
+    let (Some(entry), None) = (fits.next(), fits.next()) else {
+        return None;
+    };
+    Some(Call {
+        id: String::new(),
+        name: habits::SAVE.to_owned(),
+        arguments: json!({ "habit": entry.habit, "amount": new, "day": iso(entry.day) }),
+    })
+}
+
+/// What `said` asks for in so many words.
+fn asked(said: &str, anywhere: bool) -> Option<Wish> {
     let parts = said.split_inclusive(['.', '!', '?', ',', ';', ':', '\n']);
     let parts: Vec<String> = parts.map(plain).filter(|part| !part.is_empty()).collect();
     let mut asked = false;
@@ -90,6 +167,7 @@ fn asks(words: &[&str]) -> Option<Wish> {
 
 /// Changes the entry of a habit to what `asked` says; what it leaves out stays.
 pub(super) fn habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) -> ToolResult {
+    let asked_in_words = self::asked(said, true);
     let new = match habits::entry(said, asked, today) {
         Ok(new) => new,
         Err(why) => return nothing(&why),
@@ -134,6 +212,12 @@ pub(super) fn habit(root: &Path, said: &str, asked: &Value, today: Option<i64>) 
     }
     fits.retain(|(_, entry)| entry.day == day);
     narrow(&mut fits, said, new.amount);
+    // "Not 60" of a saved 30 corrects nothing that is there.
+    let numbers = numbers(said);
+    let is_told = |entry: &habits::Entry| entry.amount.is_some_and(|was| numbers.contains(&was));
+    if asked_in_words.is_none() && !fits.iter().any(|(_, entry)| is_told(entry)) {
+        return ToolResult::error(UNCLEAR);
+    }
     let ((file, line), old) = match one(fits, |(_, entry)| entry.to_string()) {
         Ok(one) => one,
         Err(which) => return nothing(&which),
@@ -354,6 +438,84 @@ pub(super) fn note(root: &Path, said: &str, title: &str, text: &str) -> ToolResu
         changed,
         &content,
         format!("changed {}: {}", note.file, notes::start(text)),
+    )
+}
+
+/// Whether they want words added to a note there is: "add milk to that note".
+pub(super) fn adds(said: &str) -> bool {
+    let words = plain(said);
+    let words: Vec<&str> = words.split(' ').collect();
+    let polite = words.iter().take_while(|word| is_in(word, POLITE)).count();
+    let into = |at: usize| {
+        let near = &words[at + 1..words.len().min(at + 6)];
+        is_in(words[at], "in into on to") && near.contains(&"note")
+    };
+    words.get(polite) == Some(&"add") && (polite + 1..words.len()).any(into)
+}
+
+/// The words to add in a `text` that is the request itself: "Add a ladder to
+/// the note too."
+fn without_request(text: &str) -> Option<String> {
+    let small = text.to_ascii_lowercase();
+    if !small.starts_with("add ") || !adds(text) {
+        return None;
+    }
+    let bare = match text.split_once(':') {
+        Some((request, bare)) if adds(request) => bare,
+        _ => &text["add ".len()..small.rfind(" to ")?],
+    };
+    let mut letters = bare.trim().chars();
+    let first = letters.next()?.to_uppercase();
+    let bare = first.chain(letters).collect::<String>();
+    Some(match bare.ends_with(['.', '!', '?']) {
+        true => bare,
+        false => format!("{bare}."),
+    })
+}
+
+/// Adds `text` to the end of the note that `title` or else `said` names. The
+/// model gives the new words alone, or the old ones with them.
+pub(super) fn add(root: &Path, said: &str, title: &str, text: &str) -> ToolResult {
+    let note = match named_note(root, title, said) {
+        Ok(note) => note,
+        Err(why) => return nothing(&why),
+    };
+    let head = match note.text.starts_with('#') {
+        true => note.text.find('\n').unwrap_or(note.text.len()),
+        false => 0,
+    };
+    let old = note.text[head..].trim();
+    let is_line = !old.contains('\n');
+    let new = text.strip_prefix(old).map(str::trim);
+    let bare = without_request(new.unwrap_or(text));
+    let new = bare.as_deref().or(new);
+    if !old.is_empty() && new.is_none() && telling(old).is_subset(&telling(text)) {
+        if is_line {
+            return self::note(root, said, title, text);
+        }
+        return nothing("Call save_note again with only the words to add.");
+    }
+    let new = new.unwrap_or(text);
+    if new.is_empty() {
+        return ToolResult::ok(&format!("The note {} reads so already.", note.file));
+    }
+    let between = match old {
+        "" => "\n\n",
+        _ if !is_line => "\n",
+        _ if old.ends_with(['.', '!', '?', ':', ',', ';']) => " ",
+        _ => ". ",
+    };
+    let body = note.text.trim_end();
+    let whole = format!("{body}{between}{new}\n");
+    let changed = undo::change_note(root, &note.file, &note.text, Some(&whole));
+    let content = format!(
+        "Added in the vault, to {}: {new}\nBefore, it was: {old}",
+        note.file
+    );
+    told(
+        changed,
+        &content,
+        format!("added to {}: {}", note.file, notes::start(new)),
     )
 }
 

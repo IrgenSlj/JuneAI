@@ -166,6 +166,10 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   call to a tool that is gone came back as nothing, and June asks once more; "Did you note
   it?" while the change waits was a false yes in 8 of 8, and with the fact before the
   preview in none; after a decline 16 of 16 say so.
+- **L4** An ordinary day with `qwen3:8b` (2026-12-30): "it was 3 coffees, not 2" is put right by
+  June's code before the model reads it (two such messages, three times each: 0 of 6 before, 6 of
+  6 after, in 1 s instead of 3 to 5); "add to that note" adds to it instead of making a second
+  one; asked which of two, June takes "the one about Piet" for an answer; no "Done." for nothing.
 - **F9 door** Another program may visit: `june mcp` against a running June saves, finds and
   undoes a note; a save nobody asked for is refused as for June's model; closed, it says
   nothing on its standard output; closing it ends the visit (four tests of the daemon, one of the window).

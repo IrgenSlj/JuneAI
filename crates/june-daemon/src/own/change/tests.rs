@@ -5,7 +5,7 @@ use june_agent::Call;
 use serde_json::json;
 
 use super::super::tests::Vault;
-use super::super::{Run, take_back, tools};
+use super::super::{Run, out, take_back, tools};
 use super::*;
 
 const HEAD: &str = "# Habits 2026\n\nmine\n\n";
@@ -113,6 +113,19 @@ fn a_change_leaves_one_line_and_undo_brings_the_old_one_back() {
             "walk: 20",
             "2026-12-20 walk: 45 minutes, by the sea\n",
         ),
+        // No word for a change, but both numbers.
+        (
+            "Actually the walk was 45 minutes, not 30.",
+            json!({"habit": "walk", "amount": 45, "unit": "minutes"}),
+            "walk: 30",
+            "2026-12-22 walk: 45 minutes\n",
+        ),
+        (
+            "The walk was not 30 but 45 minutes",
+            json!({"habit": "walk", "amount": 45, "day": "today"}),
+            "walk: 30",
+            "2026-12-22 walk: 45 minutes\n",
+        ),
         (
             "Please change my meal to salad",
             json!({"habit": "meal", "detail": "salad"}),
@@ -129,6 +142,134 @@ fn a_change_leaves_one_line_and_undo_brings_the_old_one_back() {
     ] {
         holds_and_goes_back(said, habits::SAVE, asked, habits, gone, new);
     }
+}
+
+#[test]
+fn june_corrects_a_number_itself_where_only_one_entry_can_be_meant() {
+    let vault = full();
+    let look = |said: &str| first_look(&vault.0, said).map(|call| call.arguments);
+    let walk = json!({"habit": "walk", "amount": 45.0, "day": "2026-12-22"});
+    let sleep = json!({"habit": "sleep", "amount": 7.0, "day": "2026-12-22"});
+    for (said, asked) in [
+        ("Actually the walk was 45 minutes, not 30.", &walk),
+        ("It was 45 minutes, not 30", &walk),
+        ("No, my walk was not 30 but 45 minutes!", &walk),
+        ("Sorry, it was not 6 but 7 hours.", &sleep),
+    ] {
+        assert_eq!(look(said).as_ref(), Some(asked), "{said}");
+        holds_and_goes_back(
+            said,
+            habits::SAVE,
+            asked.clone(),
+            "habits/2026.md",
+            if asked == &walk {
+                "walk: 30"
+            } else {
+                "sleep: 6"
+            },
+            if asked == &walk {
+                "walk: 45 minutes\n"
+            } else {
+                "sleep: 7 hours\n"
+            },
+        );
+    }
+    for said in [
+        // Not of a habit, or not surely.
+        "The flight takes 7 hours, not 6.",
+        "The meeting is at 7, not 6.",
+        "It was 7, not 6.",
+        // Not what is saved, or a day of its own.
+        "The walk was 45 minutes, not 60.",
+        "The walk yesterday was 45 minutes, not 30.",
+        // An older walk, which June would have to guess.
+        "The walk was 45 minutes, not 20.",
+        "Was the walk 45 minutes, not 30?",
+        "Save a walk of 45 minutes, not 30.",
+        "The walk was 45 or 50 minutes, not 30.",
+        "I did not walk.",
+    ] {
+        assert_eq!(look(said), None, "{said}");
+    }
+}
+
+#[test]
+fn a_correction_needs_the_number_that_is_saved() {
+    let vault = full();
+    let before = all(&vault);
+    let walk = json!({"habit": "walk", "amount": 45, "unit": "minutes"});
+    let result = call(
+        &vault,
+        "I walked 45 minutes, not 60 as planned.",
+        habits::SAVE,
+        walk,
+    );
+    assert!(
+        result.is_error && result.content.contains("Do they want"),
+        "{}",
+        result.content
+    );
+    let out = json!({"what": "walk"});
+    let result = call(
+        &vault,
+        "The walk was 45 minutes, not 30.",
+        out::TAKE_OUT,
+        out,
+    );
+    assert!(result.content.contains("save_habit"), "{}", result.content);
+    assert_eq!(all(&vault), before);
+}
+
+#[test]
+fn words_are_added_to_a_note_whichever_way_the_model_gives_them() {
+    let (lock, boiler) = (
+        "notes/2026-12-22-bike-lock.md",
+        "notes/2026-12-20-boiler.md",
+    );
+    let said = "Add to that note: it opens on the left";
+    for text in [
+        "It opens on the left.",
+        "The code is 4711. It opens on the left.",
+        "The code is 4711.\nIt opens on the left.",
+    ] {
+        let asked = json!({"title": "Bike lock", "text": text});
+        let new = "\n\nThe code is 4711. It opens on the left.\n";
+        holds_and_goes_back(said, notes::SAVE, asked, lock, "4711.\nIt", new);
+    }
+    // The request itself, as a small model copies it.
+    let request = "Add a spare key to the bike note too.";
+    for text in [request.to_owned(), format!("The code is 4711. {request}")] {
+        let asked = json!({"title": "Bike lock", "text": text});
+        let new = "The code is 4711. A spare key.\n";
+        holds_and_goes_back(request, notes::SAVE, asked, lock, "Add", new);
+    }
+    // One sentence that holds the old one takes its place.
+    let asked =
+        json!({"title": "Bike lock", "text": "The code is 4711, and it opens on the left."});
+    let new = "\n\nThe code is 4711, and it opens on the left.\n";
+    holds_and_goes_back(said, notes::SAVE, asked, lock, "4711.", new);
+    // A longer note keeps every line of theirs.
+    let asked = json!({"title": "Boiler", "text": "Call Ana."});
+    let new = "It is old.\nThe code is E4.\nCall Ana.\n";
+    let said = "Please add Call Ana to the boiler note";
+    holds_and_goes_back(said, notes::SAVE, asked, boiler, "nothing", new);
+
+    let vault = full();
+    let before = all(&vault);
+    let again = json!({"title": "Bike lock", "text": "The code is 4711."});
+    let result = call(&vault, said, notes::SAVE, again);
+    assert!(
+        result.content.contains("reads so already"),
+        "{}",
+        result.content
+    );
+    assert_eq!(all(&vault), before);
+    // These ask for a note of its own.
+    for said in ["Add a note: Call Ana", "Add to my notes that Ana called"] {
+        let asked = json!({"title": "Boiler", "text": "Call Ana."});
+        assert!(!call(&vault, said, notes::SAVE, asked).is_error, "{said}");
+    }
+    assert_eq!(all(&vault).len(), before.len() + 2);
 }
 
 #[test]
@@ -236,6 +377,21 @@ fn one_thing_is_taken_out_at_their_word_and_put_back_in_its_place() {
     ] {
         let asked = json!({ "what": what });
         holds_and_goes_back(said, "take_out", asked, file, gone, new);
+    }
+}
+
+#[test]
+fn an_answer_to_junes_question_takes_out_the_one_they_mean() {
+    let asked = json!({"what": "bike lock note"});
+    let lock = "notes/2026-12-22-bike-lock.md";
+    let said = "The one about the bike.";
+    holds_and_goes_back(said, out::TAKE_OUT, asked.clone(), lock, "4711", "");
+    for said in [
+        "The one I like is the bike.",
+        "The bike lock is a good one.",
+    ] {
+        let refused = call(&full(), said, out::TAKE_OUT, asked.clone());
+        assert!(refused.content.contains("did not ask"), "{said}");
     }
 }
 

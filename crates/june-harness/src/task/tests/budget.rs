@@ -151,3 +151,44 @@ fn the_wall_time_cuts_the_model_step_where_an_abort_keeps_its_name() {
         assert_eq!(ended(&out), Some(&outcome));
     }
 }
+
+#[test]
+fn a_summary_is_charged_like_every_request() {
+    let extra =
+        json!({"budget": {"turns": 9, "tokens": 9_000_000, "usd_micros": 1_000_000, "wall_s": 60}});
+    let mut task = task_with(extra, json!({"kind": "task"}), LOCAL);
+    let mut out = start(&mut task, Some("Find x."));
+    let mut replies = 0;
+    while requests(&out) == 1 {
+        assert!(replies < 8, "no summary came");
+        let id = format!("c{replies}");
+        let call = Part::ToolCall {
+            id: id.clone(),
+            name: "a".into(),
+            arguments: json!({"q": "x"}),
+            malformed: None,
+        };
+        let words = Part::Text("a word and ".repeat(4_000));
+        feed(
+            &mut task,
+            Input::ModelDone(Message {
+                parts: vec![words, call],
+                stop: StopReason::ToolUse,
+                usage: used(),
+                failure: None,
+            }),
+        );
+        replies += 1;
+        out = feed(&mut task, done(&id, json!({})));
+    }
+    assert!(
+        matches!(out.last(), Some(Effect::Summarise(_))),
+        "{:?}",
+        ended(&out)
+    );
+    let before = task.spent().tokens.unwrap();
+    assert_eq!(before, 15 * replies);
+    let out = feed(&mut task, reply("Looked for x.", StopReason::Stop));
+    assert_eq!(task.spent().tokens, Some(before + 15));
+    assert_eq!(requests(&out), 1, "and the task goes on");
+}

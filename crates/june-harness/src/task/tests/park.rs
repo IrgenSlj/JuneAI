@@ -348,3 +348,17 @@ fn resume_keeps_a_parked_preview_and_leaves_an_unanswered_commit_unsettled() {
     ));
     assert_eq!(mid_run.last(), Some(&cut));
 }
+
+#[test]
+fn a_call_that_is_done_previews_nothing_and_one_of_several_can() {
+    let mut task = new_task(json!({"kind": "task"}));
+    start(&mut task, Some("Look at three."));
+    let out = feed(&mut task, calls(&[("c1", "a"), ("c2", "a"), ("c3", "a")]));
+    assert_eq!(batches(&out), [["c1", "c2", "c3"]]);
+    feed(&mut task, done("c1", json!(1)));
+    feed(&mut task, done("c2", json!(2)));
+    assert!(feed(&mut task, proposed("c1", 3)).is_empty(), "done before");
+    feed(&mut task, proposed("c3", 3));
+    let out = feed(&mut task, reply("One line.", StopReason::Stop));
+    assert!(out.contains(&Effect::Park(approval("c3", 3))), "{out:?}");
+}
