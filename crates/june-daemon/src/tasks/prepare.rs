@@ -120,7 +120,7 @@ impl Start {
     pub(super) async fn heed(&mut self, config_dir: &Path) {
         let settings = config::settings(config_dir).await;
         self.knows = settings[config::KNOWS] != false;
-        self.answers = settings[own::answers::ANSWERS].as_str().map(str::to_owned);
+        self.answers = settings[config::ANSWERS].as_str().map(str::to_owned);
     }
 
     /// One call of the visiting program `who`, for the words `said`. It has

@@ -10,15 +10,9 @@ use serde_json::{Value, json};
 
 use super::claims::is_in;
 use super::{Moment, heard, tool};
-use crate::config;
+use crate::config::{self, ANSWERS, LENGTHS, LONG, NORMAL, SHORT};
 
 pub(crate) const SET: &str = "set_answers";
-/// The setting's name, and what it may be. Without it they are as June ships.
-pub(crate) const ANSWERS: &str = "answers";
-pub(crate) const LENGTHS: [&str; 3] = [SHORT, NORMAL, LONG];
-const SHORT: &str = "short";
-const NORMAL: &str = "normal";
-const LONG: &str = "long";
 
 /// The most words of a sentence that asks for it.
 const MOST: usize = 16;

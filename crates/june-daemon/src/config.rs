@@ -7,7 +7,6 @@ use serde_json::{Map, Value};
 use tokio::runtime::Handle;
 
 use crate::disk;
-use crate::own::answers::{ANSWERS, LENGTHS};
 
 static CONFIG_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -16,6 +15,14 @@ pub(crate) const KNOWS: &str = "knowsPerson";
 
 /// The setting that opens June's door to other programs.
 pub(crate) const VISITORS: &str = "visitors";
+
+/// The setting for how long June's answers are, and what it may be. Without it
+/// they are as June ships.
+pub(crate) const ANSWERS: &str = "answers";
+pub(crate) const SHORT: &str = "short";
+pub(crate) const NORMAL: &str = "normal";
+pub(crate) const LONG: &str = "long";
+pub(crate) const LENGTHS: [&str; 3] = [SHORT, NORMAL, LONG];
 
 /// The setting for the window's colours, and the one that has it hold still.
 pub(crate) const COLOURS: &str = "colours";
