@@ -45,7 +45,9 @@ pub fn press(desk: &mut Desk, word: &str) -> Vec<Seen> {
             desk.press(button.at.center());
             return desk.frame(Vec::new());
         }
-        desk.scroll(-60.0);
+        let pane = button.clip.center();
+        let way = (pane.y - button.at.center().y).signum();
+        desk.scroll_at(pane, 60.0 * way);
         seen = desk.frame(Vec::new());
     }
     panic!("{word:?} cannot be reached: {seen:#?}");
@@ -109,7 +111,8 @@ fn fill(desk: &mut Desk, name: &str, words: &str) {
             desk.frame(Vec::new());
             return;
         }
-        desk.scroll(-60.0);
+        let pane = label.clip.center();
+        desk.scroll_at(pane, -60.0);
         seen = desk.frame(Vec::new());
     }
     panic!("{name:?} cannot be reached: {seen:#?}");

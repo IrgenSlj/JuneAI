@@ -221,6 +221,30 @@ fn a_correction_needs_the_number_that_is_saved() {
 }
 
 #[test]
+fn words_after_a_note_without_a_full_stop_get_one_stop_not_two() {
+    let paint = "# Bike lock\n\nthe paint is white, two buckets";
+    for text in [
+        "the paint is white, two buckets. also a small brush.",
+        "the paint is white, two buckets, also a small brush.",
+        "the paint is white, two buckets also a small brush.",
+        "also a small brush.",
+    ] {
+        let vault = full();
+        let file = vault.0.join("notes/2026-12-22-bike-lock.md");
+        std::fs::write(&file, format!("{paint}\n")).unwrap();
+        let asked = json!({"title": "Bike lock", "text": text});
+        call(
+            &vault,
+            "Add to that note: also a small brush.",
+            notes::SAVE,
+            asked,
+        );
+        let held = std::fs::read_to_string(&file).unwrap();
+        assert_eq!(held, format!("{paint}. also a small brush.\n"), "{text}");
+    }
+}
+
+#[test]
 fn words_are_added_to_a_note_whichever_way_the_model_gives_them() {
     let (lock, boiler) = (
         "notes/2026-12-22-bike-lock.md",

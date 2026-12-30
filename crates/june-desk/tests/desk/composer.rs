@@ -146,6 +146,12 @@ impl Desk {
 
     /// Turns the wheel over the tile by `points`, and lets it come to rest.
     pub fn scroll(&mut self, points: f32) {
+        self.scroll_at(TILE.center(), points);
+    }
+
+    /// The same with the pointer at `at`: a notice below a list takes part
+    /// of the tile, and the wheel turns only what is under the pointer.
+    pub fn scroll_at(&mut self, at: Pos2, points: f32) {
         let turn = Event::MouseWheel {
             unit: MouseWheelUnit::Point,
             delta: Vec2::new(0.0, points),
@@ -153,7 +159,7 @@ impl Desk {
             source: MouseWheelSource::Unknown,
             modifiers: Modifiers::NONE,
         };
-        self.frame(vec![Event::PointerMoved(TILE.center()), turn]);
+        self.frame(vec![Event::PointerMoved(at), turn]);
         self.rest();
     }
 
@@ -167,7 +173,8 @@ impl Desk {
             if found.is_whole() {
                 return self.press(middle);
             }
-            self.scroll(TILE.center().y - middle.y);
+            let pane = found.clip.center();
+            self.scroll_at(pane, pane.y - middle.y);
         }
         panic!("it never came into sight");
     }

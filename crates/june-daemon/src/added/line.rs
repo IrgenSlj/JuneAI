@@ -250,6 +250,7 @@ mod tests {
         assert!(words("").unwrap().is_empty());
     }
 
+    #[cfg(unix)] // It asks for a perl.
     #[test]
     fn a_program_that_fetches_another_or_is_not_there_is_refused_in_plain_words() {
         let home = Path::new("/nobody");
@@ -266,6 +267,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)] // It asks for a perl.
     #[test]
     fn a_script_brings_what_runs_it_and_reads_only_its_own_folder() {
         let dir = std::env::temp_dir().join(format!("june-line-{}", crate::random::hex::<8>()));

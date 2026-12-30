@@ -486,7 +486,10 @@ pub(super) fn add(root: &Path, said: &str, title: &str, text: &str) -> ToolResul
     };
     let old = note.text[head..].trim();
     let is_line = !old.contains('\n');
-    let new = text.strip_prefix(old).map(str::trim);
+    // A small model ends the old words with a stop of its own.
+    let stops = |mark: char| ".,;!?".contains(mark) || mark.is_whitespace();
+    let new = text.strip_prefix(old);
+    let new = new.map(|new| new.trim_start_matches(stops).trim_end());
     let bare = without_request(new.unwrap_or(text));
     let new = bare.as_deref().or(new);
     if !old.is_empty() && new.is_none() && telling(old).is_subset(&telling(text)) {
