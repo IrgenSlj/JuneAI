@@ -124,6 +124,16 @@ async fn renew(root: &Path) {
     }
 }
 
+/// Has June say hello in a new vault. One where that fails opens all the
+/// same, without it.
+async fn greet(root: &Path) {
+    let (vault, day) = (root.to_owned(), crate::own::heard::day());
+    let said = tokio::task::spawn_blocking(move || crate::own::asks::greet(&vault, day)).await;
+    if let Err(error) = said.map_err(std::io::Error::other).flatten() {
+        crate::note!("june: no hello in {}: {error}", root.display());
+    }
+}
+
 pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
     let home = paths::absolute(&options.home);
     let config_dir = paths::absolute(&options.config_dir);

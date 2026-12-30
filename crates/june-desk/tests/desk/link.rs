@@ -9,7 +9,7 @@ use june_core::{IdKind, format_id};
 use june_daemon::catalog::Catalog;
 use june_daemon::endpoint::Place;
 use june_desk::link::daemon::{Daemon, find, serve};
-use june_desk::link::{Link, Update, http};
+use june_desk::link::{Kind, Link, News, Update, http};
 use june_protocol::{Cue, Endpoint, Event, EventBody, ItemKind, ItemStatus};
 use june_screen::Conversation;
 use serde_json::json;
@@ -179,7 +179,12 @@ fn the_news_comes_whole_again_from_a_restarted_daemon() {
     let config = root.config();
     let attach = move || find(&config).ok_or_else(|| "no June runs".to_owned());
     let link = Link::news(attach, || ());
-    let whole = [Update::Attached, Update::News(Vec::new())];
+    let hello = News {
+        thread: String::new(),
+        title: String::new(),
+        kind: Kind::Hello,
+    };
+    let whole = [Update::Attached, Update::News(vec![hello])];
     let next = || link.wait(LIMIT).unwrap();
     assert_eq!([next(), next()], whole);
     drop(host);

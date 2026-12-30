@@ -134,6 +134,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F5d** June uses what it knows where it fits, on a model on this computer only, and one
   switch in the settings stops both noting and using. Gemma 4 E4B: 69 of 78 by the trial's
   rules, which let a refusal pass; in none of the 36 where a fact had no place was one named.
+- **F5e** A new vault gets one hello, and a day one question at most, asked by code about a
+  pastime they just told of; an answer begins in the message field.
 - **F6a** A skill that does not load stops only itself; June names it and
   goes on. Before, one such folder in `skills/` stopped every chat.
 - **B5** Six contracts: where to look, who may call and which test holds, for the

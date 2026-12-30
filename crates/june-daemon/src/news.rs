@@ -11,7 +11,7 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use bytes::Bytes;
@@ -21,8 +21,9 @@ use serde_json::{Value, json};
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::sync::watch;
 
+use crate::config;
 use crate::disk;
-use crate::own::{me, reminders};
+use crate::own::{asks, me, reminders};
 use crate::vault::{self, VaultState};
 use crate::web;
 
@@ -97,9 +98,11 @@ pub(crate) async fn seen(root: &Path, id: &str) -> io::Result<()> {
 }
 
 /// Each reminder that June has told and the person has not ticked, then each
-/// fact June heard and they have not answered, then each routine that was skipped, then the summary of each conversation they have
-/// not seen, newest first, and whether June has told of it.
-pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
+/// fact June heard and they have not answered, then what June asks, if it
+/// `knows` them, then each routine that was skipped, then the summary of each
+/// conversation they have not seen, newest first, and whether June has told
+/// of it.
+pub(crate) async fn list(root: &Path, knows: bool) -> io::Result<Vec<Value>> {
     let news = read(root).await?;
     let (mut threads, mut skipped) = (Vec::new(), Vec::new());
     for (id, item) in &news {
@@ -123,6 +126,12 @@ pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
         let mut told = reminders::told(&root)?;
         // Shown beside the talk they were said in, so no telling is spent.
         told.extend(me::shown(&root)?);
+        if knows {
+            match asks::open(&root) {
+                Ok(open) => told.extend(open),
+                Err(error) => crate::note!("june: June asks nothing: {error}"),
+            }
+        }
         io::Result::Ok(told)
     });
     let mut listed = told.await.map_err(io::Error::other)??;
@@ -133,17 +142,26 @@ pub(crate) async fn list(root: &Path) -> io::Result<Vec<Value>> {
 
 /// Streams the news June has told in the vault served now: the whole list
 /// as one event, again each time it differs once `changed` says that it may.
-pub(crate) fn stream(vault: Arc<VaultState>, changed: watch::Receiver<()>) -> Receiver<Bytes> {
+pub(crate) fn stream(
+    vault: Arc<VaultState>,
+    config_dir: PathBuf,
+    changed: watch::Receiver<()>,
+) -> Receiver<Bytes> {
     let (sender, receiver) = mpsc::channel(1);
-    tokio::spawn(send(vault, changed, sender));
+    tokio::spawn(send(vault, config_dir, changed, sender));
     receiver
 }
 
-async fn send(vault: Arc<VaultState>, mut changed: watch::Receiver<()>, sender: Sender<Bytes>) {
+async fn send(
+    vault: Arc<VaultState>,
+    config_dir: PathBuf,
+    mut changed: watch::Receiver<()>,
+    sender: Sender<Bytes>,
+) {
     let mut sent = None;
     // Without a vault, or once the daemon ends, there is nothing to follow.
     while let Some(root) = vault.get() {
-        let mut told = match list(&root).await {
+        let mut told = match list(&root, config::knows(&config_dir).await).await {
             Ok(news) => news,
             Err(error) => return crate::note!("june: following the news stopped: {error}"),
         };

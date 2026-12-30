@@ -403,6 +403,8 @@ impl Talk {
             taken: false,
             again,
         });
+        // They went on: what June asked is asked no more.
+        self.news.drop_asked();
         self.drawer = None;
         self.note = None;
         self.told_limits = true;

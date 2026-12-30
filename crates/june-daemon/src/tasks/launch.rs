@@ -118,6 +118,14 @@ pub(super) async fn launch(
     let conversation = conversation.steered(said);
     let steers = Some(steers);
     running.tasks().insert(id.clone(), Reach { switch, steers });
+    // Registered first, so that June asks nothing new beside the task.
+    let asked = root.clone();
+    let passed = tokio::task::spawn_blocking(move || own::asks::pass(&asked)).await;
+    match passed.map_err(io::Error::other).flatten() {
+        Ok(true) => chat.catalog.nudge(),
+        Ok(false) => {}
+        Err(error) => crate::note!("june: what June asked was not closed: {error}"),
+    }
     let (turn_here, window) = load(chat, &start, &provider, &http, &root, &interrupt).await?;
     if let Some(window) = window {
         limits = limits.holding(window);

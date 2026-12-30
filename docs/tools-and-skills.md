@@ -181,8 +181,15 @@ under strain, and a task that may save.
 
 June tells the model what it knows: the newest 15 facts of each file in `me/`, and any
 line the person wrote there, only for the person's own message, a model on this
-computer and a task that may save. "Stop getting to know me" in the settings ends both
-the noting and the using; the files stay.
+computer and a task that may save. "Stop getting to know me" in the settings ends the
+noting, the using and the asking; the files stay.
+
+June asks by code, never by a model. A new vault gets one hello: a name, a first wish and where
+the words go. Later June asks one question a day at most, about a pastime the person just told of,
+and only where each word they said is on a list of harmless ones (`own/asks.rs`): "I play chess"
+gets one, "I play chess with my husband" none. So June asks about no other person either. "Answer"
+begins a message in the field, which the person finishes and June listens to as to any; "Not now"
+and the next message end the question. None is asked while a task runs.
 
 ## Readiness
 

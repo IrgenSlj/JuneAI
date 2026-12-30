@@ -202,3 +202,76 @@ async fn june_listens_no_more_once_she_has_closed() {
     let ended = tokio::time::timeout(Duration::from_secs(2), saw.wait_for(|(_, gone)| *gone > 0));
     assert!(ended.await.is_ok(), "the request goes on");
 }
+
+/// What June asks in the news of `port`: its hello, or a question.
+async fn asked(port: u16) -> Option<Value> {
+    let news = json(&get(port, "/api/news").await);
+    let asks = |item: &&Value| item["hello"] == true || item["question"].is_string();
+    news.as_array().unwrap().iter().find(asks).cloned()
+}
+
+async fn know(port: u16, on: bool) {
+    let body = json!({ "knowsPerson": on }).to_string();
+    let put = super::http::call(port, "/api/settings", "PUT", Some(TOKEN), None, Some(&body));
+    assert_eq!(put.await.status, 200);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_vault_gets_one_hello_which_the_switch_hides_and_an_answer_ends() {
+    let (url, _asked) = listening(vec![], "NONE", || {}).await;
+    let june = ProviderFixture::with_catalog(url, Arc::new(Catalog::shipped())).await;
+    let port = june.server.port;
+    let vault = june.vault.parent().unwrap().join("a-new-one");
+    let open = json!({ "path": vault }).to_string();
+    assert_eq!(post(port, "/api/vault/open", &open).await.status, 200);
+    assert_eq!(asked(port).await.unwrap()["hello"], true);
+    know(port, false).await;
+    assert_eq!(asked(port).await, None);
+    know(port, true).await;
+    assert!(asked(port).await.is_some(), "it is the same one still");
+    let done = json(&post(port, "/api/asked/done", "{}").await);
+    assert_eq!(done, json!({ "done": true }));
+    for path in [&june.vault, &vault] {
+        let open = json!({ "path": path }).to_string();
+        assert_eq!(post(port, "/api/vault/open", &open).await.status, 200);
+    }
+    assert_eq!(asked(port).await, None, "never a second");
+    june.server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_asks_about_what_they_just_said_and_no_more_once_they_go_on() {
+    let script = vec![says("Nice."), says("Go on.")];
+    let (url, _asked) = listening(script, TELLS, || {}).await;
+    let june = ProviderFixture::with_catalog(url, Arc::new(Catalog::shipped())).await;
+    let port = june.server.port;
+    // Not a new one: a hello would be the day's question.
+    std::fs::create_dir_all(june.vault.join("me")).unwrap();
+    std::fs::write(june.vault.join("me/about.md"), "# About you\n").unwrap();
+    let open = json!({ "path": june.vault }).to_string();
+    assert_eq!(post(port, "/api/vault/open", &open).await.status, 200);
+    let made = post(port, "/api/threads", r#"{"title":"Chess"}"#).await;
+    let thread = json(&made)["id"].as_str().unwrap().to_owned();
+    say(port, &thread, "I play chess. Which opening is easy?").await;
+    let began = std::time::Instant::now();
+    let question = loop {
+        if let Some(asks) = asked(port).await.filter(|asks| asks["hello"] != true) {
+            break asks;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(10),
+            "June asks nothing"
+        );
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    assert_eq!(
+        question["question"],
+        "You said “I play chess”. When do you do that most?"
+    );
+    assert_eq!(question["begin"], "I play chess mostly ");
+    say(port, &thread, "Which opening is hard?").await;
+    assert_eq!(asked(port).await, None, "they went on without");
+    let held = std::fs::read_to_string(june.vault.join("asked.json")).unwrap();
+    assert!(!held.contains("chess"), "{held}");
+    june.server.close().await;
+}

@@ -527,7 +527,8 @@ so it runs once at most, with the same rights and whatever strains the computer.
 start, or its next skipped slot, replaces the line. A restart forgets a wait.
 A fact June heard of the person is in the same list, beside the talk, and spends no
 telling: `{heard, line, fact, words, waits}`. `POST /api/facts` with `heard`, `line` and
-`keep` answers it.
+`keep` answers it. So is what June asks: `{hello}` in a new vault, or `{question, begin}` with the
+words an answer may begin with. `POST /api/asked/done` ends it, and so does any task that starts.
 
 ## Policy seam
 
@@ -610,6 +611,7 @@ approval and recovery records must survive deletion of derived state.
   news/          one per routine result the person has not seen
   heard/         one per conversation with facts the person has not answered
   told.json      how often June spoke first today
+  asked.json     the day June last asked something, and what is open
   erasures.json  durable conversation ids fenced before erasure
   data/          connector copies: calendar, mail, contacts, health (planned)
   .june/         derived indexes and disposable caches

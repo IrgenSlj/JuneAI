@@ -1,6 +1,7 @@
 //! What a routine ended with, on a desk that is open: it comes once June may
 //! speak, is read in place of the conversation, and leads back to it.
 
+use eframe::egui::Event;
 use june_core::{IdKind, format_id};
 use june_daemon::catalog::Catalog;
 use june_daemon::clock;
@@ -229,4 +230,52 @@ fn a_fact_june_heard_shows_in_their_words_and_is_kept_or_forgotten_with_a_press(
     let held = |file: &str| std::fs::read_to_string(vault.join(file)).unwrap_or_default();
     desk.until(|seen| !shows(seen, "chess") && !held("me/interests.md").contains("chess"));
     desk.until(|_| held("me/people.md").contains("My sister Eva is a vet"));
+}
+
+/// A vault in which June asks `open`.
+fn asking(root: &TempDir, open: Value) -> std::path::PathBuf {
+    let vault = root.0.join("vault");
+    std::fs::create_dir_all(&vault).unwrap();
+    let asked = json!({ "version": 1, "day": 1, "open": open });
+    std::fs::write(vault.join("asked.json"), asked.to_string()).unwrap();
+    vault.join("asked.json")
+}
+
+#[test]
+fn june_says_hello_and_an_answer_is_a_message_they_write_on() {
+    let root = TempDir::new();
+    let held = asking(&root, json!({ "hello": true }));
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let seen = desk.until(|seen| shows(seen, "Hello, I am June. What shall I call you"));
+    find(&seen, "Not now");
+    desk.press(find(&seen, "Answer").at.center());
+    desk.until(|seen| shows(seen, "My name is") && !shows(seen, "Hello, I am June."));
+    desk.frame(vec![Event::Text("Ada".to_owned())]);
+    assert_eq!(
+        desk.talk.draft, "My name is Ada",
+        "the caret stands after it"
+    );
+    desk.until(|_| std::fs::read_to_string(&held).unwrap().contains("null"));
+}
+
+#[test]
+fn a_question_can_be_left_and_never_writes_over_their_words() {
+    let root = TempDir::new();
+    let title = "You said “I play chess”. When do you do that most?";
+    let held = asking(
+        &root,
+        json!({ "question": title, "begin": "I play chess mostly ", "from": "x" }),
+    );
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.until(|seen| shows(seen, title));
+    desk.talk.draft = "Which day is it?".to_owned();
+    let seen = desk.frame(vec![]);
+    desk.press(find(&seen, "Answer").at.center());
+    assert_eq!(desk.talk.draft, "Which day is it?");
+    let seen = desk.until(|seen| shows(seen, title));
+    desk.press(find(&seen, "Not now").at.center());
+    desk.until(|seen| !shows(seen, title));
+    desk.until(|_| !std::fs::read_to_string(&held).unwrap().contains("chess"));
 }

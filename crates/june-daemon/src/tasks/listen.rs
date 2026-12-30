@@ -12,7 +12,7 @@ use june_llm::{Message, Request, StopReason};
 use june_runtime::Gate;
 use tokio::runtime::Handle;
 
-use crate::own::{heard, me};
+use crate::own::{asks, heard, me};
 use crate::owner::{Model, ProviderModel, ReceiptLog};
 use crate::providers::Provider;
 
@@ -54,4 +54,18 @@ pub(super) fn listen(
         }
     }
     heard::keep(root, id, day, light)
+}
+
+/// May ask about what was just noted in conversation `id`, if the person is
+/// `free`. What was noted before is shown no longer.
+pub(super) fn ask(root: &Path, id: &str, free: impl FnOnce() -> bool) -> io::Result<()> {
+    let Some(day) = heard::day() else {
+        return Ok(());
+    };
+    let noted = me::shown(root)?;
+    let noted = noted
+        .iter()
+        .filter(|it| it["heard"] == id && it["waits"] == false);
+    let words = noted.filter_map(|it| it["words"].as_str().map(str::to_owned));
+    asks::ask(root, id, day, &words.collect::<Vec<_>>(), free).map(drop)
 }

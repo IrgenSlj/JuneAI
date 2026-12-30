@@ -46,7 +46,8 @@ pub enum Update {
 /// One thing June tells first.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct News {
-    /// Its conversation, or what names a reminder or a fact to June.
+    /// Its conversation, what names a reminder or a fact to June, or how an
+    /// answer to a question begins.
     pub thread: String,
     pub title: String,
     pub kind: Kind,
@@ -63,6 +64,10 @@ pub enum Kind {
     Skipped,
     /// What June heard of the person: it `waits` for their word, or is filed.
     Fact { waits: bool },
+    /// June's one hello, which asks for a name and a first wish.
+    Hello,
+    /// What June asks about something the person said.
+    Question,
 }
 
 /// A followed stream. Dropping it ends its thread.
@@ -320,6 +325,10 @@ fn read_news(data: &str) -> serde_json::Result<Update> {
                 title,
                 kind,
             };
+        } else if item["hello"] == true {
+            (Kind::Hello, "begin", String::new())
+        } else if item["question"].is_string() {
+            (Kind::Question, "begin", text(item, "question"))
         } else {
             (Kind::Ended, "id", title)
         };

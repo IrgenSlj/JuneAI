@@ -26,6 +26,7 @@ pub(super) enum Route {
     NewsEvents,
     ReminderDone,
     Fact,
+    Asked,
     Undo,
     /// What a `.june` file from here would hold.
     Carry,
@@ -76,6 +77,7 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("GET", "news/events", Route::NewsEvents),
     ("POST", "reminders/done", Route::ReminderDone),
     ("POST", "facts", Route::Fact),
+    ("POST", "asked/done", Route::Asked),
     ("POST", "undo", Route::Undo),
     ("GET", "carry", Route::Carry),
     ("GET", "carry/file", Route::CarryFile),

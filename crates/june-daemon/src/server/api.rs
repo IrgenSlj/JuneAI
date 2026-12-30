@@ -13,7 +13,7 @@ use percent_encoding::percent_decode_str;
 use serde_json::{Value, json};
 
 use super::routes::{self, OnThread, Route};
-use super::{App, renew};
+use super::{App, greet, renew};
 use crate::carry::{self, served};
 use crate::lock::{LockError, VaultLock};
 use crate::own::{self, reminders};
@@ -91,16 +91,19 @@ impl App {
                 Ok(web::json_response(StatusCode::CREATED, &thread))
             }
             Route::News => {
-                let news = news::list(&self.root()?).await;
+                let knows = config::knows(&self.config_dir).await;
+                let news = news::list(&self.root()?, knows).await;
                 ok(&Value::from(news.map_err(web::HttpError::internal)?))
             }
             Route::NewsEvents => {
                 self.root()?;
-                let told = news::stream(Arc::clone(&self.vault), self.news.subscribe());
+                let (vault, changed) = (Arc::clone(&self.vault), self.news.subscribe());
+                let told = news::stream(vault, self.config_dir.clone(), changed);
                 Ok(web::sse_response(told))
             }
             Route::ReminderDone => self.reminder_done(body).await,
             Route::Fact => self.fact(body).await,
+            Route::Asked => self.asked().await,
             Route::Undo => self.undo(body).await,
             Route::Carry
             | Route::CarryFile
@@ -250,6 +253,16 @@ impl App {
         ok(&json!({ "done": done }))
     }
 
+    /// The person answers what June asks, or goes on without.
+    async fn asked(&self) -> Answer {
+        let root = self.root()?;
+        let done = tokio::task::spawn_blocking(move || own::asks::pass(&root)).await;
+        let done = done.map_err(web::HttpError::internal)?;
+        let done = done.map_err(web::HttpError::internal)?;
+        self.news.send_replace(());
+        ok(&json!({ "done": done }))
+    }
+
     async fn undo(&self, body: Incoming) -> Answer {
         let root = self.root()?;
         let undo = web::read_json(body, web::MAX_BODY).await?;
@@ -342,6 +355,8 @@ impl App {
         })
         .await
         .map_err(web::HttpError::internal)?;
+        // June may ask something, or no longer.
+        self.news.send_replace(());
         Ok(web::json_response(
             StatusCode::OK,
             &config::settings(&self.config_dir).await,
@@ -487,6 +502,7 @@ impl App {
             // Not when reopening the vault already served: its writes are in flight.
             crate::erasure::recover(&target).await;
             renew(&target).await;
+            greet(&target).await;
             self.vault.set(target, lock);
             self.news.send_replace(());
             // Its reminders may have come due.

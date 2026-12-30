@@ -207,6 +207,9 @@ async fn an_open_stream_says_what_june_has_told_and_no_sooner() {
 
     // It follows the vault that is open, and an erasure in it.
     let vaults = [home.vault.with_file_name("other"), home.vault.clone()];
+    // Not a new one, in which June would say hello.
+    std::fs::create_dir_all(vaults[0].join("me")).unwrap();
+    std::fs::write(vaults[0].join("me/about.md"), "# About you\n").unwrap();
     for (vault, left) in vaults.iter().zip([&both[2..], &both[1..]]) {
         let opened = post(
             port,

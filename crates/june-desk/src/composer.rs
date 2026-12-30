@@ -2,6 +2,8 @@
 //! field with its button, what the daemon needs before that, what came of
 //! the last act, and the mark that says June is an AI.
 
+use eframe::egui::text::{CCursor, CCursorRange};
+use eframe::egui::text_edit::TextEditState;
 use eframe::egui::{
     Event, Frame, Id, Key, KeyboardShortcut, Modifiers, Pos2, Rect, ScrollArea, Stroke, StrokeKind,
     TextBuffer, TextEdit, TextFormat, Ui, UiBuilder, Vec2,
@@ -32,6 +34,8 @@ const NOTICE: &str =
     "June is an AI program, not a person. What it says can be wrong: check what matters.";
 /// Said under a message for the task that runs.
 const WAITS: &str = "June reads this after its current step";
+/// How an answer to June's hello begins.
+const NAMED: &str = "My name is ";
 /// Said at all times.
 const MARK: &str = "June · AI";
 
@@ -39,6 +43,8 @@ const MARK: &str = "June · AI";
 pub struct Composer {
     look: Look,
     typing: bool,
+    /// June wrote how an answer begins: the caret goes after it.
+    at_end: bool,
 }
 
 impl Composer {
@@ -46,6 +52,7 @@ impl Composer {
         Self {
             look: Look::new(family),
             typing: false,
+            at_end: false,
         }
     }
 
@@ -89,20 +96,36 @@ impl Composer {
             foot = self.say(ui, &note, small, Pos2::new(left, foot - NEAR), width);
         }
         let newest = talk.news().next().cloned();
-        if let Some(newest) = newest {
+        if let Some(mut newest) = newest {
+            if newest.kind == Kind::Hello
+                && let Phase::Ready(model) = talk.phase()
+            {
+                newest.title = hello(model);
+                NAMED.clone_into(&mut newest.thread);
+            }
             let more = talk.news().count() - 1;
+            let on = match newest.kind {
+                // An answer does not write over their words.
+                Kind::Hello | Kind::Question => talk.draft.trim().is_empty(),
+                _ => talk.can_turn(),
+            };
             let at = Pos2::new(left, foot - GAP);
-            let (top, pressed, left) = self.news(ui, at, width, &newest, more, talk.can_turn());
+            let (top, pressed, left) = self.news(ui, at, width, &newest, more, on);
             match newest.kind {
                 Kind::Fact { .. } if left || pressed => {
                     talk.answer_fact(&newest.thread, pressed);
+                }
+                Kind::Hello | Kind::Question if left => talk.answer_question(None),
+                Kind::Hello | Kind::Question if pressed => {
+                    talk.answer_question(Some(&newest.thread));
+                    self.at_end = true;
                 }
                 _ if left => talk.leave(&newest.thread),
                 _ if !pressed => {}
                 Kind::Reminder => talk.tick(&newest.thread),
                 Kind::Skipped => talk.run_skipped(&newest.thread),
                 Kind::Ended => talk.open_news(&newest.thread),
-                Kind::Fact { .. } => {}
+                Kind::Fact { .. } | Kind::Hello | Kind::Question => {}
             }
             foot = top;
         }
@@ -195,10 +218,12 @@ impl Composer {
             Kind::Fact { waits: true } => ("Keep", true, 4),
             Kind::Fact { waits: false } => ("Good", true, 4),
             Kind::Ended => ("Open", on, 1),
+            Kind::Hello | Kind::Question => ("Answer", on, 4),
         };
         let other = match told.kind {
             Kind::Skipped => Some("Leave it"),
             Kind::Fact { .. } => Some("Forget"),
+            Kind::Hello | Kind::Question => Some("Not now"),
             _ => None,
         };
         let weight = if on { Weight::Outlined } else { Weight::Off };
@@ -298,6 +323,13 @@ impl Composer {
         let has_keys = ui.memory(|memory| memory.has_focus(field));
         let sends = has_keys && takes_enter(ui);
         let words = Rect::from_min_size(card.min + PAD, size);
+        if std::mem::take(&mut self.at_end) {
+            let end = CCursorRange::one(CCursor::new(talk.draft.chars().count()));
+            let mut state = TextEditState::load(ui.ctx(), field).unwrap_or_default();
+            state.cursor.set_char_range(Some(end));
+            state.store(ui.ctx(), field);
+            ui.memory_mut(|memory| memory.request_focus(field));
+        }
         self.write(ui, field, words, &mut talk.draft);
 
         let down = (Button::HEIGHT - BODY_LINE) / 2.0;
@@ -354,6 +386,16 @@ impl Composer {
 /// A box of `size` whose lower left corner is `foot`.
 fn above(foot: Pos2, size: Vec2) -> Rect {
     Rect::from_min_size(Pos2::new(foot.x, foot.y - size.y), size)
+}
+
+/// June's hello, which says where the person's words go.
+fn hello(model: &Model) -> String {
+    let stay = if model.leaves_device {
+        format!("Your words go to {}.", model.provider)
+    } else {
+        "Your words stay on this computer.".to_owned()
+    };
+    format!("Hello, I am June. What shall I call you, and what can I help with first? {stay}")
 }
 
 /// Where the model runs. Its name comes after: a line too long loses its end.

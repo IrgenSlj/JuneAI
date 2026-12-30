@@ -214,7 +214,8 @@ impl Place {
     fn listen(&self, told: &str, listening: &Listening) {
         let model = self.asker(listening.0.closing.subscribe());
         let (root, id, provider) = (&self.root, &self.id, &self.provider);
-        let heard = listen::listen(root, id, told, &self.handle, model, provider, &self.model);
+        let heard = listen::listen(root, id, told, &self.handle, model, provider, &self.model)
+            .and_then(|()| listen::ask(root, id, || listening.0.tasks().is_empty()));
         if let Err(error) = heard {
             crate::note!("june: a fact from conversation {id} was not kept: {error}");
         }

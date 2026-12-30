@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 
 use super::claims::is_in;
 use super::heard::{Fact, holds_any, words};
-use super::{add_line, files, iso, line, undo};
+use super::{add_line, asks, files, iso, line, undo};
 use crate::disk;
 use crate::vault;
 
@@ -206,6 +206,9 @@ pub(crate) fn decide(root: &Path, id: &str, line: &str, keep: bool) -> io::Resul
         _ => {}
     }
     write(root, id, &shown)?;
+    if !keep {
+        asks::erase(root, id)?;
+    }
     Ok(true)
 }
 
@@ -213,6 +216,7 @@ pub(crate) fn decide(root: &Path, id: &str, line: &str, keep: bool) -> io::Resul
 /// it goes at Forget, or by an edit of its file.
 pub(crate) fn erase(root: &Path, id: &str) -> io::Result<()> {
     let _guard = LOCK.lock().unwrap_or_else(PoisonError::into_inner);
+    asks::erase(root, id)?;
     write(root, id, &[])
 }
 

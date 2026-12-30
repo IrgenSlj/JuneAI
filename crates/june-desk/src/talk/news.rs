@@ -7,9 +7,9 @@ use june_protocol::ItemKind;
 use june_screen::page;
 use serde_json::json;
 
-use super::{Talk, Told, attach};
+use super::{Phase, Talk, Told, attach};
 use crate::link::http;
-use crate::link::{Link, News, Update};
+use crate::link::{Kind, Link, News, Update};
 
 /// The news, and the way back from it.
 #[derive(Debug, Default)]
@@ -23,13 +23,27 @@ pub(super) struct Desk {
     left: Vec<String>,
 }
 
+impl Desk {
+    pub(super) fn drop_asked(&mut self) {
+        self.told
+            .retain(|news| !matches!(news.kind, Kind::Hello | Kind::Question));
+    }
+}
+
 impl Talk {
     /// What June has told and the person has not opened, newest first. What
-    /// they have seen is gone at once, before June's next list says so.
+    /// they have seen is gone at once, before June's next list says so. June
+    /// asks nothing where they cannot answer, nor beside a task.
     pub fn news(&self) -> impl Iterator<Item = &News> {
         let gone = [self.thread.as_deref(), self.news.seen.as_deref()];
         let told = self.news.told.iter();
-        told.filter(move |news| !gone.contains(&Some(&news.thread[..])))
+        let free = matches!(self.phase, Phase::Ready(_))
+            && self.sent.is_none()
+            && !page::is_running(&self.conversation);
+        told.filter(move |news| {
+            let asks = matches!(news.kind, Kind::Hello | Kind::Question);
+            (free || !asks) && !gone.contains(&Some(&news.thread[..]))
+        })
     }
 
     /// Whether the person can turn to another conversation: nothing they
@@ -88,6 +102,19 @@ impl Talk {
         let asked = json!({ "heard": heard, "line": line, "keep": keep });
         self.line.run(Told::Failed, move |at, _| {
             http::call(at, "/api/facts", Some(&asked))?;
+            Ok(())
+        });
+    }
+
+    /// Begins the person's answer to what June asks with the words `begin`, or
+    /// leaves it, at none. June asks it no more.
+    pub fn answer_question(&mut self, begin: Option<&str>) {
+        self.news.drop_asked();
+        if let Some(begin) = begin {
+            begin.clone_into(&mut self.draft);
+        }
+        self.line.run(Told::Failed, |at, _| {
+            http::call(at, "/api/asked/done", Some(&json!({})))?;
             Ok(())
         });
     }

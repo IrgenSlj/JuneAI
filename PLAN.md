@@ -113,37 +113,32 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 ### Features
 
-1. **F5e** The hello of day one, and at most one question a day, asked by code: the last part of
-   [getting to know the person](docs/tools-and-skills.md#getting-to-know-the-person). *Done
-   when*, on a test's clock, a new vault gets one hello and never a second; a day has one
-   question at most, tied to what the person just said; none touches health, money, faith,
-   politics or sexuality; and none comes with the switch off or while a task runs.
-2. **J3** Memories and conversations in the [`.june` file](docs/june-file.md#steps) under a
+1. **J3** Memories and conversations in the [`.june` file](docs/june-file.md#steps) under a
    pass phrase. *Done when* its line on that page holds.
-3. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
+2. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
    *Done when* a skill folder dropped into the vault works in the next message. A broken
    one is named while chat goes on already (F6a).
-4. **F7** June adjusts itself, within the [three
+3. **F7** June adjusts itself, within the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
    nothing.
-5. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+4. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
-6. **U3e** The colours in the settings: by the time of day, or one family always, and still
+5. **U3e** The colours in the settings: by the time of day, or one family always, and still
    or moving. Today the window opens in the day's colours at every hour. *Done when* the
    window changes by the clock on a test's time, and a choice holds after it closes.
-7. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
+6. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
    (founder, 2026-12-24); the fact card gets its "Fix" with it, until then the person edits
    the file. *Done when* the words the person changed are the ones saved, and
    the receipt shows both.
-8. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
+7. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
-9. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
+8. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
    2026-12-24). Until then June leaves them out of the list and refuses one asked for by name.
    *Done when* they stand in a group of their own that says where the words go, the same rules
    hold for them as for every other route that leaves the computer, a routine never picks one by
    itself, and Ollama's own models here still say that nothing is sent anywhere.
-10. **F9** A door for another AI on this Mac, over MCP (founder, 2026-12-25: planned, not
+9. **F9** A door for another AI on this Mac, over MCP (founder, 2026-12-25: planned, not
    built). Off until the person switches it on, with a sign while someone is connected. The
    visitor may do all that June may, through the same dispatcher, rules, receipts and Undo,
    so that a larger model can stand in for June's own in tests. *Done when* a visitor sets,
