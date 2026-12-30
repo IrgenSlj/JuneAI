@@ -210,13 +210,15 @@ pub(super) fn waiting(home: &Home, id: &str) -> usize {
 pub(super) async fn decide(port: u16, id: &str, outbox: usize, approved: bool) -> HttpResponse {
     let path = format!("/api/threads/{id}/outbox/{outbox}");
     let body = json!({ "approved": approved }).to_string();
-    // The daemon may still be letting go of the task that parked.
+    // The daemon may still be letting go of the task that parked, or of the
+    // decision before this one.
+    let busy = ["still arriving", "a task is running"];
     wait_until(
         "the conversation stayed busy",
         Duration::from_secs(5),
         || async {
             let answer = post(port, &path, &body).await;
-            (!answer.body.contains("still arriving")).then_some(answer)
+            (!busy.iter().any(|busy| answer.body.contains(busy))).then_some(answer)
         },
     )
     .await
