@@ -34,6 +34,7 @@ mod odd;
 mod out;
 mod refusals;
 pub(crate) mod reminders;
+pub(crate) mod skills;
 mod undo;
 mod when;
 
@@ -46,7 +47,7 @@ pub(crate) use undo::take_back;
 pub(crate) type Run = fn(&Path, &str, &Call) -> ToolResult;
 
 /// Every tool June ships for the person's things. The core June writes into a
-/// new vault allows these names and [`about_june`], and a test holds the two
+/// new vault allows these names, [`about_june`] and [`read_skill`], and a test holds the two
 /// together.
 pub(crate) fn tools() -> Vec<(ToolDef, Run)> {
     let families = [habits::tools(), notes::tools(), reminders::tools()];
@@ -62,26 +63,35 @@ pub(crate) fn about_june() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
     (about::def(), about::tell)
 }
 
-/// The call June's own code makes before the model reads the message of `now`,
-/// if that is a question about June or one the notes may answer. A small model
+/// The tool that opens a skill of the person's, and what performs its calls.
+pub(crate) fn read_skill() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
+    (skills::def(), skills::tell)
+}
+
+/// The calls June's own code makes before the model reads the message of `now`:
+/// into June itself for a question about June, or else into the skill it asks
+/// for and the notes that may answer it. A small model
 /// says that it does not know, and offers to look, where it should look. A
 /// model elsewhere gets a note only when it asks for one.
-pub(crate) async fn first_look(now: &Moment) -> Option<Call> {
-    let offers = |name: &str| now.offered.iter().any(|def| def.spec().name == name);
+pub(crate) async fn first_look(now: &Moment) -> Vec<Call> {
+    let offers = |name: &str| offers(&now.offered, name);
     if now.route.leaves_device {
-        return None;
+        return Vec::new();
     }
     if offers(about::ABOUT)
         && let Some(look) = about::first_look(&now.said, &now.refused)
     {
-        return Some(look);
+        return vec![look];
     }
+    let skill = offers(skills::READ).then(|| skills::first_look(&now.said, &now.skills));
+    let skill = skill.flatten().into_iter();
     if !offers(notes::FIND) {
-        return None;
+        return skill.collect();
     }
     let (root, message) = (now.root.clone(), now.said.clone());
     let look = move || notes::first_look(&root, &message, &habits::names(&root));
-    tokio::task::spawn_blocking(look).await.ok().flatten()
+    let note = tokio::task::spawn_blocking(look).await.ok().flatten();
+    skill.chain(note).collect()
 }
 
 /// What doubts a reply to `message`: it says that June saved something, and
@@ -98,7 +108,12 @@ pub(crate) fn refute(offered: &[ToolDef], message: &str) -> Refute {
 
 /// Whether a task offered these tools may save what the person said.
 pub(crate) fn may_save(offered: &[ToolDef]) -> bool {
-    offered.iter().any(|def| def.spec().name == notes::SAVE)
+    offers(offered, notes::SAVE)
+}
+
+/// Whether the tool `name` is among those `offered`.
+pub(crate) fn offers(offered: &[ToolDef], name: &str) -> bool {
+    offered.iter().any(|def| def.spec().name == name)
 }
 
 /// Shortens what June said of its own saves in an earlier exchange, for the
@@ -351,6 +366,7 @@ mod tests {
             context: Some(36_864),
             reads: Vec::new(),
             offered: offered.chain([about::def()]).collect(),
+            skills: Vec::new(),
             refused: Vec::new(),
         }
     }
@@ -506,20 +522,20 @@ mod tests {
         for preset in crate::providers::presets(None) {
             let away = preset.route.leaves_device;
             let mut now = moment(&vault.0, "What is the boiler code?", preset.route);
-            let look = first_look(&now).await;
+            let look = first_look(&now).await.pop();
             assert_eq!(
                 look.map(|call| call.name),
                 (!away).then(|| notes::FIND.into())
             );
             now.said = "Where do you keep my notes?".to_owned();
-            let look = first_look(&now).await;
+            let look = first_look(&now).await.pop();
             assert_eq!(
                 look.map(|call| call.name),
                 (!away).then(|| about::ABOUT.into())
             );
             // Without a tool among those offered, nobody looks.
             now.offered.truncate(2);
-            assert!(first_look(&now).await.is_none());
+            assert!(first_look(&now).await.is_empty());
         }
     }
 
@@ -528,7 +544,7 @@ mod tests {
         let core: Value = serde_json::from_str(crate::console::CORE[1].1).unwrap();
         let mut names: Vec<String> = Vec::new();
         let shipped = tools().into_iter().map(|(def, _)| def);
-        for def in shipped.chain([about::def()]) {
+        for def in shipped.chain([about::def(), skills::def()]) {
             let name = &def.spec().name;
             assert!(name.bytes().all(|b| b == b'_' || b.is_ascii_lowercase()));
             assert!(!def.acts_outside(), "{name}");

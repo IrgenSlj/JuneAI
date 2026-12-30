@@ -1,7 +1,7 @@
 # Tools and skills
 
-How June gets a tool, a skill or a feature, and what each must bring. Not built yet: own skills
-(F6), changing settings (F7), own tools (F8) and getting to know the person (F5); the order is in the
+How June gets a tool, a skill or a feature, and what each must bring. Not built yet: changing
+settings (F7) and own tools (F8); the order is in the
 [plan](../PLAN.md#next-in-order).
 
 ## June's own tools
@@ -126,8 +126,21 @@ skill can ask for a tool; it can never grant one.
 | Skill | A reviewed node with `SKILL.md` and `node.json` | A folder in the vault's `skills/`. `SKILL.md` alone is enough: without `node.json` it gets the narrowest limits, no tools and no authority |
 | Tool | A Rust adapter in the daemon's catalog, for what June does itself | A local MCP server, the one way in for outside code. June shows its tools and what each may do; the person approves, and June pins that version |
 
-- **Loading.** A request carries each skill's name and one-line description.
-  June opens the full text when the task needs it, through one read-only tool.
+- **Loading** (`own/skills.rs`). A skill is read when the message is sent, so a
+  folder dropped into `skills/` works in the next one. Its text goes to the model
+  only when it is opened, through the read-only `read_skill`, and the window shows that.
+  - *A model elsewhere* gets the list, each skill's name and what it is for (30 at
+    most, 200 letters each), and opens the one that fits.
+  - *A model on this computer* gets no list. June's code opens the skill whose name
+    the message says, or two telling words of its name and description, when the
+    message asks for something and not about the past. "Skill" beside the name always
+    does. English only, but for that last one. Why: with the list before it, a small
+    model answered "How long do I boil an egg?" with "there is no specific skill for
+    that". With June choosing, 22 of 24 were right on `qwen3.5:4b` and 24 of 24 on
+    `qwen3:8b` (2026-12-30: eight messages three times, four of them with a skill).
+  - Opening one neither adds a tool to the chat nor takes one away. A skill with
+    `steps` is run as a task and not read. Other files in the folder are not read yet.
+  - A core that the person has edited needs `read_skill` in its `tools.allow`.
 - **A broken skill stops only itself.** June leaves its folder aside, names it
   in the readiness list with what is wrong, and works with the rest. Only the
   core and the chat node must load; where the vault has none, June's own stand in.
@@ -140,8 +153,8 @@ skill can ask for a tool; it can never grant one.
 The facts in every request stay short. For more, June has one read-only tool
 about itself, `about_june` (founder, 2026-12-22;
 [how it works](#what-june-ships)). It tells the model, the tools, where
-files are, what leaves the computer and the rule behind a refusal. Skills join
-it with F6 and settings with F7; routines and short chapters on how June works
+files are, what leaves the computer, the person's skills and the rule behind a
+refusal. Settings join it with F7; routines and short chapters on how June works
 come when there is something to tell. It never returns keys, tokens, account
 ids or other conversations.
 

@@ -161,6 +161,7 @@ async fn a_core_june_wrote_gets_the_new_tools_and_an_edited_one_stays() {
         .replace("\"read_habits\"", "\"list_reminders\", \"read_habits\"")
         .replace("\"save_note\"", "\"save_note\", \"set_reminder\"");
     let about = reminders.replace("\"find_notes\"", "\"about_june\", \"find_notes\"");
+    let out = about.replace("\"set_reminder\"", "\"set_reminder\", \"take_out\"");
     let edited = EARLIER.replace("\"turns\": 8", "\"turns\": 6");
     for (written, tools) in [
         (EARLIER, 8),
@@ -168,6 +169,7 @@ async fn a_core_june_wrote_gets_the_new_tools_and_an_edited_one_stays() {
         (&notes[..], 8),
         (&reminders[..], 8),
         (&about[..], 8),
+        (&out[..], 8),
         (&edited[..], 0),
     ] {
         std::fs::write(&core, written).unwrap();
@@ -458,5 +460,43 @@ async fn a_walk_changed_by_word_is_one_line_and_undo_brings_the_old_one_back() {
     assert_eq!(std::fs::read_to_string(&file).unwrap(), before);
     let again = post(port, "/api/undo", &undo).await;
     assert_eq!(json(&again), json!({"undone": false}));
+    said.june.server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_skill_dropped_into_the_vault_works_in_the_next_message() {
+    let vault = TempDir::new();
+    let first = say(Some(&vault.path), "Make some tea.", vec![says("Hot.")]).await;
+    assert!(!offered(&first.asked[0]).contains(&"read_skill"));
+    // The same June, before the folder is there and after.
+    let port = first.june.server.port;
+    let reads = |route: &str, model: &str| {
+        let asked = json!({"route": route, "model": model, "text": "hi", "target": "chat"});
+        async move {
+            let label = post(port, "/api/label", &asked.to_string()).await;
+            assert_eq!(label.status, 200, "{}", label.body);
+            label.body
+        }
+    };
+    let away = ("anthropic", "claude-sonnet-5-6");
+    let listed = "the list of your skills";
+    assert!(!reads(away.0, away.1).await.contains(listed));
+    let folder = vault.path.join("skills/tea");
+    std::fs::create_dir_all(&folder).unwrap();
+    let text = "---\nname: tea\ndescription: How they like it.\n---\n\nSteep it for 7 minutes.\n";
+    std::fs::write(folder.join("SKILL.md"), text).unwrap();
+    // A model elsewhere gets the list; one here does not.
+    assert!(reads(away.0, away.1).await.contains(listed));
+    assert!(!reads("ollama", "m").await.contains(listed));
+    first.june.server.close().await;
+
+    // June's code opens the one that the message asks for.
+    let talk = "Make some tea.\nHow long do I boil an egg?";
+    let script = vec![says("Seven."), says("Eight.")];
+    let said = say(Some(&vault.path), talk, script).await;
+    assert!(offered(&said.asked[0]).contains(&"read_skill"));
+    assert!(result(&said.asked[0]).ends_with("Steep it for 7 minutes."));
+    assert!(said.shown.contains("read_skill"), "{}", said.shown);
+    assert!(!offered(&said.asked[1]).contains(&"read_skill"));
     said.june.server.close().await;
 }

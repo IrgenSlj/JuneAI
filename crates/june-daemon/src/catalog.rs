@@ -123,8 +123,9 @@ impl Catalog {
         for (def, run) in own::tools() {
             catalog.own(def, move |now, call| run(&now.root, &now.said, call));
         }
-        let (def, tell) = own::about_june();
-        catalog.own(def, tell);
+        for (def, tell) in [own::about_june(), own::read_skill()] {
+            catalog.own(def, tell);
+        }
         catalog
     }
 

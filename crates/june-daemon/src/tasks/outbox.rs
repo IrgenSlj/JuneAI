@@ -71,10 +71,10 @@ pub(crate) async fn decide(
         None => None,
         Some(answered) => {
             let start = Start::decided(held.task(conversation.records())).ok_or_else(gone)?;
-            let spec = start
-                .resolve(Some(&root), Limits::default(), &chat.catalog)
+            let (spec, _) = start
+                .resolve(Some(&root), false, Limits::default(), &chat.catalog)
                 .await?;
-            let offered = spec.config.tools.iter().any(|t| t.spec().name == held.tool);
+            let offered = crate::own::offers(&spec.config.tools, &held.tool);
             if answered.is_none() && !offered {
                 return Err(HttpError::new(
                     403,

@@ -133,6 +133,7 @@ pub(super) async fn launch(
     }
 
     let new = file.is_none().then(|| start.title.clone());
+    let skills = std::mem::take(&mut reads.skills);
     let (offered, sources) = (reads.spec.config.tools.clone(), reads.spec.sources.clone());
     let message = start.request.as_deref();
     let refute = message.map(|message| own::refute(&offered, message));
@@ -156,6 +157,7 @@ pub(super) async fn launch(
         context: limits.context,
         reads: lines.clone(),
         offered,
+        skills,
         // Taken from what this task may read, so nothing crosses a scope.
         refused: own::refused(task.history()),
     });

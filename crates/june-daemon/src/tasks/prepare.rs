@@ -3,13 +3,14 @@ use super::reads::Reads;
 use super::{HttpError, facts, transcript};
 use crate::catalog::{Catalog, Routine};
 use crate::chat::Limits;
+use crate::own::skills::Skill;
 use crate::part::Line;
 use crate::route::Route;
 use crate::{console, local, own, prices, readiness, skills, vault};
 use june_agent::ToolDef;
 use june_core::Thread;
 use june_harness::node::spec::{Autonomy, Egress};
-use june_harness::node::{Model, RunSpec, compile};
+use june_harness::node::{Host, Model, RunSpec, compile};
 use june_harness::schedule::Slot;
 use june_harness::task::{Meter, Pricing, Record, Remote, Scope, Task};
 use june_llm::Protocol;
@@ -170,7 +171,9 @@ impl Start {
         limits: Limits,
         catalog: &Catalog,
     ) -> Result<Reads, HttpError> {
-        let spec = self.resolve(root, limits, catalog).await?;
+        let (spec, skills) = self
+            .resolve(root, route.leaves_device, limits, catalog)
+            .await?;
         let (destination, place) = if route.leaves_device {
             (Egress::Remote, "leaves this device")
         } else {
@@ -219,7 +222,13 @@ impl Start {
         })
         .await
         .map_err(HttpError::internal)?;
-        Ok(Reads::new(spec, &facts, bare.as_deref()))
+        Ok(Reads::new(
+            spec,
+            &facts,
+            bare.as_deref(),
+            skills,
+            route.leaves_device,
+        ))
     }
 
     /// Whether June may hear and use facts of the person in a task offered
@@ -229,13 +238,15 @@ impl Start {
     }
 
     /// The target compiled from the vault's library under the named profile
-    /// and the grants of now, refused when the catalog has no such profile.
+    /// and the grants of now, with the skills it may open, for a
+    /// model that is `away` from this computer or on it; refused when the catalog has no such profile.
     pub(super) async fn resolve(
         &self,
         root: Option<&Path>,
+        away: bool,
         limits: Limits,
         catalog: &Catalog,
-    ) -> Result<RunSpec, HttpError> {
+    ) -> Result<(RunSpec, Vec<Skill>), HttpError> {
         let profile = self.profile.as_deref().map(|id| {
             catalog
                 .find_profile(id)
@@ -248,6 +259,17 @@ impl Start {
         if let Some(errors) = skills.aside.get(&self.target) {
             return Err(refused(&format!("the skill `{}`", self.target), errors));
         }
+        // A chat opens skills; a task names in its node what it builds on.
+        let to_open = match self.target == console::NODE {
+            true => skills.to_open(),
+            false => Vec::new(),
+        };
+        // On this computer June's code chooses the skill, not the model.
+        let message = self.request.as_deref().unwrap_or_default();
+        let opens = match away {
+            true => !to_open.is_empty(),
+            false => own::skills::first_look(message, &to_open).is_some(),
+        };
         let library = skills.library;
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
         let model = Model {
@@ -256,11 +278,21 @@ impl Start {
             disable_thinking: self.disable_thinking,
             context: limits.context,
         };
-        catalog
+        let spec = catalog
             .compile(&names, |host| {
+                let mut granted = host.granted.clone();
+                if !opens {
+                    granted.remove(own::skills::READ);
+                }
+                let host = Host {
+                    granted: &granted,
+                    ..host
+                };
                 compile(&library, &self.target, profile, model, host)
             })
-            .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))
+            .map_err(|errors| refused(&format!("node `{}`", self.target), &errors))?;
+        let may = spec.bounds.tools.contains(own::skills::READ);
+        Ok((spec, if may { to_open } else { Vec::new() }))
     }
 
     /// The task, scoped to `key_id` when its requests leave the device and
@@ -364,6 +396,45 @@ mod tests {
             assert!(own::may_save(&config.tools), "the same tools on each route");
             let system = config.system.as_deref().unwrap();
             assert_eq!(system.contains("Eva"), told, "{route}, {knows}");
+        }
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_model_elsewhere_chooses_a_skill_and_june_chooses_for_one_here() {
+        let name = format!("june-skills-{}", crate::random::hex::<8>());
+        let root = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(root.join("skills/tea")).unwrap();
+        let skill = "---\nname: tea\ndescription: How they like it.\n---\n\nSteep it long.\n";
+        std::fs::write(root.join("skills/tea/SKILL.md"), skill).unwrap();
+        for (route, model, text, listed, opens) in [
+            ("anthropic", "claude-sonnet-5-6", "Hello", true, true),
+            ("ollama", "m", "Hello", false, false),
+            ("ollama", "m", "Make some tea.", false, true),
+        ] {
+            let body = json!({ "route": route, "model": model, "text": text });
+            let start = Start::turn(&body).unwrap();
+            let preset = presets(None).into_iter().find(|it| it.route.id == route);
+            let route = preset.unwrap().route;
+            let catalog = Catalog::shipped();
+            let reads = start.compile(Some(&root), &route, Limits::default(), &catalog);
+            let Ok(reads) = reads.await else {
+                panic!("{text} is refused");
+            };
+            let config = &reads.spec.config;
+            let system = config.system.as_deref().unwrap();
+            assert_eq!(
+                system.contains("- tea: How they like it."),
+                listed,
+                "{text}"
+            );
+            assert!(!system.contains("Steep"));
+            assert_eq!(
+                own::offers(&config.tools, own::skills::READ),
+                opens,
+                "{text}"
+            );
+            assert_eq!(reads.skills.len(), 1, "June can tell of it: {text}");
         }
         std::fs::remove_dir_all(&root).unwrap();
     }

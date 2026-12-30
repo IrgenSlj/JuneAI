@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 pub(crate) enum Part {
     Instructions,
     Facts,
+    Skills,
     Tools,
     Earlier,
     Message,
@@ -27,6 +28,7 @@ impl Line {
         match self.part {
             Part::Instructions => "my instructions",
             Part::Facts => "what is true now, such as the date",
+            Part::Skills => "the list of your skills",
             Part::Tools => "the list of my tools",
             Part::Earlier => "what was said before in this conversation",
             Part::Message => "your message",
@@ -43,6 +45,10 @@ impl Line {
         match self.part {
             Part::Instructions => ("the vault's skills", "how to do the task"),
             Part::Facts => ("June", "the model knows no date and no limit of June's"),
+            Part::Skills => (
+                "the vault's skills",
+                "so that the model can open one that fits",
+            ),
             Part::Tools => ("June", "a model can call only what it is shown"),
             Part::Earlier => ("the conversation", "so that an answer can follow the last"),
             Part::Message => ("the person", "what to answer"),

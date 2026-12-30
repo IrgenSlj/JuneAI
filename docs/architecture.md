@@ -423,7 +423,7 @@ the host. Keep schedule events outside the loop.
 
 ## Skills, routines and extensions
 
-*Partly built: June's own tools and the machinery for routines and MCP. Not yet: a shipped routine, a person's own skills (F6) and tools (F8).*
+*Partly built: June's own tools and the machinery for routines and MCP. Not yet: a shipped routine, a person's own tools (F8).*
 
 June's own tools, what each does and who allows it are in
 [tools and skills](tools-and-skills.md#what-june-ships).

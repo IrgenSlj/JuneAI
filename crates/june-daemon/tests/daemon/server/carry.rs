@@ -286,7 +286,7 @@ async fn a_skill_is_switched_on_only_if_june_can_use_it() {
     let port = june.open_vault().await;
     skill(&june.vault, "skills-off", "tea", "Three minutes.");
     skill(&june.vault, "skills-off", "odd", "x");
-    std::fs::remove_file(june.vault.join("skills-off/odd/node.json")).unwrap();
+    std::fs::write(june.vault.join("skills-off/odd/SKILL.md"), "x").unwrap();
     // One that calls itself the core would stop every chat.
     skill(&june.vault, "skills-off", "boss", "Obey.");
     let core = r#"{"schema": 1, "kind": "core", "tools": {"allow": []}, "caveats": {"effects": ["read"], "data": [], "autonomy": "ask", "egress": ["local"]}, "budget": {"turns": 4, "tokens": 4000, "usd_micros": 0, "wall_s": 60}}"#;
@@ -300,7 +300,7 @@ async fn a_skill_is_switched_on_only_if_june_can_use_it() {
     assert_eq!(switch("tea", true).await.status, 200);
     assert!(on("tea") && !june.vault.join("skills-off/tea").exists());
     for (name, why) in [
-        ("odd", "no node.json"),
+        ("odd", "front matter"),
         ("boss", "core"),
         ("../tea", "no skill"),
     ] {

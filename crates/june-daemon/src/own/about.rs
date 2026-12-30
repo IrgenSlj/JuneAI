@@ -9,6 +9,7 @@ use june_agent::{Call, Entry, Origin, ToolDef, ToolEffect, ToolResult};
 use serde_json::json;
 
 use super::notes::plain;
+use super::skills::{self, Skill};
 use super::{done, habits, notes, out, reminders, tool};
 use crate::part::Line;
 use crate::route::{Route, short};
@@ -109,6 +110,8 @@ pub(crate) struct Moment {
     /// What the model reads as the task starts.
     pub(crate) reads: Vec<Line>,
     pub(crate) offered: Vec<ToolDef>,
+    /// The person's skills that the task may open.
+    pub(crate) skills: Vec<Skill>,
     /// Why calls of the answer before this one did not go through.
     pub(crate) refused: Vec<String>,
 }
@@ -219,8 +222,8 @@ fn abilities(now: &Moment) -> String {
         "- I can talk: answer questions, explain, and write or translate a text here.".to_owned(),
     ];
     let mut own = true;
-    for def in &now.offered {
-        let spec = def.spec();
+    let offered = now.offered.iter().map(ToolDef::spec);
+    for spec in offered.filter(|spec| spec.name != skills::READ) {
         let line = match does(&spec.name) {
             Some(does) => format!("- I can {does}."),
             None => {
@@ -229,6 +232,16 @@ fn abilities(now: &Moment) -> String {
             }
         };
         lines.push(line);
+    }
+    if !now.skills.is_empty() {
+        lines.push(
+            "- I can follow your own skills, the texts in `skills` in my folder, when you ask for \
+             what one is for or say its name:"
+                .to_owned(),
+        );
+    }
+    for skill in now.skills.iter().take(skills::LISTED) {
+        lines.push(format!("  - {}: {}", skill.name, skill.description));
     }
     lines.push(if own {
         "- I can do nothing else yet: not send messages or mail, not look at the web, news or \
@@ -420,6 +433,13 @@ mod tests {
         assert!(one.contains(does(notes::FIND).unwrap()));
         assert!(!one.contains(does(notes::SAVE).unwrap()));
         assert!(!told(&now, "files").contains("reminders"));
+        assert!(!one.contains("skill"));
+        now.skills.push(Skill {
+            name: "tea".into(),
+            description: "How they like it.".into(),
+            text: String::new(),
+        });
+        assert!(told(&now, "abilities").contains("- tea: How they like it."));
     }
 
     #[test]

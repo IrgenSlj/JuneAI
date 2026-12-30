@@ -146,6 +146,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   pastime they just told of; an answer begins in the message field.
 - **F6a** A skill that does not load stops only itself; June names it and
   goes on. Before, one such folder in `skills/` stopped every chat.
+- **F6** A skill folder dropped into the vault works in the next message, also with a
+  `SKILL.md` alone. A model elsewhere picks from a list; for one on this computer
+  June's code picks: 22 of 24 right on `qwen3.5:4b`, 24 of 24 on `qwen3:8b`.
 - **B5** Six contracts: where to look, who may call and which test holds, for the
   loop, context, tools, memory, permissions and verification.
 - **B6** One list of what the model reads: who wrote each part, why, its size and

@@ -398,7 +398,7 @@ pub(super) fn telling(message: &str) -> BTreeSet<String> {
     words
 }
 
-fn is_common(word: &str) -> bool {
+pub(super) fn is_common(word: &str) -> bool {
     COMMON.split(' ').any(|common| common == word)
 }
 

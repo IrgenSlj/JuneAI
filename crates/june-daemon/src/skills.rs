@@ -1,13 +1,15 @@
 //! The skills in a vault, as June loads them: one that is wrong stops only itself.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 
+use june_harness::node::spec::NodeKind;
 use june_harness::node::{Library, LibraryError};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::console;
+use crate::own::skills::Skill;
 use crate::web::HttpError;
 
 /// The skills that June can use, and those she leaves aside.
@@ -15,6 +17,29 @@ pub(crate) struct Skills {
     pub library: Library,
     /// What is wrong with each one left aside, by its folder.
     pub aside: BTreeMap<String, Vec<LibraryError>>,
+}
+
+impl Skills {
+    /// Those a chat may open: neither the core nor the chat's own node, nor
+    /// one with steps, which June runs and nobody reads.
+    pub(crate) fn to_open(&self) -> Vec<Skill> {
+        let nodes = self.library.nodes().filter(|node| {
+            node.spec.kind != NodeKind::Core
+                && node.id != console::NODE
+                && node.spec.steps.is_empty()
+        });
+        nodes
+            .map(|node| {
+                let rules = node.spec.rules.iter();
+                let rules = rules.map(|rule| format!("\n- {}", rule.text));
+                Skill {
+                    name: node.id.clone(),
+                    description: node.front.description.clone(),
+                    text: node.body.trim().to_owned() + &rules.collect::<String>(),
+                }
+            })
+            .collect()
+    }
 }
 
 /// The skills of the vault at `root`, or why none can be used. One that does
@@ -64,7 +89,35 @@ fn with_own(files: &[(String, String)], chat: bool) -> Result<Skills, Vec<Librar
             files.extend(console::CHAT);
         }
     }
+    let alone = alone(&files);
+    files.extend(alone.iter().map(|(p, t)| (p.as_str(), t.as_str())));
     load(&files, chat)
+}
+
+/// The `node.json` of each skill that comes as `SKILL.md` alone: the narrowest
+/// limits there are. The core and the chat node need their own.
+fn alone(files: &[(&str, &str)]) -> Vec<(String, String)> {
+    let folder = |path: &str| path.split('/').next().unwrap_or_default().to_owned();
+    let Some(core) = files.iter().find(|file| is_core(file)) else {
+        return Vec::new();
+    };
+    let core = folder(core.0);
+    let limits = json!({
+        "schema": 1,
+        "kind": "procedure",
+        "parents": [core],
+        "tools": { "allow": [] },
+        "caveats": { "effects": [], "data": [], "autonomy": "ask", "egress": ["local"] },
+    });
+    let given: BTreeSet<_> = files.iter().map(|(path, _)| *path).collect();
+    let skills = files.iter().filter(|(path, _)| path.ends_with("/SKILL.md"));
+    skills
+        .map(|(path, _)| folder(path))
+        .filter(|name| *name != core && name != console::NODE)
+        .map(|name| format!("{name}/node.json"))
+        .filter(|path| !given.contains(&path[..]))
+        .map(|path| (path, limits.to_string()))
+        .collect()
 }
 
 /// Whether this is a core's file, or lies where June keeps hers.

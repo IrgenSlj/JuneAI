@@ -11,6 +11,7 @@ use june_harness::task::{Meter, Task};
 use june_llm::{Input as Wire, Request};
 use serde_json::Value;
 
+use crate::own::skills::Skill;
 use crate::own::{self, Moment};
 use crate::part::{Line, Part};
 
@@ -19,14 +20,23 @@ pub(super) struct Reads {
     pub(super) spec: RunSpec,
     /// The system text for asking once more without tools.
     pub(super) bare: Option<String>,
+    /// The skills the task may open, also those its model does not see.
+    pub(super) skills: Vec<Skill>,
     lines: Vec<Line>,
 }
 
 impl Reads {
-    /// The compiled instructions of `spec`, then June's `facts` of now, and
-    /// the tools it offers. With the facts of June without tools, `bare`, the
+    /// The compiled instructions of `spec`, then June's `facts` of now, the
+    /// `skills` to open if the model `lists` them, and the tools it offers. With the facts of June without tools, `bare`, the
     /// task may ask once more so.
-    pub(super) fn new(mut spec: RunSpec, facts: &str, bare: Option<&str>) -> Self {
+    pub(super) fn new(
+        mut spec: RunSpec,
+        facts: &str,
+        bare: Option<&str>,
+        skills: Vec<Skill>,
+        lists: bool,
+    ) -> Self {
+        let list = own::skills::list(if lists { &skills } else { &[] });
         let mut lines = Vec::new();
         let alone = |system: Option<String>| Config {
             system,
@@ -39,6 +49,9 @@ impl Reads {
         };
         add(Part::Instructions, alone(spec.config.system.clone()));
         add(Part::Facts, alone(Some(facts.to_owned())));
+        if !list.is_empty() {
+            add(Part::Skills, alone(Some(list.clone())));
+        }
         add(
             Part::Tools,
             Config {
@@ -52,7 +65,16 @@ impl Reads {
         }
         let bare = bare.map(|facts| format!("{system}{facts}"));
         system.push_str(facts);
-        Self { spec, bare, lines }
+        if !list.is_empty() {
+            system.push_str("\n\n");
+            system.push_str(&list);
+        }
+        Self {
+            spec,
+            bare,
+            skills,
+            lines,
+        }
     }
 
     /// The task that starts from these parts, the conversation's `earlier`
@@ -67,6 +89,7 @@ impl Reads {
             spec,
             bare,
             mut lines,
+            ..
         } = self;
         let alone = Config {
             system: None,
@@ -94,7 +117,7 @@ impl Reads {
 /// `task` with what June looks up for the message of `now` before the model
 /// reads it, if anything.
 pub(super) async fn look(task: Task, now: &Moment) -> Task {
-    task.opening(own::first_look(now).await.into_iter().collect())
+    task.opening(own::first_look(now).await)
 }
 
 /// The list for `request`, as the label shows it: `lines`, and what June
