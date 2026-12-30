@@ -9,6 +9,8 @@ use crate::skills;
 const SHOWN: usize = 20_000;
 const CHANGED: &str = "Something changed since you looked at this file. Look at it again. \
                        Nothing was changed.";
+const BUSY: &str = "June is still at work in a conversation that this changes. Let it end, then \
+                    press again. Nothing was changed.";
 
 async fn blocking<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
@@ -17,10 +19,20 @@ async fn blocking<T: Send + 'static>(
     done.map_err(|error| error.to_string())?
 }
 
-/// What a file from here would hold: the settings, and each skill with its
-/// text and whether it is on.
+/// What a file from here would hold: the settings, each skill with its text
+/// and whether it is on, and how much there is that is private.
 pub(crate) async fn mine(root: PathBuf, config_dir: &Path) -> Result<Value, String> {
     let setup = setup(&config::settings(config_dir).await).unwrap_or_default();
+    let vault = root.clone();
+    let private = blocking(move || {
+        let counted = |counted: Result<(usize, Vec<String>), String>| match counted {
+            Ok((count, left_out)) => json!({ "count": count, "leftOut": left_out }),
+            Err(why) => json!({ "why": why }),
+        };
+        let memories = memories::of(&vault).map(|(files, left)| (files.len(), left));
+        let conversations = conversations::of(&vault).map(|(_, count, left)| (count, left));
+        Ok((counted(memories), counted(conversations)))
+    });
     let skills = blocking(move || {
         let mut skills = Vec::new();
         for (place, on) in [(ON, true), (OFF, false)] {
@@ -40,7 +52,13 @@ pub(crate) async fn mine(root: PathBuf, config_dir: &Path) -> Result<Value, Stri
         }
         Ok(skills)
     });
-    Ok(json!({ "setup": setup, "skills": skills.await? }))
+    let (memories, conversations) = private.await?;
+    Ok(json!({
+        "setup": setup,
+        "skills": skills.await?,
+        "memories": memories,
+        "conversations": conversations,
+    }))
 }
 
 /// June's own nodes. One that the person changed travels, but only their hand
@@ -61,44 +79,78 @@ fn text(files: &Folder) -> String {
     shown
 }
 
-/// Makes the file with the parts in `names`.
+/// Makes the file with these `parts`, locked if there is a `phrase`.
 pub(crate) async fn file(
     root: PathBuf,
     config_dir: &Path,
     home: PathBuf,
     parts: Vec<Part>,
+    phrase: Option<String>,
 ) -> Result<Vec<u8>, String> {
     let settings = config::settings(config_dir).await;
-    blocking(move || make(&root, &settings, &home, &parts)?.shut(None)).await
+    blocking(move || make(&root, &settings, &home, &parts)?.shut(phrase.as_deref())).await
 }
 
-/// The parts that a call names. The window knows no pass phrase yet, so none
-/// of them is private.
-pub(crate) fn parts(names: &str) -> Result<Vec<Part>, String> {
+/// The parts that a call names. A private one needs a file with a lock.
+pub(crate) fn parts(names: &str, locked: bool) -> Result<Vec<Part>, String> {
     let parts = Part::all_in(names)?;
-    if let Some(part) = parts.iter().find(|part| part.is_private()) {
-        let name = part.name();
-        return Err(format!(
-            "The {name} need a lock: `june export --lock` makes such a file."
-        ));
+    match parts.iter().find(|part| part.is_private() && !locked) {
+        Some(part) => Err(format!(
+            "The {} go only into a file with a pass phrase.",
+            part.name()
+        )),
+        None => Ok(parts),
     }
-    Ok(parts)
 }
 
-/// What opening the file `bytes` would do here. Its `seen` names both.
-pub(crate) async fn look(root: PathBuf, config_dir: &Path, bytes: Bytes) -> Result<Value, String> {
-    Ok(meet(root, config_dir, bytes).await?.1)
+/// A file that the window gave, with its lock open.
+pub(crate) struct Given {
+    carried: Carried,
+    digest: String,
+}
+
+/// Reads the file in `body`, after its pass phrase in a line of its own if it
+/// comes `with_phrase`. None if it has a lock and no phrase came.
+pub(crate) async fn given(body: Bytes, with_phrase: bool) -> Result<Option<Given>, String> {
+    blocking(move || {
+        let digest = |bytes: &[u8]| hex(&Sha256::digest(bytes));
+        if !with_phrase {
+            if age::is_locked(&body) {
+                return Ok(None);
+            }
+            let (carried, digest) = (read(&body)?, digest(&body));
+            return Ok(Some(Given { carried, digest }));
+        }
+        let end = body.iter().position(|byte| *byte == b'\n').ok_or(ODD)?;
+        let phrase = str::from_utf8(&body[..end]).map_err(|_| ODD)?;
+        let bytes = unlock(&body[end + 1..], phrase)?;
+        let (carried, digest) = (check(&bytes)?, digest(&bytes));
+        Ok(Some(Given { carried, digest }))
+    })
+    .await
+}
+
+/// What opening the file `given` would do here. Its `seen` names both.
+pub(crate) async fn look(
+    root: PathBuf,
+    config_dir: &Path,
+    given: Option<Given>,
+) -> Result<Value, String> {
+    match given {
+        Some(given) => Ok(meet(root, config_dir, given).await?.1),
+        None => Ok(json!({ "locked": true })),
+    }
 }
 
 async fn meet(
     root: PathBuf,
     config_dir: &Path,
-    bytes: Bytes,
+    given: Given,
 ) -> Result<(Carried, Value, Value), String> {
     let saved = config::load_config(config_dir).await;
     let saved = Value::Object(saved.map_err(|error| error.to_string())?);
     blocking(move || {
-        let carried = read(&bytes)?;
+        let Given { carried, digest } = given;
         let plan = plan(&carried, &root, &saved, &Part::ALL)?;
         let mut told = plan.told();
         let texts: Map<String, Value> = plan
@@ -111,31 +163,59 @@ async fn meet(
         told["here"] = setup(&saved).unwrap_or_default().into();
         let mut seen = Sha256::new();
         seen.update(canonical_json(&told));
-        seen.update(&bytes);
+        seen.update(digest);
         told["seen"] = hex(&seen.finalize()).into();
         Ok((carried, told, saved))
     })
     .await
 }
 
-/// Opens `parts` of the file `bytes`, if it and what is here are still what
-/// `seen` names. Returns what an undo needs.
+/// How the person wants a file opened.
+pub(crate) struct Wanted<'a> {
+    /// What `look` told of it.
+    pub(crate) seen: &'a str,
+    pub(crate) parts: &'a [Part],
+    pub(crate) use_settings: bool,
+    /// Of each conversation only its title and days.
+    pub(crate) compact: bool,
+}
+
+/// Opens the file `given` as `wanted`, if it and what is here are still what
+/// the person saw, and no conversation that changes is `busy`. Returns what
+/// arrived and what an undo needs.
 pub(crate) async fn open_seen(
     root: PathBuf,
     config_dir: &Path,
-    bytes: Bytes,
-    seen: &str,
-    parts: &[Part],
-    use_settings: bool,
+    given: Given,
+    wanted: Wanted<'_>,
+    busy: impl Fn(&[String]) -> bool,
 ) -> Result<Value, String> {
-    let (carried, told, saved) = meet(root.clone(), config_dir, bytes).await?;
-    if told["seen"] != seen {
+    let (mut carried, told, saved) = meet(root.clone(), config_dir, given).await?;
+    if told["seen"] != wanted.seen {
         return Err(CHANGED.to_owned());
     }
-    let plan = plan(&carried, &root, &saved, parts)?;
+    if wanted.compact {
+        carried.compact();
+    }
+    let (at, parts) = (root.clone(), wanted.parts.to_vec());
+    let (carried, plan) = blocking(move || {
+        let plan = plan(&carried, &at, &saved, &parts)?;
+        Ok((carried, plan))
+    })
+    .await?;
+    let ids = plan.changes.iter().filter_map(|change| change.of.clone());
+    if busy(&ids.collect::<Vec<_>>()) {
+        return Err(BUSY.to_owned());
+    }
     let arrived: Vec<String> = plan.arrive.keys().cloned().collect();
-    let undo = open(&carried, plan, &root, config_dir, use_settings).await?;
-    Ok(json!({ "arrived": arrived, "undo": undo }))
+    let (memories, conversations) = plan.counts();
+    let undo = open(&carried, plan, &root, config_dir, wanted.use_settings).await?;
+    Ok(json!({
+        "arrived": arrived,
+        "memories": memories,
+        "conversations": conversations,
+        "undo": undo,
+    }))
 }
 
 /// Takes back what [`open`] did, as `undo` tells it. What was changed since
@@ -144,10 +224,16 @@ pub(crate) async fn take_back(
     root: PathBuf,
     config_dir: &Path,
     undo: &Value,
+    busy: impl Fn(&[String]) -> bool,
 ) -> Result<Value, String> {
+    let changes = undo["changes"].clone();
+    if busy(&changes::conversations_in(&changes)) {
+        return Err(BUSY.to_owned());
+    }
     let skills = undo["skills"].as_object().cloned().unwrap_or_default();
     let mut left = blocking(move || {
-        let mut left = Vec::new();
+        let undone = changes::undo_told(&root, &changes);
+        let mut left = undone.map_err(|error| error.to_string())?;
         for (name, digest) in skills {
             let path = root.join(OFF).join(&name);
             let same = is_plain(&name) && folder(&path).is_ok_and(|files| mark(&files) == digest);

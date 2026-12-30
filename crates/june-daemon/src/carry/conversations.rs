@@ -178,6 +178,11 @@ pub(super) struct Told {
 }
 
 impl Told {
+    /// How many arrive or go on.
+    pub(super) fn count(&self) -> usize {
+        self.new.len() + self.longer.len() + self.parted.len()
+    }
+
     pub(super) fn told(&self) -> Value {
         json!({
             "new": self.new,
@@ -395,6 +400,7 @@ fn changes(
         }
         changes.push(Change {
             path: page.path.clone(),
+            of: Some(id.to_owned()),
             before: held_page.map(|page| page.bytes.clone()),
             after: page.bytes.clone(),
         });
@@ -405,6 +411,7 @@ fn changes(
         if before.as_ref() != Some(&after) {
             changes.push(Change {
                 path,
+                of: Some(id.to_owned()),
                 before,
                 after,
             });

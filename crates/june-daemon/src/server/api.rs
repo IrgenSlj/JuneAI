@@ -107,6 +107,7 @@ impl App {
             Route::Undo => self.undo(body).await,
             Route::Carry
             | Route::CarryFile
+            | Route::LockedFile
             | Route::LookIntoFile
             | Route::OpenFile
             | Route::UndoFile
@@ -285,26 +286,57 @@ impl App {
         let refused = |why: String| web::HttpError::new(409, why);
         let params = parse_query(query.unwrap_or(""));
         let param = |name: &str| params.get(name).map_or("", String::as_str);
-        let parts = || served::parts(param("parts")).map_err(|why| web::HttpError::new(400, why));
+        let wrong = |why: String| web::HttpError::new(400, why);
+        // The pass phrase of a file comes before it, in a line of its own.
+        let most = carry::LARGEST_LOCKED as usize + 4_096;
+        let with_phrase = param("phrase") == "first";
+        let busy = |ids: &[String]| self.chat.any_reserved(ids.iter());
         let done = match route {
             Route::Carry => served::mine(root, config_dir).await,
             Route::CarryFile => {
-                let made = served::file(root, config_dir, self.home.clone(), parts()?).await;
+                let parts = served::parts(param("parts"), false).map_err(wrong)?;
+                let made = served::file(root, config_dir, self.home.clone(), parts, None).await;
+                return Ok(web::bytes_response(made.map_err(refused)?));
+            }
+            Route::LockedFile => {
+                let asked = web::read_json(body, web::MAX_BODY).await?;
+                let (Some(names), Some(phrase)) =
+                    (asked["parts"].as_str(), asked["phrase"].as_str())
+                else {
+                    return Err(wrong("`parts` and `phrase` are required".to_owned()));
+                };
+                let parts = served::parts(names, true).map_err(wrong)?;
+                let (home, phrase) = (self.home.clone(), Some(phrase.to_owned()));
+                let made = served::file(root, config_dir, home, parts, phrase).await;
                 return Ok(web::bytes_response(made.map_err(refused)?));
             }
             Route::LookIntoFile => {
-                let bytes = web::read_body(body, carry::LARGEST as usize).await?;
-                served::look(root, config_dir, bytes).await
+                let body = web::read_body(body, most).await?;
+                let given = served::given(body, with_phrase).await.map_err(refused)?;
+                served::look(root, config_dir, given).await
             }
             Route::OpenFile => {
-                let bytes = web::read_body(body, carry::LARGEST as usize).await?;
-                let (seen, parts) = (param("seen"), parts()?);
-                let settings = param("settings") == "file";
-                served::open_seen(root, config_dir, bytes, seen, &parts, settings).await
+                let parts = served::parts(param("parts"), with_phrase).map_err(wrong)?;
+                let body = web::read_body(body, most).await?;
+                let given = served::given(body, with_phrase).await.map_err(refused)?;
+                let given = given.ok_or_else(|| wrong("the pass phrase is missing".to_owned()))?;
+                let wanted = served::Wanted {
+                    seen: param("seen"),
+                    parts: &parts,
+                    use_settings: param("settings") == "file",
+                    compact: param("compact") == "yes",
+                };
+                let _alone = self.erasing.write().await;
+                let opened = served::open_seen(root, config_dir, given, wanted, busy).await;
+                self.news.send_replace(());
+                opened
             }
             Route::UndoFile => {
-                let undo = web::read_json(body, web::MAX_BODY).await?;
-                served::take_back(root, config_dir, &undo).await
+                let undo = web::read_json(body, most).await?;
+                let _alone = self.erasing.write().await;
+                let undone = served::take_back(root, config_dir, &undo, busy).await;
+                self.news.send_replace(());
+                undone
             }
             _ => {
                 let asked = web::read_json(body, web::MAX_BODY).await?;

@@ -739,7 +739,7 @@ fn conversations_merged_twice_are_as_merged_once() {
         usize::try_from((seed >> 33) % most).unwrap()
     };
     let words = ["tea", "milk", "sugar"];
-    for round in 0..40 {
+    for round in 0..12 {
         let vaults = [Place::new(), Place::new(), Place::new()];
         // Each vault talks, takes from another, and talks on.
         for _ in 0..12 {

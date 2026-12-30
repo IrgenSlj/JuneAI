@@ -29,7 +29,7 @@ mod news;
 mod receipts;
 mod settings;
 mod undo;
-pub use carry::{Carry, Looked, Mine, Parts, Skill, Wish};
+pub use carry::{Carry, Looked, Mine, Parts, Phrase, Private, Shut, Skill, Talks, Wish};
 pub use cover::{Behind, Cover};
 pub use models::{Change, Models};
 pub use receipts::Receipts;
@@ -84,7 +84,7 @@ pub enum Drawer {
     Receipts(Receipts),
     Cover(Cover),
     Settings(Models),
-    Carry(Carry),
+    Carry(Box<Carry>),
 }
 
 /// A message that has left the field and is not in the conversation yet.

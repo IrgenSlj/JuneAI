@@ -31,6 +31,7 @@ pub(super) enum Route {
     /// What a `.june` file from here would hold.
     Carry,
     CarryFile,
+    LockedFile,
     LookIntoFile,
     OpenFile,
     UndoFile,
@@ -81,6 +82,7 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("POST", "undo", Route::Undo),
     ("GET", "carry", Route::Carry),
     ("GET", "carry/file", Route::CarryFile),
+    ("POST", "carry/file", Route::LockedFile),
     ("POST", "carry/look", Route::LookIntoFile),
     ("POST", "carry/open", Route::OpenFile),
     ("POST", "carry/undo", Route::UndoFile),

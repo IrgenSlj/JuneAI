@@ -1,6 +1,7 @@
 //! June in one file, all in the window: made in one June, looked into and
 //! opened in another, and taken back.
 
+use eframe::egui::Vec2;
 use june_daemon::carry::{Part, make};
 use june_daemon::catalog::Catalog;
 use serde_json::json;
@@ -93,6 +94,76 @@ fn june_moves_to_another_computer_without_a_terminal() {
     press(&mut to, "Undo");
     let seen = to.until(|seen| shows(seen, "Taken back."));
     assert!(!off.exists() && !seen.iter().any(|seen| seen.words == "Undo"));
+}
+
+/// Writes `words` in the field under the label `name`.
+fn fill(desk: &mut Desk, name: &str, words: &str) {
+    let is_it = |seen: &Seen| seen.words == name;
+    let mut seen = desk.until(|seen| seen.iter().any(is_it));
+    for _ in 0..20 {
+        let label = seen.iter().find(|seen| is_it(seen)).unwrap();
+        let field = label.at.center_bottom() + Vec2::new(0.0, 24.0);
+        if label.is_whole() && label.clip.contains(field + Vec2::new(0.0, 24.0)) {
+            desk.press(field);
+            desk.write(words);
+            desk.frame(Vec::new());
+            return;
+        }
+        desk.scroll(-60.0);
+        seen = desk.frame(Vec::new());
+    }
+    panic!("{name:?} cannot be reached: {seen:#?}");
+}
+
+#[test]
+fn what_is_private_goes_and_comes_under_a_pass_phrase() {
+    let (one, two) = (TempDir::new(), TempDir::new());
+    put(&one, "me/interests.md", "- The person plays chess.\n");
+    let page = "threads/2026/12/2026-12-30-chess-ehs0f.md";
+    let id = "th_01MB2FHWY4C2MGKMQTWB3EHS0F";
+    let text = format!("---\nid: \"{id}\"\ntitle: \"Chess\"\nsource: \"june\"\n---\n");
+    put(&one, page, &text);
+    let (_one, mut from) = june(&one);
+    open_drawer(&mut from);
+    from.until(|seen| shows(seen, "It is not locked"));
+    press(&mut from, "Memories: out");
+    press(&mut from, "Conversations: out");
+    from.until(|seen| shows(seen, "Conversations: 1."));
+    let phrase = "four plain words here";
+    fill(&mut from, "Pass phrase", phrase);
+    fill(&mut from, "The same once more", "four plain words hers");
+    press(&mut from, "Make the file");
+    from.until(|seen| shows(seen, "The two pass phrases differ."));
+    let file = one.0.join("downloads/June.june");
+    assert!(!file.exists());
+    fill(&mut from, "Pass phrase", phrase);
+    fill(&mut from, "The same once more", phrase);
+    let seen = press(&mut from, "Make the file");
+    assert!(!shows(&seen, phrase), "it shows as dots");
+    from.until(|seen| shows(seen, "Made "));
+    assert!(std::fs::read(&file).unwrap().starts_with(b"age-encryption"));
+
+    let (_two, mut to) = june(&two);
+    to.ready();
+    to.frame_dropping(Vec::new(), std::slice::from_ref(&file));
+    let label = "It has a lock. Type its pass phrase.";
+    to.until(|seen| shows(seen, label));
+    to.frame(Vec::new());
+    to.write("four other words here");
+    press(&mut to, "Unlock");
+    to.until(|seen| shows(seen, "The pass phrase does not open this file."));
+    fill(&mut to, label, phrase);
+    press(&mut to, "Unlock");
+    to.until(|seen| shows(seen, "Conversations: 1 new here."));
+    to.until(|seen| shows(seen, "New here: me/interests.md (1 line)."));
+    assert!(!two.0.join("vault").join(page).exists());
+    press(&mut to, "Open it");
+    to.until(|seen| shows(seen, "Arrived: 1 file of memories and 1 conversation."));
+    let came = two.0.join("vault").join(page);
+    assert!(came.is_file());
+    press(&mut to, "Undo");
+    to.until(|seen| shows(seen, "Taken back."));
+    assert!(!came.exists() && !two.0.join("vault/me/interests.md").exists());
 }
 
 #[test]

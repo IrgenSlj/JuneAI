@@ -76,6 +76,7 @@ pub(super) fn plan(memories: &Folder, root: &Path) -> io::Result<(Meets, Vec<Cha
         let before = held(&root.join(&path))?;
         changes.push(Change {
             path,
+            of: None,
             before,
             after,
         });
@@ -111,6 +112,7 @@ fn note(
         kind.push(path.to_owned());
         return Ok(Some(Change {
             path: to,
+            of: None,
             before: None,
             after: bytes.to_owned(),
         }));
@@ -164,6 +166,7 @@ fn put(
     }
     Some(Change {
         path: path.to_owned(),
+        of: None,
         before,
         after,
     })

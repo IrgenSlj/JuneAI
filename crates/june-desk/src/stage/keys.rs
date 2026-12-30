@@ -92,8 +92,8 @@ impl Stage {
     }
 
     /// The field `id` in the outline `at`, which shows a dot for each letter
-    /// of the key. True when Enter ends it.
-    fn typed(&self, ui: &mut Ui, id: Id, at: Rect, key: &mut String) -> bool {
+    /// of the key or pass phrase. True when Enter ends it.
+    pub(super) fn typed(&self, ui: &mut Ui, id: Id, at: Rect, key: &mut String) -> bool {
         let edge = Stroke::new(1.0, self.look.faint[On::Tile as usize]);
         let radius = at.height() / 2.0;
         ui.painter()

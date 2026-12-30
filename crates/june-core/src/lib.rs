@@ -6,6 +6,7 @@ mod calendar;
 mod canonical;
 mod ids;
 mod receipts;
+pub mod romix;
 mod thread;
 mod turn;
 

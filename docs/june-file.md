@@ -1,8 +1,7 @@
 # The `.june` file
 
-*Designed 2026-12-23. Built: set-up and skills, by command (J1, `carry.rs` in the daemon) and in
-the window (J2, `talk/carry.rs` in the desk); the lock, memories and conversations, by command
-(J3a to J3c). The founder decided what it may hold; the rest is this page's proposal. The steps are in the [plan](../PLAN.md).*
+*Designed 2026-12-23. Built but for `files`: `carry.rs` in the daemon, for the commands and the
+window, and `talk/carry.rs` in the desk. The founder decided what it may hold; the rest is this page's proposal. The steps are in the [plan](../PLAN.md).*
 
 One file that carries June to another computer, to a backup or to a friend. Whoever makes it
 ticks what goes in, and whoever opens it ticks what comes out. A person does so in a window, an
@@ -42,7 +41,7 @@ anything here; otherwise it refuses the file with a sentence. The most is 64 MB 
 whole, so even the names of the notes are hidden. It is a published format with a public set of test
 files, and other programs open it, so a person is never tied to June. `ring`, which June's
 connections use already, brings ChaCha20-Poly1305, HKDF and HMAC; scrypt, which makes guessing a
-phrase slow, is June's own (`carry/scrypt.rs`). June locks with 2^18 steps, 256 MB for a moment,
+phrase slow, is June's own (`carry/scrypt.rs`, and `romix.rs` in the core). June locks with 2^18 steps, 256 MB for a moment,
 and opens a file that asks for up to 2^20. A phrase has at least 12 characters. There is no way back
 from a lost one, and June says so when it writes the file.
 
@@ -92,10 +91,14 @@ or an import, but the person presses the button: both cross the edge of the vaul
    found in the downloads; a box to choose one would need another package. A file opens only as it
    was shown: if it or the vault changed meanwhile, June asks to look again. The "Undo" leaves what
    was changed since and names it; it lasts until the window closes.
-3. **J3, the lock and the private parts.** By command all of it is there: the public age test
-   files pass, and random vaults merge twice as once. The window cannot open a locked file yet, and
-   says so. *Done when* every rule of the table has a test, and random pairs of vaults
-   merge twice with the same result as once.
+3. **J3, the lock and the private parts.** Done, by command and in the window: the public age test
+   files pass, every rule of the table has a test, and random vaults merge twice as once. In the
+   window the phrase is typed twice to make a file and once to open one. It goes to June in the body
+   of a call, never in an address, and is kept nowhere but beside an open file until that is opened or
+   put away. No file changes a conversation in which June is at work. The "Undo" gives back what a
+   file changed; what went on since stays, a conversation always whole.
+
+Open: `files` waits until June keeps copies in `data/`.
 
 **Decided (founder, 2026-12-23):** we write scrypt ourselves. It ships only as long as it gives the published values of [RFC 7914](https://www.rfc-editor.org/rfc/rfc7914) and
 opens and refuses every scrypt file of the public age test set as that set says.

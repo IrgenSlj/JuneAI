@@ -38,6 +38,10 @@ debug = "line-tables-only"
 [profile.dev.package.june-screen]
 opt-level = 2
 
+# One pass phrase of a .june file: see june-core's romix.
+[profile.dev.package.june-core]
+opt-level = 2
+
 [profile.release]
 codegen-units = 1
 lto = true

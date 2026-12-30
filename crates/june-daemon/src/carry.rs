@@ -34,10 +34,10 @@ const SETUP: &str = "setup.json";
 const ON: &str = "skills";
 const OFF: &str = "skills-off";
 /// The most a file may hold, in bytes and in entries.
-pub(crate) const LARGEST: u64 = 64 * 1024 * 1024;
+const LARGEST: u64 = 64 * 1024 * 1024;
 const MOST: usize = 4_096;
 /// The same with a lock, which adds a header and a seal for each part.
-const LARGEST_LOCKED: u64 = LARGEST + 64 * 1024;
+pub(crate) const LARGEST_LOCKED: u64 = LARGEST + 64 * 1024;
 /// Whoever has the file can guess as long as they like.
 const SHORTEST_PHRASE: usize = 12;
 const TOO_LARGE: &str = "That is more than a .june file holds: 64 MB, or 4,096 files.";
@@ -421,10 +421,7 @@ pub fn read(bytes: &[u8]) -> Result<Carried, String> {
 /// what June itself would write for that content passes.
 fn check(bytes: &[u8]) -> Result<Carried, String> {
     if age::is_locked(bytes) {
-        return Err(
-            "This file is locked with a pass phrase. `june import` opens it. Nothing was changed."
-                .to_owned(),
-        );
+        return Err("This file is locked with a pass phrase. Nothing was changed.".to_owned());
     }
     let mut entries = zip::read(bytes).ok_or(ODD)?;
     if entries.len() < 2 || entries.len() > MOST || bytes.len() as u64 > LARGEST {
@@ -519,6 +516,16 @@ impl Meets {
 }
 
 impl Plan {
+    /// How many files of memories change, and how many conversations.
+    fn counts(&self) -> (usize, usize) {
+        let memories = self.memories.as_ref();
+        let conversations = self.conversations.as_ref();
+        (
+            memories.map_or(0, |meets| meets.new.len() + meets.differ.len()),
+            conversations.map_or(0, conversations::Told::count),
+        )
+    }
+
     pub fn told(&self) -> Value {
         let mut parts = Map::new();
         for (part, meets) in [
@@ -652,8 +659,9 @@ pub async fn open(
         .map_err(io::Error::other)
         .flatten()
         .map_err(failed)?;
+    let changes = changes::told(&plan.changes);
     let Some(setup) = carried.setup.as_ref().filter(|_| plan.setup.is_some()) else {
-        return Ok(json!({ "skills": marks, "settings": set }));
+        return Ok(json!({ "skills": marks, "settings": set, "changes": changes }));
     };
     let changed = config::update_config(config_dir, |config| {
         for (name, value) in setup {
@@ -670,7 +678,7 @@ pub async fn open(
         changes::take_back(root, &plan.changes);
         return Err(failed(error));
     }
-    Ok(json!({ "skills": marks, "settings": set }))
+    Ok(json!({ "skills": marks, "settings": set, "changes": changes }))
 }
 
 /// A digest over the files in `folder` and their names.

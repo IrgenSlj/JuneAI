@@ -167,6 +167,85 @@ async fn a_file_is_made_looked_into_opened_and_taken_back_through_the_server() {
 }
 
 #[tokio::test]
+async fn what_is_private_moves_under_a_phrase_and_one_press_takes_it_back() {
+    let (one, two) = (
+        ProviderFixture::new(NOBODY.to_owned()).await,
+        ProviderFixture::new(NOBODY.to_owned()).await,
+    );
+    let (from, to) = (one.open_vault().await, two.open_vault().await);
+    let put = |june: &ProviderFixture, path: &str, text: &str| {
+        let file = june.vault.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    let id = "th_01MB2FHWY4C2MGKMQTWB3EHS0F";
+    let page = "threads/2026/12/2026-12-30-chess-ehs0f.md";
+    let journal = format!("journals/{id}.jsonl");
+    let end = "{\"outcome\":{\"type\":\"complete\"},\"type\":\"end\",\"v\":1}\n";
+    let text = format!("---\nid: \"{id}\"\ntitle: \"Chess\"\nsource: \"june\"\n---\n");
+    put(&one, page, &text);
+    put(&one, &journal, end);
+    put(&one, "habits/2026.md", "- [x] 2026-12-01 walk\n");
+    put(&two, "habits/2026.md", "- [x] 2026-12-02 walk\n");
+    let mine = told(&get(from, "/api/carry").await);
+    assert_eq!(mine["conversations"]["count"], 1);
+    assert_eq!(mine["memories"]["count"], 1);
+
+    let phrase = "four plain words here";
+    let asked = |phrase: &str| {
+        let asked = json!({ "parts": "memories,conversations", "phrase": phrase });
+        asked.to_string().into_bytes()
+    };
+    let short = send(from, "POST", "/api/carry/file", asked("short")).await;
+    assert!(short.0 == 409 && !short.1.starts_with(b"age"));
+    let (status, file) = send(from, "POST", "/api/carry/file", asked(phrase)).await;
+    assert_eq!(status, 200);
+    assert!(file.starts_with(b"age-encryption.org/v1\n"));
+
+    let look = "/api/carry/look";
+    let shut = read(&send(to, "POST", look, file.clone()).await);
+    assert_eq!(shut, json!({ "locked": true }));
+    let with = |phrase: &str| [phrase.as_bytes(), b"\n", &file].concat();
+    let look = "/api/carry/look?phrase=first";
+    let wrong = send(to, "POST", look, with("four other words here")).await;
+    assert!(wrong.0 == 409 && read(&wrong)["error"].as_str().unwrap().contains("phrase"));
+    let looked = read(&send(to, "POST", look, with(phrase)).await);
+    assert_eq!(looked["parts"]["conversations"]["new"], json!([id]));
+    assert!(!two.vault.join(page).exists(), "looking writes nothing");
+
+    let seen = looked["seen"].as_str().unwrap();
+    let open = format!("/api/carry/open?parts=memories,conversations&phrase=first&seen={seen}");
+    let opened = send(to, "POST", &open, with(phrase)).await;
+    assert_eq!(opened.0, 200, "{}", read(&opened));
+    let opened = read(&opened);
+    assert_eq!(
+        (&opened["memories"], &opened["conversations"]),
+        (&json!(1), &json!(1))
+    );
+    assert_eq!(std::fs::read_to_string(two.vault.join(page)).unwrap(), text);
+    let habits = || std::fs::read_to_string(two.vault.join("habits/2026.md")).unwrap();
+    assert_eq!(habits().lines().count(), 2);
+
+    // The conversation went on here, so all of it stays.
+    put(&two, &journal, &end.repeat(2));
+    let undo = opened["undo"].to_string();
+    let undone = told(&post(to, "/api/carry/undo", &undo).await);
+    assert_eq!(undone["left"].as_array().unwrap().len(), 2, "{undone}");
+    assert!(two.vault.join(page).is_file());
+    assert_eq!(habits(), "- [x] 2026-12-02 walk\n");
+
+    // And an undo reaches nothing but what a file may bring.
+    put(&two, "receipts/a.md", "x");
+    let digest = "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881";
+    for path in ["receipts/a.md", "habits/../receipts/a.md", "/receipts/a.md"] {
+        let change = json!({ "path": path, "of": null, "before": null, "after": digest });
+        let undo = json!({ "skills": {}, "settings": {}, "changes": [change] }).to_string();
+        post(to, "/api/carry/undo", &undo).await;
+        assert!(two.vault.join("receipts/a.md").is_file(), "{path}");
+    }
+}
+
+#[tokio::test]
 async fn an_undo_leaves_what_the_person_changed_and_reaches_nothing_else() {
     let june = ProviderFixture::new(NOBODY.to_owned()).await;
     let port = june.open_vault().await;

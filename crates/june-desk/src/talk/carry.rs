@@ -2,8 +2,9 @@
 //! and the person's skills. The window reads and writes the file; June gets
 //! its bytes and says what they hold.
 
+use std::fmt::Write as _;
 use std::fs::OpenOptions;
-use std::io::{self, Read, Write};
+use std::io::{self, Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -13,11 +14,12 @@ use super::{Drawer, Talk, Told, text};
 use crate::link::http;
 use crate::system;
 
-/// What June takes, in bytes.
-const LARGEST: u64 = 64 * 1024 * 1024;
+/// What June takes, in bytes, with a lock.
+const LARGEST: u64 = (64 * 1024 + 64) * 1024;
 /// The most files of a folder that are offered.
 const OFFERED: usize = 5;
 const ONLY: &str = "June opens .june files that are dropped here, and no others yet.";
+const TWO: &str = "The two pass phrases differ. Type both again. No file was made.";
 const NOT_YET: &str = "June has no folder yet. Choose one, then drop the file again.";
 
 /// A skill, and what it tells June.
@@ -36,13 +38,47 @@ pub struct Mine {
     /// Each setting in a few words.
     pub settings: Vec<String>,
     pub skills: Vec<Skill>,
+    pub memories: Private,
+    pub conversations: Private,
+}
+
+/// What there is of something that goes only under a lock.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Private {
+    pub count: u64,
+    /// What June would leave out of the file.
+    pub left_out: Vec<String>,
+    /// Why June cannot take it.
+    pub why: Option<String>,
+}
+
+/// A pass phrase, as far as it is typed. It shows in no record.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub struct Phrase(pub String);
+
+impl std::fmt::Debug for Phrase {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Phrase(..)")
+    }
+}
+
+/// A file with a lock, before its pass phrase.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Shut {
+    pub name: String,
+    bytes: Arc<Vec<u8>>,
+    pub phrase: Phrase,
+    /// It has not shown yet: the caret goes to its field.
+    pub is_new: bool,
 }
 
 /// A file that June looked into, and what opening it would do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Looked {
     pub name: String,
+    /// With its pass phrase in a line before it, if it has a lock.
     bytes: Arc<Vec<u8>>,
+    is_locked: bool,
     /// June's mark for the file and what is here, as they were shown.
     seen: String,
     /// Settings that are not set here, and those that are set otherwise.
@@ -52,9 +88,31 @@ pub struct Looked {
     pub skills: Vec<(String, String)>,
     /// What is here already.
     pub same: Vec<String>,
+    /// The files of memories that arrive, if the file holds some.
+    pub memories: Option<Vec<String>>,
+    pub conversations: Option<Talks>,
     pub with: Parts,
     /// The file's settings take the place of those here.
     pub over: bool,
+    /// Of each conversation only its title and days.
+    pub compact: bool,
+}
+
+/// How many conversations of a file are what here.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Talks {
+    pub new: usize,
+    /// They go on where the one here ends.
+    pub longer: usize,
+    /// They went another way than the one here.
+    pub parted: usize,
+    pub erased: usize,
+}
+
+impl Talks {
+    pub fn arrive(self) -> usize {
+        self.new + self.longer + self.parted
+    }
 }
 
 /// The parts of a file that the person wants.
@@ -62,20 +120,40 @@ pub struct Looked {
 pub struct Parts {
     pub setup: bool,
     pub skills: bool,
+    pub memories: bool,
+    pub conversations: bool,
 }
 
 impl Parts {
     const ALL: Self = Self {
         setup: true,
         skills: true,
+        memories: true,
+        conversations: true,
+    };
+    /// What goes in if the person says no more.
+    const PLAIN: Self = Self {
+        memories: false,
+        conversations: false,
+        ..Self::ALL
     };
 
     pub fn any(self) -> bool {
-        self.setup || self.skills
+        self.setup || self.skills || self.is_private()
+    }
+
+    /// Whether they go only under a lock.
+    pub fn is_private(self) -> bool {
+        self.memories || self.conversations
     }
 
     fn named(self) -> String {
-        let parts = [(self.setup, "setup"), (self.skills, "skills")];
+        let parts = [
+            (self.setup, "setup"),
+            (self.skills, "skills"),
+            (self.memories, "memories"),
+            (self.conversations, "conversations"),
+        ];
         let parts = parts.iter().filter(|(on, _)| *on).map(|(_, name)| *name);
         parts.collect::<Vec<_>>().join(",")
     }
@@ -87,6 +165,10 @@ pub struct Carry {
     pub mine: Option<Result<Mine, String>>,
     /// The parts of the file to make.
     pub with: Parts,
+    /// The pass phrase for it, typed twice.
+    pub phrase: [Phrase; 2],
+    /// A file that waits for its pass phrase.
+    pub shut: Option<Shut>,
     pub looked: Option<Looked>,
     /// The `.june` files in the person's downloads, once looked for.
     pub found: Option<Vec<PathBuf>>,
@@ -108,6 +190,8 @@ pub enum Wish {
     /// Look for files in the person's downloads.
     Find,
     LookInto(PathBuf),
+    /// Open the lock of the file that waits for its pass phrase.
+    Unlock,
     Open,
     /// Put the file away unopened.
     Leave,
@@ -120,9 +204,10 @@ pub(super) enum News {
     Mine(Result<Mine, String>),
     Found(io::Result<Vec<PathBuf>>),
     Made(PathBuf),
+    Shut(Shut),
     Looked(Looked),
     /// What arrived, and what takes it back.
-    Opened(Vec<String>, Value),
+    Opened(String, Value),
     /// What was changed since and so stays.
     TakenBack(Vec<String>),
     Switched(String),
@@ -140,16 +225,18 @@ impl Talk {
 
     pub fn open_carry(&mut self) {
         if self.can_open_settings() {
-            self.drawer = Some(Drawer::Carry(Carry {
+            self.drawer = Some(Drawer::Carry(Box::new(Carry {
                 mine: None,
-                with: Parts::ALL,
+                with: Parts::PLAIN,
+                phrase: Default::default(),
+                shut: None,
                 looked: None,
                 found: None,
                 reads: None,
                 said: None,
                 made: None,
                 busy: false,
-            }));
+            })));
             self.look_at_mine();
         }
     }
@@ -172,6 +259,25 @@ impl Talk {
                 }
                 self.wish(Wish::LookInto(file.clone()));
             }
+        }
+    }
+
+    /// Shows the conversation in view anew if `undo` names it as changed, or
+    /// leaves it if it was new and is `gone` again.
+    fn show_again(&mut self, undo: &Value, gone: bool) {
+        let Some(thread) = self.thread.clone() else {
+            return;
+        };
+        let changes = undo["changes"].as_array().into_iter().flatten();
+        let mut own = changes.filter(|change| change["of"] == thread.as_str());
+        let Some(change) = own.next() else {
+            return;
+        };
+        let drawer = self.drawer.take();
+        self.put_away();
+        self.drawer = drawer;
+        if !gone || !change["before"].is_null() {
+            self.listen(thread);
         }
     }
 
@@ -200,6 +306,7 @@ impl Talk {
         match wish {
             Wish::Leave => {
                 carry.looked = None;
+                carry.shut = None;
                 return;
             }
             Wish::Show => {
@@ -211,11 +318,23 @@ impl Talk {
                 return;
             }
             Wish::Make => {
-                let path = format!("/api/carry/file?parts={}", carry.with.named());
+                let parts = carry.with.named();
                 let folder = self.downloads.clone();
                 carry.made = None;
+                let mut path = "/api/carry/file".to_owned();
+                let mut asked = None;
+                if carry.with.is_private() {
+                    let [phrase, again] = std::mem::take(&mut carry.phrase);
+                    if phrase != again {
+                        carry.said = Some(TWO.to_owned());
+                        return;
+                    }
+                    asked = Some(json!({ "parts": parts, "phrase": phrase.0 }));
+                } else {
+                    let _ = write!(path, "?parts={parts}");
+                }
                 self.line.run(failed, move |at, tell| {
-                    let bytes = http::fetch(at, &path, LARGEST)?;
+                    let bytes = http::fetch(at, &path, asked.as_ref(), LARGEST)?;
                     tell(news(match put(&folder, &bytes) {
                         Ok(file) => News::Made(file),
                         Err(error) => {
@@ -234,6 +353,7 @@ impl Talk {
             }
             Wish::LookInto(file) => {
                 carry.looked = None;
+                carry.shut = None;
                 carry.reads = None;
                 self.line.run(failed, move |at, tell| {
                     let name = file.file_name().unwrap_or_default().to_string_lossy();
@@ -245,7 +365,32 @@ impl Talk {
                         }
                     };
                     let told = http::hand(at, "/api/carry/look", &bytes)?;
-                    tell(news(News::Looked(looked(name.into_owned(), bytes, &told))));
+                    let (name, bytes) = (name.into_owned(), Arc::new(bytes));
+                    tell(news(if told["locked"] == true {
+                        let phrase = Phrase::default();
+                        News::Shut(Shut {
+                            name,
+                            bytes,
+                            phrase,
+                            is_new: true,
+                        })
+                    } else {
+                        News::Looked(looked(name, bytes, false, &told))
+                    }));
+                    Ok(())
+                });
+            }
+            Wish::Unlock => {
+                let Some(shut) = &mut carry.shut else {
+                    return;
+                };
+                let (name, bytes) = (shut.name.clone(), Arc::clone(&shut.bytes));
+                let phrase = std::mem::take(&mut shut.phrase).0;
+                self.line.run(failed, move |at, tell| {
+                    let bytes = [phrase.as_bytes(), b"\n", &bytes].concat();
+                    let told = http::hand(at, "/api/carry/look?phrase=first", &bytes)?;
+                    let looked = looked(name, Arc::new(bytes), true, &told);
+                    tell(news(News::Looked(looked)));
                     Ok(())
                 });
             }
@@ -254,15 +399,20 @@ impl Talk {
                     return;
                 };
                 let path = format!(
-                    "/api/carry/open?parts={}&seen={}{}",
+                    "/api/carry/open?parts={}&seen={}{}{}{}",
                     looked.with.named(),
                     looked.seen,
-                    if looked.over { "&settings=file" } else { "" }
+                    if looked.over { "&settings=file" } else { "" },
+                    if looked.compact { "&compact=yes" } else { "" },
+                    if looked.is_locked {
+                        "&phrase=first"
+                    } else {
+                        ""
+                    },
                 );
                 self.line.run(failed, move |at, tell| {
                     let done = http::hand(at, &path, &looked.bytes)?;
-                    let arrived = names(&done["arrived"]);
-                    tell(news(News::Opened(arrived, done["undo"].clone())));
+                    tell(news(News::Opened(arrived(&done), done["undo"].clone())));
                     Ok(())
                 });
             }
@@ -299,17 +449,20 @@ impl Talk {
             News::Opened(_, undo) => {
                 chooses = sets(undo);
                 self.came = Some(undo.clone());
+                self.show_again(undo, false);
             }
-            News::TakenBack(_) => chooses = self.came.take().is_some_and(|undo| sets(&undo)),
+            News::TakenBack(_) => {
+                if let Some(undo) = self.came.take() {
+                    chooses = sets(&undo);
+                    self.show_again(&undo, true);
+                }
+            }
             News::Switched(_) => {}
             _ => looks = false,
         }
         let said = match &news {
             News::Made(file) => Some(format!("Made {}.", file.to_string_lossy())),
-            News::Opened(arrived, _) if arrived.is_empty() => Some("The settings are in.".into()),
-            News::Opened(arrived, _) => {
-                Some(format!("Arrived, switched off: {}.", arrived.join(", ")))
-            }
+            News::Opened(arrived, _) => Some(arrived.clone()),
             News::TakenBack(left) if left.is_empty() => Some("Taken back.".to_owned()),
             News::TakenBack(left) => Some(format!(
                 "Taken back, but for what changed since: {}.",
@@ -331,7 +484,11 @@ impl Talk {
                     }
                     News::Found(found) => carry.found = found.ok(),
                     News::Made(file) => carry.made = Some(file),
-                    News::Looked(looked) => carry.looked = Some(looked),
+                    News::Shut(shut) => carry.shut = Some(shut),
+                    News::Looked(looked) => {
+                        carry.shut = None;
+                        carry.looked = Some(looked);
+                    }
                     News::Opened(..) => carry.looked = None,
                     _ => {}
                 }
@@ -380,6 +537,44 @@ fn mine(told: &Value) -> Mine {
                 text: text(skill, "text"),
             })
             .collect(),
+        memories: private(&told["memories"]),
+        conversations: private(&told["conversations"]),
+    }
+}
+
+fn private(told: &Value) -> Private {
+    Private {
+        count: told["count"].as_u64().unwrap_or(0),
+        left_out: names(&told["leftOut"]),
+        why: told["why"].as_str().map(str::to_owned),
+    }
+}
+
+/// What an opened file brought, in a sentence or two.
+fn arrived(done: &Value) -> String {
+    let count = |part: &str| done[part].as_u64().unwrap_or(0);
+    let mut came = Vec::new();
+    match count("memories") {
+        0 => {}
+        1 => came.push("1 file of memories".to_owned()),
+        count => came.push(format!("{count} files of memories")),
+    }
+    match count("conversations") {
+        0 => {}
+        1 => came.push("1 conversation".to_owned()),
+        count => came.push(format!("{count} conversations")),
+    }
+    let skills = names(&done["arrived"]).join(", ");
+    match (came.is_empty(), skills.is_empty()) {
+        (true, true) => "The settings are in.".to_owned(),
+        (true, false) => format!("Arrived, switched off: {skills}."),
+        (false, true) => format!("Arrived: {}.", came.join(" and ")),
+        (false, false) => {
+            format!(
+                "Arrived: {}. Skills, switched off: {skills}.",
+                came.join(" and ")
+            )
+        }
     }
 }
 
@@ -406,7 +601,7 @@ fn setting(name: &str, value: &Value) -> Option<String> {
     }
 }
 
-fn looked(name: String, bytes: Vec<u8>, told: &Value) -> Looked {
+fn looked(name: String, bytes: Arc<Vec<u8>>, is_locked: bool, told: &Value) -> Looked {
     let settings = |kind: &str| -> Vec<(String, String)> {
         let names = names(&told["parts"]["setup"][kind]).into_iter();
         names
@@ -427,16 +622,38 @@ fn looked(name: String, bytes: Vec<u8>, told: &Value) -> Looked {
         let words = text(&told["texts"], &name);
         (name, words)
     };
+    let memories = &told["parts"]["memories"];
+    let memories = memories.is_object().then(|| {
+        let mut arrive = names(&memories["new"]);
+        arrive.extend(names(&memories["differ"]));
+        arrive
+    });
+    let talks = &told["parts"]["conversations"];
+    let count = |kind: &str| talks[kind].as_array().map_or(0, Vec::len);
+    let conversations = talks.is_object().then(|| Talks {
+        new: count("new"),
+        longer: count("longer"),
+        parted: count("parted"),
+        erased: count("erased"),
+    });
     Looked {
         name,
-        bytes: Arc::new(bytes),
+        bytes,
+        is_locked,
         seen: text(told, "seen"),
         new: words(settings("new")),
         differ: differ.collect(),
         skills: names(&told["arrive"]).into_iter().map(texts).collect(),
         same,
-        with: Parts::ALL,
+        with: Parts {
+            memories: memories.is_some(),
+            conversations: conversations.is_some(),
+            ..Parts::ALL
+        },
+        memories,
+        conversations,
         over: false,
+        compact: false,
     }
 }
 

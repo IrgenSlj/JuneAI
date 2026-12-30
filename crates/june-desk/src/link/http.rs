@@ -66,8 +66,15 @@ pub fn hand(at: &Endpoint, path: &str, bytes: &[u8]) -> Result<Value, CallError>
 }
 
 /// Gets the bytes at `path`, at most `most`.
-pub fn fetch(at: &Endpoint, path: &str, most: u64) -> Result<Vec<u8>, CallError> {
-    Ok(send(at, path, None, None, Some(ANSWER))?.bytes(most)?)
+pub fn fetch(
+    at: &Endpoint,
+    path: &str,
+    body: Option<&Value>,
+    most: u64,
+) -> Result<Vec<u8>, CallError> {
+    let body = body.map(Value::to_string);
+    let body = body.as_deref().map(json);
+    Ok(send(at, path, body, None, Some(ANSWER))?.bytes(most)?)
 }
 
 fn json(body: &str) -> Body<'_> {
