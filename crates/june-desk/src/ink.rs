@@ -11,6 +11,8 @@ use eframe::egui::{
 use june_screen::colour::Rgb;
 use june_screen::palette::{Family, Kind, Meaning, Surface};
 
+use crate::fonts::BOLD;
+
 /// The widest a line of text runs, in points: about 75 letters.
 const MEASURE: f32 = 640.0;
 pub(crate) const CARD_RADIUS: u8 = 12;
@@ -86,6 +88,29 @@ impl Look {
         )
     }
 
+    /// A heading of this level, 1 the largest.
+    pub(crate) fn head(&self, level: u8) -> TextFormat {
+        let (size, line) = match level {
+            1 => (20.0, 28.0),
+            2 => (18.0, 26.0),
+            _ => (BODY, BODY_LINE),
+        };
+        format(bold(), size, line, self.ink[On::June as usize])
+    }
+
+    /// Code among words whose lines are `line` high.
+    pub(crate) fn code(&self, on: On, line: Option<f32>) -> TextFormat {
+        TextFormat {
+            line_height: line,
+            ..format(
+                FontFamily::Monospace,
+                ASIDE,
+                ASIDE_LINE,
+                self.ink[on as usize],
+            )
+        }
+    }
+
     pub(crate) fn small(&self, on: On) -> TextFormat {
         format(
             FontFamily::Monospace,
@@ -120,6 +145,11 @@ impl Look {
             )
         }
     }
+}
+
+/// The heavy face, which [`install`](crate::fonts::install) names.
+pub(crate) fn bold() -> FontFamily {
+    FontFamily::Name(BOLD.into())
 }
 
 /// Where the column of words runs in a tile that spans `from` to `to`: its
@@ -255,6 +285,12 @@ pub(crate) fn lay_out(
         break_anywhere: rows == 1,
         ..Default::default()
     };
+    ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
+}
+
+/// The same for words in more than one style.
+pub(crate) fn lay_out_job(ui: &Ui, mut job: LayoutJob, width: f32) -> Arc<Galley> {
+    job.wrap = TextWrapping::wrap_at_width(width);
     ui.ctx().fonts_mut(|fonts| fonts.layout_job(job))
 }
 

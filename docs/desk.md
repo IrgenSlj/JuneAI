@@ -21,7 +21,10 @@ The conversation is one column on the stage, at most 640 points wide, that
 stays at its foot while words arrive. Only the blocks in view are laid out;
 the rest are known by their height. It opens on the last 200 blocks, and a
 step back adds 200 without moving the words in view. A tool call is one line
-with its state, and its result under it folds to three rows. Until the fonts
+with its state, and its result under it folds to three rows. In a
+reply bold, slanted words, headings, lists and code are drawn as such; a table
+or a link stays as the model wrote it. What is copied reads as it is shown. A
+sign that is open shows only once the reply is whole. Until the fonts
 are chosen, the desk reads the platform's own: PT Sans and PT Mono on macOS.
 
 The screen is a stage and a rail. The stage shows what the task needs:

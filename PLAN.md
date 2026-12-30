@@ -90,7 +90,7 @@ conversation.
 - The outbox commits through fake writers only, and no routine ships.
 - Compaction between runs is written and tested but no program uses it; its summaries
   must carry scope. A source withdrawn later is not rechecked.
-- The desk lacks Markdown in replies (U3g), a list of conversations, times of day (they need
+- The desk draws no tables or links in replies, and lacks a list of conversations, times of day (they need
   the system's time zone) and screen readers (they need more `eframe` packages).
 - `june chat` cannot steer, and is refused while another June serves its vault.
 
@@ -116,32 +116,28 @@ the lid once for a real sleep, and update June once to see an older one replaced
 In the order in which a person meets them (2026-12-30); what the founder finds in a try
 comes before all of these.
 
-1. **U3g** Replies drawn as written: bold, lists, headings and code, in June's present
-   style (the founder saw the stars of `**bold**` in their try, 2026-12-25). Our own small
-   reader, no new package. *Done when* a reply with each of them reads right while it still
-   arrives, copies as the model wrote it, and a sign that is never closed stays as it is.
-2. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
+1. **U3c** The local model fetched from the window. *Done when* a new user reaches a first
    answer without a terminal.
-3. **F7** June adjusts itself, the free one of the [three
+2. **F7** June adjusts itself, the free one of the [three
    classes](docs/tools-and-skills.md#june-knows-itself). *Done when* "answer shorter from
    now on" works and can be undone, and a request inside an untrusted document changes
    nothing. The classes that ask first come with the settings they are for.
-4. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
+3. **U3f** A held change can be edited before it is approved: Approve, Change, Decline
    (founder, 2026-12-24); the fact card gets its "Fix" with it, until then the person edits
    the file. *Done when* the words the person changed are the ones saved, and
    the receipt shows both.
-5. **U3e** The colours in the settings: by the time of day, or one family always, and still
+4. **U3e** The colours in the settings: by the time of day, or one family always, and still
    or moving. Today the window opens in the day's colours at every hour. *Done when* the
    window changes by the clock on a test's time, and a choice holds after it closes.
-6. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
+5. **M2g** Ollama's models that run on its own computers, offered and clearly marked (founder,
    2026-12-24). Until then June leaves them out of the list and refuses one asked for by name.
    *Done when* they stand in a group of their own that says where the words go, the same rules
    hold for them as for every other route that leaves the computer, a routine never picks one by
    itself, and Ollama's own models here still say that nothing is sent anywhere.
-7. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
+6. **F8** Own tools: a local MCP server the person adds. *Done when* a sample server is
    added, reviewed, used and removed without editing a file of June's.
    The review uses U3f's screen, so it comes after it.
-8. **F9** A door for another AI on this Mac, over MCP (founder, 2026-12-25: planned, not
+7. **F9** A door for another AI on this Mac, over MCP (founder, 2026-12-25: planned, not
    built). Off until the person switches it on, with a sign while someone is connected. The
    visitor may do all that June may, through the same dispatcher, rules, receipts and Undo,
    so that a larger model can stand in for June's own in tests. *Done when* a visitor sets,

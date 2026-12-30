@@ -22,6 +22,19 @@ const TEXT: &[Face] = &[
     ("C:\\Windows\\Fonts\\segoeui.ttf", 0),
 ];
 
+/// The name of the heavy face's family.
+pub(crate) const BOLD: &str = "bold";
+
+const HEAVY: &[Face] = &[
+    ("/System/Library/Fonts/Supplemental/PTSans.ttc", 7),
+    ("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf", 0),
+    ("/usr/share/fonts/google-noto/NotoSans-Bold.ttf", 0),
+    ("/usr/share/fonts/noto/NotoSans-Bold.ttf", 0),
+    ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 0),
+    ("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", 0),
+    ("C:\\Windows\\Fonts\\segoeuib.ttf", 0),
+];
+
 const MONO: &[Face] = &[
     ("/System/Library/Fonts/Supplemental/PTMono.ttc", 1),
     ("/usr/share/fonts/truetype/noto/NotoSansMono-Regular.ttf", 0),
@@ -52,6 +65,8 @@ pub fn install(ctx: &Context) {
     let families = [
         (FontFamily::Proportional, TEXT),
         (FontFamily::Monospace, MONO),
+        // Without a heavy face its words are drawn in the plain one.
+        (FontFamily::Name(BOLD.into()), &[HEAVY, TEXT].concat()),
     ];
     for (family, faces) in families {
         let names = fonts.families.entry(family).or_default();

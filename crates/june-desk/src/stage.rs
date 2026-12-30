@@ -22,6 +22,7 @@ use self::settings::{Ask, Now};
 use crate::ink::{
     self, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
 };
+use crate::reply;
 use crate::talk::{Drawer, Phase, Talk, Undo};
 use crate::turn::{Act, Card, Turn};
 
@@ -113,6 +114,8 @@ struct Laid {
     edge: Option<Color32>,
     mark: Option<(Pos2, Color32)>,
     texts: Vec<(Pos2, Arc<Galley>)>,
+    /// Behind code.
+    plates: Vec<Rect>,
     /// A press here unfolds the block or folds it again.
     folds: bool,
     /// Where a press takes back what the call saved.
@@ -448,7 +451,8 @@ impl Stage {
     fn print(&self, block: &Block<'_>, width: f32) -> Print {
         let (text, more) = match &block.shows {
             Shows::You(text) | Shows::Thought(text) | Shows::Note(text) => (text.len(), 0),
-            Shows::June { text, status } => (text.len(), usize::from(cut(*status).is_some())),
+            // A sign that is open at the end counts only while more may come.
+            Shows::June { text, status } => (text.len(), *status as usize),
             Shows::Tool(tool) => (
                 tool.answer.map_or(0, str::len),
                 usize::from(tool.answer.is_some()),
@@ -483,9 +487,12 @@ impl Stage {
             }
             Shows::June { text, status } => {
                 let wrap = width - 2.0 * PAD.x;
-                let galley = lay_out(ui, text, look.body(On::June), wrap, usize::MAX);
-                let mut below = PAD.y + galley.size().y;
-                let mut texts = vec![(PAD.to_pos2(), galley)];
+                let live = *status == ItemStatus::Streaming;
+                let reply = reply::lay(ui, look, text, live, wrap);
+                let mut below = PAD.y + reply.height;
+                let texts = reply.texts.into_iter();
+                let mut texts: Vec<_> = texts.map(|(at, words)| (at + PAD, words)).collect();
+                let plates = reply.plates.iter().map(|plate| plate.translate(PAD));
                 if let Some(cut) = cut(*status) {
                     let galley = lay_out(ui, cut, look.small(On::June), wrap, 1);
                     let at = Pos2::new(PAD.x, below + 4.0);
@@ -495,6 +502,7 @@ impl Stage {
                 let card = Rect::from_min_size(Pos2::ZERO, Vec2::new(width, below + PAD.y));
                 Laid {
                     fill: Some(look.june),
+                    plates: plates.collect(),
                     ..Laid::new(card, texts)
                 }
             }
@@ -631,6 +639,11 @@ impl Stage {
         if let Some((at, mark)) = laid.mark {
             ui.painter().circle_filled(at + to, 3.5, mark);
         }
+        for plate in laid.plates {
+            let fill = colour(self.look.tile);
+            ui.painter()
+                .rect_filled(plate.translate(to), reply::PLATE, fill);
+        }
         for (at, galley) in laid.texts {
             let rect = Rect::from_min_size(at + to, galley.size());
             ui.put(rect, Label::new(galley).selectable(!laid.folds));
@@ -646,6 +659,7 @@ impl Laid {
             edge: None,
             mark: None,
             texts,
+            plates: Vec::new(),
             folds: false,
             undo: None,
         }

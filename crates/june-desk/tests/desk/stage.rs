@@ -248,3 +248,77 @@ fn a_press_unfolds_a_result_and_another_folds_it() {
     window.click(&conversation, at);
     assert_eq!(rows(&window.settle(&conversation)), rows(&folded));
 }
+
+/// A conversation of one reply with `text`.
+fn reply(text: &str, status: &str) -> Conversation {
+    let mut conversation = Conversation::default();
+    let event = serde_json::json!({
+        "seq": 1,
+        "body": {"type": "upsert", "item": {
+            "id": "1.0", "thread": "t1", "turn": "1", "status": status,
+            "kind": {"type": "assistant_text", "text": text},
+        }},
+    });
+    assert!(conversation.apply(&serde_json::from_value(event).unwrap()));
+    conversation
+}
+
+#[test]
+fn a_reply_is_drawn_for_its_signs_and_no_part_covers_another() {
+    let long = "warm ".repeat(60);
+    let text = format!("# Oslo\nTake **these**:\n1. {long}\n2. Boots\n   - Wool\n\n```\nls *\n```");
+    let mut window = Window::new();
+    let seen = window.settle(&reply(&text, "done"));
+    assert_apart(&seen);
+    let at = |words: &str| find(&seen, words).at;
+    find(&seen, "Take these:");
+    assert!(
+        at("Oslo").height() > at("Boots").height(),
+        "a heading is larger"
+    );
+    let coat = at("warm");
+    assert!(coat.height() > 2.0 * at("Boots").height(), "it wraps");
+    assert!(at("1.").max.x < coat.min.x && at("Boots").min.x == coat.min.x);
+    assert!(at("Wool").min.x > coat.min.x);
+    find(&seen, "ls *");
+}
+
+#[test]
+fn an_open_sign_shows_only_once_the_reply_is_whole() {
+    let mut window = Window::new();
+    let seen = window.settle(&reply("Take **two", "streaming"));
+    find(&seen, "Take two");
+    let seen = window.settle(&reply("Take **two", "done"));
+    find(&seen, "Take **two");
+    // Only a sign so far: nothing to see, and nothing breaks.
+    window.settle(&reply("**", "streaming"));
+}
+
+#[test]
+fn what_is_copied_of_a_reply_reads_as_it_is_shown() {
+    let conversation = reply("Take **these**:\n- Coat\n- Boots", "done");
+    let mut window = Window::new();
+    let seen = window.settle(&conversation);
+    let from = find(&seen, "Take these:").at.left_center();
+    let to = find(&seen, "Boots").at.right_center();
+    let button = |pos, pressed| Event::PointerButton {
+        pos,
+        button: eframe::egui::PointerButton::Primary,
+        pressed,
+        modifiers: Modifiers::NONE,
+    };
+    window.frame(&conversation, vec![Event::PointerMoved(from)]);
+    window.frame(&conversation, vec![button(from, true)]);
+    window.frame(&conversation, vec![Event::PointerMoved(from.lerp(to, 0.5))]);
+    window.frame(&conversation, vec![Event::PointerMoved(to)]);
+    window.frame(&conversation, vec![button(to, false)]);
+    window.time += 1.0 / 60.0;
+    let (_, _, asked) = window::frame_with(&window.ctx, window.time, vec![Event::Copy], |ui| {
+        window.stage.show(ui, window.tile, &conversation);
+    });
+    let copied = asked.iter().find_map(|command| match command {
+        eframe::egui::OutputCommand::CopyText(text) => Some(&text[..]),
+        _ => None,
+    });
+    assert_eq!(copied, Some("Take these:\n• Coat\n• Boots"));
+}

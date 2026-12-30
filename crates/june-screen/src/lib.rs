@@ -15,7 +15,8 @@
 //! undoes them.
 //! [`Conversation`] holds the items a stream of events has built, and
 //! [`page`] the blocks that show them; [`receipts`] says where its requests
-//! went, [`steps`] what June did for one of them, and [`models`] what can
+//! went, [`steps`] what June did for one of them, [`reply`] reads the signs in a
+//! model's words, and [`models`] what can
 //! answer. Pure: time comes from the caller, the random source is seeded,
 //! and nothing here does I/O.
 
@@ -35,6 +36,7 @@ pub mod placement;
 pub mod rail;
 pub mod receipts;
 pub mod relief;
+pub mod reply;
 mod states;
 pub mod steps;
 
