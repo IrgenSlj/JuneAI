@@ -97,6 +97,7 @@ impl Ready {
                 RunOutcome::Oversized
             ))))
         );
+        let waits = matches!(result, Ok(Stopped::Parked(_)));
         // Nothing was said yet, so no new conversation would fit either.
         if let Some(window) = self.window.filter(|_| oversized && first) {
             let route = place.provider.route.id;
@@ -125,7 +126,7 @@ impl Ready {
         self.running.end(&place.id);
         drop(conversation);
         drop(self.reservation);
-        place.answer(gate, model.frames.as_ref(), saved, oversized);
+        place.answer(gate, model.frames.as_ref(), saved, oversized, waits);
         // It holds the answer's stream, which ends here and not once June has listened.
         drop(model);
         if self.turn_here.is_some()
@@ -200,6 +201,7 @@ impl Place {
         frames: Option<&Frames>,
         saved: io::Result<Option<Thread>>,
         oversized: bool,
+        waits: bool,
     ) {
         let (handle, id) = (&self.handle, &self.id);
         match (gate.turn, frames, saved) {
@@ -207,6 +209,9 @@ impl Place {
                 "context",
                 "your message and what June read for it are longer than this model can read, so June did not send them",
             )),
+            (Some(turn), Some(frames), Ok(Some(_))) if waits => {
+                handle.block_on(turn.wait(frames, &self.id, gate.route, &self.model))
+            }
             (Some(turn), Some(frames), Ok(Some(thread))) => {
                 handle.block_on(turn.finish(frames, &thread, gate.route, &self.model, gate.log.seq))
             }

@@ -229,6 +229,16 @@ impl Turn {
         Ok(())
     }
 
+    /// Ends the stream of a message whose change waits for the person: there
+    /// is no reply yet, and nothing went wrong.
+    pub async fn wait(&self, frames: &Frames, thread: &str, route: &Route, model: &str) {
+        config::remember_choice(&self.config_dir, route.id, model).await;
+        frames
+            .emit(json!({"type":"waits","threadId":thread,"userTurn":self.user}))
+            .await;
+        frames.emit(json!({"type":"done"})).await;
+    }
+
     pub async fn finish(
         &self,
         frames: &Frames,

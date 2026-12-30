@@ -215,6 +215,25 @@ async fn what_changes_something_waits_for_the_person_and_then_happens_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_that_ends_in_a_waiting_change_is_no_error() {
+    let garden = Garden::new(SAMPLE, WATER, json!({"plant": "Fern"})).await;
+    garden.add().await;
+    let turn = garden.june.turn(&garden.thread, "a-model", "Water it");
+    let frames = parse_sse_frames(&turn.await.body);
+    assert!(
+        frames.iter().all(|frame| frame["type"] != "error"),
+        "{frames:?}"
+    );
+    let [.., waits, done] = frames.as_slice() else {
+        panic!("{frames:?}");
+    };
+    assert_eq!(waits["type"], "waits", "{frames:?}");
+    assert_eq!(waits["threadId"], garden.thread.as_str());
+    assert!(waits["userTurn"].is_string(), "{frames:?}");
+    assert_eq!(done["type"], "done");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn when_a_program_says_it_failed_june_does_not_claim_to_know_what_it_did() {
     let garden = Garden::new(SAMPLE, WATER, json!({"plant": "Cactus"})).await;
     garden.add().await;
