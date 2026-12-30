@@ -40,6 +40,10 @@ const ROW: usize = 100;
 const SHOWN: usize = 5;
 const EXCERPT: usize = 800;
 const NAMED: usize = 20;
+/// Told where no note fits. A small model took "no note" for "nobody told me",
+/// though the conversation held the answer.
+const ALSO_LOOK: &str = "What the person told you in this conversation counts too, saved or \
+    not: if the answer is there, give it.";
 /// Without this a small model answers every question from the note it got.
 const MAY_NOT_MATTER: &str = "Notes are found by their words, so they may not matter. If they do \
      not answer the question, answer as if they were not here, and call another tool if that fits.\n\n";
@@ -251,7 +255,8 @@ fn find_notes(root: &Path, asked: &Value) -> ToolResult {
         }
     };
     if notes.is_empty() {
-        return done("There is no note yet.", "found no note".to_owned());
+        let none = format!("There is no note yet. {ALSO_LOOK}");
+        return done(&none, "found no note".to_owned());
     }
     // The newest first, also among notes that fit as well.
     notes.sort_by(|a, b| (b.changed, &b.file).cmp(&(a.changed, &a.file)));
@@ -266,7 +271,7 @@ fn find_notes(root: &Path, asked: &Value) -> ToolResult {
         return done(
             &format!(
                 "No note holds these words. The newest notes: {named}. If one of them may be it, \
-                 search again with a word of its name."
+                 search again with a word of its name. {ALSO_LOOK}"
             ),
             "found no note".to_owned(),
         );
@@ -523,7 +528,7 @@ mod tests {
             assert!(refused.is_error && refused.content.starts_with("Nothing was saved."));
         }
         assert!(!vault.0.join("notes").exists());
-        assert_eq!(find(&vault, "code"), "There is no note yet.");
+        assert!(find(&vault, "code").starts_with("There is no note yet."));
     }
 
     #[test]
@@ -556,6 +561,8 @@ mod tests {
         let none = find(&vault, "passport");
         assert!(none.starts_with("No note holds these words."), "{none}");
         assert!(none.contains("notes/2026-12-22-locker.md"), "{none}");
+        assert!(none.ends_with(ALSO_LOOK), "{none}");
+        assert!(find(&Vault::new(), "passport").ends_with(ALSO_LOOK));
     }
 
     #[test]
