@@ -477,6 +477,18 @@ fn two_vaults_merged_twice_are_as_merged_once() {
     }
 }
 
+/// Where a system holds both, as Linux does, the file still opens on others.
+#[test]
+fn of_two_names_that_differ_only_in_capitals_the_first_goes() {
+    let mut files = Folder::new();
+    for path in ["notes/Tea.md", "notes/tea.md", "notes/zen.md"] {
+        files.insert(path.to_owned(), Vec::new());
+    }
+    let twins = without_twins(&mut files);
+    assert_eq!(files.len(), 2);
+    assert!(twins.len() == 1 && twins[0].starts_with("notes/tea.md, "));
+}
+
 #[tokio::test]
 async fn when_one_memory_cannot_arrive_nothing_does() {
     let (from, to) = (remembered(), Place::new());

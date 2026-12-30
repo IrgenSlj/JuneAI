@@ -157,6 +157,12 @@ pub fn make(root: &Path, settings: &Value, home: &Path, parts: &[Part]) -> Resul
         (skills, left_out) = skills_of(root)?;
     }
     for (name, folder) in &skills {
+        // A skill goes whole or not at all.
+        if let Some(twin) = without_twins(&mut folder.clone()).first() {
+            return Err(format!(
+                "No file was made: the skill {name} holds {twin}. Rename one."
+            ));
+        }
         for (path, bytes) in folder {
             entries.push((format!("{ON}/{name}/{path}"), bytes.clone()));
         }
@@ -166,6 +172,7 @@ pub fn make(root: &Path, settings: &Value, home: &Path, parts: &[Part]) -> Resul
         let (held, left) = memories::of(root)?;
         memories = held;
         left_out.extend(left);
+        left_out.extend(without_twins(&mut memories));
     }
     let count = parts.contains(&Part::Memories).then_some(memories.len());
     let shared = entries.len();
@@ -324,6 +331,22 @@ fn names_in(path: &Path) -> io::Result<BTreeMap<String, PathBuf>> {
         names.insert(name, entry.path());
     }
     Ok(names)
+}
+
+/// Takes out of `files` each whose name differs from one before it only in
+/// capitals: some systems hold both as one file. Returns what to say of them.
+fn without_twins(files: &mut Folder) -> Vec<String> {
+    let (mut names, mut twins) = (std::collections::BTreeSet::new(), Vec::new());
+    files.retain(|path, _| {
+        let is_first = names.insert(path.to_lowercase());
+        if !is_first {
+            twins.push(format!(
+                "{path}, whose name differs from another only in capitals"
+            ));
+        }
+        is_first
+    });
+    twins
 }
 
 /// Whether every system can hold a file called `name`, and none reads more

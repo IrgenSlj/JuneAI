@@ -4,7 +4,7 @@
 //! of the person that came from a file says so, and June does not use it
 //! until they take that mark away or say it again.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io;
 use std::path::Path;
 
@@ -53,10 +53,12 @@ pub(super) fn plan(memories: &Folder, root: &Path) -> io::Result<(Meets, Vec<Cha
         }
     }
     let mut due = Vec::new();
+    let mut notes = Names::new();
+    names(root, NOTES, &mut notes)?;
     for (path, bytes) in memories {
         let list = path.split('/').next().filter(|name| *name != NOTES);
         let change = match list {
-            None => note(path, bytes, root, &changes, &mut meets)?,
+            None => note(path, bytes, root, &notes, &changes, &mut meets)?,
             Some(list) => {
                 let before = held(&root.join(path))?;
                 known.extend(keys(list, before.as_deref().unwrap_or_default()));
@@ -84,30 +86,53 @@ pub(super) fn plan(memories: &Folder, root: &Path) -> io::Result<(Meets, Vec<Cha
     Ok((meets, changes))
 }
 
+/// Paths in the vault by the same without capitals: a system may hold "A"
+/// and "a" as one file or as two.
+type Names = BTreeMap<String, Vec<String>>;
+
+/// Adds the paths of all files in the `folder` of the vault at `root`.
+fn names(root: &Path, folder: &str, all: &mut Names) -> io::Result<()> {
+    let entries = match std::fs::read_dir(root.join(folder)) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        entries => entries?,
+    };
+    for entry in entries {
+        let entry = entry?;
+        let path = format!("{folder}/{}", entry.file_name().to_string_lossy());
+        if entry.file_type()?.is_dir() {
+            names(root, &path, all)?;
+        } else {
+            all.entry(path.to_lowercase()).or_default().push(path);
+        }
+    }
+    Ok(())
+}
+
 fn note(
     path: &str,
     bytes: &[u8],
     root: &Path,
+    notes: &Names,
     planned: &[Change],
     meets: &mut Meets,
 ) -> io::Result<Option<Change>> {
     let stem = path.strip_suffix(".md").unwrap_or(path);
     for turn in 1..=MOST {
         let to = format!("{}.md", beside(stem, turn));
-        // Some systems hold "A" and "a" as one file.
-        let is_it = |change: &&Change| change.path.to_lowercase() == to.to_lowercase();
-        let here = match planned.iter().find(is_it) {
-            Some(change) => Some(change.after.clone()),
-            None => held(&root.join(&to))?,
-        };
-        let kind = match here {
-            Some(here) if here == bytes => {
-                meets.same.push(path.to_owned());
-                return Ok(None);
-            }
-            Some(_) => continue,
-            None if turn == 1 => &mut meets.new,
-            None => &mut meets.differ,
+        let name = to.to_lowercase();
+        let planned = planned.iter().find(|one| one.path.to_lowercase() == name);
+        let mut here: Vec<_> = planned.map(|one| one.after.clone()).into_iter().collect();
+        for path in notes.get(&name).into_iter().flatten() {
+            here.extend(held(&root.join(path))?);
+        }
+        if here.iter().any(|here| here == bytes) {
+            meets.same.push(path.to_owned());
+            return Ok(None);
+        }
+        let kind = match turn {
+            _ if !here.is_empty() => continue,
+            1 => &mut meets.new,
+            _ => &mut meets.differ,
         };
         kind.push(path.to_owned());
         return Ok(Some(Change {
