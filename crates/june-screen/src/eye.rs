@@ -218,9 +218,14 @@ impl Eye {
 
     /// The eye with `setting` and `hues` from its first frame.
     pub fn with_look(mut self, setting: Setting, hues: Hues) -> Eye {
+        self.start_look(setting, hues);
+        self
+    }
+
+    /// The same as [`Eye::set_look`], without easing.
+    pub fn start_look(&mut self, setting: Setting, hues: Hues) {
         self.set_look(setting, hues);
         self.iris = IrisSpring::new(self.iris_now(), self.reduce_motion);
-        self
     }
 
     fn iris_now(&self) -> Iris {

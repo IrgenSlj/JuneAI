@@ -168,7 +168,7 @@ All the same size and weight; none is the default.
 | --- | --- | --- |
 | The desk | A native Rust screen: a stage for what the task needs and a rail of tiles (calendar, eye, held, outside and the person's cells) that June places on any edge, with one undo | E |
 | The eye | June's eye shows eleven states, each a real loop state; its housing and blades take the colour of what lies behind it and only the iris carries colour; never a feeling without a state, never to push | E |
-| Moments | Colour families follow the time of day; night (the black eye), a console for watching June work, the split stage while several outputs run, and period screens as share filters or a chosen look | E |
+| Moments | White or black as the computer is, or colour families by the time of day; night (the black eye), a console for watching June work, the split stage while several outputs run, and period screens as share filters or a chosen look | E |
 | A living desk (parked) | Light follows the real sun; residents fed by on-device signals; parked until the founder reopens the desk scene (U4) | X |
 | Cards | Tool results render as index cards from `details`, at zero tokens | E |
 | Type and sound | Bitmap-inspired type, dithered charts, quiet clicks | E |

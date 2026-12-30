@@ -139,6 +139,11 @@ impl Stage {
         }
     }
 
+    /// Draws in the colours of `family` from now on.
+    pub fn wear(&mut self, family: Family) {
+        self.look = Look::new(family);
+    }
+
     /// Draws what `talk` shows above its foot, in `at`, and does what the
     /// person asks there: a drawer, or the conversation.
     pub fn live(&mut self, ui: &mut Ui, at: Rect, talk: &mut Talk) {
@@ -264,10 +269,7 @@ impl Stage {
             offset: [0, 3],
             blur: 10,
             spread: 0,
-            color: Color32::from_black_alpha(match self.look.family {
-                Family::Ceramic => 33,
-                Family::SmokedAmber | Family::Observatory => 115,
-            }),
+            color: Color32::from_black_alpha(if self.look.family.is_dark() { 115 } else { 33 }),
         };
         let painter = ui.painter();
         painter.add(shadow.as_shape(at, TILE_RADIUS));

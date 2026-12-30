@@ -232,6 +232,8 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   removed in the models drawer, through `june key` on standard input.
 - **U3d** Settings: one button at the foot leads to every choice in the window; how much of
   June's work shows (little, some, all) now does what it says.
+- **U3h** White in the computer's bright mode and black in its dark one, by default;
+  `--family` still opens the window in one of the colours.
 - **U3g** Replies drawn as written: bold, slanted, headings, lists and code, read by
   `june-screen/src/reply.rs`, also while they still come.
 - **U5a** Look behind the cover: the steps of one message in order, what was offered and

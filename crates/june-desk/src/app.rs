@@ -1,5 +1,5 @@
-//! The window: the conversation on the stage in one family, the rail as a
-//! row of tiles and the eye, driven by a recording or a live conversation.
+//! The window: the conversation on the stage in one family, white or black as
+//! the computer is bright or dark, the rail as a row of tiles and the eye, driven by a recording or a live conversation.
 
 use crate::composer::Composer;
 use crate::fonts;
@@ -52,7 +52,8 @@ impl Feed {
 /// How the desk starts.
 #[derive(Debug)]
 pub struct Options {
-    pub family: Family,
+    /// Without one the window is white or black, as the computer is.
+    pub family: Option<Family>,
     pub hues: Hues,
     pub reduce_motion: bool,
     pub seed: u64,
@@ -75,6 +76,10 @@ pub struct Desk {
     glide: Option<Spring3>,
     ground: ColourSpring,
     family: Family,
+    /// Whether the family follows the computer's bright or dark mode.
+    follows: bool,
+    hues: Hues,
+    begun: bool,
     reduce_motion: bool,
     /// The target stores bytes as they are: the shader encodes sRGB.
     encode: bool,
@@ -100,23 +105,24 @@ impl Desk {
             !state.target_format.is_srgb()
         });
         fonts::install(&cc.egui_ctx);
-        let mut eye = Eye::new(options.seed, options.reduce_motion)
-            .with_look(options.family.into(), options.hues);
+        let family = options.family.unwrap_or(Family::plain(false));
+        let mut eye =
+            Eye::new(options.seed, options.reduce_motion).with_look(family.into(), options.hues);
         let frame = eye.tick(0.0);
-        let ground = options.family.surface(Surface::Rail).rgb.oklab();
+        let ground = family.surface(Surface::Rail).rgb.oklab();
         let feed = match opens {
             Opens::Recording(replay) => Feed::Recording(replay),
             Opens::Live(daemon, asked) => {
                 let window = cc.egui_ctx.clone();
                 let talk = Talk::new(*daemon, asked, move || window.request_repaint());
-                Feed::Live(Box::new(talk), Composer::new(options.family))
+                Feed::Live(Box::new(talk), Composer::new(family))
             }
         };
         Desk {
             eye,
             frame,
             feed,
-            stage: Stage::new(options.family),
+            stage: Stage::new(family),
             room: false,
             typing: false,
             pace: Pace::new(0.0),
@@ -124,7 +130,10 @@ impl Desk {
             at: frame.placement,
             glide: None,
             ground: ColourSpring::new(ground, LENS_SETTLE, options.reduce_motion),
-            family: options.family,
+            family,
+            follows: options.family.is_none(),
+            hues: options.hues,
+            begun: false,
             reduce_motion: options.reduce_motion,
             encode,
             last: 0.0,
@@ -141,6 +150,40 @@ impl Desk {
 
     fn surface(&self, surface: Surface) -> Rgb {
         self.family.surface(surface).rgb
+    }
+
+    /// Takes the family that goes with the computer's mode: at once in the
+    /// first frame, and with the eye easing over after it.
+    fn follow(&mut self, ctx: &egui::Context) {
+        let is_first = !std::mem::replace(&mut self.begun, true);
+        let dark = ctx.system_theme() == Some(egui::Theme::Dark);
+        let family = match self.follows {
+            true => Family::plain(dark),
+            false => self.family,
+        };
+        if is_first || family != self.family {
+            // What egui draws by itself: the caret, marked words, a scroll bar.
+            ctx.set_theme(match family.is_dark() {
+                true => egui::Theme::Dark,
+                false => egui::Theme::Light,
+            });
+        }
+        if family == self.family {
+            return;
+        }
+        self.family = family;
+        self.stage.wear(family);
+        if let Feed::Live(_, composer) = &mut self.feed {
+            composer.wear(family);
+        }
+        if is_first {
+            self.eye.start_look(family.into(), self.hues);
+            let rail = self.surface(Surface::Rail).oklab();
+            self.ground = ColourSpring::new(rail, LENS_SETTLE, self.reduce_motion);
+        } else {
+            self.eye.set_look(family.into(), self.hues);
+        }
+        self.pace.wake(ctx.input(|i| i.time));
     }
 
     /// Feeds due events and input to the eye and steps everything by the
@@ -253,7 +296,8 @@ impl Desk {
         let rail_colour = self.surface(Surface::Rail);
         painter.rect_filled(points(grid, arrangement.rail), 0.0, colour(rail_colour));
         for &(cell, at) in &arrangement.cells {
-            if cell != Cell::Eye {
+            // On white or black an empty tile is two stray lines.
+            if cell != Cell::Eye && !self.family.is_plain() {
                 tile(painter, points(grid, at), rail_colour);
             }
         }
@@ -330,6 +374,7 @@ impl eframe::App for Desk {
     }
 
     fn logic(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        self.follow(ctx);
         self.advance(ctx);
     }
 

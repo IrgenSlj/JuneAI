@@ -37,7 +37,7 @@ fn main() -> ExitCode {
 fn run(started: Instant) -> Result<(), String> {
     let mut recording = None;
     let mut options = Options {
-        family: Family::Ceramic,
+        family: None,
         hues: Hues::Warm,
         reduce_motion: false,
         seed: 1,
@@ -70,12 +70,14 @@ fn run(started: Instant) -> Result<(), String> {
             "--route" => route = Some(args.next().ok_or("--route needs a name")?),
             "--model" => model = Some(args.next().ok_or("--model needs a name")?),
             "--family" => {
-                options.family = match args.next().as_deref() {
+                options.family = Some(match args.next().as_deref() {
+                    Some("white") => Family::White,
+                    Some("black") => Family::Black,
                     Some("day") => Family::Ceramic,
                     Some("evening") => Family::SmokedAmber,
                     Some("night") => Family::Observatory,
-                    _ => return Err("--family takes day, evening or night".into()),
-                }
+                    _ => return Err("--family takes white, black, day, evening or night".into()),
+                })
             }
             _ if arg.starts_with('-') => return Err(format!("unknown option {arg}")),
             _ => recording = Some(arg),

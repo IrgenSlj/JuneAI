@@ -28,6 +28,8 @@ const BISECTIONS: u32 = 40;
 /// graphite at night, in the black moment and the period screens.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Setting {
+    White,
+    Black,
     Ceramic,
     SmokedAmber,
     Observatory,
@@ -35,7 +37,9 @@ pub enum Setting {
 }
 
 impl Setting {
-    pub const ALL: [Setting; 4] = [
+    pub const ALL: [Setting; 6] = [
+        Setting::White,
+        Setting::Black,
         Setting::Ceramic,
         Setting::SmokedAmber,
         Setting::Observatory,
@@ -46,6 +50,8 @@ impl Setting {
     /// centre, the ground or a text or conversation pane.
     pub fn grounds(self) -> Vec<Rgb> {
         let family = match self {
+            Setting::White => Family::White,
+            Setting::Black => Family::Black,
             Setting::Ceramic => Family::Ceramic,
             Setting::SmokedAmber => Family::SmokedAmber,
             Setting::Observatory => Family::Observatory,
@@ -60,11 +66,23 @@ impl Setting {
         .map(|s| family.surface(s).rgb)
         .to_vec()
     }
+
+    /// The colours in [`SETS`]: white takes the day's and black the night's.
+    fn set(self) -> &'static [[u32; 3]; 11] {
+        match self {
+            Setting::White | Setting::Ceramic => &SETS[0],
+            Setting::SmokedAmber => &SETS[1],
+            Setting::Observatory => &SETS[2],
+            Setting::Black | Setting::Night => &SETS[3],
+        }
+    }
 }
 
 impl From<Family> for Setting {
     fn from(family: Family) -> Setting {
         match family {
+            Family::White => Setting::White,
+            Family::Black => Setting::Black,
             Family::Ceramic => Setting::Ceramic,
             Family::SmokedAmber => Setting::SmokedAmber,
             Family::Observatory => Setting::Observatory,
@@ -100,7 +118,7 @@ impl Iris {
     /// The design file's colours for `state` in `setting`, in `hues`,
     /// through [`clamp`].
     pub fn of(setting: Setting, hues: Hues, state: State) -> Iris {
-        let [ring, collar, centre] = SETS[setting as usize][state as usize].map(|v| {
+        let [ring, collar, centre] = setting.set()[state as usize].map(|v| {
             let c = Rgb::hex(v).oklab();
             clamp(match hues {
                 Hues::Warm => warm(c),
@@ -219,7 +237,7 @@ impl IrisSpring {
 }
 
 /// Ring, collar and centre for each state, in the order of [`State::ALL`],
-/// for each setting in the order of [`Setting::ALL`].
+/// for each design setting.
 #[rustfmt::skip]
 const SETS: [[[u32; 3]; 11]; 4] = [
     // Ceramic

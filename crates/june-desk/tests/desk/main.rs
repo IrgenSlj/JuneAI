@@ -1,5 +1,6 @@
 //! The desk without a window or a GPU.
 
+mod app;
 mod asks;
 #[cfg(unix)]
 mod background;

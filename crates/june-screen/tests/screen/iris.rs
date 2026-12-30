@@ -69,7 +69,7 @@ fn the_ring_meets_three_to_one_on_everything_it_touches() {
             }
         }
     }
-    assert_eq!(pairs, 2 * 6 * (11 + 4) * (4 + 4 + 4 + 1));
+    assert_eq!(pairs, 2 * 6 * (11 + 4) * (5 * 4 + 1));
 }
 
 #[test]
@@ -154,7 +154,8 @@ fn the_merge_keeps_hue_and_stays_in_gamut() {
                 let m = merge(ground, step);
                 assert!(m.in_gamut(), "{ground:?} {step}");
                 assert!(m.l <= (g.l + step).max(0.0) + 1e-12, "{ground:?} {step}");
-                if m.l > 0.0 {
+                // White and black have no hue to keep.
+                if m.l > 0.0 && g.chroma() > 0.002 {
                     assert!((m.hue() - g.hue()).abs() < 1e-9, "{ground:?} {step}");
                 }
             }

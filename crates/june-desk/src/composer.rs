@@ -56,6 +56,11 @@ impl Composer {
         }
     }
 
+    /// Draws in the colours of `family` from now on.
+    pub fn wear(&mut self, family: Family) {
+        self.look = Look::new(family);
+    }
+
     /// Whether the person is writing a message now.
     pub fn is_typing(&self) -> bool {
         self.typing

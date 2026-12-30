@@ -1,4 +1,5 @@
-//! The palette of design round 5 and its three families. Housing, blades,
+//! The palette of design round 5 and its three families, and the two plain
+//! ones June opens in. Housing, blades,
 //! the rail and tiles may sit tone on tone with their ground because they
 //! carry no meaning; everything that carries meaning meets the WCAG 2.x
 //! ratios on every tile it is drawn on: ink by a rule, secondary ink by the
@@ -69,9 +70,13 @@ impl Meaning {
     ];
 }
 
-/// A family of colours for a time of day.
+/// A family of colours: the plain two for a bright and a dark screen, and
+/// three for a time of day.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Family {
+    White,
+    /// As black as the eye's relief still shows on.
+    Black,
     /// Day: sunrise to an hour before sunset.
     Ceramic,
     /// Evening: an hour before sunset to quiet hours.
@@ -129,6 +134,28 @@ struct Spec {
     /// In the order of [`Surface::ALL`].
     surfaces: [Swatch; 15],
     chips: [Swatch; 5],
+}
+
+const WHITE_SPEC: Spec = Spec {
+    ink: BLACK_2,
+    meaning: CERAMIC_SPEC.meaning,
+    surfaces: plain(WHITE, WHITE_2, WHITE_3),
+    chips: CERAMIC_SPEC.chips,
+};
+
+const BLACK_SPEC: Spec = Spec {
+    ink: WHITE_3,
+    meaning: [TUBE_GLOW, CORAL_BODY, TEAL_3, HELD_AMBER, TUBE_GLOW],
+    surfaces: plain(BLACK, BLACK_2, BLACK_3),
+    chips: OBSERVATORY_SPEC.chips,
+};
+
+/// Everything in `main`, June's words on `near` and the person's on `far`.
+const fn plain(main: Swatch, near: Swatch, far: Swatch) -> [Swatch; 15] {
+    let mut surfaces = [main; 15];
+    surfaces[Surface::June as usize] = near;
+    surfaces[Surface::You as usize] = far;
+    surfaces
 }
 
 const CERAMIC_SPEC: Spec = Spec {
@@ -192,10 +219,31 @@ const OBSERVATORY_SPEC: Spec = Spec {
 };
 
 impl Family {
-    pub const ALL: [Family; 3] = [Family::Ceramic, Family::SmokedAmber, Family::Observatory];
+    pub const ALL: [Family; 5] = [
+        Family::White,
+        Family::Black,
+        Family::Ceramic,
+        Family::SmokedAmber,
+        Family::Observatory,
+    ];
+
+    /// The family of a screen the person keeps dark, or bright.
+    pub fn plain(dark: bool) -> Family {
+        if dark { Family::Black } else { Family::White }
+    }
+
+    pub fn is_plain(self) -> bool {
+        matches!(self, Family::White | Family::Black)
+    }
+
+    pub fn is_dark(self) -> bool {
+        !matches!(self, Family::White | Family::Ceramic)
+    }
 
     fn spec(self) -> &'static Spec {
         match self {
+            Family::White => &WHITE_SPEC,
+            Family::Black => &BLACK_SPEC,
             Family::Ceramic => &CERAMIC_SPEC,
             Family::SmokedAmber => &SMOKED_AMBER_SPEC,
             Family::Observatory => &OBSERVATORY_SPEC,
@@ -250,10 +298,7 @@ impl Family {
     /// to the tile.
     pub fn held_card_on(self, tile: Rgb) -> Rgb {
         let held = self.spec().meaning[Meaning::Held as usize].rgb.oklab();
-        let toward = match self {
-            Family::Ceramic => 0.72,
-            Family::SmokedAmber | Family::Observatory => 0.82,
-        };
+        let toward = if self.is_dark() { 0.82 } else { 0.72 };
         held.mix(tile.oklab(), toward).rgb()
     }
 
@@ -291,7 +336,8 @@ pub fn fit_lightness(colour: Oklab, on: Rgb, ratio: f64) -> Oklab {
 macro_rules! palette {
     ($($id:ident $name:literal $hex:literal $oklch:tt;)*) => {
         $(pub const $id: Swatch = sw($name, $hex, $oklch);)*
-        /// Every colour of the round 5 palette, in the design file's order.
+        /// Every colour of the round 5 palette, in the design file's order,
+        /// then the plain ones.
         pub const PALETTE: &[Swatch] = &[$($id),*];
     };
 }
@@ -383,4 +429,10 @@ palette! {
     CORAL_HALO "coral_halo" 0xC4553A [0.586, 0.149, 34.9];
     HELD_AMBER "held_amber" 0xFFB000 [0.812, 0.17, 76.4];
     VFD_TEAL "vfd_teal" 0x56F0C8 [0.864, 0.142, 172.3];
+    WHITE "white" 0xFFFFFF [1.0, 0.0, 0.0];
+    WHITE_2 "white_2" 0xF6F6F6 [0.973, 0.0, 0.0];
+    WHITE_3 "white_3" 0xEAEAEA [0.937, 0.0, 0.0];
+    BLACK "black" 0x010101 [0.067, 0.0, 0.0];
+    BLACK_2 "black_2" 0x161616 [0.2, 0.0, 0.0];
+    BLACK_3 "black_3" 0x262626 [0.269, 0.0, 0.0];
 }

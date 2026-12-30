@@ -1,7 +1,8 @@
 use june_screen::colour::{Oklab, Rgb, contrast};
 use june_screen::palette::{
-    CERAMIC, EMBER_4, Family, INK, INK2_MIX_MAX, Kind, Meaning, PALETTE, PAPER, SMOKED_AMBER,
-    Surface, Swatch, TEAL_7, TERRACOTTA_5, TERRACOTTA_6, TUBE_GLOW, fit_lightness,
+    BLACK, CERAMIC, EMBER_4, Family, INK, INK2_MIX_MAX, Kind, Meaning, PALETTE, PAPER,
+    SMOKED_AMBER, Surface, Swatch, TEAL_7, TERRACOTTA_5, TERRACOTTA_6, TUBE_GLOW, WHITE,
+    fit_lightness,
 };
 
 /// Every surface and chip of a family: all that text sits on.
@@ -12,7 +13,7 @@ fn tiles(family: Family) -> Vec<Swatch> {
 
 #[test]
 fn every_swatch_matches_its_oklch() {
-    assert_eq!(PALETTE.len(), 86);
+    assert_eq!(PALETTE.len(), 92);
     for (i, s) in PALETTE.iter().enumerate() {
         assert!(PALETTE[..i].iter().all(|o| o.name != s.name), "{}", s.name);
         let [l, c, h] = s.oklch;
@@ -41,7 +42,7 @@ fn every_role_meets_its_ratio_on_every_tile_in_every_family() {
             pairs += 17;
         }
     }
-    assert_eq!(pairs, 17 * 20 * 3);
+    assert_eq!(pairs, 17 * 20 * 5);
 }
 
 #[test]
@@ -123,5 +124,18 @@ fn a_held_card_reads_and_stands_out_in_every_family() {
         let edge = family.meaning_on(Meaning::Held, tile, Kind::Graphic);
         assert!(contrast(edge, tile) >= 3.0, "{family:?}");
         assert_ne!(card, tile);
+    }
+}
+
+#[test]
+fn a_bright_screen_is_white_and_a_dark_one_black_behind_everything_but_the_messages() {
+    for (dark, main) in [(false, WHITE), (true, BLACK)] {
+        let family = Family::plain(dark);
+        assert_eq!(family.is_dark(), dark);
+        for surface in Surface::ALL {
+            let is_message = matches!(surface, Surface::You | Surface::June);
+            assert_eq!(family.surface(surface) == main, !is_message, "{surface:?}");
+        }
+        assert_ne!(family.surface(Surface::You), family.surface(Surface::June));
     }
 }
