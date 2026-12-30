@@ -140,9 +140,9 @@ fn the_model_in_a_file_answers_at_once_and_an_undo_brings_the_other_back() {
     let mut desk = Desk::new(&root);
     desk.ready();
     let last = json!({ "lastChoice": { "route": "ollama", "model": "a-model" } });
-    let made = make(&root.0.join("vault"), &last, &root.0, &Part::ALL).unwrap();
+    let made = make(&root.0.join("vault"), &last, &root.0, &Part::PLAIN).unwrap();
     let file = root.0.join("theirs.JUNE");
-    std::fs::write(&file, made.bytes).unwrap();
+    std::fs::write(&file, made.shut(None).unwrap()).unwrap();
 
     desk.frame_dropping(Vec::new(), std::slice::from_ref(&file));
     desk.until(|seen| shows(seen, "the model a-model through ollama"));

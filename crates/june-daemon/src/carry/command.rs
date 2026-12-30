@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 
 use june_runtime::rights;
 
-use super::{LARGEST, Made, Part, TOO_LARGE, make, open, plan, read};
+use super::{LARGEST_LOCKED, Part, TOO_LARGE, age, check, make, open, plan, read, unlock};
 use crate::lock::{LockError, VaultLock};
 use crate::{config, paths};
 
-pub const USAGE: &str = "usage: june export FILE [--parts setup,skills] [--vault DIR] [--config-dir DIR]\n       june import FILE [--parts setup,skills] [--use-settings] [--dry-run] [--vault DIR] [--config-dir DIR]";
+pub const USAGE: &str = "usage: june export FILE [--parts setup,skills,memories] [--lock] [--vault DIR] [--config-dir DIR]\n       june import FILE [--parts setup,skills,memories] [--use-settings] [--dry-run] [--vault DIR] [--config-dir DIR]\n\nMemories, which are me/, notes/, habits/ and reminders/, go only with --lock and only if named. --lock asks for a pass phrase, or reads it from standard input. Without the phrase nobody opens the file again, June neither. Other programs that read the age format open it with the phrase.";
 
 struct Asked {
     file: PathBuf,
@@ -19,10 +19,17 @@ struct Asked {
     config_dir: PathBuf,
     use_settings: bool,
     dry_run: bool,
+    lock: bool,
 }
 
 /// Runs `command`, `export` or `import`, and returns what to tell the person.
-pub async fn run(command: &str, args: &[String], home: &Path) -> Result<String, String> {
+/// `ask` gets the pass phrase from them, at the words it is given.
+pub async fn run(
+    command: &str,
+    args: &[String],
+    home: &Path,
+    ask: impl AsyncFn(&'static str) -> Result<String, String>,
+) -> Result<String, String> {
     let imports = command == "import";
     let asked = parse(args, home, imports)?;
     let root = match &asked.vault {
@@ -34,20 +41,25 @@ pub async fn run(command: &str, args: &[String], home: &Path) -> Result<String, 
         return Err(format!("There is no folder {}.", root.display()));
     }
     if imports {
-        import(&asked, &root).await
+        import(&asked, &root, ask).await
     } else {
-        export(&asked, &root, home).await
+        export(&asked, &root, home, ask).await
     }
 }
 
 fn parse(args: &[String], home: &Path, imports: bool) -> Result<Asked, String> {
     let mut asked = Asked {
         file: PathBuf::new(),
-        parts: Part::ALL.to_vec(),
+        parts: if imports {
+            Part::ALL.to_vec()
+        } else {
+            Part::PLAIN.to_vec()
+        },
         vault: None,
         config_dir: paths::default_config_dir(home),
         use_settings: false,
         dry_run: false,
+        lock: false,
     };
     let folder = |raw: &String| paths::absolute(&paths::expand_home(home, raw));
     let mut args = args.iter();
@@ -58,6 +70,7 @@ fn parse(args: &[String], home: &Path, imports: bool) -> Result<Asked, String> {
             "--vault" => asked.vault = Some(folder(value()?)),
             "--config-dir" => asked.config_dir = folder(value()?),
             "--use-settings" if imports => asked.use_settings = true,
+            "--lock" if !imports => asked.lock = true,
             "--dry-run" if imports => asked.dry_run = true,
             file if !file.starts_with('-') && asked.file.as_os_str().is_empty() => {
                 asked.file = folder(arg);
@@ -71,13 +84,28 @@ fn parse(args: &[String], home: &Path, imports: bool) -> Result<Asked, String> {
     Ok(asked)
 }
 
-async fn export(asked: &Asked, root: &Path, home: &Path) -> Result<String, String> {
+async fn export(
+    asked: &Asked,
+    root: &Path,
+    home: &Path,
+    ask: impl AsyncFn(&'static str) -> Result<String, String>,
+) -> Result<String, String> {
     let settings = config::settings(&asked.config_dir).await;
-    let Made {
-        bytes,
-        skills,
-        left_out,
-    } = make(root, &settings, home, &asked.parts)?;
+    let mut made = make(root, &settings, home, &asked.parts)?;
+    let (skills, left_out) = (
+        std::mem::take(&mut made.skills),
+        std::mem::take(&mut made.left_out),
+    );
+    let memories = made.memories;
+    let mut phrase = None;
+    if asked.lock {
+        let first = ask("Pass phrase for the file (typing is hidden): ").await?;
+        if ask("The same once more: ").await? != first {
+            return Err("No file was made: the two phrases differ.".to_owned());
+        }
+        phrase = Some(first);
+    }
+    let bytes = made.shut(phrase.as_deref())?;
     let mut options = rights::options();
     let file = options.write(true).create_new(true).open(&asked.file);
     let mut file = file.map_err(|error| match error.kind() {
@@ -104,10 +132,18 @@ async fn export(asked: &Asked, root: &Path, home: &Path) -> Result<String, Strin
         } else {
             skills.join(", ")
         };
-        let _ = write!(
-            told,
-            "\nSkills: {named}. Whoever gets the file can read them."
-        );
+        let opens = if asked.lock {
+            "has the phrase"
+        } else {
+            "gets the file"
+        };
+        let _ = write!(told, "\nSkills: {named}. Whoever {opens} can read them.");
+    }
+    if let Some(memories) = memories {
+        let _ = write!(told, "\nMemories: {memories} files.");
+    }
+    if asked.lock {
+        told.push_str("\nLocked. Without the pass phrase nobody opens it again.");
     }
     if !left_out.is_empty() {
         let _ = write!(told, "\nLeft out: {}.", left_out.join(", "));
@@ -115,18 +151,27 @@ async fn export(asked: &Asked, root: &Path, home: &Path) -> Result<String, Strin
     Ok(told)
 }
 
-async fn import(asked: &Asked, root: &Path) -> Result<String, String> {
+async fn import(
+    asked: &Asked,
+    root: &Path,
+    ask: impl AsyncFn(&'static str) -> Result<String, String>,
+) -> Result<String, String> {
     let shown = asked.file.display();
     let unread = |error: io::Error| format!("{shown} cannot be read: {error}");
     let mut bytes = Vec::new();
     let file = std::fs::File::open(&asked.file).map_err(unread)?;
-    file.take(LARGEST + 1)
+    file.take(LARGEST_LOCKED + 1)
         .read_to_end(&mut bytes)
         .map_err(unread)?;
-    if bytes.len() as u64 > LARGEST {
+    if bytes.len() as u64 > LARGEST_LOCKED {
         return Err(TOO_LARGE.to_owned());
     }
-    let carried = read(&bytes)?;
+    let carried = if age::is_locked(&bytes) {
+        let phrase = ask("Pass phrase of the file (typing is hidden): ").await?;
+        check(&unlock(&bytes, &phrase)?)?
+    } else {
+        read(&bytes)?
+    };
     // What the person never set is not here: a default gives way to the file.
     let saved = serde_json::Value::Object(
         config::load_config(&asked.config_dir)
@@ -172,6 +217,24 @@ fn told(plan: &super::Plan, use_settings: bool) -> String {
             "A skill steers June. Read it first; to switch it on, move its folder from skills-off to skills."
                 .to_owned(),
         );
+    }
+    if let Some(meets) = &plan.memories {
+        let mut line = |names: &[String], words: &str| {
+            if !names.is_empty() {
+                lines.push(format!("{words}: {}.", names.join(", ")));
+            }
+        };
+        line(&meets.new, "Memories that arrived");
+        line(
+            &meets.differ,
+            "Notes that arrived beside another of their name, as \"(from file)\"",
+        );
+        if meets.new.iter().any(|name| name.starts_with("me/")) {
+            lines.push(
+                "What the file says of you in me/ ends with \"(from file)\". June uses such a line once you take those words away or tell her the same."
+                    .to_owned(),
+            );
+        }
     }
     if lines.is_empty() {
         lines.push("Everything in the file is here already.".to_owned());

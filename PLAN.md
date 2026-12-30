@@ -113,8 +113,8 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 ### Features
 
-1. **J3** Memories and conversations in the [`.june` file](docs/june-file.md#steps) under a
-   pass phrase. *Done when* its line on that page holds.
+1. **J3** Conversations in the [`.june` file](docs/june-file.md#steps) under its pass phrase, and
+   the phrase in the window; the lock and memories are there by command. *Done when* its line on that page holds.
 2. **F6** Own skills ([design](docs/tools-and-skills.md#built-in-and-the-persons-own)).
    *Done when* a skill folder dropped into the vault works in the next message. A broken
    one is named while chat goes on already (F6a).

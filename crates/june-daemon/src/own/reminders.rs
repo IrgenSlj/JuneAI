@@ -32,8 +32,8 @@ use crate::need::Need;
 
 pub(crate) const SET: &str = "set_reminder";
 pub(super) const LIST: &str = "list_reminders";
-pub(super) const FOLDER: &str = "reminders";
-const RUNG: &str = "rung.json";
+pub(crate) const FOLDER: &str = "reminders";
+pub(crate) const RUNG: &str = "rung.json";
 /// The most letters of a reminder.
 const LONG: usize = 200;
 /// The most reminders one answer lists.
@@ -413,6 +413,24 @@ pub(crate) fn tick(root: &Path, key: &str) -> io::Result<bool> {
         }
     }
     Ok(ticked)
+}
+
+/// What `rung.json` holds once the open ones among `lines`, which come from
+/// another vault, count as told where their time has passed; none if nothing
+/// changes in it.
+pub(crate) fn count_as_told(root: &Path, lines: &[String]) -> io::Result<Option<Vec<u8>>> {
+    let mut rung = rung(root)?;
+    let before = rung.len();
+    let now = now().unwrap_or(Minute::MIN);
+    for line in lines {
+        if let Some(Task::Open(reminder)) = task(line)
+            && reminder.at <= now
+        {
+            rung.entry(reminder.key()).or_insert(now);
+        }
+    }
+    let text = || json!({ "version": 1, "rung": rung }).to_string();
+    Ok((rung.len() > before).then(|| text().into_bytes()))
 }
 
 /// When June told each open reminder. A file that cannot be read is as none:

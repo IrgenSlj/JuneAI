@@ -153,7 +153,17 @@ async fn run_carry(command: &str, args: &[String]) -> Result<(), String> {
         println!("{}", carry::command::USAGE);
         return Ok(());
     }
-    let told = carry::command::run(command, args, &paths::home_dir()).await?;
+    let piped = std::cell::OnceCell::new();
+    let ask = async |prompt| {
+        let line = piped.get_or_init(|| {
+            let stdin = std::io::stdin();
+            let mut line = String::new();
+            let read = !stdin.is_terminal() && stdin.read_line(&mut line).is_ok();
+            read.then_some(line)
+        });
+        ask_phrase(prompt, line.as_deref()).await
+    };
+    let told = carry::command::run(command, args, &paths::home_dir(), ask).await?;
     // The work is done, whether or not anyone reads of it.
     let _ = writeln!(std::io::stdout(), "{told}");
     Ok(())
@@ -478,6 +488,36 @@ async fn chat(console: &mut Console, vault: Option<&str>, resume: bool) -> Resul
     result
 }
 
+/// One line that the person types unseen after `prompt`; `instead` says what
+/// to do where typing cannot be hidden.
+async fn ask_hidden(prompt: String, instead: String) -> Result<String, String> {
+    // Listeners exist before the read starts, so no signal can kill the
+    // process with echo still off.
+    let interrupt = interrupt_listener()?;
+    let read = tokio::task::spawn_blocking(move || key::read_hidden_line(&prompt, &instead));
+    tokio::select! {
+        read = read => read.map_err(|error| error.to_string())?,
+        code = interrupt => {
+            key::restore_echo();
+            eprintln!();
+            std::process::exit(code);
+        }
+    }
+}
+
+/// The pass phrase of a file: typed unseen, or the first line of standard
+/// input, which answers each time it is asked for.
+async fn ask_phrase(prompt: &'static str, piped: Option<&str>) -> Result<String, String> {
+    let line = match piped {
+        Some(line) => line.to_owned(),
+        None => {
+            let instead = "pipe the phrase in instead".to_owned();
+            ask_hidden(prompt.to_owned(), instead).await?
+        }
+    };
+    Ok(line.trim_end_matches(['\r', '\n']).to_owned())
+}
+
 async fn run_key(args: &[String], memory_secrets: bool) -> Result<(), String> {
     if memory_secrets {
         return Err("the memory store forgets on exit; nothing would be saved".to_owned());
@@ -493,20 +533,11 @@ async fn run_key(args: &[String], memory_secrets: bool) -> Result<(), String> {
         key::KeyCommand::Set(_) if !std::io::stdin().is_terminal() => Box::new(std::io::stdin()),
         key::KeyCommand::Set(preset) => {
             let prompt = format!("Key for {} (typing is hidden): ", preset.route.name);
-            let route_id = preset.route.id;
-            // Listeners exist before the read starts, so no signal can kill
-            // the process with echo still off.
-            let interrupt = interrupt_listener()?;
-            let read =
-                tokio::task::spawn_blocking(move || key::read_hidden_line(&prompt, route_id));
-            let line = tokio::select! {
-                read = read => read.map_err(|error| error.to_string())??,
-                code = interrupt => {
-                    key::restore_echo();
-                    eprintln!();
-                    std::process::exit(code);
-                }
-            };
+            let instead = format!(
+                "pipe the key in instead, for example: pbpaste | june key set {}",
+                preset.route.id
+            );
+            let line = ask_hidden(prompt, instead).await?;
             Box::new(std::io::Cursor::new(line.into_bytes()))
         }
     };

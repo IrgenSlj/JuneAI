@@ -21,12 +21,12 @@ const KEYS: [&str; 13] = [
 const SHORTEST: usize = 20;
 
 /// The first line of `text` that holds such a thing, counted from 1, and what
-/// it is. `own` are paths of this computer.
-pub(super) fn found(text: &str, own: &[String]) -> Option<(usize, &'static str)> {
+/// it is. `own` are paths of this computer; without them a path may stay.
+pub(super) fn found(text: &str, own: Option<&[String]>) -> Option<(usize, &'static str)> {
     text.lines().enumerate().find_map(|(at, line)| {
         let what = if holds_key(line) {
             "what looks like a key"
-        } else if holds_path(line, own) {
+        } else if own.is_some_and(|own| holds_path(line, own)) {
             "a path of this computer"
         } else {
             return None;
@@ -71,14 +71,18 @@ mod tests {
             ("/home/ada".to_owned(), 1),
             ("in /srv/vault/notes".to_owned(), 1),
         ] {
-            assert_eq!(found(&text, &own).map(|(at, _)| at), Some(line), "{text}");
+            assert_eq!(
+                found(&text, Some(&own)).map(|(at, _)| at),
+                Some(line),
+                "{text}"
+            );
         }
         for text in [
             "Write the brief in five lines. Look in notes/ and ~/June.",
             "An sk-learn model; a sk-this-is-a-long-name-without-figures",
             "Users of June, and the home page at example.com/home/",
         ] {
-            assert_eq!(found(text, &own), None, "{text}");
+            assert_eq!(found(text, Some(&own)), None, "{text}");
         }
     }
 }

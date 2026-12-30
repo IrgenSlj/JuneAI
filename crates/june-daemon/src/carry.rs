@@ -1,7 +1,7 @@
 //! The `.june` file: June's set-up and skills in one file, for another
-//! computer, a backup or a friend (`docs/june-file.md`). It holds no lock and
-//! so nothing private. A skill from a file arrives switched off, in
-//! `skills-off/`, where nothing reads it as a skill.
+//! computer, a backup or a friend (`docs/june-file.md`). A pass phrase can
+//! lock it whole, and must where it holds something private. A skill from a file
+//! arrives switched off, in `skills-off/`, where nothing reads it as a skill.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -16,8 +16,11 @@ use sha2::{Digest, Sha256};
 use crate::disk;
 use crate::{config, console};
 
+mod age;
 pub mod command;
+mod memories;
 mod private;
+mod scrypt;
 pub(crate) mod served;
 mod zip;
 
@@ -31,6 +34,10 @@ const OFF: &str = "skills-off";
 /// The most a file may hold, in bytes and in entries.
 pub(crate) const LARGEST: u64 = 64 * 1024 * 1024;
 const MOST: usize = 4_096;
+/// The same with a lock, which adds a header and a seal for each part.
+const LARGEST_LOCKED: u64 = LARGEST + 64 * 1024;
+/// Whoever has the file can guess as long as they like.
+const SHORTEST_PHRASE: usize = 12;
 const TOO_LARGE: &str = "That is more than a .june file holds: 64 MB, or 4,096 files.";
 const ODD: &str = "This is no whole .june file: it is damaged, cut short or changed by another \
                    program. Nothing was changed.";
@@ -39,15 +46,20 @@ const ODD: &str = "This is no whole .june file: it is damaged, cut short or chan
 pub enum Part {
     Setup,
     Skills,
+    /// Private: only in a locked file.
+    Memories,
 }
 
 impl Part {
-    pub const ALL: [Self; 2] = [Self::Setup, Self::Skills];
+    pub const ALL: [Self; 3] = [Self::Setup, Self::Skills, Self::Memories];
+    /// What a file holds if nobody says more.
+    pub const PLAIN: [Self; 2] = [Self::Setup, Self::Skills];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Setup => "setup",
             Self::Skills => "skills",
+            Self::Memories => "memories",
         }
     }
 
@@ -56,17 +68,21 @@ impl Part {
         let part = |name: &str| {
             let known = Self::ALL.into_iter().find(|part| part.name() == name);
             known.ok_or_else(|| {
-                format!("`{name}` is no part of a .june file yet. There are setup and skills.")
+                format!(
+                    "`{name}` is no part of a .june file yet. There are setup, skills and memories."
+                )
             })
         };
         names.split(',').map(|name| part(name.trim())).collect()
     }
 
-    /// The part that the entry at `path` belongs to.
-    fn of(path: &str) -> Option<Self> {
+    /// The part that the entry at `path` with these `bytes` belongs to.
+    fn of(path: &str, bytes: &[u8]) -> Option<Self> {
         let skill = path.strip_prefix("skills/");
         if path == SETUP {
             Some(Self::Setup)
+        } else if memories::is_one(path, bytes) {
+            Some(Self::Memories)
         } else {
             skill
                 .filter(|rest| rest.contains('/'))
@@ -75,7 +91,7 @@ impl Part {
     }
 }
 
-/// A folder of one skill: its files by their path in it.
+/// The files of a folder by their path in it.
 type Folder = BTreeMap<String, Vec<u8>>;
 
 /// A `.june` file that was checked whole.
@@ -83,13 +99,17 @@ type Folder = BTreeMap<String, Vec<u8>>;
 pub struct Carried {
     setup: Option<Map<String, Value>>,
     skills: BTreeMap<String, Folder>,
+    memories: Folder,
 }
 
 /// A new file and what stayed out of it.
 #[derive(Debug)]
 pub struct Made {
-    pub bytes: Vec<u8>,
+    /// Not locked yet: [`Made::shut`] gives them out.
+    bytes: Vec<u8>,
     pub skills: Vec<String>,
+    /// How many files of memories, if they were asked for.
+    pub memories: Option<usize>,
     pub left_out: Vec<String>,
 }
 
@@ -115,9 +135,20 @@ pub fn make(root: &Path, settings: &Value, home: &Path, parts: &[Part]) -> Resul
             entries.push((format!("{ON}/{name}/{path}"), bytes.clone()));
         }
     }
-    for (path, bytes) in &entries {
+    let mut memories = Folder::new();
+    if parts.contains(&Part::Memories) {
+        let (held, left) = memories::of(root)?;
+        memories = held;
+        left_out.extend(left);
+    }
+    let count = parts.contains(&Part::Memories).then_some(memories.len());
+    let shared = entries.len();
+    entries.extend(memories);
+    for (at, (path, bytes)) in entries.iter().enumerate() {
         let text = String::from_utf8_lossy(bytes);
-        if let Some((line, what)) = private::found(&text, &own) {
+        // What is private goes under a lock, and may name a path.
+        let own = if at < shared { Some(&own[..]) } else { None };
+        if let Some((line, what)) = private::found(&text, own) {
             return Err(format!(
                 "No file was made: {path}, line {line}, holds {what}. Take it out first."
             ));
@@ -125,13 +156,28 @@ pub fn make(root: &Path, settings: &Value, home: &Path, parts: &[Part]) -> Resul
     }
     let bytes = pack(entries);
     // What is made must open.
-    read(&bytes).map_err(|_| TOO_LARGE)?;
+    check(&bytes).map_err(|_| TOO_LARGE)?;
     let skills = skills.into_keys().collect();
     Ok(Made {
         bytes,
         skills,
+        memories: count,
         left_out,
     })
+}
+
+impl Made {
+    /// The bytes of the file, locked with `phrase`. Without one it may hold
+    /// nothing private.
+    pub fn shut(self, phrase: Option<&str>) -> Result<Vec<u8>, String> {
+        match phrase {
+            Some(phrase) => lock(&self.bytes, phrase),
+            None if self.memories.is_some() => Err(
+                "No file was made: memories go only into a file with a lock (--lock).".to_owned(),
+            ),
+            None => Ok(self.bytes),
+        }
+    }
 }
 
 /// The settings that may travel, and no other: a new one stays out until it
@@ -193,7 +239,7 @@ fn folder(path: &Path) -> Result<Folder, String> {
         let told = path.symlink_metadata();
         let read = told.and_then(|told| {
             if told.is_symlink() {
-                let link = "it is a link, and June does not follow links in a skill";
+                let link = "it is a link, and June does not follow links";
                 return Err(io::Error::other(link));
             }
             if told.is_dir() {
@@ -279,7 +325,7 @@ fn manifest(entries: &[Entry]) -> String {
     for part in Part::ALL {
         let files = entries
             .iter()
-            .filter(|(path, _)| Part::of(path) == Some(part));
+            .filter(|(path, bytes)| Part::of(path, bytes) == Some(part));
         let files: Vec<Value> = files
             .map(|(path, bytes)| {
                 let digest = hex(&Sha256::digest(bytes));
@@ -298,9 +344,52 @@ fn manifest(entries: &[Entry]) -> String {
     }))
 }
 
+/// Locks the file `bytes` with `phrase`.
+fn lock(bytes: &[u8], phrase: &str) -> Result<Vec<u8>, String> {
+    if phrase.chars().count() < SHORTEST_PHRASE {
+        return Err(format!(
+            "No file was made: the pass phrase needs at least {SHORTEST_PHRASE} characters. \
+             A few words that do not belong together are good."
+        ));
+    }
+    age::seal(bytes, phrase, age::WORK)
+        .ok_or_else(|| "No file was made: this computer has too little memory free.".to_owned())
+}
+
+/// Opens the lock of the file `bytes` with `phrase`.
+fn unlock(bytes: &[u8], phrase: &str) -> Result<Vec<u8>, String> {
+    age::open(bytes, phrase).map_err(|shut| {
+        let why = match shut {
+            age::Shut::Odd => return ODD.to_owned(),
+            age::Shut::Phrase => "The pass phrase does not open this file.",
+            age::Shut::Work => "Opening this file takes more memory than June gives it.",
+        };
+        format!("{why} Nothing was changed.")
+    })
+}
+
+/// Checks `bytes`, which had no lock, and reads them. Something private in
+/// them is refused: June makes no such file.
+pub fn read(bytes: &[u8]) -> Result<Carried, String> {
+    let carried = check(bytes)?;
+    if carried.memories.is_empty() {
+        return Ok(carried);
+    }
+    Err(
+        "This file holds memories and has no lock, so June did not make it. Nothing was changed."
+            .to_owned(),
+    )
+}
+
 /// Checks `bytes` whole and reads them; on any doubt it says why not. Only
 /// what June itself would write for that content passes.
-pub fn read(bytes: &[u8]) -> Result<Carried, String> {
+fn check(bytes: &[u8]) -> Result<Carried, String> {
+    if age::is_locked(bytes) {
+        return Err(
+            "This file is locked with a pass phrase. `june import` opens it. Nothing was changed."
+                .to_owned(),
+        );
+    }
     let mut entries = zip::read(bytes).ok_or(ODD)?;
     if entries.len() < 2 || entries.len() > MOST || bytes.len() as u64 > LARGEST {
         return Err(ODD.to_owned());
@@ -328,7 +417,7 @@ pub fn read(bytes: &[u8]) -> Result<Carried, String> {
     for (path, content) in files {
         // Some systems hold "A" and "a" as one file.
         let plain = path.split('/').all(is_plain) && names.insert(path.to_lowercase());
-        match Part::of(&path).filter(|_| plain) {
+        match Part::of(&path, &content).filter(|_| plain) {
             Some(Part::Setup) => {
                 let told: Value = serde_json::from_slice(&content).map_err(|_| ODD)?;
                 let known = setup(&told).map_err(|_| ODD)?;
@@ -350,6 +439,7 @@ pub fn read(bytes: &[u8]) -> Result<Carried, String> {
                     .or_default()
                     .insert(file, content);
             }
+            Some(Part::Memories) => _ = carried.memories.insert(path, content),
             None => {
                 return Err(
                     "The file holds something June does not know. Nothing was changed.".into(),
@@ -366,8 +456,11 @@ pub fn read(bytes: &[u8]) -> Result<Carried, String> {
 pub struct Plan {
     setup: Option<Meets>,
     skills: Option<Meets>,
+    memories: Option<Meets>,
     /// Each skill that arrives, by the folder it gets in `skills-off/`.
     arrive: BTreeMap<String, Folder>,
+    /// Each file of memories that changes.
+    changes: Vec<memories::Change>,
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -386,7 +479,11 @@ impl Meets {
 impl Plan {
     pub fn told(&self) -> Value {
         let mut parts = Map::new();
-        for (part, meets) in [(Part::Setup, &self.setup), (Part::Skills, &self.skills)] {
+        for (part, meets) in [
+            (Part::Setup, &self.setup),
+            (Part::Skills, &self.skills),
+            (Part::Memories, &self.memories),
+        ] {
             if let Some(meets) = meets {
                 parts.insert(part.name().to_owned(), meets.told());
             }
@@ -431,6 +528,12 @@ pub fn plan(carried: &Carried, root: &Path, saved: &Value, parts: &[Part]) -> Re
             };
             kind.push(name.clone());
         }
+    }
+    if parts.contains(&Part::Memories) && !carried.memories.is_empty() {
+        let unread = |error| format!("June cannot compare the memories: {error}");
+        let (meets, changes) = memories::plan(&carried.memories, root).map_err(unread)?;
+        plan.memories = Some(meets);
+        plan.changes = changes;
     }
     Ok(plan)
 }
@@ -485,13 +588,20 @@ pub async fn open(
     let mut set = Map::new();
     let failed = |error: io::Error| format!("Nothing was changed: {error}");
     let vault = root.to_owned();
-    let arrive = move || arrive(&vault, &plan.arrive).map(|came| (came, plan.setup.is_some()));
+    let arrive = move || {
+        let came = arrive(&vault, &plan.arrive)?;
+        if let Err(error) = memories::apply(&vault, &plan.changes) {
+            take_back(&came);
+            return Err(error);
+        }
+        Ok((came, plan))
+    };
     let arrived = tokio::task::spawn_blocking(arrive).await;
-    let (came, sets) = arrived
+    let (came, plan) = arrived
         .map_err(io::Error::other)
         .flatten()
         .map_err(failed)?;
-    let Some(setup) = carried.setup.as_ref().filter(|_| sets) else {
+    let Some(setup) = carried.setup.as_ref().filter(|_| plan.setup.is_some()) else {
         return Ok(json!({ "skills": marks, "settings": set }));
     };
     let changed = config::update_config(config_dir, |config| {
@@ -506,6 +616,7 @@ pub async fn open(
     });
     if let Err(error) = changed.await {
         take_back(&came);
+        memories::take_back(root, &plan.changes);
         return Err(failed(error));
     }
     Ok(json!({ "skills": marks, "settings": set }))

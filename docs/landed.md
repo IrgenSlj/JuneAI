@@ -103,6 +103,10 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
   switched off.
 - **J2** The same in the window: make a file, drop one on it, see what it would
   do, open it, take it back; read a skill and switch it on or off.
+- **J3a** `june export --lock`: the whole file under a pass phrase, in the public age format,
+  with our own scrypt. All 78 public test files that apply open or are refused as they say.
+- **J3b** `--parts memories`: facts, notes, habits and reminders in a locked file, each once,
+  beside what is there. A fact from a file waits for the person's word before June uses it.
 - **M2a** A busy Ollama is waited for, up to 5 s instead of 0.8: June called it
   absent, or sent a request without knowing how much the model holds.
 - **M2b** One task at a time uses a model on this computer, a routine gives way

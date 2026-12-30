@@ -179,7 +179,7 @@ fn put_line(root: &Path, name: &str, head: &str, line: &str) -> io::Result<()> {
 /// The Markdown files in the `folder` of the vault at `root`, as the person
 /// has left them: also in another encoding, so they come as bytes. What a
 /// system hides there is not theirs.
-fn files(root: &Path, folder: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
+pub(crate) fn files(root: &Path, folder: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
     let entries = match std::fs::read_dir(root.join(folder)) {
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         entries => entries?,
@@ -196,6 +196,15 @@ fn files(root: &Path, folder: &str) -> io::Result<Vec<(PathBuf, Vec<u8>)>> {
         }
     }
     Ok(files)
+}
+
+/// Does `work` on files that June saves in, while nothing else changes one.
+pub(crate) fn alone<T>(work: impl FnOnce() -> T) -> T {
+    let _reminders = reminders::LOCK
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner);
+    let _files = undo::FILES.lock().unwrap_or_else(PoisonError::into_inner);
+    work()
 }
 
 /// The need `id`: that June can write in the `file` of today, if there is

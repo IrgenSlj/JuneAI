@@ -69,12 +69,17 @@ pub(crate) async fn file(
     parts: Vec<Part>,
 ) -> Result<Vec<u8>, String> {
     let settings = config::settings(config_dir).await;
-    blocking(move || make(&root, &settings, &home, &parts).map(|made| made.bytes)).await
+    blocking(move || make(&root, &settings, &home, &parts)?.shut(None)).await
 }
 
-/// The parts that a call names.
+/// The parts that a call names. The window knows no pass phrase yet, so none
+/// of them is private.
 pub(crate) fn parts(names: &str) -> Result<Vec<Part>, String> {
-    Part::all_in(names)
+    let parts = Part::all_in(names)?;
+    if parts.contains(&Part::Memories) {
+        return Err("Memories need a lock: `june export --lock` makes such a file.".to_owned());
+    }
+    Ok(parts)
 }
 
 /// What opening the file `bytes` would do here. Its `seen` names both.

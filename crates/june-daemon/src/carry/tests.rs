@@ -271,3 +271,224 @@ async fn when_one_skill_cannot_arrive_none_does() {
     assert!(opened.unwrap_err().starts_with("Nothing was changed"));
     assert_eq!(there.all(), before);
 }
+
+#[test]
+fn a_locked_file_opens_with_its_phrase_and_says_why_it_does_not() {
+    let bytes = skilled().make().unwrap().bytes;
+    let phrase = "four plain words here";
+    assert!(
+        lock(&bytes, "too short")
+            .unwrap_err()
+            .contains("at least 12")
+    );
+    let locked = age::seal(&bytes, phrase, 4).unwrap();
+    assert_eq!(unlock(&locked, phrase).unwrap(), bytes);
+    let wrong = unlock(&locked, "four other words here").unwrap_err();
+    assert!(wrong.contains("does not open this file"), "{wrong}");
+    assert_eq!(
+        unlock(&locked[..locked.len() - 1], phrase),
+        Err(ODD.to_owned())
+    );
+    let shut = read(&locked).unwrap_err();
+    assert!(shut.contains("locked with a pass phrase"), "{shut}");
+}
+
+#[tokio::test]
+async fn the_commands_lock_a_file_and_open_it_again() {
+    let (from, to) = (skilled(), Place::new());
+    let file = from.0.with_extension("june");
+    let call = async |command: &str, place: &Place, more: &[&str], phrases: [&str; 2]| {
+        let (vault, config) = (place.0.to_str().unwrap(), place.0.join("config"));
+        let mut args = vec![file.to_str().unwrap(), "--vault", vault, "--config-dir"];
+        args.push(config.to_str().unwrap());
+        args.extend(more);
+        let args: Vec<String> = args.into_iter().map(str::to_owned).collect();
+        let asked = std::cell::Cell::new(0);
+        let ask = async |_| {
+            let at = asked.replace(asked.get() + 1);
+            Ok(phrases[at].to_owned())
+        };
+        command::run(command, &args, Path::new(HOME), ask).await
+    };
+    let phrase = "four plain words here";
+    let differ = call("export", &from, &["--lock"], [phrase, "another"]).await;
+    assert!(differ.unwrap_err().contains("differ") && !file.exists());
+    let made = call("export", &from, &["--lock"], [phrase, phrase])
+        .await
+        .unwrap();
+    assert!(made.contains("Without the pass phrase nobody"), "{made}");
+    assert!(age::is_locked(&std::fs::read(&file).unwrap()));
+    let wrong = call("import", &to, &[], ["no such phrase", ""]).await;
+    assert!(wrong.unwrap_err().contains("does not open"));
+    assert!(to.all().is_empty(), "nothing was changed");
+    let told = call("import", &to, &[], [phrase, ""]).await;
+    let _ = std::fs::remove_file(&file);
+    assert!(told.unwrap().contains("switched off"));
+}
+
+/// A vault with a memory of each kind.
+fn remembered() -> Place {
+    let place = Place::new();
+    place.put(
+        "me/interests.md",
+        "# What you like and do\n\n- The person plays chess. “I play chess” (2026-12-24, th_1)\n",
+    );
+    place.put(
+        "notes/boiler.md",
+        "# Boiler\n\nThe code is E4. See /Users/ada/pdf.\n",
+    );
+    place.put("notes/house/roof.md", "# Roof\n");
+    place.put("notes/photo.png", [0xFF, 0xD8]);
+    place.put(
+        "habits/2026.md",
+        "# Habits of 2026\n\n- 2026-12-24 run 5 km\n",
+    );
+    place.put(
+        "reminders/2020.md",
+        "# Reminders of 2020\n\n- [ ] 2020-02-03 09:00 call Ada\n- [x] 2020-02-04 09:00 post\n",
+    );
+    place
+}
+
+/// What of `from` would change in `to`, once made.
+fn merge(from: &Place, to: &Place) -> Value {
+    let made = make(&from.0, &json!({}), Path::new(HOME), &[Part::Memories]).unwrap();
+    let carried = check(&made.bytes).unwrap();
+    let plan = plan(&carried, &to.0, &json!({}), &Part::ALL).unwrap();
+    memories::apply(&to.0, &plan.changes).unwrap();
+    plan.told()["parts"]["memories"].clone()
+}
+
+#[test]
+fn memories_go_only_into_a_locked_file_and_only_a_locked_file_brings_them() {
+    let place = remembered();
+    let made = || make(&place.0, &json!({}), Path::new(HOME), &[Part::Memories]).unwrap();
+    assert_eq!(made().memories, Some(5));
+    assert_eq!(made().left_out, ["notes/photo.png"]);
+    assert!(made().shut(None).unwrap_err().contains("--lock"));
+    let bytes = made().bytes;
+    assert!(read(&bytes).unwrap_err().contains("has no lock"));
+    let locked = made().shut(Some("four plain words here")).unwrap();
+    assert!(age::is_locked(&locked));
+    assert_eq!(unlock(&locked, "four plain words here").unwrap(), bytes);
+    // They stay out unless asked for, and a key stays out always.
+    assert!(!Part::PLAIN.contains(&Part::Memories));
+    place.put("notes/key.md", format!("ghp_{}", "a1b2".repeat(9)));
+    let why = make(&place.0, &json!({}), Path::new(HOME), &[Part::Memories]).unwrap_err();
+    assert!(why.contains("notes/key.md, line 1"), "{why}");
+}
+
+#[test]
+fn memories_arrive_marked_and_once_and_a_past_reminder_does_not_ring() {
+    use crate::own::{me, reminders};
+    let (from, to) = (remembered(), Place::new());
+    merge(&from, &to);
+    let fact = to.text("me/interests.md").unwrap();
+    assert!(fact.ends_with("(2026-12-24, th_1) (from file)\n"), "{fact}");
+    assert!(me::known(&to.0).is_empty(), "not the person's word yet");
+    assert_eq!(me::known(&from.0).len(), 1);
+    for path in ["notes/house/roof.md", "habits/2026.md", "reminders/2020.md"] {
+        assert_eq!(to.text(path), from.text(path), "{path}");
+    }
+    assert!(!to.0.join("notes/photo.png").exists());
+    let (rang, _) = reminders::ring(&to.0, 30_000_000).unwrap();
+    assert!(!rang, "it was told where it comes from");
+    // Neither again here, nor back where it came from.
+    for (a, b) in [(&from, &to), (&to, &from)] {
+        let before = b.all();
+        let told = merge(a, b);
+        assert_eq!((&told["new"], &told["differ"]), (&json!([]), &json!([])));
+        assert_eq!(b.all(), before);
+    }
+}
+
+#[test]
+fn what_is_here_stays_beside_what_arrives() {
+    let (from, to) = (remembered(), Place::new());
+    to.put("notes/boiler.md", "Mine.");
+    to.put(
+        "habits/2026.md",
+        "# Mine\n\n- 2026-12-23 tea\n- 2026-12-24 run 5 km",
+    );
+    to.put("reminders/2020.md", "- [x] 2020-02-03 09:00 call Ada\n");
+    from.put("notes/boiler (from file).md", "A third.");
+    from.put(
+        "habits/2026.md",
+        "# Habits\n\n- 2026-12-24 run 5 km\n- 2026-12-25 swim\n",
+    );
+    let told = merge(&from, &to);
+    assert_eq!(told["differ"], json!(["notes/boiler.md"]));
+    assert_eq!(to.text("notes/boiler.md").unwrap(), "Mine.");
+    assert_eq!(to.text("notes/boiler (from file).md").unwrap(), "A third.");
+    let second = to.text("notes/boiler (from file 2).md").unwrap();
+    assert!(second.contains("E4"));
+    assert_eq!(
+        to.text("habits/2026.md").unwrap(),
+        "# Mine\n\n- 2026-12-23 tea\n- 2026-12-24 run 5 km\n- 2026-12-25 swim\n"
+    );
+    assert_eq!(
+        to.text("reminders/2020.md").unwrap(),
+        "- [x] 2020-02-03 09:00 call Ada\n- [x] 2020-02-04 09:00 post\n"
+    );
+}
+
+#[test]
+fn two_vaults_merged_twice_are_as_merged_once() {
+    let mut seed = 7_u64;
+    let mut pick = |most: u64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        (seed >> 33) % most
+    };
+    for round in 0..60 {
+        let vaults = [Place::new(), Place::new()];
+        for vault in &vaults {
+            for _ in 0..pick(9) {
+                let (file, line, end) = (pick(3), pick(4), ["\n", ""][pick(2) as usize]);
+                let tick = ["[ ]", "[x]"][pick(2) as usize];
+                let mark = ["", " (from file)"][pick(2) as usize];
+                let name = ["a", "A", "a (from file)"][file as usize];
+                let (path, text) = match pick(4) {
+                    0 => (format!("notes/{name}.md"), format!("Text {line}{end}")),
+                    1 => (
+                        format!("me/{file}.md"),
+                        format!("# Me\n- Fact {line}{mark}{end}"),
+                    ),
+                    2 => {
+                        let lines = format!("- run {line}\n- run {line}\n\n- tea{end}");
+                        (format!("habits/{file}.md"), lines)
+                    }
+                    _ => {
+                        let lines = format!("- {tick} 2020-01-0{} 10:00 x{end}", line + 1);
+                        (format!("reminders/{file}.md"), lines)
+                    }
+                };
+                vault.put(&path, text);
+            }
+        }
+        let [from, to] = &vaults;
+        merge(from, to);
+        let once = to.all();
+        merge(from, to);
+        assert_eq!(to.all(), once, "round {round}");
+        merge(to, from);
+        let back = from.all();
+        merge(to, from);
+        assert_eq!(from.all(), back, "round {round}, back");
+    }
+}
+
+#[tokio::test]
+async fn when_one_memory_cannot_arrive_nothing_does() {
+    let (from, to) = (remembered(), Place::new());
+    from.put("skills/tea/SKILL.md", "Three minutes.");
+    let made = make(&from.0, &settings(), Path::new(HOME), &Part::ALL).unwrap();
+    let carried = check(&made.bytes).unwrap();
+    let plan = plan(&carried, &to.0, &json!({}), &Part::ALL).unwrap();
+    // It comes between the plan and the opening.
+    to.put("reminders/2020.md", "- [ ] 2020-05-05 10:00 mine\n");
+    let before = to.all();
+    let opened = open(&carried, plan, &to.0, &to.0.join("config"), true).await;
+    let why = opened.unwrap_err();
+    assert!(why.contains("reminders/2020.md was changed"), "{why}");
+    assert_eq!(to.all(), before);
+}

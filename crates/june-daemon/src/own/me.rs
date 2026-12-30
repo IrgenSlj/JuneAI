@@ -22,6 +22,8 @@ use crate::vault;
 
 pub(crate) const FOLDER: &str = "me";
 pub(crate) const HEARD: &str = "heard";
+/// How a fact ends that came in a `.june` file: not the person's own word yet.
+pub(crate) const FROM_FILE: &str = " (from file)";
 const MOST: usize = 200;
 /// The most facts of one file that a request carries.
 const KNOWN: usize = 15;
@@ -115,7 +117,8 @@ pub(super) fn hear(root: &Path, id: &str, day: i64, facts: Vec<Fact>) -> io::Res
 }
 
 /// What June tells the model it knows of the person: the newest facts of each
-/// file, without their words and dates. A line the person wrote counts too.
+/// file, without their words and dates. A line the person wrote counts too,
+/// and one from a `.june` file does not.
 pub(crate) fn known(root: &Path) -> Vec<String> {
     let mut known = Vec::new();
     let mut held = files(root, FOLDER).unwrap_or_default();
@@ -125,6 +128,7 @@ pub(crate) fn known(root: &Path) -> Vec<String> {
         let lines = text
             .lines()
             .rev()
+            .filter(|line| !line.trim_end().ends_with(FROM_FILE))
             .filter_map(|line| line.strip_prefix("- "));
         let facts = lines.map(|line| line.split(" “").next().unwrap_or(line).trim());
         let mut facts: Vec<_> = facts.filter_map(|fact| line(fact, MOST).ok()).collect();
@@ -153,7 +157,10 @@ fn is_known(root: &Path, fact: &str) -> io::Result<bool> {
     let start = format!("- {fact} ").to_lowercase();
     for (_, bytes) in files(root, FOLDER)? {
         let text = String::from_utf8_lossy(&bytes).to_lowercase();
-        if text.lines().any(|line| line.starts_with(&start)) {
+        let mut own = text
+            .lines()
+            .filter(|line| !line.trim_end().ends_with(FROM_FILE));
+        if own.any(|line| line.starts_with(&start)) {
             return Ok(true);
         }
     }

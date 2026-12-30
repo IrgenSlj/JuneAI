@@ -2,3 +2,5 @@
 # a Windows checkout would otherwise turn them into CRLF.
 * text=auto eol=lf
 *.der binary
+tests/fixtures/age/* binary
+tests/fixtures/age/README.md text eol=lf

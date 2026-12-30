@@ -59,11 +59,14 @@ fn a_file_is_made_looked_into_and_opened_by_command() {
     assert_eq!(arrived.unwrap(), "Three minutes.\n");
     assert!(!at("two/skills").exists());
 
-    let (done, said) = june("export ~/all.june --parts memories");
+    let (done, said) = june("export ~/all.june --parts conversations");
     assert!(
         !done && said.contains("no part of a .june file yet"),
         "{said}"
     );
+    let (done, said) = june("export ~/all.june --parts memories --vault ~/one --config-dir ~/c1");
+    assert!(!done && said.contains("a file with a lock"), "{said}");
+    assert!(!at("all.june").exists());
 }
 
 /// Sends `body` as it is, and returns the status and the bytes that come back.
@@ -125,7 +128,7 @@ async fn a_file_is_made_looked_into_opened_and_taken_back_through_the_server() {
     assert_eq!(status, 200);
     assert!(file.starts_with(b"PK"));
     let some = send(from, "GET", "/api/carry/file?parts=memories", vec![]).await;
-    assert_eq!(some.0, 400, "a part June does not carry yet");
+    assert_eq!(some.0, 400, "a part that needs a lock");
 
     // Looking writes nothing.
     let looked = send(to, "POST", "/api/carry/look", file.clone()).await;

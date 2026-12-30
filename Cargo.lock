@@ -1149,6 +1149,7 @@ dependencies = [
  "june-protocol",
  "june-runtime",
  "percent-encoding",
+ "ring",
  "rustls",
  "security-framework",
  "serde",

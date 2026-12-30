@@ -226,16 +226,17 @@ fn read_key(reader: &mut dyn Read) -> Result<Secret, String> {
 }
 
 /// Reads one line from a terminal with typing hidden, after `prompt` on
-/// standard error. Echo is restored on every path.
-pub fn read_hidden_line(prompt: &str, route_id: &str) -> Result<String, String> {
-    let guard = EchoGuard::hide(route_id)?;
+/// standard error; where typing cannot be hidden, it says what to do
+/// `instead`. Echo is restored on every path.
+pub fn read_hidden_line(prompt: &str, instead: &str) -> Result<String, String> {
+    let guard = EchoGuard::hide(instead)?;
     eprint!("{prompt}");
     let _ = std::io::stderr().flush();
     let mut line = String::new();
     let read = std::io::stdin().lock().read_line(&mut line);
     drop(guard);
     eprintln!();
-    read.map_err(|error| format!("could not read the key: {error}"))?;
+    read.map_err(|error| format!("could not read the line: {error}"))?;
     Ok(line)
 }
 
@@ -243,12 +244,10 @@ pub fn read_hidden_line(prompt: &str, route_id: &str) -> Result<String, String> 
 struct EchoGuard;
 
 impl EchoGuard {
-    fn hide(route_id: &str) -> Result<Self, String> {
+    fn hide(instead: &str) -> Result<Self, String> {
         match Process::new("stty").arg("-echo").status() {
             Ok(status) if status.success() => Ok(Self),
-            _ => Err(format!(
-                "could not hide typing; pipe the key in instead, for example: pbpaste | june key set {route_id}"
-            )),
+            _ => Err(format!("could not hide typing; {instead}")),
         }
     }
 }
