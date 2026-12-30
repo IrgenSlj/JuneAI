@@ -13,6 +13,7 @@ const LOOKING: &str = "Looking for models";
 const INTRO: &str = "Choose what answers you. A model on this computer keeps your words here. One at a provider gets them with each message, and the provider bills your account there.";
 const SILENT: &str = "Ollama runs models on this computer, and does not run now. Open it, or get it first; June looks again when you come back.";
 const CLOSED: &str = "Ollama runs models on this computer, and does not run now.";
+const THROUGH: &str = "June reaches them through Ollama on this computer, which does not run now.";
 const EMPTY: &str = "It has no model yet.";
 const NO_KEY: &str = "June needs your key for it.";
 /// Where a person gets Ollama.
@@ -60,6 +61,7 @@ impl Stage {
         self.say(ui, &offer.name, self.look.body(On::Tile), top, width);
         self.say(ui, &offer.note, self.look.aside(), top, width);
         let missing = match offer.state {
+            State::Silent if offer.away => Some(THROUGH),
             State::Silent if offer.can_open => Some(CLOSED),
             State::Silent => Some(SILENT),
             State::NoKey => Some(NO_KEY),
@@ -79,14 +81,14 @@ impl Stage {
                 shown.asked = Some(Ask::OpenOllama);
             }
             top.y += Button::HEIGHT + GAP / 2.0;
-        } else if offer.state == State::Silent {
+        } else if offer.state == State::Silent && !offer.away {
             let get = Button::new(ui, &self.look, On::Tile, Weight::Outlined, "Get Ollama");
             if get.show(ui, ui.scope_id().with("get"), *top) {
                 ui.ctx().open_url(OpenUrl::new_tab(GET_OLLAMA));
             }
             top.y += Button::HEIGHT + GAP / 2.0;
         }
-        if offer.away {
+        if offer.needs_key {
             self.key(ui, offer, shown, top, width);
         }
         for model in &offer.models {

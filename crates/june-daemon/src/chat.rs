@@ -68,6 +68,10 @@ impl Limits {
     }
 }
 
+/// The account of a route the person signs in to elsewhere. June cannot see
+/// which one it is, so all of them count as one.
+const SIGN_IN: &str = "sign-in";
+
 pub struct Chat {
     vault: Arc<vault::VaultState>,
     pub(crate) config_dir: PathBuf,
@@ -177,6 +181,9 @@ impl Chat {
                 }
             }
         }
+        if preset.through.is_some() {
+            key_id = Some(SIGN_IN.to_owned());
+        }
         Ok(Provider {
             route: preset.route,
             base_url: preset.base_url,
@@ -187,10 +194,10 @@ impl Chat {
     }
 
     /// The key id a task on `preset` would record, for a preview: read
-    /// without the key, and none for a route that takes no key.
+    /// without the key, and none for a route on this computer.
     pub(crate) async fn key_id(&self, preset: &Preset) -> Result<Option<String>, web::HttpError> {
         if !preset.needs_key {
-            return Ok(None);
+            return Ok(preset.through.as_ref().map(|_| SIGN_IN.to_owned()));
         }
         let (secrets, route) = (self.secrets.clone(), preset.route.id);
         tokio::task::spawn_blocking(move || key::current_id(&*secrets, route))
@@ -304,7 +311,11 @@ impl Chat {
     pub async fn models(&self, route_id: &str) -> Result<Value, web::HttpError> {
         let provider = self.provider(route_id).await?;
         let vault = self.root()?;
-        let listed = provider.list_models(&self.http, &vault).await;
+        let listed = match self.preset(route_id)?.through {
+            // The program that hands the requests on lists its own models.
+            Some(_) => Ok(prices::of(route_id).map(prices::Model::info).collect()),
+            None => provider.list_models(&self.http, &vault).await,
+        };
         let models = listed.map_err(|error| match error {
             ListError::Receipt(error) => web::HttpError::new(
                 503,

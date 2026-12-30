@@ -592,7 +592,7 @@ fn presets(ollama_url: Option<&str>, openers: Vec<Opener>) -> Vec<Preset> {
     let mut presets = providers::presets(ollama_url);
     presets[0].openers = openers;
     for preset in &mut presets {
-        if preset.route.leaves_device {
+        if preset.needs_key {
             let scheme = match preset.route.id {
                 "mistral" => "http",
                 _ => "https",

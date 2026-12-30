@@ -24,6 +24,8 @@ pub struct Offer {
     pub name: String,
     /// Its models run outside this computer.
     pub away: bool,
+    /// June asks it with the person's key.
+    pub needs_key: bool,
     /// The server its requests go to.
     pub host: String,
     /// What it does with the words it gets.
@@ -97,7 +99,7 @@ impl Fetch {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Ready,
-    /// It does not run on this computer.
+    /// What runs it on this computer, or hands it on from here, does not run.
     Silent,
     NoKey,
 }
@@ -116,13 +118,14 @@ impl Offers {
         let infos = infos.as_array().map_or(&[][..], Vec::as_slice);
         let mut list: Vec<Offer> = infos.iter().filter_map(offer).collect();
         list.sort_by_key(|offer| offer.away);
-        let mut models = infos.iter().flat_map(models);
-        let note = models.find_map(|model| {
-            let price = &model["price"];
-            let (checked, note) = (price["checked"].as_str()?, price["note"].as_str()?);
-            Some(format!(
+        let prices = infos.iter().flat_map(models).map(|model| &model["price"]);
+        let checked =
+            prices.filter_map(|price| Some((price["checked"].as_str()?, price["note"].as_str()?)));
+        // The day that holds for all of them is the oldest.
+        let note = checked.min().map(|(checked, note)| {
+            format!(
                 "Prices are in US dollars for a million tokens, in and out, checked on {checked}. {note}"
-            ))
+            )
         });
         Self { list, note }
     }
@@ -133,9 +136,11 @@ fn offer(info: &Value) -> Option<Offer> {
     let text = |key: &str| route[key].as_str().unwrap_or_default().to_owned();
     // Unknown is said as the graver of the two.
     let away = route["leavesDevice"].as_bool().unwrap_or(true);
+    let needs_key = away && info["needsKey"] != false;
     let state = match (info["ready"].as_bool(), away) {
         (Some(true), _) => State::Ready,
-        (_, true) => State::NoKey,
+        (_, true) if needs_key => State::NoKey,
+        (_, true) => State::Silent,
         (_, false) => State::Silent,
     };
     let suggested = || info["suggested"].as_array().into_iter().flatten();
@@ -143,6 +148,7 @@ fn offer(info: &Value) -> Option<Offer> {
         route: text("id"),
         name: text("name"),
         away,
+        needs_key,
         host: text("host"),
         note: text("dataNote"),
         state,

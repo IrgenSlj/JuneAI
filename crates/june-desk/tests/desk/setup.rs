@@ -63,6 +63,33 @@ fn a_press_on_the_mark_shows_what_can_answer_and_another_takes_over() {
     assert_eq!(mark(&seen), "June · AI · on this computer · a-model");
 }
 
+/// Ollama's own computers are a group outside this one: no key is asked for,
+/// and the mark says where the words go.
+#[test]
+fn a_model_on_ollamas_own_computers_stands_apart_and_the_mark_says_so() {
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    let seen = desk.ready();
+    desk.press(find(&seen, "June · AI").at.center());
+    let far = "gpt-oss:120b-cloud";
+    let seen = desk.until(|seen| shows(seen, "Ollama's computers"));
+    let [here, away, keyed] =
+        ["Ollama (this Mac)", "Ollama's computers", "OpenAI"].map(|name| find(&seen, name).at);
+    assert!(here.max.y < away.min.y && away.max.y < keyed.min.y);
+    let between = |words: &str| {
+        let mut all = seen.iter().filter(|seen| seen.words.contains(words));
+        all.any(|it| it.at.min.y > away.max.y && it.at.max.y < keyed.min.y)
+    };
+    assert!(between("ollama signin") && between("$0.15 in"));
+    assert!(!between("key"), "June has none to ask for");
+
+    desk.reach(|seen| find(seen, far));
+    let seen = desk.frame(Vec::new());
+    let words = "June · AI · outside this computer, at Ollama's computers · gpt-oss:120b-cloud";
+    assert_eq!(mark(&seen), words);
+}
+
 #[test]
 fn without_a_model_june_says_so_and_looks_again_when_the_person_returns() {
     let port = free_port();

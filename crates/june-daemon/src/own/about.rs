@@ -271,7 +271,12 @@ fn model(now: &Moment) -> String {
              nor where it takes what it reads."
         );
     }
-    let runs = if route.leaves_device {
+    let runs = if route.is_signed_in() {
+        format!(
+            "It runs on {}, not on this one, and you are signed in there.",
+            route.name
+        )
+    } else if route.leaves_device {
         format!(
             "It runs at {}, not on this computer, with your own key.",
             route.name

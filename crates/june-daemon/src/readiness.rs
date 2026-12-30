@@ -185,6 +185,12 @@ fn skills(read: Result<BTreeMap<String, Vec<LibraryError>>, Vec<LibraryError>>) 
     Need::unmet("skills", level, wrong, repair)
 }
 
+/// What is wrong, and the repair, where no receipt could be written.
+const NO_RECEIPT: (&str, &str) = (
+    "I cannot answer: I could not write a receipt, so I looked for no model.",
+    "Can you allow yourself to write in `receipts`, inside my folder?",
+);
+
 /// Whether `model` can answer through `route`, as `info` tells of it; without
 /// one, whether any on this computer can.
 fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
@@ -207,6 +213,13 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
                 "I cannot answer: I think with a model at {name}, and I have no key for {name}."
             );
             offers(Offer::Key, stopped(wrong, "Can you add your key?"))
+        } else if info["needsKey"] == false && info["running"].is_null() {
+            stopped(NO_RECEIPT.0.to_owned(), NO_RECEIPT.1)
+        } else if info["needsKey"] == false && info["running"] == false {
+            let wrong =
+                "I cannot answer: I reach this model through Ollama, which does not answer me.";
+            let repair = "Can you open Ollama, or choose another model?";
+            other(wrong.to_owned(), repair)
         } else if !priced {
             let wrong = "I cannot answer: I do not know what this model costs, so I do not ask it.";
             other(wrong.to_owned(), "Can you choose another model?")
@@ -221,10 +234,7 @@ fn model(route: &str, info: Option<&Value>, model: Option<&str>) -> Need {
         models().any(|model| model["id"] == asked || model["id"] == latest.as_str())
     };
     match (info["running"].as_bool(), model) {
-        (None, _) => stopped(
-            "I cannot answer: I could not write a receipt, so I looked for no model.".to_owned(),
-            "Can you allow yourself to write in `receipts`, inside my folder?",
-        ),
+        (None, _) => stopped(NO_RECEIPT.0.to_owned(), NO_RECEIPT.1),
         (Some(false), Some(_)) => {
             let offer = match info["canOpen"] == true {
                 true => Offer::Open,

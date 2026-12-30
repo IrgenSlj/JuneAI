@@ -13,10 +13,10 @@
 //! price.
 
 use june_harness::task::Pricing;
-use june_llm::{Price, Rates};
+use june_llm::{ModelInfo, Price, Rates};
 use serde_json::{Value, json};
 
-use crate::route::Route;
+use crate::route::{OLLAMA_AWAY, Route};
 
 /// Shown beside every price.
 pub(crate) const NOTE: &str = "Indicative only: copied from the provider's public pricing page on the date checked. Prices change, and your account may pay other rates; check the prices that apply to you.";
@@ -53,6 +53,13 @@ const MISTRAL: Source = Source {
     prices: "https://docs.mistral.ai/inference/pricing",
     limits: "https://docs.mistral.ai/getting-started/models/models_overview/",
     checked: "2026-12-21",
+};
+
+/// Windows are those of each model's page of tags.
+const OLLAMA: Source = Source {
+    prices: "https://ollama.com/pricing",
+    limits: "https://ollama.com/library",
+    checked: "2026-12-30",
 };
 
 const fn price(input: u64, output: u64, cache_read: u64, cache_write: u64) -> Price {
@@ -185,12 +192,112 @@ static MODELS: &[Model] = &[
         output: None,
         source: &MISTRAL,
     },
+    // The name is the one Ollama on this computer takes. Where a page gives a
+    // lower price for quiet hours, the higher one is used.
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["gpt-oss:120b-cloud"],
+        rates: flat(150_000, 600_000, 14_000, 0),
+        window: 128_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["gpt-oss:20b-cloud"],
+        rates: flat(70_000, 300_000, 35_000, 0),
+        window: 128_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["gemma4:31b-cloud"],
+        rates: flat(140_000, 400_000, 50_000, 0),
+        window: 256_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["glm-5.4:cloud"],
+        rates: flat(1_400_000, 4_400_000, 260_000, 0),
+        window: 1_000_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["glm-5.3-flash:cloud"],
+        rates: flat(150_000, 500_000, 30_000, 0),
+        window: 1_000_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["kimi-k3.1-pro:cloud"],
+        rates: flat(2_000_000, 10_000_000, 200_000, 0),
+        window: 1_000_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["kimi-k3:cloud"],
+        rates: flat(3_000_000, 15_000_000, 300_000, 0),
+        window: 1_000_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["deepseek-v4.1-flash:cloud"],
+        rates: flat(300_000, 1_200_000, 6_000, 0),
+        window: 1_000_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["mistral-large-4:cloud"],
+        rates: flat(700_000, 2_100_000, 70_000, 0),
+        window: 1_000_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["nemotron-3.5-super:cloud"],
+        rates: flat(190_000, 630_000, 25_000, 0),
+        window: 256_000,
+        output: None,
+        source: &OLLAMA,
+    },
+    Model {
+        route: OLLAMA_AWAY,
+        ids: &["minimax-m3.1-flash:cloud"],
+        rates: flat(150_000, 600_000, 15_000, 0),
+        window: 976_000,
+        output: None,
+        source: &OLLAMA,
+    },
 ];
 
 impl Model {
     /// The name a request gives it.
     pub fn id(&self) -> &'static str {
         self.ids[0]
+    }
+
+    /// What a provider's own list would say of it.
+    pub fn info(&self) -> ModelInfo {
+        ModelInfo {
+            id: self.id().to_owned(),
+            display_name: None,
+            context_window: Some(self.window),
+            max_output: self.output,
+        }
     }
 }
 

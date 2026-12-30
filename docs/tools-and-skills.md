@@ -267,8 +267,12 @@ is here for the next try. It ends with June, too. A window that lacked a model g
 new one, for the person pressed for it.
 A model on this computer that gave no answer stops June once: the next look says
 that it could not run and offers another, and the look after that tries it again.
-Ollama also lists models that run on its own computers. June does not offer them and
-asks them nothing, for of a model through Ollama she says that nothing is sent anywhere.
+Ollama also hands requests on to its own computers, for models whose tag ends in `cloud`. They
+are a route of their own, `ollama-cloud`, marked as outside this computer: June offers those
+whose price she knows, asks through the Ollama here, and holds them to the rules of every route
+that leaves. The person signs in to Ollama, not to June, so June cannot see which account it is
+and counts them all as one. On the route `ollama` she still refuses such a model, for there she
+says that nothing is sent anywhere; so a routine for this computer never reaches one.
 
 Each unmet need speaks as June: what is wrong, and one thing asked of the
 person. The window shows these words after the conversation as June's own turn,

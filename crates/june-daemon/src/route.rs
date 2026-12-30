@@ -61,6 +61,11 @@ impl Route {
         self.kind == "visitor"
     }
 
+    /// Whether the person signs in to it in another program: June has no key.
+    pub(crate) fn is_signed_in(&self) -> bool {
+        self.kind == "sign-in"
+    }
+
     pub(crate) fn is_local(&self) -> bool {
         self.kind == "local"
     }
@@ -73,6 +78,9 @@ pub(crate) fn short(name: &str) -> &str {
 
 /// The route of the runtime June asks first.
 pub(crate) const OLLAMA: &str = "ollama";
+
+/// The route of the models that Ollama's own computers run.
+pub(crate) const OLLAMA_AWAY: &str = "ollama-cloud";
 
 /// Whether the name of `model` on `route` says that Ollama's own computers run
 /// it. The list that other programs read marks such a model no other way.

@@ -48,6 +48,7 @@ fn what_runs_here_comes_first_and_what_cannot_answer_is_left_out() {
         route: "near".into(),
         name: "NEAR".into(),
         away: false,
+        needs_key: false,
         host: "a.host".into(),
         note: "A note.".into(),
         state: State::Ready,
@@ -145,4 +146,30 @@ fn a_fetched_model_tells_how_much_is_here_and_how_it_stands() {
     let failed = read(told(0, false, "The disk is full.".into()));
     assert_eq!(failed.stands, Stands::Failed("The disk is full.".into()));
     assert_eq!(Fetch::read(&Value::Null), None);
+}
+
+#[test]
+fn one_that_is_reached_through_ollama_asks_for_no_key_and_the_oldest_day_is_said() {
+    let mut through = info(
+        "through",
+        true,
+        false,
+        json!([priced("big:cloud", 150_000, 600_000)]),
+    );
+    through["needsKey"] = json!(false);
+    through["models"][0]["price"]["checked"] = json!("2026-12-30");
+    let keyed = info(
+        "keyed",
+        true,
+        true,
+        json!([priced("big", 2_000_000, 10_000_000)]),
+    );
+    let mut infos = json!([through, keyed]);
+    let offers = Offers::read(&infos);
+    let (first, second) = (&offers.list[0], &offers.list[1]);
+    assert_eq!((first.state, first.needs_key), (State::Silent, false));
+    assert_eq!((second.state, second.needs_key), (State::Ready, true));
+    assert!(offers.note.unwrap().contains("checked on 2026-12-21"));
+    infos[0]["ready"] = json!(true);
+    assert_eq!(Offers::read(&infos).list[0].state, State::Ready);
 }

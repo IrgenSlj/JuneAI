@@ -23,12 +23,14 @@ pub(super) struct Seen {
     /// The replies being written now, and the most there were at once.
     replies: usize,
     most: usize,
+    /// Its owner is not signed in at Ollama's own computers.
+    pub(super) signed_out: bool,
     /// Replies wait while this is set.
     held: bool,
     /// Summaries wait while this is set.
     held_sums: bool,
     /// The first message of the last request for a reply.
-    first: String,
+    pub(super) first: String,
     /// How much thinking the last reply was asked for.
     effort: Value,
 }
@@ -57,6 +59,7 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
     let read = socket.peek(&mut line).await.unwrap();
     let line = String::from_utf8_lossy(&line[..read]).into_owned();
     let path = line.split(' ').nth(1).unwrap_or_default().to_owned();
+    let mut status = "200 OK";
     let (kind, body) = match &path[..] {
         "/v1/models" => {
             tokio::time::sleep(slow).await;
@@ -92,6 +95,13 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
                 saw.loaded.push(held);
             }
             ("application/json", r#"{"done":true}"#.into())
+        }
+        _ if saw.lock().unwrap().signed_out => {
+            read_http_request(&mut socket).await;
+            status = "401 Unauthorized";
+            let page = "https://ollama.com/connect?key=their-key";
+            let told = serde_json::json!({ "error": "unauthorized", "signin_url": page });
+            ("application/json", told.to_string())
         }
         _ => {
             let body = read_http_request(&mut socket).await;
@@ -131,14 +141,14 @@ async fn answer(mut socket: tokio::net::TcpStream, window: u32, slow: Duration, 
     };
     let head = format!("Content-Type: {kind}\r\nConnection: close");
     let length = body.len();
-    let answer = format!("HTTP/1.1 200 OK\r\n{head}\r\nContent-Length: {length}\r\n\r\n{body}");
+    let answer = format!("HTTP/1.1 {status}\r\n{head}\r\nContent-Length: {length}\r\n\r\n{body}");
     let _ = socket.write_all(answer.as_bytes()).await;
     let _ = socket.shutdown().await;
     let _ = tokio::io::copy(&mut socket, &mut tokio::io::sink()).await;
 }
 
 /// June with that model, and a conversation.
-async fn june(window: u32, slow: Duration) -> (ProviderFixture, String, Saw) {
+pub(super) async fn june(window: u32, slow: Duration) -> (ProviderFixture, String, Saw) {
     june_on(Facts::default(), window, slow).await
 }
 
@@ -161,7 +171,7 @@ async fn hello(window: u32, slow: Duration) -> (ProviderFixture, String, Saw) {
     (june, thread, saw)
 }
 
-fn asked(saw: &Saw) -> Vec<String> {
+pub(super) fn asked(saw: &Saw) -> Vec<String> {
     saw.lock().unwrap().asked.clone()
 }
 
@@ -401,7 +411,7 @@ async fn a_long_conversation_goes_on_and_says_what_it_leaves_out() {
 }
 
 /// The label at the head of an answer's stream.
-fn label(stream: &str) -> Value {
+pub(super) fn label(stream: &str) -> Value {
     let mut events = (stream.lines())
         .filter_map(|line| line.strip_prefix("data: "))
         .filter_map(|data| serde_json::from_str::<Value>(data).ok());

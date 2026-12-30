@@ -23,7 +23,7 @@ pub use crate::net::{HttpClient, HttpResponse};
 use crate::opening::{self, Opener};
 use crate::prices;
 use crate::receipts::{self, Attempt};
-use crate::route::{DataSource, Route, is_offered};
+use crate::route::{DataSource, OLLAMA_AWAY, Route, is_offered};
 use crate::secrets::{Account, Secret, Secrets};
 
 #[derive(Clone, Debug)]
@@ -36,9 +36,18 @@ pub struct Preset {
     pub openers: Vec<Opener>,
     /// Whether it tells how much a model holds, once that is in memory.
     pub tells_window: bool,
+    /// The route on this computer that hands its requests on, if one does: it
+    /// is asked at that one's address, and runs when that one does.
+    pub through: Option<Route>,
 }
 
 impl Preset {
+    /// The route on this computer that June asks whether it runs.
+    fn here(&self) -> Option<&Route> {
+        let own = self.route.is_local().then_some(&self.route);
+        self.through.as_ref().or(own)
+    }
+
     /// Where its server listens, as a socket takes it.
     pub(crate) fn address(&self) -> Option<String> {
         let (_, rest) = self.base_url.split_once("://")?;
@@ -48,6 +57,9 @@ impl Preset {
 }
 
 const CHECKED: &str = "2026-11-15";
+
+/// Ollama itself says "unauthorized", and no more that a person can use.
+const SIGNED_OUT: &str = "Ollama is not signed in, so its computers did not answer. Type `ollama signin` in the Terminal, then ask me again.";
 
 fn local(id: &'static str, name: &'static str, host: &'static str) -> Route {
     Route {
@@ -98,6 +110,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
         needs_key: false,
         openers: opening::ollama(ollama_url.is_some()),
         tells_window: true,
+        through: None,
     };
     if let Some(base_url) = ollama_url
         && let Some(host) = host_of(base_url)
@@ -105,6 +118,28 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
         ollama.route.host = host;
         ollama.base_url = base_url.to_owned();
     }
+    let away = Preset {
+        route: Route {
+            billing: "your Ollama account",
+            data_note_source: Some(DataSource {
+                url: "https://ollama.com/privacy",
+                checked: "2026-12-30",
+            }),
+            ..remote(
+                OLLAMA_AWAY,
+                "Ollama's computers",
+                "ollama.com",
+                "Ollama says it keeps what you send only while it answers, never trains on it, and may do so in the United States. It asks you to sign in first: type `ollama signin` in the Terminal.",
+                "",
+                "sign-in",
+                None,
+            )
+        },
+        openers: Vec::new(),
+        tells_window: false,
+        through: Some(ollama.route.clone()),
+        ..ollama.clone()
+    };
     vec![
         ollama,
         Preset {
@@ -114,7 +149,9 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             needs_key: false,
             openers: Vec::new(),
             tells_window: false,
+            through: None,
         },
+        away,
         Preset {
             route: remote(
                 "openai",
@@ -130,6 +167,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             needs_key: true,
             openers: Vec::new(),
             tells_window: false,
+            through: None,
         },
         Preset {
             route: remote(
@@ -146,6 +184,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             needs_key: true,
             openers: Vec::new(),
             tells_window: false,
+            through: None,
         },
         Preset {
             route: remote(
@@ -162,6 +201,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             needs_key: true,
             openers: Vec::new(),
             tells_window: false,
+            through: None,
         },
         Preset {
             route: remote(
@@ -178,6 +218,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             needs_key: true,
             openers: Vec::new(),
             tells_window: false,
+            through: None,
         },
         Preset {
             route: remote(
@@ -194,6 +235,7 @@ pub fn presets(ollama_url: Option<&str>) -> Vec<Preset> {
             needs_key: true,
             openers: Vec::new(),
             tells_window: false,
+            through: None,
         },
     ]
 }
@@ -282,7 +324,7 @@ struct ProviderInfo<'a> {
 
 /// A model a task may use: one a local runtime has, or a remote one whose
 /// price June knows.
-#[derive(Serialize)]
+#[derive(Clone, Serialize)]
 struct Offered {
     id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -312,60 +354,76 @@ async fn join_all<F: Future>(futures: impl IntoIterator<Item = F>) -> Vec<F::Out
 
 /// The state of `presets` and the models each offers: the local ones are
 /// probed together and answer with theirs, and a remote one is ready when its
-/// key is stored; it is not asked. A probe needs its receipt in `vault`
-/// first; without one nobody asks the route, and `running` stays out.
+/// key is stored, or when the one here that hands its requests on runs; it is
+/// not asked. A probe needs its receipt in `vault` first; without one nobody
+/// asks the route, and `running` stays out.
 pub async fn provider_infos(
     http: &HttpClient,
     presets: &[Preset],
     secrets: &Arc<dyn Secrets>,
     vault: Option<&Path>,
 ) -> Vec<Value> {
+    // Two routes at one address are asked once.
+    let mut asked: Vec<&Preset> = Vec::new();
+    for preset in presets.iter().filter(|preset| preset.here().is_some()) {
+        if asked.iter().all(|other| other.base_url != preset.base_url) {
+            asked.push(preset);
+        }
+    }
     let admitted = match vault {
-        Some(vault) => admit_probes(vault, presets).await,
+        Some(vault) => admit_probes(vault, &asked).await,
         None => false,
     };
-    let probes = join_all(presets.iter().map(|preset| async move {
-        if preset.route.is_local() {
-            let models = match admitted {
-                true => probe(http, preset).await,
-                false => None,
-            };
-            (models.is_some(), models.unwrap_or_default())
-        } else {
-            let models = prices::of(preset.route.id).map(|model| Offered {
-                id: model.id().to_owned(),
-                price: Some(prices::json(model)),
-            });
-            (has_key(secrets, &preset.route).await, models.collect())
+    let probed = join_all(asked.iter().map(|preset| async move {
+        match admitted {
+            true => probe(http, preset).await,
+            false => None,
         }
-    }))
-    .await;
+    }));
+    let probed = probed.await;
+    let answer = |preset: &Preset| {
+        let mut both = asked.iter().zip(&probed);
+        let found = both.find(|(other, _)| other.base_url == preset.base_url);
+        found.and_then(|(_, models)| models.clone())
+    };
 
-    presets
-        .iter()
-        .zip(probes)
-        .map(|(preset, (ok, models))| {
-            let local = preset.route.is_local();
-            let info = ProviderInfo {
-                route: &preset.route,
-                needs_key: !local && preset.needs_key,
-                ready: ok,
-                running: (local && admitted).then_some(ok),
-                can_open: admitted && !ok && preset.openers.iter().any(Opener::can),
-                models,
-            };
-            serde_json::to_value(info).expect("provider info serializes")
-        })
-        .collect()
+    let mut infos = Vec::new();
+    for preset in presets {
+        let here = preset.here().is_some();
+        let found = if here { answer(preset) } else { None };
+        let ready = match here {
+            true => found.is_some(),
+            false => has_key(secrets, &preset.route).await,
+        };
+        let models = match preset.route.is_local() {
+            true => found.unwrap_or_default(),
+            false => prices::of(preset.route.id)
+                .map(|model| Offered {
+                    id: model.id().to_owned(),
+                    price: Some(prices::json(model)),
+                })
+                .collect(),
+        };
+        let info = ProviderInfo {
+            route: &preset.route,
+            needs_key: preset.needs_key,
+            ready,
+            running: (here && admitted).then_some(ready),
+            can_open: admitted && !ready && preset.openers.iter().any(Opener::can),
+            models,
+        };
+        infos.push(serde_json::to_value(info).expect("provider info serializes"));
+    }
+    infos
 }
 
-async fn admit_probes(vault: &Path, presets: &[Preset]) -> bool {
+async fn admit_probes(vault: &Path, presets: &[&Preset]) -> bool {
     let attempts: Vec<Attempt> = presets
         .iter()
-        .filter(|preset| preset.route.is_local())
-        .map(|preset| Attempt {
+        .filter_map(|preset| preset.here())
+        .map(|route| Attempt {
             kind: "route.probe",
-            route: &preset.route,
+            route,
             path: PROBE_PATH,
         })
         .collect();
@@ -596,6 +654,9 @@ impl Provider {
         let mut events = Vec::new();
         let read = async {
             let response = self.chat(http, request).await?;
+            if self.route.is_signed_in() && response.status.as_u16() == 401 {
+                return Err(SIGNED_OUT.to_owned());
+            }
             if !response.status.is_success() {
                 return Err(response.error_message(&self.route.host, 1_000_000).await);
             }

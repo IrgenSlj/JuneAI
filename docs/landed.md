@@ -242,6 +242,9 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **U3e** The colours in the settings: as the computer is, one of five that stays, or by the hour
   (ceramic from 6, smoked amber from 18, observatory from 22), and moving or still. The window opens
   in them, and a `.june` file carries them.
+- **M2g** The models that Ollama runs on its own computers stand in a group of their own, outside
+  this computer: eleven with a known price, asked through the Ollama here, under every rule for
+  what leaves; signed out, June says how to sign in
 - **U3f** A held change can be changed before it is approved: its words stand in fields, the changed
   ones are sent, and the journal and the conversation keep both (a receipt holds hashes only). The
   fact card has "Fix": the person's own words are filed in place of what June noted.
