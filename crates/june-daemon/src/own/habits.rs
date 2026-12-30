@@ -47,7 +47,7 @@ pub(super) fn tools() -> [(ToolDef, Run); 2] {
          call it with what is right.",
         ToolEffect::Write,
         json!({
-            "habit": {"type": "string", "description": "One lower-case word or two, such as walk, sleep, water, focused work"},
+            "habit": {"type": "string", "description": "What they did, in their own word, lower-case: ran is run, cycled is cycling. Such as sleep, water, reading, focused work"},
             "amount": {"type": "number", "description": "The number they said. Leave out if they said none"},
             "unit": {"type": "string", "description": "The unit they used, such as minutes, hours, ml, km"},
             "detail": {"type": "string", "description": "What else they said of it, such as salad for a meal. Leave out if nothing"},
