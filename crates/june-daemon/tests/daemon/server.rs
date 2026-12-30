@@ -4,8 +4,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-#[cfg(target_os = "macos")]
 mod answers;
+#[cfg(target_os = "macos")]
 mod background;
 mod carry;
 mod catalog;
