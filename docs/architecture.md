@@ -30,7 +30,7 @@ and their gaps.
 
 ## One assistant, one task path
 
-*Built. No routine ships yet, and a held proposal reaches only fake writers.*
+*Built. No routine ships yet; a held proposal reaches a person's added tool or the web search.*
 
 A profile changes how June approaches a job. A thread stays readable
 across those changes. The model receives a scoped selection of evidence.
@@ -307,7 +307,8 @@ the host. Keep schedule events outside the loop.
 - The driver writes the appends that guard an effect as one group and
   syncs once before performing the effect. On Apple targets std's sync is
   `F_FULLFSYNC`, the only call that survives power loss. A failed sync is
-  never retried: the driver stops and recovery reopens the journal.
+  never retried: the driver stops and recovery reopens the journal
+  ([research](https://www.usenix.org/conference/atc20/presentation/rebello)).
 - One writer per journal, held by a file lock. Each record is one JSON
   line that carries its format version. Bytes after the last newline
   belong to a commit that never returned, so reopening cuts them; a
@@ -504,7 +505,8 @@ bare wildcard leaves the other day field in control. When both day
 fields are restricted, either one can match. Cron can launch only in the
 current local minute and uses the first occurrence of a repeated minute.
 The daemon's clock adapter reads named zones from the Unix system TZif
-database and evaluates footer rules beyond stored transitions. It
+database and evaluates footer rules beyond stored transitions. On Windows
+it reads the computer's own zone from the registry, and no named one. It
 withholds unspecified time and minutes without a valid local start.
 The daemon's wake loop reads the wall clock, starts each due slot through
 the shared task path, and sleeps until the next window opens, a minute at

@@ -13,17 +13,18 @@ and customisation ([features](docs/features.md)).
 | The `.june` file, or moving June to another computer | [june-file](docs/june-file.md) |
 | Anything that saves, sends or starts a program | [alignment register](docs/alignment.md) |
 
-Finished work is one line each in [landed.md](docs/landed.md); experiments are in
-`lab/README.md`, research in `research/INDEX.md`, both private.
+Finished work is in the commits, what was learned on the way in
+[measurements](docs/measurements.md); experiments are in `lab/README.md`, research in
+`research/INDEX.md`, both private.
 
 ## Status
 
-| Part | State (2026-12-30) |
+| Part | State (2026-12-31) |
 | --- | --- |
 | Engine | One conversation owner streams chat from local and remote models, with a receipt before each request and a durable save. Tasks compile from the vault's `skills/` under agent profiles and run through a journal, with grant checks, `script`, pinned MCP tools and a context limit. |
 | Daily life | Habits, notes and reminders, each with "Undo"; June knows itself; it says what it lacks. June can run in the background, after the person agrees. |
 | Desk | A live conversation in a native window: send, steer, stop, approve or decline, see what left the computer, set up a model or a key, add or remove a tool of one's own. White by day, charcoal by night. The eye is at round 5's fidelity. |
-| Repo | Rust only: nine crates, 330 locked packages, unsafe code forbidden. 1075 tests: 54 s with `cargo test`; a push's CI 58 to 82 s. |
+| Repo | Rust only: nine crates; unsafe code and `unwrap` in shipping code are refused. A push's CI takes one to two minutes. |
 
 ### Handoff
 
@@ -42,8 +43,7 @@ conversation.
 
 - A push tests Linux only. Windows and macOS follow each night that `main` changed,
   so a session reads last night's run at its start.
-- On Windows nobody has looked at who else can read the vault, and June does not know the
-  local date there: it notes no facts and refuses a habit.
+- On Windows nobody has looked at who else can read the vault.
 - Only macOS confines a program June did not write.
 - June misses quiet words of danger, such as "I can't see the point in going on"
   (F15).
@@ -85,20 +85,20 @@ conversation.
 
 **The engine and the window**
 
-- The outbox commits through fake writers only, and no routine ships.
-- A long conversation goes on without its oldest exchanges, so June forgets what was said
-  there unless it was saved. A summary between runs is written and tested, but no program
-  uses it; its summaries must carry scope. A source withdrawn later is not rechecked.
-- The desk draws no tables or links in replies, and lacks a list of conversations, times of day (they need
-  the system's time zone) and screen readers (they need more `eframe` packages).
+- What a person approves is done by a tool they added, or is a web search; no other app is
+  connected, and no routine ships.
+- A long conversation goes on with a summary of its oldest exchanges, written by a model on
+  this computer; with one elsewhere June leaves them out and says so. A source withdrawn
+  later is not rechecked.
+- The desk draws no tables or links in replies, and lacks a list of conversations and
+  screen readers (they need more `eframe` packages).
 - `june chat` cannot steer, and is refused while another June serves its vault.
 
 ## Next, in order
 
 Each row is one step under the shared rules in [AGENTS.md](AGENTS.md): types and test
 first, the [gate](AGENTS.md#gate) once at the end. When it closes, its evidence goes in
-the commit message, one line in [landed.md](docs/landed.md), and its row leaves this
-file. Speed is measured then, once, with the machine's load under 4. Before a step the
+the commit message and its row leaves this file. Speed is measured then, once, with the machine's load under 4. Before a step the
 person can see closes, run the first-day trial by hand.
 
 ### With the founder at their Mac
@@ -129,8 +129,8 @@ not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 
 - 25 public items are used by tests alone (2026-12-30). The 13 of `relief.rs` hold the eye's
   shader to its numbers, so they stay.
-- Files near the 1,000 lines: `loop.rs` 918, `providers.rs` 915, `talk.rs` 905. Split by
-  subject.
+- Files near the 1,000 lines: `talk.rs`, `providers.rs`, the agent's `tests/agent/loop.rs`.
+  Split by subject.
 
 ## Later
 

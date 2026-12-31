@@ -26,13 +26,6 @@ isolation or deployment reason. Use plain functions and closed internal
 enums first. A replaceable I/O adapter or fault-injection test can justify
 a trait.
 
-| Planned location | Boundary |
-| --- | --- |
-| `june-daemon/src/tasks/` | Split `tasks.rs` further as it grows. Transport requests are parsed in the adapter, `prepare.rs` resolves a typed intent, `launch.rs` makes the task ready, `run.rs` runs it to its end, `turn.rs` streams the owner's answer. Keep HTTP errors out of the engine. |
-| `june-daemon/src/capabilities.rs` | Register reviewed definitions, lazy handlers and checks together. Use the same names at compilation and dispatch. |
-| `june-harness/src/node/profile.rs` | Validate agent settings and narrow inputs to the existing node compiler. Keep provider facts under `model/`. |
-| `june-harness/src/context.rs` | Select permitted exchanges and evidence from host-supplied data before fitting a request. No vault reads. |
-
 Borrow inputs for compilation, then move the owned `RunSpec` into
 `Task`. Keep `Run::step`, `Task::step` and the synchronous driver as the
 shared execution path. The [harness contract](harness-development.md#starting-a-task)
@@ -173,33 +166,6 @@ lists the platform and renderer exceptions.
 | ring (E1b) | rustls crypto backend; builds C and assembly |
 | security-framework (E1b, macOS only) | Keychain; bindings, no C build |
 | eframe, wgpu 30 (U0c1, 2026-12-16) | the desk's window, input and GPU: egui with egui-wgpu, winit with X11 on Linux, and wgpu's Metal, DX12 and Vulkan backends; no OpenGL, no web engine |
-
-E1b took `Cargo.lock` from 74 to 102 packages. 18 are the TLS and
-Keychain graph: rustls, rustls-pki-types, rustls-webpki, ring, untrusted,
-getrandom 0.2, cc, shlex and find-msvc-tools to build ring, subtle,
-zeroize, webpki-roots, tokio-rustls, security-framework,
-security-framework-sys, core-foundation, core-foundation-sys and bitflags.
-The other 10 are ring's dependency for Windows on ARM: windows-sys 0.52,
-windows-targets and its eight per-target crates, of which that target
-builds one. E2 added only the `june-agent` path crate (103), the protocol and
-harness path crates made 105, and `june-runtime` 106. G2 removed uuid
-and the nine packages it pulled (96): random ids come from the crypto
-provider's system generator. An own SSE body and `join_all` replaced
-the direct futures-util use, which took slab (95). An own tokio-to-hyper
-I/O adapter replaced hyper-util, which took futures-util, tower-service
-and tracing with it (88). Own UTC formatting replaced `time` (83). The
-`june-screen` path crate (U0a) makes 84.
-
-The desk renderer is egui with egui-wgpu (founder, 2026-12-16); the eye
-and the display styles stay our own WGSL. `june-desk` (U0c1) took
-`Cargo.lock` from 84 to 330 packages across all platforms; one target
-builds 191 to 197. `cargo deny` checks the three shipping targets, Zlib
-joined the licences, and `deny.toml` names the window stack's 16 older
-copies, each until eframe moves on.
-
-The harness uses existing workspace paths for agent tool definitions,
-core prompt digests and LLM wire types. MCP parsing and script bytecode
-use the existing serde and JSON dependencies and add no packages.
 
 rustls has marked its ring provider deprecated since 0.23.48 because ring
 lacks post-quantum key exchange. `net.rs` calls it from one helper until the

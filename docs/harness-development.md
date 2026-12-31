@@ -281,65 +281,30 @@ Example fixture compositions:
 | Checked drawing | Project assistant and a drafting skill | Scoped 3,000 mm line preview, approved revision, exact length on reopen and one-step undo. |
 | Tempo preview | Project assistant and an audio producer skill | Scoped dry diff on the observed song and base revision. Only a host approval reaches the existing edit path. |
 
-## First effect driver
+## The driver
 
-[`june_runtime::Driver`](../crates/june-runtime/src/driver.rs) is the
-one synchronous driver that the tests and the daemon owner share.
-It owns the task and its run and calls the `Journal` port itself; model,
-tool and check work leaves as commands, and completions come back as
-inputs. Time is an input too: the driver reports its next deadline (the
-grace window) and the owner wakes it then. A blocking commit runs on a thread
-that may block, never on an async worker. Reuse `Run::step`, `Entry`,
-`Effect` and `FauxProvider`, so the loop stays in one place.
-
-Group commit: the driver writes consecutive `Append` records and syncs
-once before it releases the next command, and commits the appends that
-end a step before it returns. That keeps "committed before dispatched"
-and turns six syncs of a one-tool run into four. A journal
-error poisons the driver: it never retries a sync, stops, and recovery
-reopens the journal and resumes from the committed records
-([research](https://www.usenix.org/conference/atc20/presentation/rebello)).
-Failures reach the client on three channels: persistence (journal or
-receipt), a typed host refusal as a tool result, and a provider failure
-as the model's outcome.
+[`june_runtime::Driver`](../crates/june-runtime/src/driver.rs) is the one synchronous driver
+that tests and the daemon's owner share: one per conversation, with one active run and a
+bounded inbox. It owns the task and its run and calls the `Journal` port itself; model, tool
+and check work leaves as commands, and completions and the time come back as inputs. A
+blocking commit never runs on an async worker. How the journal commits and recovers is in
+[the architecture](architecture.md#journal-and-durability-june-agent-entries-june-runtime-store).
 
 | Effect or transition | Driver obligation |
 | --- | --- |
-| `Append` | Call the journal first. A failed commit poisons the driver. Discard the advanced in-memory task and recover from the committed records with `task::resume`. |
-| `CallModel` and `Summarise` | Apply fixture limits and pass the request to the fake. On the real path, obtain a receipt for each attempt before invoking the network adapter. Deliver one terminal `ModelDone`, including after cancellation. Show clients no text from a `Summarise` reply. |
-| `RunTools` | Require the dispatch entry to be committed. Check the current grant and host target. A refused call yields one typed adapter result. A successful call reaches the owning host. Complete each started call once. |
-| `CancelModel` and `CancelTools` | Signal cancellation and retain completed results during the host’s bounded grace window. Drive `GraceOver` if the tool batch is still outstanding. Scope, approval and cancellation are rechecked before a write commits. |
-| `Park` | The `Parked` record is committed. Show the preview to the person, through the host or June, and deliver the decision as `Decided`; reopened while parked, the task ends `awaiting` with the same preview, and `Task::reopen` carries it on from the journal, first naming the preview in a `Reopened` record. |
-| `Commit` | The approval is committed. The host applies the preview only at its revision and answers `Committed`: done, stale with the current revision, or refused with its code. A local host action needs no egress receipt. Reopened before the answer is recorded, the task ends `unsettled`: ask the host what became of the request before anything else. |
-| `Done` | The terminal entry is already committed. Publish the outcome and carry forward pending input. The task check can leave the task open while the run ends. |
+| `Append` | Call the journal first. A failed commit poisons the driver: it runs nothing more, and `task::resume` recovers from the committed records. |
+| `CallModel` and `Summarise` | A receipt for each attempt before the network. One terminal `ModelDone`, also after cancellation. Clients see no text from a `Summarise` reply. |
+| `RunTools` | The dispatch entry is committed. Check the current grant and host target. A refused call yields one typed result; each started call completes once. |
+| `CancelModel` and `CancelTools` | Keep the results that come within the host's grace window, then drive `GraceOver`. Scope, approval and cancellation are checked again before a write commits. |
+| `Park` | The `Parked` record is committed. Show the preview and deliver the decision as `Decided`. Reopened while parked, the task ends `awaiting` with the same preview, and `Task::reopen` carries it on, naming the preview in a `Reopened` record. |
+| `Commit` | The approval is committed. The host applies the preview only at its revision and answers `Committed`: done, stale with the current revision, or refused with its code. Reopened before that answer is recorded, the task ends `unsettled`: ask the host under the same request ID, or call the outcome unknown. |
+| `Done` | The terminal entry is committed. Publish the outcome and carry pending input forward. The task check can leave the task open while the run ends. |
 
-A failed commit runs nothing: the committed prefix resumes `interrupted`, a
-result that shared the failed group is lost with it, and a failed first
-commit makes no model call. The tests inject that failure for a data step and
-for a model's tool call, in memory and over the
-[journal file](../crates/june-runtime/src/disk.rs).
-
-## First durable cut
-
-One writable daemon per vault and one in-process owner per conversation, with
-one active run, a bounded inbox and an append-only linear journal. A client
-replays committed events after its last sequence. Revisit leases when a
-durable scheduler creates another claimant for queued work.
-
-`saved` is published only after the result and the item state are committed;
-a draft before that is provisional. The client timeline is rebuilt from the
-journal, payloads stay deletable, and SQLite stays derived.
-
-Restart is proven at two boundaries with a real file and fakes. After the
-dispatch record but before execution, reopening leaves the turn interrupted
-and runs nothing. After a host write but before the outcome record, June asks
-the host under the same request ID or marks the outcome unknown. A duplicate
-request ID with different content is a conflict. A failed receipt suppresses
-the request, for model discovery and local readiness as for inference. The
-client can tell append failures, host refusals and provider errors apart. The
-daemon's [fault helpers](../crates/june-daemon/tests/daemon/faults.rs) break
-the receipt log, kill a process at a named point and record what reaches an
-endpoint.
+A client can tell three failures apart: persistence (journal or receipt), a host's refusal as a
+tool result, and a provider's failure as the model's outcome. `saved` is published only after
+the result and the item state are committed. The daemon's
+[fault helpers](../crates/june-daemon/tests/daemon/faults.rs) break the receipt log, kill a
+process at a named point and record what reaches an endpoint.
 
 ## Capability wiring
 
@@ -413,8 +378,7 @@ was not offered and send nothing.
   task stays open. Mark the task complete when its required host or
   runtime checks pass.
 - Durable deduplication belongs beside the owner of the mutation. The
-  [first durable cut](#first-durable-cut) defines recovery and its fault
-  tests. [Idempotent requests and late arrivals](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)
+  [driver](#the-driver) names the recovery and its fault tests. [Idempotent requests and late arrivals](https://aws.amazon.com/builders-library/making-retries-safe-with-idempotent-APIs/)
 - A recoverable refusal can ask for fresh evidence. Start with one bounded
   re-inspection attempt for stale scope or revision. Progress means a new
   verified check, a new authoritative revision, or a required decision

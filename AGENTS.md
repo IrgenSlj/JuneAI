@@ -48,9 +48,9 @@ you can preserve work from the previous session.
 - Use synthetic or redacted fixtures and temporary test vaults. Keep real
   exports in `lab/private/` and real vaults outside the repo. Keep fixture
   output to counts and shapes when working with actual exports.
-- When a slice closes: the evidence in the commit message, one line in
-  [landed.md](docs/landed.md), and the plan's next slice and open founder
-  questions brought up to date.
+- When a slice closes: the evidence in the commit message, a number that decides
+  something in [measurements.md](docs/measurements.md), and the plan's next slice
+  and open founder questions brought up to date.
 
 ## Gate
 
