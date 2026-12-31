@@ -274,7 +274,6 @@ fn a_folder_others_can_read_is_closed_at_one_press_and_not_before() {
     assert_eq!(mode(), 0o700);
 }
 
-#[cfg(unix)] // Elsewhere June does not know which year's file to look at.
 #[test]
 fn june_says_once_what_it_cannot_do_and_answers_all_the_same() {
     let root = TempDir::new();

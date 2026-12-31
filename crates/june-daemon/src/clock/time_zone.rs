@@ -6,13 +6,15 @@ use june_harness::schedule::LocalClock;
 
 mod footer;
 use footer::Footer;
+#[cfg(any(windows, test))]
+mod windows;
 
 const MAX_FILE: usize = 1 << 20;
 const HEADER: usize = 44;
 const SECOND_MS: i64 = 1_000;
 const MINUTE_MS: i64 = 60 * SECOND_MS;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct TimeZone {
     first: Option<i32>,
     transitions: Vec<(i64, Option<i32>)>,
@@ -51,9 +53,24 @@ impl TimeZone {
         Self::from_tzif(&bytes)
     }
 
-    #[cfg(not(unix))]
+    /// Loads the zone this computer is set to.
+    #[cfg(windows)]
     pub fn load_local() -> io::Result<Self> {
-        Self::load_system("")
+        windows::local()
+    }
+
+    /// The zone that always follows one rule.
+    #[cfg(any(windows, test))]
+    fn ruled(rule: Footer) -> Self {
+        let mut offsets: Vec<i32> = rule.offsets().collect();
+        offsets.sort_unstable();
+        offsets.dedup();
+        Self {
+            first: None,
+            transitions: Vec::new(),
+            offsets,
+            footer: Some(rule),
+        }
     }
 
     #[cfg(not(unix))]

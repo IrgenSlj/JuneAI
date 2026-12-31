@@ -20,7 +20,6 @@ mod egress;
 mod endpoint;
 mod erasure;
 mod events;
-#[cfg(unix)]
 mod facts;
 mod fetching;
 mod held;
@@ -35,7 +34,6 @@ mod own;
 mod profiles;
 mod provider;
 mod readiness;
-#[cfg(unix)]
 mod reminders;
 mod routines;
 mod search;
@@ -349,7 +347,7 @@ async fn turn_streams_and_persists_only_after_saved() {
     assert!(system.contains("You are June"));
     assert!(system.contains("Talk with the person"));
     assert!(system.contains("You have no tools here"), "{system}");
-    assert_eq!(system.contains("Today is "), cfg!(unix));
+    assert!(system.contains("Today is "));
     assert_eq!(label["systemChars"], system.encode_utf16().count());
     assert_eq!(
         &messages[1..],

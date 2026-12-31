@@ -80,11 +80,9 @@ async fn june_has_what_it_needs_or_names_what_is_missing_and_the_repair() {
 
     let port = june.open_vault().await;
     let found = needs(port, CHOSEN).await;
-    for id in ["vault", "skills", "model"] {
+    for id in ["vault", "skills", "model", "date"] {
         assert_eq!(need(&found, id), ("ready".to_owned(), " ".to_owned()));
     }
-    let date = if cfg!(unix) { "ready" } else { "limited" };
-    assert_eq!(need(&found, "date").0, date);
     // No model asked for yet: one on this computer will do.
     assert_eq!(need(&needs(port, "{}").await, "model").0, "ready");
 

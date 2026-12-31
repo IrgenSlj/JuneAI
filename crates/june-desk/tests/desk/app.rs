@@ -131,9 +131,6 @@ fn a_chosen_family_is_there_in_the_first_frame_and_the_hours_change_it_by_the_cl
     let theme = Some(Theme::Light);
     assert_eq!(window.ground(theme).0, behind(Family::Observatory));
 
-    if clock::local_ms().is_none() {
-        return; // On Windows June does not know the hour yet.
-    }
     choose("hours");
     let mut window = Window::new(opens(), None, wall);
     for (minute, family) in [

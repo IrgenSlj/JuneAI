@@ -72,9 +72,6 @@ fn each_cell_leads_to_its_part_and_a_second_press_back() {
 
 #[test]
 fn a_passed_reminder_is_ticked_on_the_page() {
-    if clock::local_ms().is_none() {
-        return; // On Windows June does not know the day yet.
-    }
     let root = TempDir::new();
     let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
     let folder = root.0.join("vault/reminders");
@@ -115,9 +112,6 @@ impl Computer for Slow {
 
 #[test]
 fn the_bar_shows_at_once_and_the_calendar_follows_by_itself() {
-    if clock::local_ms().is_none() {
-        return; // On Windows June does not know the day yet.
-    }
     let root = TempDir::new();
     let host = Host::on(&root, Arc::new(Slow));
     let on = json!({ "calendar": true });

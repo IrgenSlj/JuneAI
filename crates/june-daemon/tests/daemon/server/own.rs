@@ -466,7 +466,7 @@ async fn a_walk_changed_by_word_is_one_line_and_undo_brings_the_old_one_back() {
     let before = std::fs::read_to_string(&file).unwrap();
     first.june.server.close().await;
 
-    // Named, since June does not know today on Windows and would ask.
+    // Named, so that the day of the walk is the one of this test.
     let to = json!({"habit": "walk", "amount": 45, "day": "2026-12-20"});
     let script = vec![calls("save_habit", to), says("Changed.")];
     let words = "Change my walk of 2026-12-20 to 45 minutes";

@@ -58,9 +58,6 @@ async fn read(port: u16) -> Value {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_calendar_is_read_only_while_the_person_wants_it() {
-    if clock::local_ms().is_none() {
-        return; // On Windows June does not know the day yet.
-    }
     let asked = Arc::default();
     let june = june(&asked, false).await;
     let port = june.open_vault().await;
@@ -89,9 +86,6 @@ async fn the_calendar_is_read_only_while_the_person_wants_it() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_calendar_closed_to_june_says_so_beside_the_reminders() {
-    if clock::local_ms().is_none() {
-        return; // On Windows June does not know the day yet.
-    }
     let june = june(&Arc::default(), true).await;
     let port = june.open_vault().await;
     assert_eq!(put(port, r#"{"calendar":true}"#).await, 200);

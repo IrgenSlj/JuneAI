@@ -5,26 +5,26 @@ use june_core::civil_date;
 const DAY: i64 = 86_400;
 const HOUR: i64 = 3_600;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Footer {
     standard: i32,
     summer: Option<Season>,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Season {
     offset: i32,
     starts: Rule,
     ends: Rule,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Rule {
     date: Date,
     wall_seconds: i64,
 }
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 enum Date {
     /// 1–365, not counting February 29.
     Julian(i64),
