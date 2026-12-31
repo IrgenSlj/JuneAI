@@ -206,6 +206,9 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         statics: Mutex::new(HashMap::new()),
         log_requests: std::env::var("JUNE_LOG_REQUESTS").as_deref() == Ok("1"),
     });
+    if let Some(root) = vault.get() {
+        app.hear(root);
+    }
     let wake = wake::WakeLoop::spawn(Arc::clone(&app), options.clock);
 
     let shutdown = Arc::new(Notify::new());
@@ -245,6 +248,12 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
 }
 
 impl App {
+    /// Hears what June had not when the vault at `root` was closed.
+    fn hear(&self, root: PathBuf) {
+        let (chat, running) = (Arc::clone(&self.chat), Arc::clone(&self.running));
+        tokio::spawn(tasks::resume(chat, running, root));
+    }
+
     async fn handle(&self, request: Request<Incoming>) -> web::Resp {
         let method = request.method().clone();
         let raw_path = request.uri().path().to_string();

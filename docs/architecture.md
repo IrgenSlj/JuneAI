@@ -635,6 +635,7 @@ approval and recovery records must survive deletion of derived state.
   news/          one per routine result the person has not seen
   summaries/     one per long conversation: what its oldest part said, in short
   heard/         one per conversation with facts the person has not answered
+  unheard/       one per conversation June answered and has not listened to yet
   told.json      how often June spoke first today
   asked.json     the day June last asked something, and what is open
   erasures.json  durable conversation ids fenced before erasure

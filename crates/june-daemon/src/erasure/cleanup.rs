@@ -12,17 +12,18 @@ use june_core::parse_thread;
 use crate::disk;
 use crate::fence::{FILE, Fence};
 use crate::own::me;
-use crate::{news, receipts, summaries, vault};
+use crate::{news, receipts, summaries, unheard, vault};
 
 /// Folders with a file for each conversation. Atomic writes leave their
 /// temporary copies beside the target.
-const CONTENT: [&str; 6] = [
+const CONTENT: [&str; 7] = [
     "threads",
     "journals",
     "salts",
     news::DIR,
     me::HEARD,
     summaries::DIR,
+    unheard::DIR,
 ];
 
 /// Runs when this daemon takes the vault lock, before it serves the vault.
@@ -85,6 +86,7 @@ fn remove(root: &Path, conversations: &BTreeSet<String>) -> io::Result<()> {
         remove_file(&news.join(id))?;
         me::erase(root, id)?;
         summaries::erase(root, id)?;
+        unheard::erase(root, id)?;
     }
     disk::sync_dir_now(&news);
 

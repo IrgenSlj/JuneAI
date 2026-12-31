@@ -645,7 +645,8 @@ impl App {
             crate::erasure::recover(&target).await;
             renew(&target).await;
             greet(&target).await;
-            self.vault.set(target, lock);
+            self.vault.set(target.clone(), lock);
+            self.hear(target);
             self.news.send_replace(());
             // Its reminders may have come due.
             self.chat.catalog.nudge();

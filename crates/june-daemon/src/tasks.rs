@@ -178,6 +178,7 @@ mod sum;
 mod turn;
 mod visit;
 use launch::launch;
+pub(crate) use listen::resume;
 pub(crate) use outbox::decide;
 use prepare::Start;
 pub(crate) use turn::preview;

@@ -14,6 +14,7 @@ use crate::chat::BusyGuard;
 use crate::load;
 use crate::net::HttpClient;
 use crate::providers::{Provider, usage_fields};
+use crate::unheard::Unheard;
 
 /// Where a task runs, and on which model.
 pub(super) struct Place {
@@ -120,7 +121,10 @@ impl Ready {
             let id = &place.id;
             crate::note!("june: the news of conversation {id} was not kept: {error}");
         }
-        let saved_it = has_saved(conversation.records());
+        let told = self.told.filter(|_| well && self.turn_here.is_some());
+        let told = told.filter(|_| !has_saved(conversation.records()));
+        // Kept before June may let go of the vault, for her next start.
+        let unheard = told.and_then(|told| listen::keep(&place, told));
         let sum = self.sum.filter(|_| well);
         let sum = sum.zip(saved.as_ref().ok().and_then(Option::as_ref));
         let sum = sum.map(|(sum, thread)| (sum.entries(thread, &conversation), sum));
@@ -135,13 +139,12 @@ impl Ready {
         {
             // They have the answer by now, and may write on.
             let may = well && !*interrupt.borrow();
-            if may && handle.block_on(chat.look()).strain().is_none() {
-                if let Some(told) = self.told.filter(|_| !saved_it) {
-                    place.listen(&told, &listening);
-                }
-                if let Some((entries, sum)) = sum {
-                    place.sum_up(&sum, &entries, &listening);
-                }
+            let may = may && handle.block_on(chat.look()).strain().is_none();
+            if let Some(unheard) = unheard {
+                place.listen(&unheard, &listening, may);
+            }
+            if let Some((entries, sum)) = sum.filter(|_| may) {
+                place.sum_up(&sum, &entries, &listening);
             }
             handle.block_on(chat.spare(&place.provider, &place.root));
         }
@@ -153,12 +156,12 @@ impl Ready {
 }
 
 impl Place {
-    fn log(&self) -> ReceiptLog {
+    pub(super) fn log(&self) -> ReceiptLog {
         ReceiptLog::new(&self.root, self.handle.clone(), &self.id, &self.provider)
     }
 
     /// The model, until `stop` turns on.
-    fn asker(&self, stop: watch::Receiver<bool>) -> ProviderModel {
+    pub(super) fn asker(&self, stop: watch::Receiver<bool>) -> ProviderModel {
         ProviderModel::new(
             self.handle.clone(),
             self.http.clone(),
@@ -224,15 +227,20 @@ impl Place {
         }
     }
 
-    /// Looks for facts of the person in the message they `told`, unless June
-    /// closes.
-    fn listen(&self, told: &str, listening: &Listening) {
-        let model = self.asker(listening.0.closing.subscribe());
-        let (root, id, provider) = (&self.root, &self.id, &self.provider);
-        let heard = listen::listen(root, id, told, &self.handle, model, provider, &self.model)
-            .and_then(|()| listen::ask(root, id, || listening.0.tasks().is_empty()));
-        if let Err(error) = heard {
-            crate::note!("june: a fact from conversation {id} was not kept: {error}");
+    /// Looks for facts of the person in what they told, if June `may`. What
+    /// her closing cuts off stays for her next start.
+    fn listen(&self, told: &Unheard, listening: &Listening, may: bool) {
+        let (root, id) = (&self.root, &self.id);
+        if may {
+            let model = self.asker(listening.0.closing.subscribe());
+            let heard = listen::listen(self, told, model)
+                .and_then(|_| listen::ask(root, id, || listening.0.tasks().is_empty()));
+            if let Err(error) = heard {
+                crate::note!("june: a fact from conversation {id} was not kept: {error}");
+            }
+        }
+        if !*listening.0.closing.borrow() {
+            listen::done(self, told);
         }
     }
 

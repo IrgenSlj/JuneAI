@@ -134,7 +134,7 @@ impl Chat {
     }
 
     /// The open vault's folder.
-    fn root(&self) -> Result<PathBuf, web::HttpError> {
+    pub(crate) fn root(&self) -> Result<PathBuf, web::HttpError> {
         self.vault
             .get()
             .ok_or_else(|| web::HttpError::new(409, "open a vault first"))

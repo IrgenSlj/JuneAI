@@ -61,6 +61,7 @@ mod summaries;
 mod tasks;
 mod today;
 pub mod transcript;
+mod unheard;
 pub mod vault;
 pub mod visit;
 mod visits;

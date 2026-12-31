@@ -180,11 +180,34 @@ impl ProviderFixture {
         .unwrap();
         let vault = root.path.join("vault");
         std::fs::create_dir_all(&vault).unwrap();
-        let server = start(ServerOptions {
+        let server = Self::start(&root.path, computer, presets, catalog).await;
+        Self {
+            _root: root,
+            vault,
+            server,
+        }
+    }
+
+    /// June closed and started again, with the model at `provider_url`.
+    pub(super) async fn restarted(self, provider_url: &str, catalog: Arc<Catalog>) -> Self {
+        self.server.close().await;
+        let computer = june_daemon::computer::Facts::default();
+        let presets = chats_at(provider_url);
+        let server = Self::start(&self._root.path, computer, presets, catalog).await;
+        Self { server, ..self }
+    }
+
+    async fn start(
+        root: &std::path::Path,
+        computer: impl june_daemon::computer::Computer + 'static,
+        presets: Vec<june_daemon::providers::Preset>,
+        catalog: Arc<Catalog>,
+    ) -> RunningServer {
+        start(ServerOptions {
             token: TOKEN.to_string(),
-            static_dir: Some(static_dir),
-            config_dir: root.path.join("config"),
-            home: root.path.join("home"),
+            static_dir: Some(root.join("static")),
+            config_dir: root.join("config"),
+            home: root.join("home"),
             version: "test".to_string(),
             port: 0,
             ollama_url: None,
@@ -196,12 +219,7 @@ impl ProviderFixture {
             computer: Arc::new(computer),
         })
         .await
-        .unwrap();
-        Self {
-            _root: root,
-            vault,
-            server,
-        }
+        .unwrap()
     }
 
     pub(super) fn port(&self) -> u16 {

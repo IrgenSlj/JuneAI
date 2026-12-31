@@ -240,6 +240,75 @@ async fn june_listens_no_more_once_she_has_closed() {
     assert!(ended.await.is_ok(), "the request goes on");
 }
 
+/// June closed while the model still listed what "I play chess and speak
+/// Dutch." told, with the file that keeps the message.
+async fn cut_off() -> (ProviderFixture, String, std::path::PathBuf) {
+    let (url, mut saw) = unfinished(false).await;
+    let (june, thread) = heard(url).await;
+    saw.wait_for(|(begun, _)| *begun > 0).await.unwrap();
+    // Nothing answers there, so this June cannot listen to it either.
+    let june = june.restarted("http://127.0.0.1:9/v1", Arc::new(Catalog::shipped()));
+    let june = june.await;
+    let file = june.vault.join("unheard").join(&thread);
+    assert!(file.exists(), "it waits until a model answers");
+    (june, thread, file)
+}
+
+async fn until(what: &str, holds: impl Fn() -> bool) {
+    let began = std::time::Instant::now();
+    while !holds() {
+        assert!(began.elapsed() < Duration::from_secs(10), "{what}");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_hears_at_her_next_start_what_her_closing_cut_off() {
+    let (june, thread, file) = cut_off().await;
+    let (url, _asked) = listening(vec![says("Not asked.")], TELLS, || {}).await;
+    let june = june.restarted(&url, Arc::new(Catalog::shipped())).await;
+    let interests = || held(&june.vault, "interests.md");
+    until("no fact", || interests().contains("“I play chess”")).await;
+    until("it is still kept", || !file.exists()).await;
+    let news = json(&get(june.port(), "/api/news").await);
+    assert_eq!(news[0]["heard"], json!(thread), "it is shown: {news}");
+    june.server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_message_june_has_not_heard_goes_with_its_conversation_or_the_switch() {
+    let (june, thread, file) = cut_off().await;
+    let erasure = format!("/api/threads/{thread}/erasure");
+    let whole = json!({ "conversations": [thread] }).to_string();
+    let erased = post(june.port(), &erasure, &whole).await;
+    assert_eq!(erased.status, 200, "{}", erased.body);
+    assert!(!file.exists());
+
+    let (june, _, file) = cut_off().await;
+    know(june.port(), false).await;
+    let (url, saw) = unfinished(false).await;
+    let _june = june.restarted(&url, Arc::new(Catalog::shipped())).await;
+    until("it is still kept", || !file.exists()).await;
+    assert_eq!(saw.borrow().0, 0, "June asked what the message told");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_new_message_does_not_wait_for_what_june_had_not_heard() {
+    let (june, _, file) = cut_off().await;
+    let (url, mut saw) = unfinished(false).await;
+    let june = june.restarted(&url, Arc::new(Catalog::shipped())).await;
+    saw.wait_for(|(begun, _)| *begun > 0).await.unwrap();
+    let thread = june.new_thread().await;
+    let answered = june.turn(&thread, "m", "What is a fork?");
+    let answered = tokio::time::timeout(Duration::from_secs(5), answered).await;
+    let answered = answered.expect("June gives way");
+    assert!(answered.body.contains("Hi."), "{}", answered.body);
+    assert!(file.exists(), "it is not lost");
+    // June goes on with it once the answer is out.
+    saw.wait_for(|(begun, _)| *begun > 1).await.unwrap();
+    june.server.close().await;
+}
+
 /// What June asks in the news of `port`: its hello, or a question.
 async fn asked(port: u16) -> Option<Value> {
     let news = json(&get(port, "/api/news").await);

@@ -281,6 +281,10 @@ be wrong; the plan holds the counts. June can save such a thing as a note when a
 waiting one until it is answered. It needs a model on this computer that is not
 under strain, and a task that may save.
 
+A message that her closing or a crash cut off stands in `unheard/` and is heard at the next start,
+which may load its model unasked (founder, 2026-12-31): `resume` in `tasks/listen.rs`. A new message
+goes first; one that no model answers waits on, for 7 days at most.
+
 June tells the model what it knows: the newest 15 facts of each file in `me/`, and any
 line the person wrote there, only for the person's own message, a model on this
 computer and a task that may save. "Stop getting to know me" in the settings ends the
