@@ -457,6 +457,12 @@ fn where_the_words_go_is_never_cut_from_the_mark() {
         mark.starts_with("June · AI · outside this computer, at Anthropic · a-"),
         "{mark}"
     );
+    // A name of the usual length stands whole beside all the buttons.
+    let (route, model) = ("ollama".to_owned(), "gemma4:e4b".to_owned());
+    let mut desk = Desk::asking(&root, Some(Choice { route, model }));
+    let seen = desk.until(|seen| shows(seen, "gemma4") && shows(seen, "Receipts"));
+    let mark = &find(&seen, "June · AI").shown;
+    assert_eq!(mark, "June · AI · on this computer · gemma4:e4b");
 }
 
 #[test]

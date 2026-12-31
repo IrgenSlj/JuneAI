@@ -28,8 +28,9 @@ const SMALL: f32 = 13.0;
 pub(crate) const SMALL_LINE: f32 = 19.0;
 const LABEL: f32 = 11.0;
 const TRACKING: f32 = 1.6;
-/// Inside a button.
+/// Inside a button, and inside a small one.
 const PRESS: Vec2 = Vec2::new(14.0, 5.0);
+const PRESS_SMALL: Vec2 = Vec2::new(7.0, 3.0);
 
 /// A family's colours for the conversation, worked out once.
 #[derive(Clone, Debug)]
@@ -172,6 +173,8 @@ pub(crate) enum Weight {
     Outlined,
     /// It ends what someone else may do here: outlined, in red.
     Ends,
+    /// Outlined, in the small letters of the line under the field.
+    Small,
     /// Bare words.
     Quiet,
     /// It cannot be pressed now.
@@ -182,6 +185,7 @@ pub(crate) enum Weight {
 fn inside(weight: Weight) -> Vec2 {
     match weight {
         Weight::Quiet => Vec2::ZERO,
+        Weight::Small => PRESS_SMALL,
         _ => PRESS,
     }
 }
@@ -198,8 +202,9 @@ pub(crate) struct Button {
 }
 
 impl Button {
-    /// Of any but a quiet one.
+    /// Of any but a quiet or a small one.
     pub(crate) const HEIGHT: f32 = ASIDE_LINE + 2.0 * PRESS.y;
+    pub(crate) const SMALL_HEIGHT: f32 = SMALL_LINE + 2.0 * PRESS_SMALL.y;
 
     pub(crate) fn new(ui: &Ui, look: &Look, on: On, weight: Weight, words: &str) -> Self {
         Self::within(ui, look, on, weight, words, f32::INFINITY)
@@ -218,13 +223,17 @@ impl Button {
         let clear = Color32::TRANSPARENT;
         let (fill, edge, ink) = match weight {
             Weight::Filled => (ink, Stroke::NONE, colour(look.surface(on))),
-            Weight::Outlined => (clear, Stroke::new(1.0, faint), ink),
+            Weight::Outlined | Weight::Small => (clear, Stroke::new(1.0, faint), ink),
             Weight::Ends => (clear, Stroke::new(1.0, look.ends), look.ends),
             Weight::Quiet => (clear, Stroke::NONE, faint),
             Weight::Off => (clear, Stroke::new(1.0, faint.gamma_multiply(0.5)), faint),
         };
         let format = match weight {
             Weight::Quiet => look.small(on),
+            Weight::Small => TextFormat {
+                color: ink,
+                ..look.small(on)
+            },
             _ => format(FontFamily::Proportional, ASIDE, ASIDE_LINE, ink),
         };
         Self {

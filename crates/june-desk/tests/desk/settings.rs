@@ -48,6 +48,43 @@ fn one_button_leads_to_every_choice_and_back() {
 }
 
 #[test]
+fn each_tab_leads_to_its_part_of_the_one_list() {
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    open(&mut desk);
+    let mut tops = Vec::new();
+    for (tab, part) in [
+        ("Models", INTRO),
+        ("Answers", STEPS),
+        ("Skills and tools", "Your skills, and June in one file"),
+        ("Look", "Colours"),
+        ("About you", "Getting to know you"),
+    ] {
+        let seen = desk.frame(Vec::new());
+        let tab = seen.iter().find(|seen| seen.words == tab).unwrap();
+        assert!(tab.is_whole(), "the tabs stay in sight");
+        desk.press(tab.at.center());
+        let seen = desk.frame(Vec::new());
+        let part = seen.iter().find(|seen| seen.words.starts_with(part));
+        let part = part.unwrap();
+        assert!(part.is_whole(), "{}", part.words);
+        tops.push(part.at.min.y);
+    }
+    assert!(
+        tops.iter().all(|top| (top - tops[0]).abs() < 1.0),
+        "{tops:?}"
+    );
+    // It is one list still: the wheel leads back to the first part.
+    let seen = desk.frame(Vec::new());
+    let part = find(&seen, "Getting to know you").at.center();
+    desk.scroll_at(part, 5000.0);
+    let seen = desk.frame(Vec::new());
+    assert!(find(&seen, STEPS).is_whole());
+}
+
+#[test]
 fn how_much_shows_changes_at_a_press_and_is_kept() {
     let root = TempDir::new();
     root.skills("calendar.list");

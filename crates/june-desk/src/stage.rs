@@ -74,6 +74,10 @@ pub struct Stage {
     undone: HashMap<ItemId, Undo>,
     /// The held change whose words the person is changing.
     changing: Option<Changing>,
+    /// Where each part of the settings began when they were last drawn, and
+    /// how far down the person had read.
+    parts: Vec<(settings::Part, f32)>,
+    read_to: f32,
 }
 
 /// The person's word on a held change.
@@ -142,6 +146,8 @@ impl Stage {
             doing: None,
             undone: HashMap::new(),
             changing: None,
+            parts: Vec::new(),
+            read_to: 0.0,
         }
     }
 

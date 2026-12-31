@@ -12,7 +12,7 @@ use june_screen::page;
 use june_screen::palette::Family;
 
 use crate::ink::{
-    self, BODY_LINE, Button, CARD_RADIUS, GAP, Look, On, PAD, SMALL_LINE, Weight, colour, lay_out,
+    self, BODY_LINE, Button, CARD_RADIUS, GAP, Look, On, PAD, Weight, colour, lay_out,
 };
 use crate::talk::{Drawer, Model, Phase, Sent, Talk};
 use crate::turn::Card;
@@ -24,17 +24,17 @@ use news::Fixing;
 /// The most rows the field grows to; more scroll inside it. A sent message
 /// shows as many.
 const ROWS: usize = 6;
-/// Between a line of small words and the card.
+/// Between a line of small words and the card, and between two small buttons.
 const NEAR: f32 = 6.0;
 
 /// Said wherever a conversation begins (AI Act, Art. 50(1)).
 const BEGIN: &str = "New conversation";
 /// The same where the mark needs the room.
-const BEGIN_SHORT: &str = "New";
+const BEGIN_SHORT: [&str; 2] = ["New chat", "New"];
 /// In the empty field, and its name for a screen reader.
 const MESSAGE: &str = "Message June";
-/// The least of a model's name that the mark shows.
-const NAME: &str = "a-name";
+/// The least of a model's name that the mark shows, in letters.
+const NAME: usize = 10;
 const NOTICE: &str =
     "June is an AI program, not a person. What it says can be wrong: check what matters.";
 /// Said under a message for the task that runs.
@@ -76,9 +76,9 @@ impl Composer {
     pub fn show(&mut self, ui: &mut Ui, tile: Rect, talk: &mut Talk) -> f32 {
         let (left, width) = ink::column(tile.min.x, tile.max.x);
         let mut foot = tile.max.y - PAD.y;
-        foot -= SMALL_LINE;
+        foot -= Button::SMALL_HEIGHT;
         self.mark(ui, Pos2::new(left, foot), width, talk);
-        foot -= NEAR;
+        foot -= 2.0 * NEAR;
         self.typing = false;
         let mut gap = 0.0;
         if matches!(talk.phase(), Phase::Opening | Phase::Ready(_)) {
@@ -132,19 +132,22 @@ impl Composer {
             let runs = format!("{words} · {}", runs(model));
             words = format!("{runs} · {}", model.choice.model);
             // Where the words go, and enough of the name to be told by.
-            let least = format!("{runs} · {NAME}");
-            let small = self.look.small(On::Tile);
-            place = lay_out(ui, &least, small, f32::INFINITY, 1).size().x;
+            let name: String = model.choice.model.chars().take(NAME).collect();
+            let least = format!("{runs} · {name}");
+            let least = Button::new(ui, &self.look, On::Tile, Weight::Small, &least);
+            place = least.size().x;
         }
         let mut room = width;
-        let mut quiet = |words: &str, id| {
-            let mut button = Button::new(ui, &self.look, On::Tile, Weight::Quiet, words);
-            if words == BEGIN && room - button.size().x - GAP < place {
-                button = Button::new(ui, &self.look, On::Tile, Weight::Quiet, BEGIN_SHORT);
+        let mut small = |words: &str, id| {
+            let mut button = Button::new(ui, &self.look, On::Tile, Weight::Small, words);
+            for short in BEGIN_SHORT {
+                if words == BEGIN && room - button.size().x - NEAR < place {
+                    button = Button::new(ui, &self.look, On::Tile, Weight::Small, short);
+                }
             }
             room -= button.size().x;
             let at = Pos2::new(at.x + room, at.y);
-            room -= GAP;
+            room -= NEAR;
             button.show(ui, Id::unique(id), at)
         };
         let close = talk.drawer().map(|drawer| match drawer {
@@ -155,29 +158,30 @@ impl Composer {
         });
         if let Some(close) = close {
             let escape = ui.input(|input| input.key_pressed(Key::Escape));
-            if quiet(close, "receipts") || escape {
+            if small(close, "receipts") || escape {
                 talk.close_drawer();
             }
-        } else if !talk.conversation().items().is_empty() && quiet("Receipts", "receipts") {
+        } else if !talk.conversation().items().is_empty() && small("Receipts", "receipts") {
             talk.open_receipts();
         }
         let can = talk.can_open_settings() && talk.models().is_none();
-        if can && quiet("Settings", "settings") {
+        if can && small("Settings", "settings") {
             talk.open_settings();
         }
-        if talk.can_begin() && quiet(BEGIN, "new conversation") {
+        if talk.can_begin() && small(BEGIN, "new conversation") {
             talk.begin();
         }
-        if talk.has_left() && talk.can_turn() && quiet("Back", "back") {
+        if talk.has_left() && talk.can_turn() && small("Back", "back") {
             talk.go_back();
         }
         if can {
-            let mark = Button::within(ui, &self.look, On::Tile, Weight::Quiet, &words, room);
+            let mark = Button::within(ui, &self.look, On::Tile, Weight::Small, &words, room);
             if mark.show(ui, Id::unique("mark"), at) {
                 talk.open_models();
             }
         } else {
             let galley = lay_out(ui, &words, self.look.small(On::Tile), room, 1);
+            let at = at + Vec2::new(0.0, (Button::SMALL_HEIGHT - galley.size().y) / 2.0);
             ui.painter()
                 .galley(at, galley, self.look.faint[On::Tile as usize]);
         }

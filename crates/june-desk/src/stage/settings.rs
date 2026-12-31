@@ -1,8 +1,9 @@
 //! The settings, in place of the conversation: every choice of the person's
-//! in one column. The short ones come first, for the list of models is long;
-//! the models do when none answers yet or the person asked for them.
+//! in one column, under tabs that lead to its parts. The short ones come first,
+//! for the list of models is long; the models do when none answers yet or the
+//! person asked for them.
 
-use eframe::egui::{Event, Pos2, Rect, ScrollArea, Ui, UiBuilder};
+use eframe::egui::{Event, Pos2, Rect, ScrollArea, Stroke, Ui, UiBuilder};
 use june_screen::colours::Colours;
 use june_screen::models::Fetch;
 use june_screen::page::{Detail, Length};
@@ -37,6 +38,31 @@ const LETS_IN: &str = "Another AI program on this computer may use June's tools:
 const LETS_NONE: &str = "No other program gets in. Open the door to let another AI program on this computer use June's tools, through the command june mcp.";
 const SKILLS: &str = "Your skills, and June in one file";
 const CARRY: &str = "Switch skills on, or take them and June's settings to another computer.";
+
+/// A part of the list, which its tab leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Part {
+    Background,
+    Models,
+    Answers,
+    Look,
+    Person,
+    Tools,
+}
+
+impl Part {
+    /// Its tab, and the line above it in the list.
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Part::Background => ("Background", "BACKGROUND"),
+            Part::Models => ("Models", "MODELS"),
+            Part::Answers => ("Answers", "ANSWERS"),
+            Part::Look => ("Look", "LOOK"),
+            Part::Person => ("About you", "ABOUT YOU"),
+            Part::Tools => ("Skills and tools", "SKILLS AND TOOLS"),
+        }
+    }
+}
 
 /// What the person asks for in the settings.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,38 +162,90 @@ impl Stage {
         };
         let (read, tools) = (models.read.as_ref(), &mut models.tools);
         let models_first = models.first || now.choice.is_none();
-        let area = ScrollArea::vertical()
+        let mut parts = vec![Part::Answers, Part::Look, Part::Person, Part::Tools];
+        parts.insert(if models_first { 0 } else { parts.len() }, Part::Models);
+        if now.background.is_some() {
+            parts.insert(0, Part::Background);
+        }
+        let to = self.tabs(&mut ui, at, &parts);
+        let mut area = ScrollArea::vertical()
             .id_salt("settings")
             .auto_shrink(false);
-        area.show(&mut ui, |ui| {
+        if let Some(to) = to {
+            area = area.vertical_scroll_offset(to);
+        }
+        let mut tops = Vec::new();
+        let scrolled = area.show_viewport(&mut ui, |ui, viewport| {
             let origin = ui.min_rect().min;
             let (left, width) = ink::column(origin.x, origin.x + ui.available_width());
-            let mut top = Pos2::new(left, origin.y + 2.0 * PAD.y);
-            // However many models there are, the switch stays in reach.
-            self.background(ui, now, &mut shown.asked, &mut top, width);
-            if models_first {
-                self.offers(ui, read, &mut shown, &mut top, width);
+            let mut top = Pos2::new(left, origin.y);
+            for &part in &parts {
+                tops.push((part, top.y - origin.y));
+                top.y += PAD.y;
+                self.say(
+                    ui,
+                    part.words().1,
+                    self.look.label(On::Tile),
+                    &mut top,
+                    width,
+                );
+                let asked = &mut shown.asked;
+                match part {
+                    Part::Background => self.background(ui, now, asked, &mut top, width),
+                    Part::Models => self.offers(ui, read, &mut shown, &mut top, width),
+                    Part::Answers => {
+                        self.steps(ui, now.detail, asked, &mut top, width);
+                        self.answers(ui, now.answers, asked, &mut top, width);
+                    }
+                    Part::Look => self.looks(ui, now, asked, &mut top, width),
+                    Part::Person => self.knows(ui, now.knows, asked, &mut top, width),
+                    Part::Tools => {
+                        self.carry_way(ui, asked, &mut top, width);
+                        self.tools(ui, tools, asked, &mut top, width);
+                        self.programs(ui, now.lets_in, asked, &mut top, width);
+                    }
+                }
             }
-            self.steps(ui, now.detail, &mut shown.asked, &mut top, width);
-            self.answers(ui, now.answers, &mut shown.asked, &mut top, width);
-            self.looks(ui, now, &mut shown.asked, &mut top, width);
-            self.knows(ui, now.knows, &mut shown.asked, &mut top, width);
-            self.say(ui, SKILLS, self.look.body(On::Tile), &mut top, width);
-            self.say(ui, CARRY, self.look.aside(), &mut top, width);
-            let words = "Skills and the June file";
-            let carry = Button::new(ui, &self.look, On::Tile, Weight::Outlined, words);
-            if carry.show(ui, ui.scope_id().with("carry"), top) {
-                shown.asked = Some(Ask::Carry);
-            }
-            top.y += Button::HEIGHT + GAP;
-            self.tools(ui, tools, &mut shown.asked, &mut top, width);
-            self.programs(ui, now.lets_in, &mut shown.asked, &mut top, width);
-            if !models_first {
-                self.offers(ui, read, &mut shown, &mut top, width);
-            }
-            ui.expand_to_include_y(top.y + PAD.y);
+            // Its tab brings the last part to the top too, however short it is.
+            let last = tops.last().map_or(0.0, |(_, top)| origin.y + top);
+            ui.expand_to_include_y((top.y + PAD.y).max(last + viewport.height()));
         });
+        self.parts = tops;
+        self.read_to = scrolled.state.clamped_offset().y;
         shown.asked
+    }
+
+    /// A tab for each of the `parts`, over the list and in sight wherever it
+    /// stands; the one of the part at its top is filled. Leaves `ui` the room
+    /// under them. Returns how far down the list the one pressed leads.
+    fn tabs(&self, ui: &mut Ui, at: Rect, parts: &[Part]) -> Option<f32> {
+        let (left, width) = ink::column(at.min.x, at.max.x);
+        let mut top = Pos2::new(left, at.min.y + PAD.y);
+        // The list as it stood last: a part counts from a little above it.
+        let here = self.parts.iter().rev();
+        let here = here.filter(|(_, top)| *top <= self.read_to + PAD.y);
+        let here = here.map(|(part, _)| *part).next().unwrap_or(parts[0]);
+        let each: Vec<(&str, Part)> = parts.iter().map(|part| (part.words().0, *part)).collect();
+        let pressed = ui.push_id("tabs", |ui| self.one_of(ui, &each, here, &mut top, width));
+        let line = Stroke::new(1.0, self.look.faint[On::Tile as usize].gamma_multiply(0.5));
+        ui.painter().hline(left..=left + width, top.y, line);
+        *ui = ui.new_child(UiBuilder::new().max_rect(at.with_min_y(top.y + 1.0)));
+        ui.set_clip_rect(at.with_min_y(top.y + 1.0).intersect(ui.clip_rect()));
+        let part = pressed.inner?;
+        let to = self.parts.iter().find(|(one, _)| *one == part)?;
+        Some(to.1)
+    }
+
+    /// The way to the skills and the June file.
+    fn carry_way(&self, ui: &Ui, asked: &mut Option<Ask>, top: &mut Pos2, width: f32) {
+        self.say(ui, SKILLS, self.look.body(On::Tile), top, width);
+        self.say(ui, CARRY, self.look.aside(), top, width);
+        let words = "Skills and the June file";
+        let carry = Button::new(ui, &self.look, On::Tile, Weight::Outlined, words);
+        if carry.show(ui, ui.scope_id().with("carry"), *top) {
+            *asked = Some(Ask::Carry);
+        }
+        top.y += Button::HEIGHT + GAP;
     }
 
     /// Whether June goes on with the window closed, and the switch for it.
