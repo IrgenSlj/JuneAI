@@ -488,3 +488,19 @@ async fn a_message_does_not_wait_for_a_summary() {
     // What was cut short is asked for again after that answer.
     summed(&saw, 2).await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_quits_while_a_model_loads() {
+    let (june, thread, saw) = june(32_768, Duration::from_secs(2)).await;
+    let loads = async {
+        while asked(&saw).is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    };
+    tokio::select! {
+        _ = june.turn(&thread, "a-model", "Hello") => panic!("the model loads slowly"),
+        () = loads => {}
+    }
+    let quits = tokio::time::timeout(Duration::from_secs(5), june.server.close());
+    quits.await.expect("June waits for a task that is gone");
+}

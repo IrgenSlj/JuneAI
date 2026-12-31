@@ -63,6 +63,25 @@ impl Drop for Listening {
     }
 }
 
+/// Held while a task is made ready: a start that fails, or is dropped as June
+/// closes, leaves no task behind that nobody ends.
+struct Starting(Option<(Arc<Running>, String)>);
+
+impl Starting {
+    /// The task runs, and ends itself.
+    fn runs(mut self) {
+        self.0 = None;
+    }
+}
+
+impl Drop for Starting {
+    fn drop(&mut self) {
+        if let Some((running, id)) = self.0.take() {
+            running.end(&id);
+        }
+    }
+}
+
 impl Running {
     fn tasks(&self) -> std::sync::MutexGuard<'_, HashMap<String, Reach>> {
         self.tasks

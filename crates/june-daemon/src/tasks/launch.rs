@@ -118,6 +118,7 @@ pub(super) async fn launch(
     let conversation = conversation.steered(said);
     let steers = Some(steers);
     running.tasks().insert(id.clone(), Reach { switch, steers });
+    let starting = Starting(Some((Arc::clone(&running), id.clone())));
     // Registered first, so that June asks nothing new beside the task.
     let asked = root.clone();
     let passed = tokio::task::spawn_blocking(move || own::asks::pass(&asked)).await;
@@ -215,6 +216,7 @@ pub(super) async fn launch(
         turn_here,
         reservation,
     };
+    starting.runs();
     tokio::task::spawn_blocking(move || ready.run());
     Ok(Some(left_out))
 }
