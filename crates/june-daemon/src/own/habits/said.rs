@@ -115,13 +115,55 @@ pub(super) fn time_of_day(said: &str, amount: f64, unit: &str) -> Option<String>
     time
 }
 
+/// Words that stand for a number.
+const IN_WORDS: &str = "one two three four five six seven eight nine ten eleven twelve \
+    fifteen twenty thirty forty fifty sixty ninety hundred thousand dozen couple few half \
+    quarter twice double both an none no nothing";
+
+/// The length of time that `said` gives, in hours or minutes as they said it,
+/// when it is the only number in it.
+pub(super) fn length_said(said: &str) -> Option<(f64, &'static str)> {
+    const COUNTED: [(&str, f64); 18] = [
+        ("an", 1.0),
+        ("one", 1.0),
+        ("two", 2.0),
+        ("three", 3.0),
+        ("four", 4.0),
+        ("five", 5.0),
+        ("six", 6.0),
+        ("seven", 7.0),
+        ("eight", 8.0),
+        ("nine", 9.0),
+        ("ten", 10.0),
+        ("eleven", 11.0),
+        ("twelve", 12.0),
+        ("fifteen", 15.0),
+        ("twenty", 20.0),
+        ("thirty", 30.0),
+        ("forty", 40.0),
+        ("fifty", 50.0),
+    ];
+    let said = plain(said);
+    let words: Vec<&str> = said.split(' ').collect();
+    let numbers =
+        |word: &&str| is_in(word, IN_WORDS) || word.contains(|c: char| c.is_ascii_digit());
+    let mut found = (0..words.len()).filter(|at| numbers(&words[*at]));
+    let at = found.next().filter(|_| found.next().is_none())?;
+    let counted = COUNTED.iter().find(|(word, _)| *word == words[at]);
+    let long = counted
+        .map(|(_, long)| *long)
+        .or_else(|| words[at].parse().ok())?;
+    match &same_unit(words.get(at + 1)?)[..] {
+        "minutes" => Some((long, "minutes")),
+        "hours" => Some((long, "hours")),
+        _ => None,
+    }
+}
+
 /// The one number the person `said`, where `amount` is neither that nor the
 /// same in another unit. None when they said more than one or any in words:
 /// the amount may be worked out from those.
 pub(super) fn not_said(said: &str, amount: f64) -> Option<&str> {
-    const IN_WORDS: &str = "one two three four five six seven eight nine ten eleven twelve \
-        fifteen twenty thirty forty fifty sixty ninety hundred thousand dozen couple few half \
-        quarter twice double both an none no nothing";
     if plain(said).split(' ').any(|word| is_in(word, IN_WORDS)) {
         return None;
     }

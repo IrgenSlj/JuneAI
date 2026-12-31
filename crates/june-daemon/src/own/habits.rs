@@ -162,6 +162,18 @@ pub(super) fn entry(said: &str, asked: &Value, today: Option<i64>) -> Result<Ent
             detail = format!("{time} {detail}").trim_end().to_owned();
         }
     }
+    // Two hours are not 120 hours, whatever the model worked out.
+    if let (Some(told), Some((long, of))) = (amount, length_said(said)) {
+        let minutes = |amount: f64, unit: &str| match &same_unit(unit)[..] {
+            "minutes" => Some(amount),
+            "hours" => Some(amount * 60.0),
+            _ => None,
+        };
+        let same = |told: f64| Some((told - minutes(long, of)?).abs() < 0.01);
+        if minutes(told, &unit).and_then(same) == Some(false) {
+            (amount, unit) = (Some(long), of.to_owned());
+        }
+    }
     if let Some(number) = amount.and_then(|amount| not_said(said, amount)) {
         return Err(format!(
             "They said {number}, and no other number. Call it again with that amount, or with \

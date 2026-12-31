@@ -374,3 +374,25 @@ fn a_zero_that_nobody_said_is_left_out() {
     let saved = save_habit(&vault.0, "No coffee today!", &none, today).content;
     assert!(saved.ends_with("coffee: 0 cups"), "{saved}");
 }
+
+#[test]
+fn hours_stay_hours_whatever_the_model_worked_out() {
+    let saved = |said: &str, amount: f64, unit: &str| {
+        let asked = json!({"habit": "gym", "amount": amount, "unit": unit});
+        entry(said, &asked, parse_date("2026-12-22"))
+            .unwrap()
+            .to_string()
+    };
+    let two = "2026-12-22 gym: 2 hours";
+    assert_eq!(saved("Two hours at the gym", 120.0, "hours"), two);
+    assert_eq!(saved("I was at the gym for 2 hours", 120.0, "hours"), two);
+    assert_eq!(saved("two hours at the gym today", 2.0, "minutes"), two);
+    assert_eq!(saved("Two hours at the gym", 2.0, "hours"), two);
+    // The same length in the other unit is right, and so is a sum.
+    let same = "2026-12-22 gym: 120 minutes";
+    assert_eq!(saved("Two hours at the gym", 120.0, "minutes"), same);
+    let sum = saved("one hour and thirty minutes at the gym", 90.0, "minutes");
+    assert_eq!(sum, "2026-12-22 gym: 90 minutes");
+    let half = saved("two and a half hours at the gym", 2.5, "hours");
+    assert_eq!(half, "2026-12-22 gym: 2.5 hours");
+}
