@@ -30,9 +30,10 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 sha2 = "0.10"
 ryu-js = "1.0"
 
-# Line tables keep panics' file and line; full debug info only costs build time and disk.
+# Panics name their file and line without it. With any of it, line tables too, a Mac keeps every object file, and each
+# compiler call reads their list. Lines in a backtrace: CARGO_PROFILE_DEV_DEBUG=line-tables-only cargo test …
 [profile.dev]
-debug = "line-tables-only"
+debug = false
 
 # The eye's statistical tests sample many blinks: 12.4 s unoptimised, 2 s here.
 [profile.dev.package.june-screen]
