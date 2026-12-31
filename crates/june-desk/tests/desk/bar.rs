@@ -1,7 +1,15 @@
 //! The bar: four cells that tell the day, and the page each of them leads to.
 
+use std::sync::Arc;
+use std::time::Duration;
+
 use eframe::egui::{Key, Modifiers, Pos2, Rect, Vec2};
+use june_daemon::calendar::{Appointment, Appointments};
 use june_daemon::catalog::Catalog;
+use june_daemon::clock::{self, Clock};
+use june_daemon::computer::{Computer, Facts};
+use june_desk::link::http;
+use serde_json::json;
 
 use crate::composer::{Desk, shows};
 use crate::link::host::{self, Host, Note, TempDir, calls, scripted};
@@ -79,6 +87,40 @@ fn a_passed_reminder_is_ticked_on_the_page() {
     desk.press(seen.iter().find(beside).unwrap().at.center());
     desk.until(|seen| shows(seen, "Nothing planned"));
     assert!(std::fs::read_to_string(file).unwrap().starts_with("- [x]"));
+}
+
+/// A computer whose calendar takes a moment to tell of a fair.
+struct Slow;
+
+impl Computer for Slow {
+    fn look(&self) -> Facts {
+        Facts::default()
+    }
+
+    fn appointments(&self) -> Appointments {
+        std::thread::sleep(Duration::from_millis(300));
+        let now = clock::System.now_ms() / 60_000;
+        let day = 24 * 60;
+        Ok(vec![Appointment {
+            from: now - 3 * day,
+            to: now + 3 * day,
+            all_day: true,
+            text: "fair".to_owned(),
+        }])
+    }
+}
+
+#[test]
+fn the_bar_shows_at_once_and_the_calendar_follows_by_itself() {
+    let root = TempDir::new();
+    let host = Host::on(&root, Arc::new(Slow));
+    let on = json!({ "calendar": true });
+    http::put(&host.endpoint, "/api/settings", &on).unwrap();
+    let (mut desk, seen) = desk(&root);
+    assert!(shows(&seen, EMPTY[0]), "the bar waits for the calendar");
+    desk.until(|seen| shows(seen, "Today fair"));
+    let seen = press(&mut desk, 0);
+    assert!(shows(&seen, "All day: fair (calendar)"));
 }
 
 #[test]

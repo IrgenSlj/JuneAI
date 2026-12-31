@@ -146,6 +146,23 @@ fn getting_to_know_the_person_is_on_until_a_press_and_stays_off() {
     desk.until(|seen| shows(seen, "Stop getting to know me"));
 }
 
+#[test]
+fn the_computers_calendar_shows_from_one_press_to_the_next() {
+    let root = TempDir::new();
+    let _host = Host::new(&root, Some(scripted(vec![])), Catalog::default());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    open(&mut desk);
+    press(&mut desk, "Show my calendar");
+    desk.until(|seen| shows(seen, "Stop showing my calendar"));
+
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    open(&mut desk);
+    press(&mut desk, "Stop showing my calendar");
+    desk.until(|seen| shows(seen, "Show my calendar"));
+}
+
 /// A program that visits June for as long as the stream is held.
 fn visit(host: &Host) -> std::io::BufReader<std::net::TcpStream> {
     use std::io::{BufRead, Write};

@@ -78,6 +78,37 @@ fn each_cell_says_the_one_thing_that_matters_most() {
 }
 
 #[test]
+fn an_appointment_says_until_when_and_one_of_all_day_gives_way_to_an_hour() {
+    let appointment = |time: &str, until: &str, text: &str| {
+        json!({ "day": "2026-12-31", "name": "Today", "in": 0, "time": time, "until": until,
+            "text": text, "passed": false, "calendar": true })
+    };
+    let fair = appointment("", "", "fair");
+    let told = json!({ "ahead": [fair, appointment("09:00", "10:30", "dentist"),
+        reminder("Today", 0, "18:00", "call Ana", false)] });
+    assert_eq!(cells(&told)[0], ("09:00 dentist".into(), Tone::Plain));
+    let lines = Day::read(&told).lines(Part::Today);
+    let words: Vec<_> = lines.iter().map(|line| &line.words[..]).collect();
+    let said = [
+        "All day: fair (calendar)",
+        "09:00 to 10:30 dentist (calendar)",
+        "18:00 call Ana",
+    ];
+    assert_eq!(words, said);
+    assert!(lines.iter().all(|line| line.act.is_none()));
+
+    let told = json!({ "ahead": [fair] });
+    assert_eq!(cells(&told)[0], ("Today fair".into(), Tone::Plain));
+    // Why the calendar is missing stands on the page; the bar stays quiet.
+    let closed = json!({ "ahead": [], "calendar": "not allowed" });
+    assert_eq!(cells(&closed)[0].1, Tone::Quiet);
+    assert_eq!(
+        Day::read(&closed).lines(Part::Today)[0].words,
+        "not allowed"
+    );
+}
+
+#[test]
 fn a_passed_reminder_can_be_ticked_and_a_waiting_change_opened() {
     let day = Day::read(&json!({
         "ahead": [reminder("Today", 0, "09:00", "dentist", true),

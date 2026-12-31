@@ -15,6 +15,7 @@ macro_rules! note {
 mod added;
 #[cfg(target_os = "macos")]
 pub mod background;
+pub mod calendar;
 pub mod carry;
 pub mod catalog;
 pub mod chat;

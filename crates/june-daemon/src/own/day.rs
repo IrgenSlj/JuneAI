@@ -9,6 +9,7 @@ use serde_json::{Value, json};
 
 use super::when::{DAY, Minute, time};
 use super::{habits, iso, reminders};
+use crate::calendar::Appointment;
 use crate::clock::weekday;
 
 /// The days the bar looks ahead, and the days it looks back, with today.
@@ -36,6 +37,38 @@ pub(crate) fn ahead(root: &Path, now: Minute) -> io::Result<Vec<Value>> {
         })
     };
     Ok(open.into_iter().take(LINES).map(line).collect())
+}
+
+/// Puts the appointments that are not over at `now` between the reminders
+/// `ahead`, each by its time; what lasts all day comes first in its day.
+pub(crate) fn put_between(ahead: &mut Value, appointments: &[Appointment], now: Minute) {
+    let today = now.div_euclid(DAY);
+    let coming = appointments.iter().filter(|one| one.to > now);
+    let coming = coming.filter(|one| one.from < (today + DAYS) * DAY);
+    let line = |one: &Appointment| {
+        // One that began on an earlier day is today's too.
+        let day = one.from.div_euclid(DAY).max(today);
+        let (from, until) = match one.all_day {
+            true => (String::new(), String::new()),
+            false => (time(one.from), time(one.to)),
+        };
+        json!({
+            "day": iso(day),
+            "name": name(day, today),
+            "in": day - today,
+            "time": from,
+            "until": until,
+            "text": one.text,
+            "passed": false,
+            "calendar": true,
+        })
+    };
+    let Some(ahead) = ahead.as_array_mut() else {
+        return;
+    };
+    ahead.extend(coming.take(LINES).map(line));
+    let at = |line: &Value, name: &str| line[name].as_str().unwrap_or_default().to_owned();
+    ahead.sort_by_key(|line| (at(line, "day"), at(line, "time")));
 }
 
 /// What the person did on `today` and the six days before, the newest first.
@@ -123,6 +156,41 @@ mod tests {
             "day": "2027-01-06", "name": "Wednesday", "in": 6, "time": "08:00", "text": "bins", "passed": false,
         });
         assert_eq!(ahead[3], bins);
+    }
+
+    #[test]
+    fn appointments_stand_between_the_reminders_until_they_are_over() {
+        let today = parse_date("2026-12-31").unwrap() * DAY;
+        let one = |from, to, all_day, text: &str| Appointment {
+            from: today + from,
+            to: today + to,
+            all_day,
+            text: text.to_owned(),
+        };
+        let vault = Vault::new();
+        write(
+            &vault,
+            "reminders",
+            "- [ ] 2026-12-31 09:00 dentist\n- [ ] 2026-12-31 18:00 call Ana\n",
+        );
+        let mut ahead = Value::from(ahead(&vault.0, today + 600).unwrap());
+        let appointments = [
+            one(20 * 60, 22 * 60, false, "dinner"),
+            one(9 * 60 + 30, 11 * 60, false, "still on"),
+            one(8 * 60, 10 * 60, false, "over"),
+            one(-DAY, DAY - 1, true, "fair"),
+            one(7 * DAY, 7 * DAY + 60, false, "a week from now"),
+        ];
+        put_between(&mut ahead, &appointments, today + 600);
+        let ahead = ahead.as_array().unwrap();
+        let said = ["fair", "dentist", "still on", "call Ana", "dinner"];
+        assert_eq!(texts(ahead), said);
+        assert_eq!(
+            (&ahead[0]["name"], &ahead[0]["time"]),
+            (&json!("Today"), &json!(""))
+        );
+        assert_eq!(ahead[4]["until"], "22:00");
+        assert!(ahead[4]["calendar"] == true && ahead[3]["calendar"].is_null());
     }
 
     #[test]

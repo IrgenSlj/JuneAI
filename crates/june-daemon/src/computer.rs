@@ -5,6 +5,8 @@
 
 use std::process::{Command, Stdio};
 
+use crate::calendar::{self, Appointments};
+
 /// A model takes at most this part of the memory, as measured or else by its
 /// size on the disk: the rest is for the system and what the person has open.
 const PART: (u64, u64) = (3, 4);
@@ -59,6 +61,12 @@ impl Facts {
 pub trait Computer: Send + Sync {
     /// It may take some tens of milliseconds.
     fn look(&self) -> Facts;
+
+    /// The appointments in its own calendar. It may take until the person has
+    /// answered the system's question.
+    fn appointments(&self) -> Appointments {
+        Ok(Vec::new())
+    }
 }
 
 /// One that stays as these say.
@@ -84,6 +92,11 @@ impl Computer for System {
             heat: said("/usr/bin/notifyutil", &["-g", heat]).and_then(|text| last(&text)),
             battery: said("/usr/bin/pmset", &["-g", "batt"]).and_then(|text| battery(&text)),
         }
+    }
+
+    fn appointments(&self) -> Appointments {
+        let june = std::env::current_exe().unwrap_or_default();
+        calendar::ask(june.parent().unwrap_or(&june))
     }
 }
 

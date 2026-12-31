@@ -110,7 +110,13 @@ impl App {
                 let now = clock::now_ms();
                 agents.extend(today::routines(&self.chat.catalog, now));
                 let read = today::read(&root, now, agents).await;
-                ok(&read.map_err(web::HttpError::internal)?)
+                let mut day = read.map_err(web::HttpError::internal)?;
+                if config::calendar(&self.config_dir).await {
+                    today::add(&mut day, self.calendar.look(), now);
+                } else {
+                    self.calendar.forget();
+                }
+                ok(&day)
             }
             Route::News => {
                 let knows = config::knows(&self.config_dir).await;

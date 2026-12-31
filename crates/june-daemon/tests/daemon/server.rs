@@ -10,6 +10,7 @@ mod answers;
 #[cfg(target_os = "macos")]
 mod background;
 mod beyond;
+mod calendar;
 mod carry;
 mod catalog;
 mod changes;

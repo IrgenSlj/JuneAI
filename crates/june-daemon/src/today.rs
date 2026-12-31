@@ -11,6 +11,7 @@ use june_harness::task::{held, resume};
 use june_runtime::Follow;
 use serde_json::{Value, json};
 
+use crate::calendar::Appointments;
 use crate::catalog::{Catalog, Routine};
 use crate::own::day;
 use crate::{clock, vault};
@@ -57,6 +58,20 @@ pub(crate) async fn read(root: &Path, now_ms: i64, agents: Vec<Value>) -> io::Re
         }
     }
     Ok(json!({ "ahead": ahead, "done": done, "agents": agents, "waiting": waits }))
+}
+
+/// Puts the appointments of the computer's own calendar among what is `ahead`
+/// in `day`, or says why there are none, and whether newer ones are `coming`.
+pub(crate) fn add(day: &mut Value, (read, coming): (Option<Appointments>, bool), now_ms: i64) {
+    let Some(local) = clock::local_at(now_ms) else {
+        return;
+    };
+    day["coming"] = coming.into();
+    match read {
+        Some(Ok(read)) => day::put_between(&mut day["ahead"], &read, local.div_euclid(MINUTE_MS)),
+        Some(Err(why)) => day["calendar"] = why.into(),
+        None => {}
+    }
 }
 
 /// Each conversation with changes that wait for the person, the one touched

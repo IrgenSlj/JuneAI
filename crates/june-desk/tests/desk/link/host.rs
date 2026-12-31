@@ -12,6 +12,7 @@ use std::time::Duration;
 use june_agent::{Call, ToolDef, ToolEffect, ToolResult};
 use june_daemon::catalog::{Catalog, Routine, When};
 use june_daemon::clock::TimeZone;
+use june_daemon::computer::{Computer, Facts};
 use june_daemon::endpoint::Place;
 use june_daemon::net::HttpClient;
 use june_daemon::opening::Opener;
@@ -133,15 +134,24 @@ impl Host {
         catalog: Catalog,
         openers: Vec<Opener>,
     ) -> Self {
-        let host = Self::start(root, model, catalog, openers);
+        Self::start(root, model, catalog, openers, Arc::new(Facts::default())).open(root)
+    }
+
+    /// One on this `computer`, with a model that has nothing to say.
+    pub fn on(root: &TempDir, computer: Arc<dyn Computer>) -> Self {
+        let model = Some(scripted(vec![]));
+        Self::start(root, model, Catalog::default(), Vec::new(), computer).open(root)
+    }
+
+    fn open(self, root: &TempDir) -> Self {
         let vault = json!({ "path": root.0.join("vault") });
-        http::call(&host.endpoint, "/api/vault/open", Some(&vault)).unwrap();
-        host
+        http::call(&self.endpoint, "/api/vault/open", Some(&vault)).unwrap();
+        self
     }
 
     /// One that has no vault open yet.
     pub fn closed(root: &TempDir, model: Option<String>, catalog: Catalog) -> Self {
-        Self::start(root, model, catalog, Vec::new())
+        Self::start(root, model, catalog, Vec::new(), Arc::new(Facts::default()))
     }
 
     fn start(
@@ -149,6 +159,7 @@ impl Host {
         model: Option<String>,
         catalog: Catalog,
         openers: Vec<Opener>,
+        computer: Arc<dyn Computer>,
     ) -> Self {
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(2)
@@ -172,7 +183,7 @@ impl Host {
                 presets: Some(presets(model.as_deref(), openers)),
                 catalog: Arc::clone(&catalog),
                 clock: Arc::new(clock::System),
-                computer: Arc::new(june_daemon::computer::Facts::default()),
+                computer,
             }))
             .unwrap();
         let endpoint = Endpoint {

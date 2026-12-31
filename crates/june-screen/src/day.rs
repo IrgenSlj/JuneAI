@@ -84,7 +84,11 @@ pub enum Act {
 struct Reminder {
     day: String,
     is_today: bool,
+    /// Empty for what lasts all day.
     time: String,
+    /// When an appointment of the computer's own calendar ends; none for a
+    /// reminder.
+    until: Option<String>,
     text: String,
     passed: bool,
     key: String,
@@ -121,6 +125,11 @@ pub struct Day {
     done: Vec<Done>,
     agents: Vec<Agent>,
     waiting: Vec<Waits>,
+    /// Why the computer's own calendar, which the person wants to see, is
+    /// not among what is ahead.
+    closed: Option<String>,
+    /// The calendar is being read, and the day is worth another look soon.
+    pub coming: bool,
 }
 
 impl Day {
@@ -132,6 +141,7 @@ impl Day {
             is_today: of["in"] == 0,
             time: text(of, "time"),
             text: text(of, "text"),
+            until: (of["calendar"] == true).then(|| text(of, "until")),
             passed: of["passed"] == true,
             key: format!(
                 "{} {} {}",
@@ -166,6 +176,8 @@ impl Day {
             done: done.collect(),
             agents: agents.collect(),
             waiting: waiting.collect(),
+            coming: told["coming"] == true,
+            closed: told["calendar"].as_str().map(str::to_owned),
         }
     }
 
@@ -179,8 +191,10 @@ impl Day {
                 if passed > 0 {
                     return (format!("{passed} to tick"), Tone::Wants);
                 }
-                match self.ahead.first() {
-                    Some(next) if next.is_today => {
+                // What lasts all day gives way to what has an hour today.
+                let hour = |one: &&Reminder| one.is_today && !one.time.is_empty();
+                match self.ahead.iter().find(hour).or(self.ahead.first()) {
+                    Some(next) if hour(&next) => {
                         (format!("{} {}", next.time, next.text), Tone::Plain)
                     }
                     Some(next) => (format!("{} {}", next.day, next.text), Tone::Plain),
@@ -236,9 +250,19 @@ impl Day {
             Part::Today => {
                 let one = |one: &Reminder| {
                     let act = one.passed.then(|| Act::Done(one.key.clone()));
-                    line(&one.day, format!("{} {}", one.time, one.text), act)
+                    let words = match &one.until {
+                        None => format!("{} {}", one.time, one.text),
+                        Some(until) if until.is_empty() => {
+                            format!("All day: {} (calendar)", one.text)
+                        }
+                        Some(until) => {
+                            format!("{} to {until} {} (calendar)", one.time, one.text)
+                        }
+                    };
+                    line(&one.day, words, act)
                 };
-                self.ahead.iter().map(one).collect()
+                let closed = self.closed.iter().map(|why| line("", why.clone(), None));
+                closed.chain(self.ahead.iter().map(one)).collect()
             }
             Part::Health => {
                 let one = |one: &Done| line(&one.day, one.text.clone(), None);

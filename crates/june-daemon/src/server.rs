@@ -15,6 +15,7 @@ use tokio::net::TcpListener;
 use tokio::sync::{Notify, watch};
 use tokio::task::{JoinHandle, JoinSet};
 
+use crate::calendar::Calendar;
 use crate::catalog::Catalog;
 use crate::clock::Clock;
 use crate::computer::Computer;
@@ -107,6 +108,8 @@ struct App {
     live: Arc<live::Hub>,
     /// Woken when the news June has told may have changed.
     news: watch::Sender<()>,
+    /// The computer's own calendar, as last read.
+    calendar: Arc<Calendar>,
     /// The programs that are in now.
     visits: Arc<crate::visits::Visits>,
     /// A thread request shares it from its fence check through its write or
@@ -171,6 +174,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         Ok(programs) => options.catalog.add_all(programs),
         Err(error) => crate::note!("june: no added program can be used: {error}"),
     }
+    let calendar = Arc::new(Calendar::new(Arc::clone(&options.computer)));
     let chat = Arc::new(Chat::new(
         vault.clone(),
         config_dir.clone(),
@@ -195,6 +199,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         running: running.clone(),
         live: Arc::default(),
         news: watch::Sender::new(()),
+        calendar,
         visits: Arc::default(),
         erasing: tokio::sync::RwLock::default(),
         statics: Mutex::new(HashMap::new()),

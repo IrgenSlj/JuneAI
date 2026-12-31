@@ -177,6 +177,7 @@ impl Stage {
             colours: talk.colours(),
             still: talk.is_still(),
             knows: talk.knows(),
+            calendar: talk.shows_calendar(),
             lets_in: talk.lets_in(),
         };
         let files: Vec<PathBuf> = ui.input(|input| {
@@ -208,6 +209,7 @@ impl Stage {
                 Some(Ask::Wear(colours)) => talk.wear(colours),
                 Some(Ask::HoldStill(on)) => talk.hold_still(on),
                 Some(Ask::Know(on)) => talk.get_to_know(on),
+                Some(Ask::ShowCalendar(on)) => talk.show_calendar(on),
                 Some(Ask::LetIn(on)) => talk.let_in(on),
                 Some(Ask::LookAtTool) => talk.look_at_new_tool(),
                 Some(Ask::AddTool) => talk.add_tool(),

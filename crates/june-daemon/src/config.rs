@@ -16,6 +16,9 @@ pub(crate) const KNOWS: &str = "knowsPerson";
 /// The setting that opens June's door to other programs.
 pub(crate) const VISITORS: &str = "visitors";
 
+/// The setting that shows the computer's own calendar in the bar.
+pub(crate) const CALENDAR: &str = "calendar";
+
 /// The setting for how long June's answers are, and what it may be. Without it
 /// they are as June ships.
 pub(crate) const ANSWERS: &str = "answers";
@@ -125,7 +128,7 @@ pub(crate) const NAMED: [(&str, &[&str]); 3] = [
 ];
 
 /// The settings that are on or off.
-pub(crate) const SWITCHES: [&str; 3] = [KNOWS, VISITORS, STILL];
+pub(crate) const SWITCHES: [&str; 4] = [KNOWS, VISITORS, CALENDAR, STILL];
 
 /// `GET /api/settings`: the saved model choice, the transparency setting,
 /// "glance" by default, and the rest of [`NAMED`] and [`SWITCHES`] once the
@@ -178,6 +181,12 @@ pub(crate) async fn knows(dir: &Path) -> bool {
 /// Whether June lets other programs in: no, until the person says so.
 pub(crate) async fn visitors(dir: &Path) -> bool {
     read_config(dir).await.get(VISITORS) == Some(&Value::Bool(true))
+}
+
+/// Whether the bar shows the computer's own calendar: no, until the person
+/// says so.
+pub(crate) async fn calendar(dir: &Path) -> bool {
+    read_config(dir).await.get(CALENDAR) == Some(&Value::Bool(true))
 }
 
 async fn write_config(dir: &Path, config: &Map<String, Value>) -> std::io::Result<()> {

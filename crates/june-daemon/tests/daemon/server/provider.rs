@@ -121,12 +121,12 @@ impl ProviderFixture {
         presets: Vec<june_daemon::providers::Preset>,
         catalog: Arc<Catalog>,
     ) -> Self {
-        Self::on(Default::default(), presets, catalog).await
+        Self::on(june_daemon::computer::Facts::default(), presets, catalog).await
     }
 
-    /// June on a computer that stays as `facts` say.
+    /// June on this `computer`.
     pub(super) async fn on(
-        facts: june_daemon::computer::Facts,
+        computer: impl june_daemon::computer::Computer + 'static,
         presets: Vec<june_daemon::providers::Preset>,
         catalog: Arc<Catalog>,
     ) -> Self {
@@ -153,7 +153,7 @@ impl ProviderFixture {
             presets: Some(presets),
             catalog,
             clock: Arc::new(june_daemon::clock::System),
-            computer: Arc::new(facts),
+            computer: Arc::new(computer),
         })
         .await
         .unwrap();

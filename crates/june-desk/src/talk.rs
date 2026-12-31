@@ -586,7 +586,12 @@ impl Talk {
             }
             Told::Day(read) => self.hear_day(read),
             Told::DayMoved => self.read_day(),
-            Told::Settings(settings) => self.settings = settings,
+            Told::Settings(settings) => {
+                let was = std::mem::replace(&mut self.settings, settings);
+                if was.calendar != settings.calendar {
+                    self.read_day();
+                }
+            }
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.
                 if self.thread.is_none() && self.sent.is_none() {

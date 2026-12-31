@@ -13,6 +13,8 @@ use crate::link::http;
 /// After this the day is read again: a visitor comes and the hour passes
 /// without a word.
 const OLD: Duration = Duration::from_secs(60);
+/// The time to the next look, while the calendar is still being read.
+const SOON: Duration = Duration::from_secs(1);
 const BUSY: &str = "June is still at work here. Open the other once it is done.";
 
 /// The page of the day, while it shows in place of the conversation.
@@ -122,8 +124,13 @@ impl Talk {
         self.line.run(
             |why| Told::Day(Err(why)),
             |at, tell| {
-                let day = http::call(at, "/api/today", None)?;
-                tell(Told::Day(Ok(Day::read(&day))));
+                let day = Day::read(&http::call(at, "/api/today", None)?);
+                let coming = day.coming;
+                tell(Told::Day(Ok(day)));
+                if coming {
+                    std::thread::sleep(SOON);
+                    tell(Told::DayMoved);
+                }
                 Ok(())
             },
         );

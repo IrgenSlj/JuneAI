@@ -537,6 +537,12 @@ each time it changes; `POST /api/threads/{id}/seen` takes one off.
 `GET /api/today` is the day for the window's bar: `ahead` the open reminders of the next
 seven days and those that passed, `done` the habits of the last seven, `agents` who is at
 work, visits or comes next, `waiting` each conversation with changes to decide.
+With the setting `calendar` on, the appointments of the computer's own calendar stand in `ahead`
+too, marked `"calendar": true` and with `until`. June keeps them in memory only and gives none to
+a model. `coming` says a reading is under way; a string in `calendar` says why there are none. A
+helper of its own reads them (`helpers/calendar/`), opened as an app beside the program `june`:
+macOS gives the right to read a calendar to one app by what it is made of, and June changes with
+each build.
 A scheduled routine that found no calm moment before its slot closed is news too,
 with the reason. `POST /api/threads/{id}/run` starts it in that slot's conversation,
 so it runs once at most, with the same rights and whatever strains the computer. Its next

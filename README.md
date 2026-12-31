@@ -38,6 +38,7 @@ about 6 GB of memory). The window's settings name the free ones that suit your c
 
 ```sh
 cargo build --release -p june-daemon -p june-desk
+helpers/calendar/make.sh target/release     # on a Mac, if June may show your calendar
 target/release/june-desk                     # the window
 target/release/june chat --vault DIR         # the terminal; --resume goes on
 target/release/june doctor                   # what June needs, and how to repair it
