@@ -33,7 +33,7 @@ const SPENT: &str = "told.json";
 const HELD: &str = "held";
 const TOLD: &str = "told";
 
-/// Held across each change of the files.
+/// Held across each change of the files, and while they are read.
 static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Holds what conversation `id` ended with until June may tell it.
@@ -73,7 +73,7 @@ pub(crate) async fn started(root: &Path, routine: &str) -> io::Result<bool> {
 
 /// The routine that was skipped in conversation `id`.
 pub(crate) async fn skipped(root: &Path, id: &str) -> io::Result<Option<String>> {
-    let news = read(root).await?;
+    let news = settled(root).await?;
     Ok(match news.get(id) {
         Some(Item::Skipped(skipped)) => skipped["skipped"].as_str().map(str::to_owned),
         _ => None,
@@ -104,7 +104,7 @@ pub(crate) async fn seen(root: &Path, id: &str) -> io::Result<()> {
 /// conversation they have not seen, newest first, and whether June has told
 /// of it.
 pub(crate) async fn list(root: &Path, knows: bool) -> io::Result<Vec<Value>> {
-    let news = read(root).await?;
+    let news = settled(root).await?;
     let (mut threads, mut skipped) = (Vec::new(), Vec::new());
     for (id, item) in &news {
         if let Item::Skipped(item) = item {
@@ -217,8 +217,15 @@ impl Item {
     }
 }
 
-/// Each conversation the person has not seen. One seen or erased meanwhile
-/// is left out.
+/// What [`read`] gives between two changes: Windows opens no file that is
+/// being replaced or removed.
+async fn settled(root: &Path) -> io::Result<BTreeMap<String, Item>> {
+    let _guard = LOCK.lock().await;
+    read(root).await
+}
+
+/// Each conversation the person has not seen, for a caller that holds the
+/// [`LOCK`]. One erased meanwhile is left out.
 async fn read(root: &Path) -> io::Result<BTreeMap<String, Item>> {
     let mut news = BTreeMap::new();
     let mut files = match tokio::fs::read_dir(root.join(DIR)).await {
@@ -289,4 +296,25 @@ async fn spent(root: &Path) -> io::Result<Option<Spent>> {
         });
     let invalid = || io::Error::new(io::ErrorKind::InvalidData, format!("{SPENT} is damaged"));
     spent.map(Some).ok_or_else(invalid)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn the_news_is_read_between_two_changes_and_never_within_one() {
+        let root = std::env::temp_dir().join("june-no-vault-is-here");
+        let short = Duration::from_millis(50);
+        let change = LOCK.lock().await;
+        let listed = tokio::time::timeout(short, list(&root, false)).await;
+        assert!(listed.is_err(), "it read while a file may be replaced");
+        let known = tokio::time::timeout(short, skipped(&root, "thr_a")).await;
+        assert!(known.is_err(), "it read while a file may be removed");
+        drop(change);
+        assert!(list(&root, false).await.unwrap().is_empty());
+        assert!(skipped(&root, "thr_a").await.unwrap().is_none());
+    }
 }
