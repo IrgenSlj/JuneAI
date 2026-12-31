@@ -16,7 +16,7 @@ use tokio::sync::mpsc::Receiver;
 
 use crate::static_files::StaticFile;
 
-pub const MAX_BODY: usize = 1_000_000;
+const MAX_BODY: usize = 1_000_000;
 
 pub type Resp = Response<BoxBody<Bytes, Infallible>>;
 
@@ -199,6 +199,11 @@ pub async fn read_body(body: Incoming, max: usize) -> Result<Bytes, HttpError> {
         }
     }
     Ok(Bytes::from(bytes))
+}
+
+/// The JSON of an ordinary request.
+pub async fn json(body: Incoming) -> Result<serde_json::Value, HttpError> {
+    read_json(body, MAX_BODY).await
 }
 
 pub async fn read_json(body: Incoming, max: usize) -> Result<serde_json::Value, HttpError> {

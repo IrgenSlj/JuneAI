@@ -18,7 +18,7 @@ impl App {
 
     /// What a program is and may do, for the person to decide on.
     pub(super) async fn look_at_tools(&self, body: Incoming) -> Result<Resp, HttpError> {
-        let asked = web::read_json(body, web::MAX_BODY).await?;
+        let asked = web::json(body).await?;
         let programs = added::read(&self.config_dir).await;
         let programs = programs.map_err(HttpError::internal)?;
         let looked = self.look(&asked, programs).await?;
@@ -28,7 +28,7 @@ impl App {
     /// Adds what the person saw: June looks once more, and if anything at all
     /// differs, adds nothing.
     pub(super) async fn add_tools(&self, body: Incoming) -> Result<Resp, HttpError> {
-        let asked = web::read_json(body, web::MAX_BODY).await?;
+        let asked = web::json(body).await?;
         let _alone = CHANGING.lock().await;
         let programs = added::read(&self.config_dir).await;
         let programs = programs.map_err(HttpError::internal)?;
@@ -51,7 +51,7 @@ impl App {
     }
 
     pub(super) async fn remove_tools(&self, body: Incoming) -> Result<Resp, HttpError> {
-        let asked = web::read_json(body, web::MAX_BODY).await?;
+        let asked = web::json(body).await?;
         let _alone = CHANGING.lock().await;
         let programs = added::read(&self.config_dir).await;
         let mut programs = programs.map_err(HttpError::internal)?;

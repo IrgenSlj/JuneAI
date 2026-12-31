@@ -26,6 +26,18 @@ fn ok(body: &Value) -> Answer {
     Ok(web::json_response(StatusCode::OK, body))
 }
 
+/// Does `work` on the person's files where it may wait for the disk.
+async fn on_disk<T: Send + 'static>(
+    work: impl FnOnce() -> io::Result<T> + Send + 'static,
+) -> Result<T, web::HttpError> {
+    let done = tokio::task::spawn_blocking(work).await;
+    let done = done.map_err(web::HttpError::internal)?;
+    done.map_err(|error| match error.kind() {
+        io::ErrorKind::InvalidInput => web::HttpError::new(400, error.to_string()),
+        _ => web::HttpError::internal(error),
+    })
+}
+
 impl App {
     pub(super) async fn handle_api(
         &self,
@@ -49,7 +61,7 @@ impl App {
         match route {
             Route::Health | Route::Vault => ok(&self.vault_info()),
             Route::OpenVault => {
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 ok(&self.open_vault(request).await?)
             }
             Route::CloseFolders => {
@@ -64,12 +76,12 @@ impl App {
                 ok(&json!(result.map_err(web::HttpError::internal)?))
             }
             Route::Label => {
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 let root = self.vault.get();
                 ok(&tasks::preview(&self.chat, root.as_deref(), None, &request).await?)
             }
             Route::Readiness => {
-                let asked = web::read_json(body, web::MAX_BODY).await?;
+                let asked = web::json(body).await?;
                 let root = self.vault.get();
                 let needs = readiness::needs(&self.chat, &self.config_dir, root, &asked).await?;
                 ok(&json!(needs))
@@ -87,7 +99,7 @@ impl App {
             }
             Route::Fetched => ok(&self.chat.fetching.tell()),
             Route::Fetch => {
-                let asked = web::read_json(body, web::MAX_BODY).await?;
+                let asked = web::json(body).await?;
                 let model = asked["model"].as_str().unwrap_or_default();
                 self.chat.fetch(part(0), model).await?;
                 ok(&self.chat.fetching.tell())
@@ -98,33 +110,12 @@ impl App {
             }
             Route::Threads => self.list_threads(query).await,
             Route::NewThread => {
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 let thread = self.chat.create_thread(&request).await?;
                 Ok(web::json_response(StatusCode::CREATED, &thread))
             }
-            Route::Today => {
-                let root = self.root()?;
-                let mut agents = self.visits.signs();
-                let running = self.running.ids().into_iter();
-                agents.extend(running.map(|id| json!({ "running": id })));
-                let now = clock::now_ms();
-                agents.extend(today::routines(&self.chat.catalog, now));
-                let read = today::read(&root, now, agents).await;
-                let mut day = read.map_err(web::HttpError::internal)?;
-                if config::calendar(&self.config_dir).await {
-                    today::add(&mut day, self.calendar.look(), now);
-                } else {
-                    self.calendar.forget();
-                }
-                ok(&day)
-            }
-            Route::News => {
-                let knows = config::knows(&self.config_dir).await;
-                let news = news::list(&self.root()?, knows).await;
-                let mut news = news.map_err(web::HttpError::internal)?;
-                news.extend(self.visits.signs());
-                ok(&Value::from(news))
-            }
+            Route::Today => self.today().await,
+            Route::News => self.news().await,
             Route::NewsEvents => {
                 self.root()?;
                 let (vault, changed) = (Arc::clone(&self.vault), self.news.subscribe());
@@ -153,7 +144,7 @@ impl App {
             | Route::SwitchSkill => self.carry(route, query, body).await,
             Route::Erase => {
                 let id = thread_id(part(0))?;
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 self.erase(id, &request).await
             }
             Route::Thread(act) => {
@@ -165,6 +156,31 @@ impl App {
                 self.on_thread(act, id, part(1), headers, body).await
             }
         }
+    }
+
+    async fn today(&self) -> Answer {
+        let root = self.root()?;
+        let mut agents = self.visits.signs();
+        let running = self.running.ids().into_iter();
+        agents.extend(running.map(|id| json!({ "running": id })));
+        let now = clock::now_ms();
+        agents.extend(today::routines(&self.chat.catalog, now));
+        let read = today::read(&root, now, agents).await;
+        let mut day = read.map_err(web::HttpError::internal)?;
+        if config::calendar(&self.config_dir).await {
+            today::add(&mut day, self.calendar.look(), now);
+        } else {
+            self.calendar.forget();
+        }
+        ok(&day)
+    }
+
+    async fn news(&self) -> Answer {
+        let knows = config::knows(&self.config_dir).await;
+        let news = news::list(&self.root()?, knows).await;
+        let mut news = news.map_err(web::HttpError::internal)?;
+        news.extend(self.visits.signs());
+        ok(&Value::from(news))
     }
 
     /// `call` is the waiting call that is decided, and empty for the rest.
@@ -192,7 +208,7 @@ impl App {
             }
             OnThread::StartTask => {
                 let root = self.root()?;
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 let running = Arc::clone(&self.running);
                 let hub = Arc::clone(&self.live);
                 let left_out =
@@ -225,13 +241,13 @@ impl App {
                 Ok(web::json_response(StatusCode::ACCEPTED, &asked))
             }
             OnThread::Steer => {
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 let text = request["text"].as_str().unwrap_or_default();
                 let read = self.running.steer(id, text).await?;
                 ok(&json!({ "thread": id, "read": read }))
             }
             OnThread::Turn => {
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 let root = self.root()?;
                 let running = Arc::clone(&self.running);
                 let hub = Arc::clone(&self.live);
@@ -244,23 +260,23 @@ impl App {
                 let Some((_, _, thread)) = vault::find_thread_file(&root, id).await else {
                     return Err(web::HttpError::new(404, "no such thread"));
                 };
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 ok(&tasks::preview(&self.chat, Some(&root), Some(&thread), &request).await?)
             }
             OnThread::Branch => {
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 let thread = self.chat.branch_thread(id, &request).await?;
                 Ok(web::json_response(StatusCode::CREATED, &thread))
             }
             OnThread::Decide => {
                 let root = self.root()?;
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 let running = Arc::clone(&self.running);
                 let id = id.to_owned();
                 ok(&tasks::decide(&self.chat, running, root, id, call, &request).await?)
             }
             OnThread::Visit => {
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 visits::may_enter(&self.config_dir).await?;
                 let who = request["who"].as_str().unwrap_or_default();
                 let root = self.root()?;
@@ -269,7 +285,7 @@ impl App {
                 Ok(web::sse_response(stream))
             }
             OnThread::VisitCall => {
-                let request = web::read_json(body, web::MAX_BODY).await?;
+                let request = web::json(body).await?;
                 self.visit_call(id, &request).await
             }
         }
@@ -304,14 +320,12 @@ impl App {
 
     async fn reminder_done(&self, body: Incoming) -> Answer {
         let root = self.root()?;
-        let request = web::read_json(body, web::MAX_BODY).await?;
+        let request = web::json(body).await?;
         let Some(key) = request["reminder"].as_str().map(str::to_owned) else {
             return Err(web::HttpError::new(400, "`reminder` must name one"));
         };
         let tick = move || reminders::tick(&root, &key);
-        let ticked = tokio::task::spawn_blocking(tick).await;
-        let ticked = ticked.map_err(web::HttpError::internal)?;
-        let ticked = ticked.map_err(web::HttpError::internal)?;
+        let ticked = on_disk(tick).await?;
         self.news.send_replace(());
         ok(&json!({ "done": ticked }))
     }
@@ -319,7 +333,7 @@ impl App {
     /// The person's word on a fact that June has shown them.
     async fn fact(&self, body: Incoming) -> Answer {
         let root = self.root()?;
-        let request = web::read_json(body, web::MAX_BODY).await?;
+        let request = web::json(body).await?;
         let id = thread_id(request["heard"].as_str().unwrap_or_default())?.to_owned();
         let (Some(line), Some(keep)) = (request["line"].as_str(), request["keep"].as_bool()) else {
             return Err(web::HttpError::new(
@@ -339,9 +353,7 @@ impl App {
         // An erasure of the conversation waits until this is done.
         let _admitted = self.erasing.read().await;
         let decide = move || own::me::decide(&root, &id, &line, &word);
-        let done = tokio::task::spawn_blocking(decide).await;
-        let done = done.map_err(web::HttpError::internal)?;
-        let done = done.map_err(web::HttpError::internal)?;
+        let done = on_disk(decide).await?;
         self.news.send_replace(());
         ok(&json!({ "done": done }))
     }
@@ -349,27 +361,20 @@ impl App {
     /// The person answers what June asks, or goes on without.
     async fn asked(&self) -> Answer {
         let root = self.root()?;
-        let done = tokio::task::spawn_blocking(move || own::asks::pass(&root)).await;
-        let done = done.map_err(web::HttpError::internal)?;
-        let done = done.map_err(web::HttpError::internal)?;
+        let done = on_disk(move || own::asks::pass(&root)).await?;
         self.news.send_replace(());
         ok(&json!({ "done": done }))
     }
 
     async fn undo(&self, body: Incoming) -> Answer {
         let root = self.root()?;
-        let undo = web::read_json(body, web::MAX_BODY).await?;
+        let undo = web::json(body).await?;
         let config_dir = self.config_dir.clone();
         let undo = move || {
             let setting = own::answers::take_back(&config_dir, &undo);
             setting.unwrap_or_else(|| own::take_back(&root, &undo))
         };
-        let undone = tokio::task::spawn_blocking(undo).await;
-        let undone = undone.map_err(web::HttpError::internal)?;
-        let undone = undone.map_err(|error| match error.kind() {
-            io::ErrorKind::InvalidInput => web::HttpError::new(400, error.to_string()),
-            _ => web::HttpError::internal(error),
-        })?;
+        let undone = on_disk(undo).await?;
         // It may have been a reminder.
         self.news.send_replace(());
         ok(&json!({ "undone": undone }))
@@ -395,7 +400,7 @@ impl App {
                 return Ok(web::bytes_response(made.map_err(refused)?));
             }
             Route::LockedFile => {
-                let asked = web::read_json(body, web::MAX_BODY).await?;
+                let asked = web::json(body).await?;
                 let (Some(names), Some(phrase)) =
                     (asked["parts"].as_str(), asked["phrase"].as_str())
                 else {
@@ -435,7 +440,7 @@ impl App {
                 undone
             }
             _ => {
-                let asked = web::read_json(body, web::MAX_BODY).await?;
+                let asked = web::json(body).await?;
                 let (Some(name), Some(on)) = (asked["name"].as_str(), asked["on"].as_bool()) else {
                     return Err(web::HttpError::new(400, "`name` and `on` are required"));
                 };
@@ -447,7 +452,7 @@ impl App {
     }
 
     async fn put_settings(&self, body: Incoming) -> Result<web::Resp, web::HttpError> {
-        let request = web::read_json(body, web::MAX_BODY).await?;
+        let request = web::json(body).await?;
         let mut changes = Vec::new();
         for (name, takes) in config::NAMED {
             let Some(set) = request.get(name) else {

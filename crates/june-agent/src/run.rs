@@ -449,24 +449,7 @@ impl Run {
 
     fn model_done(&mut self, message: Message, aborting: bool, out: &mut Vec<Effect>) {
         if aborting {
-            let usage = message.usage;
-            let parts: Vec<Part> = message
-                .parts
-                .into_iter()
-                .filter(|part| matches!(part, Part::Text(_)))
-                .collect();
-            let has_text = parts
-                .iter()
-                .any(|part| matches!(part, Part::Text(text) if !text.is_empty()));
-            if has_text {
-                let entry = Entry::Assistant {
-                    parts,
-                    stop: StopReason::Aborted,
-                    usage,
-                };
-                self.append(entry, out);
-            }
-            self.end(Outcome::Aborted, out);
+            self.stopped(message, out);
             return;
         }
         if let Some(failure) = failure_of(&message) {
@@ -517,45 +500,85 @@ impl Run {
             return;
         }
         if calls.is_empty() {
-            let own = &self.entries[self.began..];
-            let doubt = self.refute.as_ref().and_then(|refute| refute(own));
-            let may_ask = !self.refuted && !self.is_spent();
-            let mut again = false;
-            match doubt.clone() {
-                Some(Doubt::Untrue(text)) => {
-                    again = may_ask;
-                    self.refuted = true;
-                    self.append(Entry::Refuted { text }, out);
-                }
-                Some(Doubt::Refused | Doubt::Silent) if may_ask && !self.steering_queued() => {
-                    if let Some(system) = self.bare.take() {
-                        self.refuted = true;
-                        self.append(Entry::Withdrawn, out);
-                        self.ask_bare(system, out);
-                        return;
-                    }
-                    if doubt == Some(Doubt::Silent) {
-                        again = true;
-                        self.refuted = true;
-                        self.append(Entry::Withdrawn, out);
-                    }
-                }
-                Some(Doubt::Silent) if !self.steering_queued() => {
-                    self.end(Outcome::Failed(Failure::Empty), out);
-                    return;
-                }
-                _ => {}
-            }
-            if again || self.steering_queued() {
-                self.next_request(out);
-            } else {
-                self.end(Outcome::Answered, out);
-            }
+            self.replied(out);
             return;
         }
+        let waiting = self.grouped(&parts, out);
+        self.state = State::Tools(Tools {
+            waiting,
+            running: Vec::new(),
+            aborting: false,
+        });
+        self.next_group(out);
+    }
+
+    /// Keeps the words of a reply that was stopped, and ends.
+    fn stopped(&mut self, message: Message, out: &mut Vec<Effect>) {
+        let usage = message.usage;
+        let parts: Vec<Part> = message
+            .parts
+            .into_iter()
+            .filter(|part| matches!(part, Part::Text(_)))
+            .collect();
+        let has_text = parts
+            .iter()
+            .any(|part| matches!(part, Part::Text(text) if !text.is_empty()));
+        if has_text {
+            let entry = Entry::Assistant {
+                parts,
+                stop: StopReason::Aborted,
+                usage,
+            };
+            self.append(entry, out);
+        }
+        self.end(Outcome::Aborted, out);
+    }
+
+    /// Ends with a reply that calls no tool, unless the host doubts it or the
+    /// person has said more.
+    fn replied(&mut self, out: &mut Vec<Effect>) {
+        let own = &self.entries[self.began..];
+        let doubt = self.refute.as_ref().and_then(|refute| refute(own));
+        let may_ask = !self.refuted && !self.is_spent();
+        let mut again = false;
+        match doubt.clone() {
+            Some(Doubt::Untrue(text)) => {
+                again = may_ask;
+                self.refuted = true;
+                self.append(Entry::Refuted { text }, out);
+            }
+            Some(Doubt::Refused | Doubt::Silent) if may_ask && !self.steering_queued() => {
+                if let Some(system) = self.bare.take() {
+                    self.refuted = true;
+                    self.append(Entry::Withdrawn, out);
+                    self.ask_bare(system, out);
+                    return;
+                }
+                if doubt == Some(Doubt::Silent) {
+                    again = true;
+                    self.refuted = true;
+                    self.append(Entry::Withdrawn, out);
+                }
+            }
+            Some(Doubt::Silent) if !self.steering_queued() => {
+                self.end(Outcome::Failed(Failure::Empty), out);
+                return;
+            }
+            _ => {}
+        }
+        if again || self.steering_queued() {
+            self.next_request(out);
+        } else {
+            self.end(Outcome::Answered, out);
+        }
+    }
+
+    /// The calls in `parts` that can run, in groups that run together: reads
+    /// side by side, a write alone. Each of the others gets its result here.
+    fn grouped(&mut self, parts: &[Part], out: &mut Vec<Effect>) -> VecDeque<Vec<Call>> {
         let mut groups: VecDeque<Vec<Call>> = VecDeque::new();
         let mut last_read_only = false;
-        for part in &parts {
+        for part in parts {
             let Part::ToolCall {
                 id,
                 name,
@@ -609,12 +632,7 @@ impl Run {
             }
             last_read_only = read_only;
         }
-        self.state = State::Tools(Tools {
-            waiting: groups,
-            running: Vec::new(),
-            aborting: false,
-        });
-        self.next_group(out);
+        groups
     }
 
     /// Keeps a provider id that is well formed and unused; mints one
