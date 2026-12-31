@@ -33,6 +33,13 @@ use tokio_rustls::TlsConnector;
 
 use crate::secrets::Secret;
 
+/// June names herself and nobody who uses her.
+pub(crate) const AGENT: &str = concat!(
+    "June/",
+    env!("CARGO_PKG_VERSION"),
+    " (a personal assistant)"
+);
+
 /// TCP connect plus TLS handshake (the default).
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 

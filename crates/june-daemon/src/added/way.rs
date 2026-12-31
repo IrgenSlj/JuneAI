@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use tokio::runtime::Handle;
 
 use super::Stop;
-use crate::net::HttpClient;
+use crate::net::{AGENT, HttpClient};
 use crate::receipts;
 
 /// What a program asks June for.
@@ -132,7 +132,7 @@ impl Way {
                 .and_then(|url| url.strip_prefix(host));
             let instead = self.instead.as_deref().zip(path);
             let to = instead.map(|(base, path)| format!("{base}{path}"));
-            let agent = [("user-agent", crate::search::AGENT.to_owned())];
+            let agent = [("user-agent", AGENT.to_owned())];
             let to = to.as_deref().unwrap_or(url);
             let response = self.http.get_with(to, &agent, None).await?;
             let status = response.status.as_u16();

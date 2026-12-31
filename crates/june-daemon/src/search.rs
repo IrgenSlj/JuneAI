@@ -13,18 +13,12 @@ use std::time::Duration;
 use serde_json::{Value, json};
 
 use crate::added::plain;
-use crate::net::HttpClient;
+use crate::net::{AGENT, HttpClient};
 use crate::receipts;
 
 /// Whom June asks, as the person reads it.
 pub(crate) const WHOM: &str = "Wikipedia and Marginalia";
 
-/// June names herself and nobody who uses her.
-pub(crate) const AGENT: &str = concat!(
-    "June/",
-    env!("CARGO_PKG_VERSION"),
-    " (a personal assistant)"
-);
 /// The key that Marginalia gives to everyone.
 const EVERYONE: &str = "public";
 const PATIENCE: Duration = Duration::from_secs(15);
