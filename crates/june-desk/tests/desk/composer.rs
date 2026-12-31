@@ -498,7 +498,9 @@ fn a_long_message_grows_to_six_rows_and_a_resting_field_draws_nothing() {
     desk.ready();
     let mark = |seen: &[Seen]| find(seen, "June · AI").at;
     let top = |seen: &[Seen]| find(seen, NOTICE).at.max.y;
-    let one = desk.frame(Vec::new());
+    // Her greeting comes on a link of its own, on a busy computer after the
+    // model is known, and moves the notice up.
+    let one = desk.until(|seen| shows(seen, "Hello, I am June"));
     desk.write("one\ntwo\nthree");
     let three = desk.until(|seen| shows(seen, "three"));
     assert!((top(&one) - top(&three) - 48.0).abs() < 1.0);
