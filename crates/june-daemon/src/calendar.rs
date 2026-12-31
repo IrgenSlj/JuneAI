@@ -9,7 +9,6 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::computer::Computer;
 use crate::random;
 
 /// After this they are read again, while a window asks.
@@ -48,14 +47,15 @@ struct Kept {
 
 /// What June knows of the calendar.
 pub(crate) struct Calendar {
-    computer: Arc<dyn Computer>,
+    /// It may take until the person has answered the system's question.
+    ask: Box<dyn Fn() -> Appointments + Send + Sync>,
     kept: Mutex<Kept>,
 }
 
 impl Calendar {
-    pub fn new(computer: Arc<dyn Computer>) -> Self {
-        let kept = Mutex::default();
-        Self { computer, kept }
+    pub fn new(ask: impl Fn() -> Appointments + Send + Sync + 'static) -> Self {
+        let (ask, kept) = (Box::new(ask), Mutex::default());
+        Self { ask, kept }
     }
 
     fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
@@ -76,7 +76,7 @@ impl Calendar {
         if begins {
             let this = Arc::clone(self);
             tokio::task::spawn_blocking(move || {
-                let read = this.computer.appointments();
+                let read = (this.ask)();
                 let mut kept = this.kept();
                 // Forgotten meanwhile, it is not kept after all.
                 if std::mem::take(&mut kept.reading) {

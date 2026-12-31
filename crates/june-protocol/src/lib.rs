@@ -8,6 +8,7 @@
 //! a newer engine. Pure data: serde types, no I/O.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 mod cue;
 mod endpoint;

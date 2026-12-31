@@ -4,6 +4,7 @@
 //! the egress gate. Codecs never panic: every failure is a final `Done`.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 mod anthropic;
 mod assembler;

@@ -1,6 +1,7 @@
 //! June's provider, turn, and vault rules. The daemon supplies I/O.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 mod calendar;
 mod canonical;

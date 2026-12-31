@@ -1,6 +1,7 @@
 //! The June daemon: a loopback HTTP server that owns the vault and serves the UI.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 /// Writes a line to standard error, for whoever runs the daemon. `eprintln!`
 /// panics once the reader has gone, which would end the daemon with it.

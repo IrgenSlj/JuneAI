@@ -37,6 +37,7 @@
 //!   anything after the end) are ignored and produce no effects.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 mod entry;
 mod request;

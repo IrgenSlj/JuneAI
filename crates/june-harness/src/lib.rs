@@ -1,6 +1,7 @@
 //! Pure context, tool scope and workflow logic. The host supplies bytes,
 //! preserves provenance and executes requested effects.
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 pub mod compaction;
 pub mod mcp;

@@ -3,6 +3,7 @@
 //! shader's inputs need no window, so tests drive them directly.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 pub mod app;
 pub mod bar;

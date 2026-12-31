@@ -12,7 +12,10 @@ use june_llm::{Part, StopReason};
 use serde_json::{Map, Value, json};
 
 use super::tests::Vault;
-use super::{about, change, claims, habits, notes, out, reminders, undo, when};
+use super::{
+    about, answers, change, claims, habits, heard, me, notes, out, refusals, reminders, undo, web,
+    when,
+};
 
 const WORDS: &str = "1 2 30 0 99999999999999999999 -1 1,000 1.5 1,5 9.30 9:30 25:61 2026-12-24 2026-02-30 \
     9999-12-31 0000-01-01 T09:00 am pm 1am é 🙂 İ ß ﬀ ’ ' - – : , . ! ? ( [ - [x] # \\ in at on next last every \
@@ -138,6 +141,50 @@ fn odd_words_end_nothing() {
             };
             odd.holds("claims", &input, || {
                 claims::refute(&text, Default::default()).map(|refute| refute(&[said]))
+            });
+        }
+    }
+    odd.end();
+}
+
+#[test]
+fn odd_messages_and_replies_end_nothing() {
+    let mut odd = Odd::new();
+    while odd.goes_on() {
+        for _ in 0..200 {
+            let (text, other) = (odd.text(), odd.text());
+            let today = Some([0, 20_715, -400, 2_932_896][odd.below(4)]);
+            odd.holds("search", &text, || web::asked(&text));
+            odd.holds("answers", &text, || answers::asked(&text));
+            odd.holds("fixed", &text, || me::fixed(&text));
+            odd.holds("source", &text, || heard::source(&text));
+            odd.holds("written", &text, || when::written_day(&text, today));
+            odd.holds("names", &text, || when::names_time(&text));
+            let input = format!("{text:?} and {other:?}");
+            let line = format!("{other} | {text} | {other}");
+            odd.holds("facts", &input, || heard::facts(&line, &text));
+            odd.holds("as said", &input, || {
+                when::as_said(&other, &text, 29_830_000)
+            });
+            let asked = json!({
+                "habit": odd.value(), "amount": odd.value(), "unit": odd.value(),
+                "day": odd.value(), "detail": odd.value(),
+            });
+            let told = format!("{text:?} with {asked}");
+            odd.holds("entry", &told, || habits::entry(&text, &asked, today));
+            // Whatever the pieces, the person loses nothing of a reply.
+            odd.holds("reply", &input, || {
+                let mut hold = refusals::Hold::default();
+                let pieces = [&text[..], &other[..], &text[..]];
+                let mut shown: String = pieces.map(|piece| hold.pass(piece).into_owned()).concat();
+                let call = Part::ToolCall {
+                    id: String::new(),
+                    name: String::new(),
+                    arguments: Value::Null,
+                    malformed: None,
+                };
+                shown.extend(hold.rest(&[call]));
+                assert_eq!(shown, pieces.concat());
             });
         }
     }

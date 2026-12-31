@@ -67,8 +67,9 @@ keeps old clients working when new values appear.
 
 **5. Errors as values.** One error enum per crate boundary with a
 hand-written `Display`; no `anyhow` or `thiserror` in libraries. Tool and
-model failures are data on results. No `unwrap` outside tests; a panic is a
-bug in an invariant, never a reaction to input.
+model failures are data on results. Clippy refuses `unwrap` outside tests: the
+release build ends on any panic, so an `expect` names the invariant it
+rests on and is never a reaction to input.
 
 **6. Ownership and allocation.** Shared immutable text is `Arc<str>`;
 parsers borrow with `&[u8]` and `Cow`; streams are processed in chunks with

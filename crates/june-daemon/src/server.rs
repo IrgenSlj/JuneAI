@@ -174,7 +174,8 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
         Ok(programs) => options.catalog.add_all(programs),
         Err(error) => crate::note!("june: no added program can be used: {error}"),
     }
-    let calendar = Arc::new(Calendar::new(Arc::clone(&options.computer)));
+    let computer = Arc::clone(&options.computer);
+    let calendar = Arc::new(Calendar::new(move || computer.appointments()));
     let chat = Arc::new(Chat::new(
         vault.clone(),
         config_dir.clone(),

@@ -2,6 +2,7 @@
 //! model requests on receipts and dispatches their tool calls. The engine's
 //! file, process and network I/O moves here from the daemon during E3.
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 mod disk;
 mod driver;

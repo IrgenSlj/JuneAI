@@ -24,6 +24,7 @@
 //! [`june_daemon::console`]. While it runs it is the vault's daemon.
 
 #![forbid(unsafe_code)]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 use std::io::{IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};

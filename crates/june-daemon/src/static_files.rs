@@ -4,7 +4,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::Bytes;
 use percent_encoding::percent_decode_str;
@@ -17,11 +17,13 @@ pub struct StaticFile {
     pub script_hashes: Vec<String>,
 }
 
-pub async fn serve(
-    root: &Path,
-    url_path: &str,
-    cache: &Mutex<HashMap<PathBuf, Arc<StaticFile>>>,
-) -> Option<Arc<StaticFile>> {
+type Cache = Mutex<HashMap<PathBuf, Arc<StaticFile>>>;
+
+fn held(cache: &Cache) -> MutexGuard<'_, HashMap<PathBuf, Arc<StaticFile>>> {
+    cache.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+pub async fn serve(root: &Path, url_path: &str, cache: &Cache) -> Option<Arc<StaticFile>> {
     if !valid_percent_encoding(url_path) {
         return None;
     }
@@ -36,20 +38,20 @@ pub async fn serve(
     if candidate != root && !candidate.starts_with(root) {
         return None;
     }
-    if let Some(hit) = cache.lock().unwrap().get(&candidate).cloned() {
+    if let Some(hit) = held(cache).get(&candidate).cloned() {
         return Some(hit);
     }
     if let Some(file) = load(&candidate).await {
-        cache.lock().unwrap().insert(candidate, file.clone());
+        held(cache).insert(candidate, file.clone());
         return Some(file);
     }
     if Path::new(&decoded).extension().is_none() {
         let index = root.join("index.html");
-        if let Some(hit) = cache.lock().unwrap().get(&index).cloned() {
+        if let Some(hit) = held(cache).get(&index).cloned() {
             return Some(hit);
         }
         if let Some(file) = load(&index).await {
-            cache.lock().unwrap().insert(index, file.clone());
+            held(cache).insert(index, file.clone());
             return Some(file);
         }
     }
