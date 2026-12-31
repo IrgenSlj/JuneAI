@@ -3,13 +3,14 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use june_harness::task::{Open, Outcome};
+use june_harness::task::{Open, Outcome, Record};
 use june_runtime::outcome_code;
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::prepare::Start;
 use super::{Reach, Running, not_opened};
+use crate::added::{self, Again};
 use crate::chat::{Chat, Limits};
 use crate::own;
 use crate::owner::{Conversation, Word};
@@ -72,7 +73,7 @@ pub(crate) async fn decide(
         Word::Apply => Some(None),
         Word::Answered(commit) => Some(Some(commit)),
     };
-    let mut searched = false;
+    let mut next = None;
     let release = match answered {
         None => None,
         Some(answered) => {
@@ -100,7 +101,14 @@ pub(crate) async fn decide(
                 let words = changed.as_ref().or(before.as_ref());
                 let words = words.and_then(|asked| asked["words"].as_str());
                 chat.search(&root, &id, words.unwrap_or_default()).await?;
-                searched = true;
+                next = Some(june_protocol::FROM_THE_WEB);
+            }
+            if answered.is_none() && chat.catalog.reads_for_program(&held.tool) {
+                let (host, call) = added::asked_out(&held.approval).ok_or_else(gone)?;
+                chat.allow(&held.tool, &host).await?;
+                let words = asked_in(&conversation.records()[..held.record as usize]);
+                chat.again.put(&id, Again { call, words });
+                next = Some(june_protocol::ASK_THERE);
             }
             let changed = changed.map(|changed| changed.to_string());
             Some((spec, answered, changed))
@@ -128,13 +136,25 @@ pub(crate) async fn decide(
     .await
     .map_err(HttpError::internal)?
     .map(|mut told| {
-        if searched {
-            // What the client sends next, for the person: June reads the pages.
-            told["next"] = june_protocol::FROM_THE_WEB.into();
+        if let Some(next) = next {
+            // What the client sends next, for the person: June reads what came,
+            // or makes the call that waited.
+            told["next"] = next.into();
         }
         told
     })
     .map_err(HttpError::internal)
+}
+
+/// The last message in `records` that the person wrote themselves.
+fn asked_in(records: &[Record]) -> String {
+    let asked = records.iter().rev().find_map(|record| match record {
+        Record::Started { request, .. } => request
+            .as_ref()
+            .filter(|text| text.trim() != june_protocol::ASK_THERE),
+        _ => None,
+    });
+    asked.cloned().unwrap_or_default()
 }
 
 fn ended(id: &str, outcome: &Outcome) -> Value {

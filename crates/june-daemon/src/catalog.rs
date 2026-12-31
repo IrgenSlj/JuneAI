@@ -57,9 +57,11 @@ pub struct Catalog {
     granted: Arc<Mutex<BTreeSet<String>>>,
     /// The programs the person added. Their tools are granted while they
     /// are here.
-    added: Mutex<Vec<Arc<Program>>>,
+    added: Arc<Mutex<Vec<Arc<Program>>>>,
     /// Where a search of the web goes.
     pub(crate) places: Places,
+    /// Where all that an added program asks for goes instead, in tests.
+    pub(crate) instead: Option<String>,
 }
 
 /// The search was made before the person's yes was recorded: one that fails
@@ -223,7 +225,10 @@ impl Catalog {
         let def = match self.tools.get(tool) {
             Some((def, None)) => Some(def.clone()),
             Some(_) => None,
-            None => self.added(tool).and_then(|(_, def)| def),
+            None => self
+                .added(tool)
+                .and_then(|(_, def)| def)
+                .filter(ToolDef::acts_outside),
         };
         let Some(def) = def else {
             return Err("this change cannot be edited".to_owned());
@@ -243,6 +248,10 @@ impl Catalog {
         }
         match (self.writers.get(tool), self.added(tool)) {
             (Some(writer), _) => writer.commit(request, approval),
+            // The yes was to an address, which June noted before this.
+            (None, Some((_, Some(def)))) if !def.acts_outside() => Commit::Done {
+                revision: approval.revision + 1,
+            },
             (None, Some((program, _))) => added::act(&program, tool, approval),
             (None, None) => refused(NO_WRITER),
         }
@@ -257,6 +266,11 @@ impl Catalog {
     /// Has June search the web at `places`, for tests.
     pub fn search_at(&mut self, places: Places) {
         self.places = places;
+    }
+
+    /// Has what added programs ask for go to `base`, for tests.
+    pub fn answer_for_programs_at(&mut self, base: &str) {
+        self.instead = Some(base.to_owned());
     }
 
     /// Adds the check `name`.
@@ -390,6 +404,13 @@ impl Catalog {
         })
     }
 
+    /// Whether `tool` is one of an added program that only looks something up:
+    /// what waits of it is a yes to an address.
+    pub(crate) fn reads_for_program(&self, tool: &str) -> bool {
+        let def = self.added(tool).and_then(|(_, def)| def);
+        def.is_some_and(|def| !def.acts_outside())
+    }
+
     /// Withdraws the grant of tool `name`.
     pub fn revoke(&self, name: &str) {
         locked(&self.granted).remove(name);
@@ -454,7 +475,16 @@ impl Catalog {
                     // One start serves all the tools of a program.
                     let reader = readers.entry(program.name.clone());
                     let reader = reader.or_insert_with(|| {
-                        Arc::new(Mutex::new(Reader::new(program, stop.clone())))
+                        let (added, name) = (Arc::clone(&self.added), program.name.clone());
+                        // The person may take a yes back while it works.
+                        let allows = move |host: &str| {
+                            let added = locked(&added);
+                            let mut added = added.iter();
+                            added.any(|one| one.name == name && one.allowed.contains(host))
+                        };
+                        let way = now.way.clone();
+                        let reader = Reader::new(program, stop.clone(), way, allows);
+                        Arc::new(Mutex::new(reader))
                     });
                     let reader = Arc::clone(reader);
                     tools.add(name, move |call: &Call| locked(&reader).call(call));

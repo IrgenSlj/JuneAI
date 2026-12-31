@@ -216,6 +216,7 @@ impl Stage {
                 Some(Ask::LookAtTool) => talk.look_at_new_tool(),
                 Some(Ask::AddTool) => talk.add_tool(),
                 Some(Ask::RemoveTool(name)) => talk.remove_tool(&name),
+                Some(Ask::ForgetYes(name)) => talk.ask_again(&name),
                 Some(Ask::Carry) => talk.open_carry(),
                 None => {}
             },

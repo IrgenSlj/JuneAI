@@ -66,6 +66,16 @@ pub(super) async fn model(
     tool: &'static str,
     arguments: Value,
 ) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    let once = move |last: &Value| (last["role"] != "tool").then(|| arguments.clone());
+    model_that(tool, once).await
+}
+
+/// The same for a model that calls `tool`, where it is offered, with what
+/// `calls` has for the last message.
+pub(super) async fn model_that(
+    tool: &'static str,
+    calls: impl Fn(&Value) -> Option<Value> + Send + 'static,
+) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
     let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
     let url = format!("http://{}/v1", listener.local_addr().unwrap());
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -76,16 +86,15 @@ pub(super) async fn model(
             let request = read_http_request(&mut socket).await;
             let offered = request["tools"].to_string().contains(tool);
             let last = request["messages"].as_array().and_then(|all| all.last());
-            let answered = last.is_some_and(|last| last["role"] == "tool");
-            let (delta, reason) = match offered && !answered {
-                true => {
+            let (delta, reason) = match last.filter(|_| offered).and_then(&calls) {
+                Some(arguments) => {
                     let function =
                         serde_json::json!({"name": tool, "arguments": arguments.to_string()});
                     let call = serde_json::json!({"index": 0, "id": "c1", "type": "function",
                         "function": function});
                     (serde_json::json!({ "tool_calls": [call] }), "tool_calls")
                 }
-                false => (serde_json::json!({"content": "Fine."}), "stop"),
+                None => (serde_json::json!({"content": "Fine."}), "stop"),
             };
             told.lock().unwrap().push(request);
             let said = serde_json::json!({"choices": [{"delta": delta}]});

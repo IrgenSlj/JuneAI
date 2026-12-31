@@ -141,6 +141,8 @@ pub(crate) async fn visit(
         refused: own::refused(task.history()),
         searches: false,
         found: None,
+        again: None,
+        way: None,
     });
     // Registered so that the person can stop it, and June waits for it.
     let (switch, stop) = watch::channel(false);

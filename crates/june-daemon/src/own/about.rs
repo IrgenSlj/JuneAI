@@ -4,6 +4,7 @@
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 use june_agent::{Call, Entry, Origin, ToolDef, ToolEffect, ToolResult};
 use serde_json::json;
@@ -120,6 +121,10 @@ pub(crate) struct Moment {
     pub(crate) searches: bool,
     /// What a search of the web brought, in the turn that reads it.
     pub(crate) found: Option<crate::search::Found>,
+    /// The call that waited for the person's yes to an address.
+    pub(crate) again: Option<Call>,
+    /// The way to the internet for the programs that the person added.
+    pub(crate) way: Option<Arc<crate::added::Way>>,
 }
 
 pub(super) fn def() -> ToolDef {

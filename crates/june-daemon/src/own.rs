@@ -104,6 +104,9 @@ pub(crate) async fn first_look(now: &Moment) -> Vec<Call> {
     if let Some(search) = web::first_look(now) {
         return vec![search];
     }
+    if let Some(call) = now.again.as_ref().filter(|call| offers(&call.name)) {
+        return vec![call.clone()];
+    }
     if now.route.leaves_device {
         return Vec::new();
     }
@@ -426,6 +429,8 @@ mod tests {
             refused: Vec::new(),
             searches: false,
             found: None,
+            again: None,
+            way: None,
         }
     }
 

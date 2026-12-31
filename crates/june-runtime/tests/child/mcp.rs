@@ -203,6 +203,7 @@ fn pin(alias: &str, remote: &str, effects: Vec<ToolEffect>, schema: Value) -> Pi
         description: None,
         input_schema: schema,
         annotations: Value::Null,
+        meta: Value::Null,
     };
     Pin {
         alias: alias.to_owned(),

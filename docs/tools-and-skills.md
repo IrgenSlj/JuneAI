@@ -164,8 +164,20 @@ should work on something, one folder, in the settings under "Tools of your own".
   (`own/programs.rs`): a small model says that it cannot know. Between two that fit alike it makes none.
 - **The walls** (`env::Confined`, macOS only): no network, no other program, and to read
   only its own folder, its parts and the folder it was given. A program that fetches or
-  starts another (`npx`, `uvx`) is refused with words. One that needs the network waits
-  for a reviewed way out.
+  starts another (`npx`, `uvx`) is refused with words.
+- **The internet, through June** (`added/way.rs`; founder, 2026-12-31: ask once per address).
+  The walls have no door. A tool names its addresses in `_meta` as `june/addresses` (4 at most,
+  public names only), which the person reads in the look. In a call it sends June the request
+  `june/fetch` with a `url`; she answers with `status` and `body`. She asks by GET over https,
+  adds no key and follows no redirect, 8 pages a call, 128 KB and 10 seconds each. The receipt
+  (`tool.fetch`: the program, the host, a hash that binds the address) is written first. Before
+  the first request to an address nothing goes: the person reads the whole address that would be
+  asked. After their yes June makes the same call again, and that address is asked unseen from
+  then on. "Ask me again" in the settings takes it back; a new look does too.
+- **What was read there may give orders.** Once an answer has read something from the internet, a
+  further call goes out unseen only if each word and number in it stands in the person's own
+  message; any other waits for them. Later turns do not read the page again. A tool that changes
+  something cannot name an address yet: that, keys and sending more than an address come later.
 - **What it may change.** A tool that its program calls read-only runs unasked, and then
   the folder it was given cannot be written: the claim is held, not believed. Every other
   call waits for the person, who can change it first (as with any held change), and only
@@ -181,7 +193,8 @@ should work on something, one folder, in the settings under "Tools of your own".
   look, 30 for a call; 8,000 letters of an answer. An answer is marked as external data.
 - **A sample to try:** [`plants.pl`](examples/plants.pl). Put it in a folder of its own
   with a folder `data` that holds `plants.txt`, one plant a line. The line is
-  `perl ~/plants/plants.pl ~/plants/data` and the folder `~/plants/data`.
+  `perl ~/plants/plants.pl ~/plants/data` and the folder `~/plants/data`. One that asks the
+  internet: [`weather.pl`](examples/weather.pl), which needs no folder.
 
 ## Searching the web
 

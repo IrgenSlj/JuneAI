@@ -8,6 +8,8 @@ use serde_json::{Value, json};
 pub struct Program {
     pub name: String,
     pub words: String,
+    /// The person let it ask an address, which they can take back.
+    pub asks_out: bool,
 }
 
 impl Program {
@@ -18,6 +20,7 @@ impl Program {
             .map(|told| Self {
                 name: text(&told["name"]),
                 words: format!("{}\n{}", tools(told).join(", "), walls(told)),
+                asks_out: !list_of(&told["allowed"]).is_empty(),
             })
             .collect()
     }
@@ -117,8 +120,8 @@ fn tool(told: &Value) -> String {
 /// What the program can reach.
 fn walls(told: &Value) -> String {
     let folder = told["folder"].as_str();
-    let reads = told["reads"].as_array().into_iter().flatten();
-    let reads: Vec<_> = reads.filter_map(Value::as_str).chain(folder).collect();
+    let mut reads = list_of(&told["reads"]);
+    reads.extend(folder);
     let reads = match reads.is_empty() {
         true => "It reads no folder of yours".to_owned(),
         false => format!("It reads {}", reads.join(", ")),
@@ -127,5 +130,23 @@ fn walls(told: &Value) -> String {
         Some(folder) => format!("changes only {folder}, and only when you approve it"),
         None => "changes nothing".to_owned(),
     };
-    format!("{reads}, and {changes}. It has no network and starts no other program.")
+    let (asks, allowed) = (list_of(&told["addresses"]), list_of(&told["allowed"]));
+    if asks.is_empty() {
+        return format!("{reads}, and {changes}. It has no network and starts no other program.");
+    }
+    let yes = match allowed.is_empty() {
+        true => "June asks you before the first time at each.".to_owned(),
+        false => format!("You said yes to {}.", allowed.join(" and ")),
+    };
+    format!(
+        "{reads}, and {changes}. It starts no other program. June asks {} on the internet for it, \
+         and nowhere else: what it reads may go there. {yes}",
+        asks.join(" and ")
+    )
+}
+
+/// The words in `list`.
+fn list_of(list: &Value) -> Vec<&str> {
+    let all = list.as_array().into_iter().flatten();
+    all.filter_map(Value::as_str).collect()
 }

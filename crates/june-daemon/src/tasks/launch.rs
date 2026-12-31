@@ -7,6 +7,7 @@ use june_core::Thread;
 
 use super::run::{Place, Ready};
 use super::*;
+use crate::added;
 use crate::load::Turn;
 use crate::net::HttpClient;
 use crate::providers::Provider;
@@ -156,10 +157,24 @@ pub(super) async fn launch(
         &provider.route,
         provider.key_id.as_deref(),
     );
+    let said = start.request.clone().unwrap_or_default();
+    let again = Some(&id).filter(|_| said.trim() == june_protocol::ASK_THERE);
+    let again = again.and_then(|id| chat.again.take(id));
+    let (again, asked) = again.map(|again| (again.call, again.words)).unzip();
+    let way = added::Way {
+        http: http.clone(),
+        handle: Handle::current(),
+        root: root.clone(),
+        thread: id.clone(),
+        words: asked.unwrap_or_else(|| said.clone()),
+        instead: chat.catalog.instead.clone(),
+        stop: interrupt.clone(),
+        read: Mutex::default(),
+    };
     let now = Arc::new(own::Moment {
         root: root.clone(),
         config_dir: chat.config_dir.clone(),
-        said: start.request.clone().unwrap_or_default(),
+        said,
         route: provider.route.clone(),
         model: start.model.clone(),
         context: limits.context,
@@ -172,6 +187,8 @@ pub(super) async fn launch(
         found: message
             .filter(|message| own::web::goes_on(message))
             .and_then(|_| chat.found.take(&id)),
+        again,
+        way: Some(Arc::new(way)),
     });
     let tools = chat.catalog.router(&sources, &now, &interrupt);
     let mut task = reads::look(task, &now).await;

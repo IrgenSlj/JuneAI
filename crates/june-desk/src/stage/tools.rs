@@ -10,7 +10,7 @@ use crate::ink::{self, BODY_LINE, Button, CARD_RADIUS, GAP, On, PAD, Weight, col
 use crate::talk::{NewTool, Tools};
 
 const OWN: &str = "Tools of your own";
-const WHAT: &str = "Add a program on this computer that offers tools over MCP. June first shows you what it can do. It gets no network, reads its own folder and the one you name, and changes something there only when you approve it.";
+const WHAT: &str = "Add a program on this computer that offers tools over MCP. June first shows you what it can do. It reads its own folder and the one you name, and changes something there only when you approve it. It asks the internet only through June, at the addresses it names, once you say yes.";
 const LINE: &str = "The line that starts it, such as: node ~/tools/plants/index.js";
 const FOLDER: &str = "A folder it may work in, or nothing";
 const LOOKS: &str = "One moment. June starts it behind walls and asks what it can do.";
@@ -32,6 +32,14 @@ impl Stage {
         for program in &tools.added {
             self.say(ui, &program.name, self.look.body(On::Tile), top, width);
             self.say(ui, &program.words, self.look.aside(), top, width);
+            if program.asks_out {
+                let words = format!("Ask me again before {} goes online", program.name);
+                let button = Button::new(ui, &self.look, On::Tile, can(Weight::Outlined), &words);
+                if button.show(ui, id.with((&program.name, "again")), *top) {
+                    *asked = Some(Ask::ForgetYes(program.name.clone()));
+                }
+                top.y += Button::HEIGHT + GAP;
+            }
             let words = format!("Remove {}", program.name);
             let button = Button::new(ui, &self.look, On::Tile, can(Weight::Outlined), &words);
             if button.show(ui, id.with(&program.name), *top) {

@@ -10,8 +10,7 @@ use std::path::Path;
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
-use june_core::ReceiptDraft;
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::added::plain;
 use crate::net::HttpClient;
@@ -21,7 +20,7 @@ use crate::receipts;
 pub(crate) const WHOM: &str = "Wikipedia and Marginalia";
 
 /// June names herself and nobody who uses her.
-const AGENT: &str = concat!(
+pub(crate) const AGENT: &str = concat!(
     "June/",
     env!("CARGO_PKG_VERSION"),
     " (a personal assistant)"
@@ -77,18 +76,24 @@ pub(crate) struct Found {
     pub pages: Vec<Page>,
 }
 
-/// What the searches brought that no model has read yet, by conversation. It
-/// is never written to the disk from here.
-#[derive(Default)]
-pub(crate) struct Waiting(Mutex<HashMap<String, Found>>);
+/// What the next turn of a conversation needs of the person's last yes, such
+/// as what a search brought that no model has read yet. It is never written to
+/// the disk from here.
+pub(crate) struct Waiting<T>(Mutex<HashMap<String, T>>);
 
-impl Waiting {
-    pub(crate) fn put(&self, thread: &str, found: Found) {
+impl<T> Default for Waiting<T> {
+    fn default() -> Self {
+        Self(Mutex::default())
+    }
+}
+
+impl<T> Waiting<T> {
+    pub(crate) fn put(&self, thread: &str, found: T) {
         let mut waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         waiting.insert(thread.to_owned(), found);
     }
 
-    pub(crate) fn take(&self, thread: &str) -> Option<Found> {
+    pub(crate) fn take(&self, thread: &str) -> Option<T> {
         let mut waiting = self.0.lock().unwrap_or_else(PoisonError::into_inner);
         waiting.remove(thread)
     }
@@ -119,7 +124,11 @@ pub(crate) async fn run(
         places.marginalia
     );
     for url in [&wikipedia, &marginalia] {
-        let receipt = receipts::append(root, sent(thread, &words, url));
+        let words = json!({ "words": words });
+        let receipt = receipts::append(
+            root,
+            receipts::asked("web.search", thread, "june", words, url),
+        );
         receipt.await.map_err(|error| {
             format!("I could not write a receipt, so I searched nothing: {error}")
         })?;
@@ -134,28 +143,6 @@ pub(crate) async fn run(
     let mut pages = first.map(|told| of_wikipedia(&told)).unwrap_or_default();
     pages.extend(second.map(|told| of_marginalia(&told)).unwrap_or_default());
     Ok(Found { words, pages })
-}
-
-/// The receipt of one request: where it goes stands there to be read, and the
-/// words are bound to it.
-fn sent(thread: &str, words: &str, url: &str) -> ReceiptDraft {
-    let host = url.split('/').nth(2).unwrap_or_default();
-    let meta: Map<String, Value> = [
-        ("route", json!("web")),
-        ("host", json!(host)),
-        ("leavesDevice", json!(true)),
-        ("bytes", json!(url.len())),
-    ]
-    .map(|(key, value)| (key.to_owned(), value))
-    .into_iter()
-    .collect();
-    ReceiptDraft {
-        kind: "web.search".to_owned(),
-        actor: "june".to_owned(),
-        targets: vec![thread.to_owned()],
-        payload: json!({ "words": words }),
-        meta: Some(meta),
-    }
 }
 
 async fn ask(

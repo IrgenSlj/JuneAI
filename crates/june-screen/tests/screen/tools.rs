@@ -55,5 +55,26 @@ fn an_added_program_is_told_in_two_lines() {
         "now, set (asks you first)\nIt reads no folder of yours, and changes nothing. \
          It has no network and starts no other program."
     );
+    assert!(!programs[0].asks_out);
     assert!(Program::read(&json!({})).is_empty());
+}
+
+#[test]
+fn a_program_that_asks_the_internet_says_where_and_what_may_go() {
+    let list = |allowed: Value| {
+        json!({"programs": [{"name": "sky", "reads": ["/p"], "folder": null,
+            "tools": [{"name": "now", "asks": false}],
+            "addresses": ["a.example.org", "b.example.org"], "allowed": allowed}]})
+    };
+    let program = Program::read(&list(json!([]))).remove(0);
+    assert_eq!(
+        program.words,
+        "now\nIt reads /p, and changes nothing. It starts no other program. June asks \
+         a.example.org and b.example.org on the internet for it, and nowhere else: what it reads \
+         may go there. June asks you before the first time at each."
+    );
+    assert!(!program.asks_out);
+    let program = Program::read(&list(json!(["a.example.org"]))).remove(0);
+    assert!(program.words.ends_with("You said yes to a.example.org."));
+    assert!(program.asks_out);
 }

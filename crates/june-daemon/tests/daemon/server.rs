@@ -6,6 +6,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(target_os = "macos")] // Only there can June keep a program to its folders.
 mod added;
+#[cfg(target_os = "macos")]
+mod addresses;
 mod answers;
 #[cfg(target_os = "macos")]
 mod background;

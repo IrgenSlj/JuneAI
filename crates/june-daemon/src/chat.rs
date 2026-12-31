@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use june_core::{IdKind, IdState, Thread, serialize_thread, thread_path};
 use serde_json::{Map, Value, json};
 
+use crate::added::{self, Again};
 use crate::catalog::Catalog;
 use crate::computer::{Computer, Facts};
 use crate::disk;
@@ -17,7 +18,7 @@ use crate::load::Load;
 use crate::net::HttpClient;
 use crate::owner::{Failed, Fault};
 use crate::providers::{self, ListError, Preset, Provider};
-use crate::search::{self, Waiting};
+use crate::search::{self, Found, Waiting};
 use crate::secrets::Secrets;
 use crate::{clock, key, local, opening, prices, route, vault, web};
 
@@ -91,7 +92,9 @@ pub struct Chat {
     pub(crate) fetching: Fetching,
     pub(crate) load: Load,
     /// What the searches of the web brought that no model has read yet.
-    pub(crate) found: Waiting,
+    pub(crate) found: Waiting<Found>,
+    /// The calls that go on now that the person allowed an address.
+    pub(crate) again: Waiting<Again>,
     pub(crate) failed: Arc<Failed>,
 }
 
@@ -120,6 +123,7 @@ impl Chat {
             fetching: Fetching::default(),
             load: Load::default(),
             found: Waiting::default(),
+            again: Waiting::default(),
             failed: Arc::default(),
         }
     }
@@ -151,6 +155,23 @@ impl Chat {
         let found = search::run(&self.http, &self.catalog.places, root, thread, words);
         let found = found.await.map_err(|why| web::HttpError::new(502, why))?;
         self.found.put(thread, found);
+        Ok(())
+    }
+
+    /// Lets the program that brought `tool` ask `host` from now on.
+    pub(crate) async fn allow(&self, tool: &str, host: &str) -> Result<(), web::HttpError> {
+        let _alone = added::CHANGING.lock().await;
+        let programs = added::read(&self.config_dir).await;
+        let mut programs = programs.map_err(web::HttpError::internal)?;
+        let mut all = programs.iter_mut();
+        let program = all.find(|one| one.tools.iter().any(|one| one.name == tool));
+        if !program.is_some_and(|program| program.allow(host)) {
+            let why = "this tool no longer asks there: ask June again";
+            return Err(web::HttpError::new(409, why));
+        }
+        let written = added::write(&self.config_dir, &programs).await;
+        written.map_err(web::HttpError::internal)?;
+        self.catalog.add_all(programs);
         Ok(())
     }
 

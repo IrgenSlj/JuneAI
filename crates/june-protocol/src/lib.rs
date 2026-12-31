@@ -26,7 +26,7 @@ pub use ids::{CallId, ItemId, OutboxId, Seq, TaskId, ThreadId, TurnId};
 pub use item::{Item, ItemKind, ItemStatus, ReleaseMode};
 pub use left_out::LeftOut;
 pub use rpc::Method;
-pub use words::{FROM_THE_WEB, decided, ended, plainly};
+pub use words::{ASK_THERE, FROM_THE_WEB, decided, ended, plainly};
 
 /// Protocol version. A change that an older client cannot read bumps it.
 pub const VERSION: u32 = 1;

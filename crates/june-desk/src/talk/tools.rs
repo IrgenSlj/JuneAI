@@ -78,6 +78,15 @@ impl Talk {
         });
     }
 
+    /// Has June ask the person again before the program asks the internet.
+    pub(crate) fn ask_again(&mut self, name: &str) {
+        let asked: Value = json!({ "name": name });
+        self.about_tools(move |at| {
+            let list = http::call(at, &format!("{PATH}/ask-again"), Some(&asked))?;
+            Ok(News::List(Program::read(&list)))
+        });
+    }
+
     fn tools_mut(&mut self) -> Option<&mut Tools> {
         match &mut self.drawer {
             Some(Drawer::Settings(models)) => Some(&mut models.tools),

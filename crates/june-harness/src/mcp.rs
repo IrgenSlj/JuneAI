@@ -65,6 +65,9 @@ pub struct CatalogTool {
     pub input_schema: Value,
     #[serde(default)]
     pub annotations: Value,
+    /// What the server says of the tool to those who know its names for it.
+    #[serde(default, rename = "_meta")]
+    pub meta: Value,
 }
 
 /// What a server of an older version answers to its greeting.

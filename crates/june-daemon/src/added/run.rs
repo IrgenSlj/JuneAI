@@ -18,6 +18,7 @@ use serde_json::Value;
 use tokio::sync::watch;
 
 use super::halt::{Halting, Stop};
+use super::way::{Errand, Way};
 use super::{Program, Tool};
 
 type Cage = Halting<Walls>;
@@ -35,7 +36,7 @@ pub(crate) const UNCLEAR: &str = "unclear";
 
 /// All that the program at `program` offers now.
 pub(super) fn listed(program: &Program) -> Result<Vec<CatalogTool>, String> {
-    let mut server = open(program, Vec::new(), false, LOOK, never())?;
+    let mut server = open(program, Vec::new(), false, LOOK, never(), None)?;
     server.catalogue().map_err(|failure| match failure {
         Failure::Unreachable => {
             "June started it, and it ended without a word. It has no network and cannot start \
@@ -65,6 +66,7 @@ fn open(
     acts: bool,
     timeout: Duration,
     stop: Stop,
+    errand: Option<Arc<Errand>>,
 ) -> Result<Server<Cage>, String> {
     let mut reads: Vec<&Path> = program.reads.iter().map(AsRef::as_ref).collect();
     let folder = program.folder.as_deref();
@@ -80,7 +82,7 @@ fn open(
         tools: 64,
         timeout,
     };
-    Ok(Server::new(config, pins, Halting { env, stop }))
+    Ok(Server::new(config, pins, Halting { env, stop, errand }))
 }
 
 #[cfg(target_os = "macos")]
@@ -102,6 +104,7 @@ fn started(
     tools: &[&Tool],
     acts: bool,
     stop: Stop,
+    errand: Option<Arc<Errand>>,
 ) -> Result<Server<Cage>, String> {
     if !program.unchanged() {
         return Err(format!(
@@ -117,7 +120,7 @@ fn started(
         effects: Vec::new(),
         schema: tool.schema.clone(),
     });
-    open(program, pins.collect(), acts, WORK, stop)
+    open(program, pins.collect(), acts, WORK, stop, errand)
 }
 
 /// The tools of one program that only look something up, for one task. It is
@@ -126,26 +129,39 @@ pub(crate) struct Reader {
     program: Arc<Program>,
     server: Option<Server<Cage>>,
     stop: Stop,
+    errand: Arc<Errand>,
 }
 
 impl Reader {
-    pub fn new(program: Arc<Program>, stop: Stop) -> Self {
+    /// `way` leads to the internet, as far as `allows` says of an address now.
+    pub fn new(
+        program: Arc<Program>,
+        stop: Stop,
+        way: Option<Arc<Way>>,
+        allows: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        let errand = Errand::new(way, program.name.clone(), Box::new(allows));
         Self {
             program,
             server: None,
             stop,
+            errand: Arc::new(errand),
         }
     }
 
-    fn answer(&mut self, call: &Call) -> Result<ToolResult, String> {
+    fn answer(&mut self, call: &Call) -> Result<Answer, String> {
         let program = Arc::clone(&self.program);
         let reads: Vec<&Tool> = program.tools.iter().filter(|tool| tool.reads).collect();
         let tool = reads.iter().find(|tool| tool.name == call.name);
         let tool = tool.ok_or("the program does not have this tool")?;
         let mut server = match self.server.take() {
             Some(server) => server,
-            None => started(&program, &reads, false, self.stop.clone())?,
+            None => {
+                let errand = Some(Arc::clone(&self.errand));
+                started(&program, &reads, false, self.stop.clone(), errand)?
+            }
         };
+        self.errand.begin(&tool.addresses, &call.arguments);
         let mut result = server.answer(&tool.name, &tool.remote, call.arguments.clone());
         self.server = Some(server);
         if let Some((end, _)) = result.content.char_indices().nth(MOST) {
@@ -155,14 +171,14 @@ impl Reader {
                 .push_str("\n[June left out the rest: it is too long]");
         }
         result.structured = None;
-        Ok(result)
+        Ok(self.errand.end(&tool.name, &call.arguments, result))
     }
 }
 
 impl june_runtime::Tool for Reader {
     fn call(&mut self, call: &Call) -> Answer {
         let answer = self.answer(call);
-        Answer::Done(answer.unwrap_or_else(|why| ToolResult::error(&format!("{why}."))))
+        answer.unwrap_or_else(|why| Answer::Done(ToolResult::error(&format!("{why}."))))
     }
 }
 
@@ -176,7 +192,7 @@ pub(crate) fn act(program: &Program, name: &str, approval: &Approval) -> Commit 
     let Ok(arguments) = serde_json::from_str::<Value>(&approval.proposal) else {
         return refused("arguments");
     };
-    let Ok(mut server) = started(program, &[tool], true, never()) else {
+    let Ok(mut server) = started(program, &[tool], true, never(), None) else {
         return refused("changed");
     };
     // Until it has listed its tools, it was asked to do nothing.

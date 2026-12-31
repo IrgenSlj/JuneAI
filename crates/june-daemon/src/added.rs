@@ -1,19 +1,20 @@
 //! The programs the person added, whose tools June offers in their chats. A
 //! program speaks MCP over its input and output. June starts it confined: no
-//! network, no other program, and only the folders that the person saw when
+//! network but [what June asks for it](way), no other program, and only the folders that the person saw when
 //! they added it. It may change the one folder they gave it, and that only in
 //! a call that they approved.
 //!
 //! What June knows of each stands in `tools.json` beside her settings, never
 //! in the vault: no file that a vault brings can add a program.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 
-use june_agent::{ToolDef, ToolEffect};
+use june_agent::{Call, ToolDef, ToolEffect};
 use june_core::{canonical_json, hex, sha256_hex};
 use june_harness::mcp::CatalogTool;
+use june_harness::task::Approval;
 use june_llm::ToolSpec;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,9 +25,11 @@ use crate::disk;
 mod halt;
 mod line;
 mod run;
+mod way;
 
 pub(crate) use halt::Stop;
 pub(crate) use run::{Reader, UNCLEAR, act};
+pub(crate) use way::Way;
 
 const FILE: &str = "tools.json";
 
@@ -56,6 +59,9 @@ pub(crate) struct Program {
     folder: Option<PathBuf>,
     /// Its own files, by path, with the hash of what each held.
     files: BTreeMap<PathBuf, String>,
+    /// The addresses the person let it ask, among those its tools name.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub allowed: BTreeSet<String>,
     pub tools: Vec<Tool>,
 }
 
@@ -72,6 +78,28 @@ pub(crate) struct Tool {
     parameters: Value,
     /// The hash of the schema as the program told it.
     schema: String,
+    /// The addresses it may have June ask, once the person says yes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    addresses: Vec<String>,
+}
+
+/// A call that waited for the person's yes to an address, and what they wrote
+/// in the message it was made for.
+pub(crate) struct Again {
+    pub call: Call,
+    pub words: String,
+}
+
+/// The address that `approval`, of a call to a tool that only reads, is about,
+/// with the call to make again.
+pub(crate) fn asked_out(approval: &Approval) -> Option<(String, Call)> {
+    let proposal: Value = serde_json::from_str(&approval.proposal).ok()?;
+    let call = Call {
+        id: String::new(),
+        name: proposal["tool"].as_str()?.to_owned(),
+        arguments: proposal["arguments"].clone(),
+    };
+    Some((approval.target.clone(), call))
 }
 
 impl Tool {
@@ -103,7 +131,7 @@ impl Tool {
         });
         json!({
             "name": self.remote, "words": self.words, "asks": !self.reads,
-            "inputs": inputs.collect::<Vec<_>>(),
+            "inputs": inputs.collect::<Vec<_>>(), "addresses": self.addresses,
         })
     }
 }
@@ -175,6 +203,7 @@ impl Program {
             reads: started.reads,
             folder,
             files,
+            allowed: BTreeSet::new(),
             tools: Vec::new(),
         };
         let mut unfit = Vec::new();
@@ -199,6 +228,14 @@ impl Program {
         let (remote, schema) = (tool.name.clone(), tool.schema_hash());
         let words = plain(tool.description.as_deref().unwrap_or_default(), WORDS);
         let reads = tool.says_read_only();
+        let addresses = way::addresses(&tool.meta["june/addresses"])?;
+        if !reads && !addresses.is_empty() {
+            return Err(
+                "changes something and asks the internet: June lets a tool do one of the \
+                 two, for now"
+                    .to_owned(),
+            );
+        }
         let mut name = format!("{}_{}", self.name, slug(&remote));
         name.truncate(64);
         if self.tools.iter().any(|other| other.name == name) {
@@ -218,6 +255,7 @@ impl Program {
             reads,
             parameters,
             schema,
+            addresses,
         })
     }
 
@@ -235,10 +273,26 @@ impl Program {
         }
     }
 
+    /// Every address that one of its tools names.
+    fn addresses(&self) -> BTreeSet<&String> {
+        self.tools.iter().flat_map(|tool| &tool.addresses).collect()
+    }
+
+    /// Lets it ask `host`, if one of its tools names that.
+    pub fn allow(&mut self, host: &str) -> bool {
+        let names = self.addresses().iter().any(|one| *one == host);
+        if names {
+            self.allowed.insert(host.to_owned());
+        }
+        names
+    }
+
     pub fn told(&self) -> Value {
+        let addresses = self.addresses();
         json!({
             "name": self.name, "line": self.line, "starts": self.argv, "reads": self.reads,
-            "folder": self.folder, "network": false,
+            "folder": self.folder, "network": !addresses.is_empty(),
+            "addresses": addresses, "allowed": self.allowed,
             "tools": self.tools.iter().map(Tool::told).collect::<Vec<_>>(),
         })
     }

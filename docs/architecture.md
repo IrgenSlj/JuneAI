@@ -30,7 +30,8 @@ and their gaps.
 
 ## One assistant, one task path
 
-*Built. No routine ships yet; a held proposal reaches a person's added tool or the web search.*
+*Built. No routine ships yet; a held proposal reaches a person's added tool, an address one asks,
+or the web search.*
 
 A profile changes how June approaches a job. A thread stays readable
 across those changes. The model receives a scoped selection of evidence.

@@ -131,6 +131,7 @@ impl App {
             Route::LookAtTools => self.look_at_tools(body).await,
             Route::AddTools => self.add_tools(body).await,
             Route::RemoveTools => self.remove_tools(body).await,
+            Route::AskAgain => self.ask_again(body).await,
             Route::VisitTools => {
                 visits::may_enter(&self.config_dir).await?;
                 ok(&tasks::visitor_tools(&self.chat, self.vault.get().as_deref()).await?)

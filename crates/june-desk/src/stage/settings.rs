@@ -102,6 +102,7 @@ pub(super) enum Ask {
     LookAtTool,
     AddTool,
     RemoveTool(String),
+    ForgetYes(String),
     /// Open the skills and the June file.
     Carry,
     /// They came back to the window, and may have changed what runs.

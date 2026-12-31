@@ -190,16 +190,24 @@ pub(super) fn first_look(now: &Moment) -> Option<Call> {
     call(SEARCH, json!({ "words": words }))
 }
 
-/// Leaves the pages of an earlier search out of `entries`: the answer stands
+/// Leaves what came from the internet in an earlier turn out of `entries`, the
+/// pages of a search and what a tool of the person's fetched: the answer stands
 /// there, and later turns have tools that a page must not reach.
 pub(super) fn put_away(entries: &mut [Entry]) {
     for entry in entries {
-        if let Entry::Result { name, result, .. } = entry
-            && name == READ
-        {
-            "The pages were read for the answer below, and are put away."
-                .clone_into(&mut result.content);
-        }
+        let Entry::Result { name, result, .. } = entry else {
+            continue;
+        };
+        let fetched = result.details.as_ref();
+        let put = match name == READ {
+            true => "The pages were read for the answer below, and are put away.",
+            false if fetched.is_some_and(|details| details["asked"].is_array()) => {
+                "This was read from the internet for the answer below, and is put away. Call the \
+                 tool again if it is needed."
+            }
+            false => continue,
+        };
+        put.clone_into(&mut result.content);
     }
 }
 

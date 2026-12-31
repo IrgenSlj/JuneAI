@@ -12,7 +12,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use june_core::{GENESIS_HASH, Receipt, ReceiptDraft, VerifyResult, is_thread_id, make_receipt};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use crate::disk;
 use crate::route::Route;
@@ -21,6 +21,30 @@ use crate::{clock, random, vault};
 static RECEIPT_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 const TOMBSTONE: &str = "conversation.erase";
+
+/// The receipt of a request to `url` that the person allowed in conversation
+/// `thread`: where it goes and whose it is stand there to be read, and
+/// `payload`, what it carries, is bound to it.
+pub(crate) fn asked(
+    kind: &str,
+    thread: &str,
+    who: &str,
+    payload: Value,
+    url: &str,
+) -> ReceiptDraft {
+    let host = url.split('/').nth(2).unwrap_or_default();
+    let host = host.split(['?', '#']).next();
+    let meta = json!({
+        "route": "web", "host": host, "leavesDevice": true, "bytes": url.len(),
+    });
+    ReceiptDraft {
+        kind: kind.to_owned(),
+        actor: who.to_owned(),
+        targets: vec![thread.to_owned()],
+        payload,
+        meta: meta.as_object().cloned(),
+    }
+}
 
 fn last_line(contents: &[u8]) -> Option<&[u8]> {
     contents

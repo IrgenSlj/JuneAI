@@ -5,6 +5,10 @@
 /// then reads what it found.
 pub const FROM_THE_WEB: &str = "Answer from what you found on the web.";
 
+/// What a client sends for the person once they let one of their own tools ask an
+/// address: June then makes the call again that waited for it.
+pub const ASK_THERE: &str = "Yes, ask there, and answer the question.";
+
 /// The words for the `outcome` a decision answers with.
 pub fn decided(outcome: &str) -> String {
     let words = match outcome {

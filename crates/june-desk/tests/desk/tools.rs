@@ -10,6 +10,7 @@ use crate::link::host::{Host, TempDir, calls, says, scripted};
 use crate::window::{Seen, find};
 
 const SAMPLE: &str = include_str!("../../../../docs/examples/plants.pl");
+const WEATHER: &str = include_str!("../../../../docs/examples/weather.pl");
 const LINE: &str = "The line that starts it";
 const FOLDER: &str = "A folder it may work in";
 
@@ -96,4 +97,38 @@ fn a_tool_of_the_persons_own_is_read_added_used_and_removed_in_the_window() {
     desk.until(|seen| !shows(seen, "Remove plants"));
     let kept = std::fs::read_to_string(root.config().join("tools.json")).unwrap();
     assert_eq!(kept.trim(), "[]");
+}
+
+#[test]
+fn a_tool_that_asks_the_internet_says_where_and_a_yes_is_taken_back_in_the_window() {
+    let root = TempDir::new();
+    let folder = root.0.join("home/weather");
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("weather.pl"), WEATHER).unwrap();
+    let _host = Host::new(&root, Some(scripted(Vec::new())), Catalog::shipped());
+    let mut desk = Desk::new(&root);
+    desk.ready();
+    settings(&mut desk);
+    press(&mut desk, "Add a tool");
+    fill(&mut desk, LINE, "perl ~/weather/weather.pl");
+    press(&mut desk, "Look at it");
+    desk.until(|seen| shows(seen, "June asks api.open-meteo.com and geocoding-api"));
+    press(&mut desk, "Add it");
+    let seen = desk.until(|seen| shows(seen, "Remove weather"));
+    assert!(shows(&seen, "June asks you before the first time"));
+    assert!(!shows(&seen, "Ask me again"));
+
+    // As after a yes in a conversation.
+    let kept = root.config().join("tools.json");
+    let mut list: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&kept).unwrap()).unwrap();
+    list[0]["allowed"] = serde_json::json!(["api.open-meteo.com"]);
+    std::fs::write(&kept, list.to_string()).unwrap();
+    press(&mut desk, "Close settings");
+    settings(&mut desk);
+    desk.until(|seen| shows(seen, "You said yes to api.open-meteo.com."));
+    press(&mut desk, "Ask me again before weather goes online");
+    desk.until(|seen| shows(seen, "June asks you before the first time"));
+    let kept = std::fs::read_to_string(kept).unwrap();
+    assert!(!kept.contains("allowed"), "{kept}");
 }

@@ -63,6 +63,19 @@ impl App {
         self.keep(programs).await
     }
 
+    /// Takes back every yes to an address that a program had.
+    pub(super) async fn ask_again(&self, body: Incoming) -> Result<Resp, HttpError> {
+        let asked = web::json(body).await?;
+        let _alone = CHANGING.lock().await;
+        let programs = added::read(&self.config_dir).await;
+        let mut programs = programs.map_err(HttpError::internal)?;
+        let mut all = programs.iter_mut();
+        let program = all.find(|program| asked["name"] == program.name.as_str());
+        let program = program.ok_or_else(|| HttpError::new(404, "no such program"))?;
+        program.allowed.clear();
+        self.keep(programs).await
+    }
+
     async fn look(&self, asked: &Value, there: Vec<Program>) -> Result<Looked, HttpError> {
         let Some(line) = asked["line"].as_str().map(str::to_owned) else {
             return Err(HttpError::new(400, "`line` is required"));
