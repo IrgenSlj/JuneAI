@@ -216,13 +216,13 @@ impl Stage {
 
     /// Whether June lets other programs in, and the switch for it.
     fn programs(&self, ui: &Ui, on: bool, asked: &mut Option<Ask>, top: &mut Pos2, width: f32) {
-        let (says, words) = match on {
-            true => (LETS_IN, "Close the door"),
-            false => (LETS_NONE, "Open the door"),
+        let (says, words, weight) = match on {
+            true => (LETS_IN, "Close the door", Weight::Ends),
+            false => (LETS_NONE, "Open the door", Weight::Outlined),
         };
         self.say(ui, PROGRAMS, self.look.body(On::Tile), top, width);
         self.say(ui, says, self.look.aside(), top, width);
-        let switch = Button::new(ui, &self.look, On::Tile, Weight::Outlined, words);
+        let switch = Button::new(ui, &self.look, On::Tile, weight, words);
         if switch.show(ui, ui.scope_id().with("programs"), *top) {
             *asked = Some(Ask::LetIn(!on));
         }

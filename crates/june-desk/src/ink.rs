@@ -9,7 +9,7 @@ use eframe::egui::{
     Stroke, StrokeKind, TextBuffer, TextEdit, Ui, UiBuilder, Vec2, WidgetInfo,
 };
 use june_screen::colour::Rgb;
-use june_screen::palette::{Family, Kind, Meaning, Surface};
+use june_screen::palette::{self, Family, Kind, Meaning, Surface};
 
 use crate::fonts::BOLD;
 
@@ -44,6 +44,8 @@ pub struct Look {
     pub(crate) now: Color32,
     pub(crate) done: Color32,
     pub(crate) failed: Color32,
+    /// The words and the outline of a button that ends something.
+    ends: Color32,
     pub(crate) held_edge: Color32,
 }
 
@@ -75,6 +77,7 @@ impl Look {
             now: mark(Meaning::Now),
             done: mark(Meaning::Cool),
             failed: mark(Meaning::Accent2),
+            ends: colour(palette::fit_lightness(ENDS.oklab(), tile, Kind::Text.ratio()).rgb()),
             held_edge: mark(Meaning::Held),
         }
     }
@@ -159,11 +162,16 @@ pub(crate) fn column(from: f32, to: f32) -> (f32, f32) {
     (from + (to - from - width) / 2.0, width)
 }
 
+/// The red of a button that ends something, before it is fitted to its tile.
+const ENDS: Rgb = Rgb::hex(0xE5_3E_3E);
+
 /// How much a button calls for a press.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Weight {
     Filled,
     Outlined,
+    /// It ends what someone else may do here: outlined, in red.
+    Ends,
     /// Bare words.
     Quiet,
     /// It cannot be pressed now.
@@ -211,6 +219,7 @@ impl Button {
         let (fill, edge, ink) = match weight {
             Weight::Filled => (ink, Stroke::NONE, colour(look.surface(on))),
             Weight::Outlined => (clear, Stroke::new(1.0, faint), ink),
+            Weight::Ends => (clear, Stroke::new(1.0, look.ends), look.ends),
             Weight::Quiet => (clear, Stroke::NONE, faint),
             Weight::Off => (clear, Stroke::new(1.0, faint.gamma_multiply(0.5)), faint),
         };

@@ -196,7 +196,7 @@ impl Composer {
     /// button that sends them away. Returns its top, and whether that was
     /// pressed.
     fn visitors(&self, ui: &Ui, words: &str, foot: Pos2, width: f32) -> (f32, bool) {
-        let close = Button::new(ui, &self.look, On::Tile, Weight::Outlined, "Close the door");
+        let close = Button::new(ui, &self.look, On::Tile, Weight::Ends, "Close the door");
         let room = width - close.size().x - GAP;
         let words = lay_out(ui, words, self.look.body(On::Tile), room, 4);
         let tall = words.size().y.max(Button::HEIGHT);

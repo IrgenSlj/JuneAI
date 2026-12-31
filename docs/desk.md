@@ -66,7 +66,7 @@ defaults until the founder's UI studies.
 
 June opens in white when the computer is in its bright mode and in charcoal, the
 soft dark of a terminal, when it is dark, and changes with it (founder, 2026-12-30); colour is left to what
-carries meaning: the eye, a held change, a state. Three palette families by
+carries meaning: the eye, a held change, a state, and the red of the button that closes the door to other programs. Three palette families by
 time of day (ceramic, smoked amber, observatory) are there to be chosen, with
 text at WCAG 4.5:1 and graphics
 at 3:1. Ink follows a lightness rule, secondary ink mixes toward its tile
