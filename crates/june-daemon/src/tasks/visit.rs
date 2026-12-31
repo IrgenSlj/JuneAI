@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Instant;
 
 use june_agent::{Entry, ToolResult};
 use june_core::ReceiptDraft;
@@ -103,6 +104,32 @@ pub(crate) async fn tools(chat: &Chat, root: Option<&Path>) -> Result<Value, Htt
     Ok(tools.into())
 }
 
+/// The visitor in the model's place: it asks for its `call`, and says no more
+/// once that has its answer.
+fn asks_once(who: String, call: Part) -> impl FnMut(&Request, Option<Instant>) -> Message {
+    let mut call = Some(call);
+    move |_, _| {
+        let (part, stop) = match call.take() {
+            Some(call) => (call, StopReason::ToolUse),
+            None => {
+                let ends = format!("{who} asked for this as a visitor.");
+                (Part::Text(ends), StopReason::Stop)
+            }
+        };
+        Message {
+            parts: vec![part],
+            stop,
+            // It thinks at its own cost, and June counts only hers.
+            usage: Usage {
+                input_tokens: Some(0),
+                output_tokens: Some(0),
+                ..Usage::default()
+            },
+            failure: None,
+        }
+    }
+}
+
 /// Runs the call in conversation `id` and returns what its tool told.
 pub(crate) async fn visit(
     chat: &Arc<Chat>,
@@ -162,28 +189,7 @@ pub(crate) async fn visit(
             route: &route,
             last: None,
         };
-        let mut call = Some(call);
-        // It asks for its call, and says no more once that has its answer.
-        let mut model = |_: &Request, _| {
-            let (part, stop) = match call.take() {
-                Some(call) => (call, StopReason::ToolUse),
-                None => {
-                    let ends = format!("{who} asked for this as a visitor.");
-                    (Part::Text(ends), StopReason::Stop)
-                }
-            };
-            Message {
-                parts: vec![part],
-                stop,
-                // It thinks at its own cost, and June counts only hers.
-                usage: Usage {
-                    input_tokens: Some(0),
-                    output_tokens: Some(0),
-                    ..Usage::default()
-                },
-                failure: None,
-            }
-        };
+        let mut model = asks_once(who.clone(), call);
         let ports = Ports {
             model: &mut model,
             gate: &mut gate,

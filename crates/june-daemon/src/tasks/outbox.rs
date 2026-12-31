@@ -1,9 +1,10 @@
 //! The person's decision on a held preview, over HTTP.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use june_harness::task::{Open, Outcome, Record};
+use june_harness::node::RunSpec;
+use june_harness::task::{Commit, Held, Open, Outcome, Record};
 use june_runtime::outcome_code;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -40,22 +41,8 @@ pub(crate) async fn decide(
         .and_then(Value::as_bool)
         .ok_or_else(|| HttpError::new(400, "approved must be true or false"))?;
     let changed = body.get("arguments").filter(|_| approved).cloned();
-    let gone = || HttpError::new(410, "this change no longer waits for a decision");
     let reservation = chat.reserve_turn(&id)?;
-    let (held_root, held_id) = (root.clone(), id.clone());
-    let conversation = tokio::task::spawn_blocking(move || {
-        let known = vault::journal_path(&held_root, &held_id).exists();
-        known
-            .then(|| Conversation::open(&held_root, &held_id))
-            .transpose()
-    })
-    .await
-    .map_err(HttpError::internal)?
-    .map_err(not_opened)?
-    .ok_or_else(|| HttpError::new(404, "no such conversation"))?;
-    let held = conversation
-        .held(outbox.parse().map_err(|_| gone())?)
-        .ok_or_else(gone)?;
+    let (conversation, held) = waiting(&root, &id, outbox).await?;
 
     let catalog = Arc::clone(&chat.catalog);
     let (conversation, held, word) = tokio::task::spawn_blocking(move || {
@@ -73,47 +60,14 @@ pub(crate) async fn decide(
         Word::Apply => Some(None),
         Word::Answered(commit) => Some(Some(commit)),
     };
-    let mut next = None;
     let release = match answered {
         None => None,
         Some(answered) => {
-            let mut start = Start::decided(held.task(conversation.records())).ok_or_else(gone)?;
-            start.may_search(&chat.config_dir).await;
-            let (spec, _) = start
-                .resolve(Some(&root), false, Limits::default(), &chat.catalog)
-                .await?;
-            let offered = own::offers(&spec.config.tools, &held.tool);
-            if answered.is_none() && !offered {
-                return Err(HttpError::new(
-                    403,
-                    format!("`{}` may not change anything now", held.tool),
-                ));
-            }
-            // The same words once more are no change.
-            let before: Option<Value> = serde_json::from_str(&held.approval.proposal).ok();
-            let changed = changed.filter(|_| answered.is_none());
-            let changed = changed.filter(|changed| before.as_ref() != Some(changed));
-            if let Some(changed) = &changed {
-                let fits = chat.catalog.fits(&held.tool, changed);
-                fits.map_err(|why| HttpError::new(400, why))?;
-            }
-            if answered.is_none() && held.tool == own::web::SEARCH {
-                let words = changed.as_ref().or(before.as_ref());
-                let words = words.and_then(|asked| asked["words"].as_str());
-                chat.search(&root, &id, words.unwrap_or_default()).await?;
-                next = Some(june_protocol::FROM_THE_WEB);
-            }
-            if answered.is_none() && chat.catalog.reads_for_program(&held.tool) {
-                let (host, call) = added::asked_out(&held.approval).ok_or_else(gone)?;
-                chat.allow(&held.tool, &host).await?;
-                let words = asked_in(&conversation.records()[..held.record as usize]);
-                chat.again.put(&id, Again { call, words });
-                next = Some(june_protocol::ASK_THERE);
-            }
-            let changed = changed.map(|changed| changed.to_string());
-            Some((spec, answered, changed))
+            let records = conversation.records();
+            Some(allowed(chat, &root, &id, &held, records, answered, changed).await?)
         }
     };
+    let next = release.as_ref().and_then(|release| release.next);
 
     // A closing daemon waits for the host's answer to be recorded.
     let (switch, _) = watch::channel(false);
@@ -124,9 +78,12 @@ pub(crate) async fn decide(
         let mut conversation = conversation;
         let result = match release {
             None => conversation.decline(&held),
-            Some((spec, answered, changed)) => {
-                conversation.release(&held, spec, answered, changed, &catalog)
-            }
+            Some(Release {
+                spec,
+                answered,
+                changed,
+                ..
+            }) => conversation.release(&held, spec, answered, changed, &catalog),
         };
         running.end(&id);
         drop(conversation);
@@ -144,6 +101,97 @@ pub(crate) async fn decide(
         told
     })
     .map_err(HttpError::internal)
+}
+
+fn gone() -> HttpError {
+    HttpError::new(410, "this change no longer waits for a decision")
+}
+
+/// Conversation `id` and its preview `outbox`, which still waits.
+async fn waiting(root: &Path, id: &str, outbox: &str) -> Result<(Conversation, Held), HttpError> {
+    let (root, id) = (root.to_owned(), id.to_owned());
+    let conversation = tokio::task::spawn_blocking(move || {
+        let known = vault::journal_path(&root, &id).exists();
+        known.then(|| Conversation::open(&root, &id)).transpose()
+    })
+    .await
+    .map_err(HttpError::internal)?
+    .map_err(not_opened)?
+    .ok_or_else(|| HttpError::new(404, "no such conversation"))?;
+    let held = conversation
+        .held(outbox.parse().map_err(|_| gone())?)
+        .ok_or_else(gone)?;
+    Ok((conversation, held))
+}
+
+/// An approved preview, ready to run.
+struct Release {
+    spec: RunSpec,
+    /// What the host did already, when it only was not written down.
+    answered: Option<Commit>,
+    /// The call's arguments, where the person changed them.
+    changed: Option<String>,
+    /// What the client sends next, for the person.
+    next: Option<&'static str>,
+}
+
+/// Checks that `held` may still run as the person approved it, and does what
+/// has to come before: a search, or the yes to an address.
+async fn allowed(
+    chat: &Chat,
+    root: &Path,
+    id: &str,
+    held: &Held,
+    records: &[Record],
+    answered: Option<Commit>,
+    changed: Option<Value>,
+) -> Result<Release, HttpError> {
+    let mut start = Start::decided(held.task(records)).ok_or_else(gone)?;
+    start.may_search(&chat.config_dir).await;
+    let (spec, _) = start
+        .resolve(Some(root), false, Limits::default(), &chat.catalog)
+        .await?;
+    if answered.is_some() {
+        return Ok(Release {
+            spec,
+            answered,
+            changed: None,
+            next: None,
+        });
+    }
+    if !own::offers(&spec.config.tools, &held.tool) {
+        return Err(HttpError::new(
+            403,
+            format!("`{}` may not change anything now", held.tool),
+        ));
+    }
+    // The same words once more are no change.
+    let before: Option<Value> = serde_json::from_str(&held.approval.proposal).ok();
+    let changed = changed.filter(|changed| before.as_ref() != Some(changed));
+    if let Some(changed) = &changed {
+        let fits = chat.catalog.fits(&held.tool, changed);
+        fits.map_err(|why| HttpError::new(400, why))?;
+    }
+    let mut next = None;
+    if held.tool == own::web::SEARCH {
+        let words = changed.as_ref().or(before.as_ref());
+        let words = words.and_then(|asked| asked["words"].as_str());
+        chat.search(root, id, words.unwrap_or_default()).await?;
+        next = Some(june_protocol::FROM_THE_WEB);
+    }
+    if chat.catalog.reads_for_program(&held.tool) {
+        let (host, call) = added::asked_out(&held.approval).ok_or_else(gone)?;
+        chat.allow(&held.tool, &host).await?;
+        let words = asked_in(&records[..held.record as usize]);
+        chat.again.put(id, Again { call, words });
+        next = Some(june_protocol::ASK_THERE);
+    }
+    Ok(Release {
+        spec,
+        answered: None,
+        changed: changed.map(|changed| changed.to_string()),
+        next,
+    })
 }
 
 /// The last message in `records` that the person wrote themselves.

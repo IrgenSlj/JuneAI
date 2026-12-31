@@ -140,6 +140,30 @@ async fn greet(root: &Path) {
     }
 }
 
+/// Answers whoever connects to `listener`, until `stop`.
+async fn answer(app: Arc<App>, listener: TcpListener, stop: Arc<Notify>) {
+    let mut connections = JoinSet::new();
+    loop {
+        tokio::select! {
+            _ = stop.notified() => break,
+            accepted = listener.accept() => {
+                let Ok((stream, _)) = accepted else { continue };
+                let app = app.clone();
+                connections.spawn(async move {
+                    let service = service_fn(move |request| {
+                        let app = app.clone();
+                        async move { Ok::<_, Infallible>(app.handle(request).await) }
+                    });
+                    let _ = http1::Builder::new()
+                        .serve_connection(Io::new(stream), service)
+                        .await;
+                });
+            }
+        }
+    }
+    connections.abort_all();
+}
+
 pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
     let home = paths::absolute(&options.home);
     let config_dir = paths::absolute(&options.config_dir);
@@ -213,28 +237,7 @@ pub async fn start(options: ServerOptions) -> std::io::Result<RunningServer> {
 
     let shutdown = Arc::new(Notify::new());
     let stop = shutdown.clone();
-    let task = tokio::spawn(async move {
-        let mut connections = JoinSet::new();
-        loop {
-            tokio::select! {
-                _ = stop.notified() => break,
-                accepted = listener.accept() => {
-                    let Ok((stream, _)) = accepted else { continue };
-                    let app = app.clone();
-                    connections.spawn(async move {
-                        let service = service_fn(move |request| {
-                            let app = app.clone();
-                            async move { Ok::<_, Infallible>(app.handle(request).await) }
-                        });
-                        let _ = http1::Builder::new()
-                            .serve_connection(Io::new(stream), service)
-                            .await;
-                    });
-                }
-            }
-        }
-        connections.abort_all();
-    });
+    let task = tokio::spawn(answer(app, listener, stop));
 
     Ok(RunningServer {
         port,

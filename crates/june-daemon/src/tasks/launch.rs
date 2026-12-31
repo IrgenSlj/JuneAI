@@ -3,6 +3,7 @@
 
 use std::path::Path;
 
+use june_agent::Call;
 use june_core::Thread;
 
 use super::run::{Place, Ready};
@@ -88,6 +89,44 @@ async fn load(
     Ok((turn_here, window))
 }
 
+/// Closes what June asked on her own, now that the person does something else.
+async fn pass_what_june_asked(chat: &Chat, root: &Path) {
+    let asked = root.to_owned();
+    let passed = tokio::task::spawn_blocking(move || own::asks::pass(&asked)).await;
+    match passed.map_err(io::Error::other).flatten() {
+        Ok(true) => chat.catalog.nudge(),
+        Ok(false) => {}
+        Err(error) => crate::note!("june: what June asked was not closed: {error}"),
+    }
+}
+
+/// The way to the internet for the programs that the person added, in the
+/// task that `said` starts, and the call that waited for their yes to an
+/// address, when `said` is that yes.
+fn way_out(
+    chat: &Chat,
+    http: &HttpClient,
+    root: &Path,
+    id: &str,
+    said: &str,
+    stop: &watch::Receiver<bool>,
+) -> (Option<Call>, Arc<added::Way>) {
+    let yes = said.trim() == june_protocol::ASK_THERE;
+    let again = yes.then(|| chat.again.take(id)).flatten();
+    let (again, asked) = again.map(|again| (again.call, again.words)).unzip();
+    let way = added::Way {
+        http: http.clone(),
+        handle: Handle::current(),
+        root: root.to_owned(),
+        thread: id.to_owned(),
+        words: asked.unwrap_or_else(|| said.to_owned()),
+        instead: chat.catalog.instead.clone(),
+        stop: stop.clone(),
+        read: Mutex::default(),
+    };
+    (again, Arc::new(way))
+}
+
 /// Starts a task and returns how many earlier exchanges it leaves out; none
 /// when its slot was claimed before.
 pub(super) async fn launch(
@@ -121,13 +160,7 @@ pub(super) async fn launch(
     running.tasks().insert(id.clone(), Reach { switch, steers });
     let starting = Starting(Some((Arc::clone(&running), id.clone())));
     // Registered first, so that June asks nothing new beside the task.
-    let asked = root.clone();
-    let passed = tokio::task::spawn_blocking(move || own::asks::pass(&asked)).await;
-    match passed.map_err(io::Error::other).flatten() {
-        Ok(true) => chat.catalog.nudge(),
-        Ok(false) => {}
-        Err(error) => crate::note!("june: what June asked was not closed: {error}"),
-    }
+    pass_what_june_asked(chat, &root).await;
     let (turn_here, window) = load(chat, &start, &provider, &http, &root, &interrupt).await?;
     if let Some(window) = window {
         limits = limits.holding(window);
@@ -158,19 +191,7 @@ pub(super) async fn launch(
         provider.key_id.as_deref(),
     );
     let said = start.request.clone().unwrap_or_default();
-    let again = Some(&id).filter(|_| said.trim() == june_protocol::ASK_THERE);
-    let again = again.and_then(|id| chat.again.take(id));
-    let (again, asked) = again.map(|again| (again.call, again.words)).unzip();
-    let way = added::Way {
-        http: http.clone(),
-        handle: Handle::current(),
-        root: root.clone(),
-        thread: id.clone(),
-        words: asked.unwrap_or_else(|| said.clone()),
-        instead: chat.catalog.instead.clone(),
-        stop: interrupt.clone(),
-        read: Mutex::default(),
-    };
+    let (again, way) = way_out(chat, &http, &root, &id, &said, &interrupt);
     let now = Arc::new(own::Moment {
         root: root.clone(),
         config_dir: chat.config_dir.clone(),
@@ -188,7 +209,7 @@ pub(super) async fn launch(
             .filter(|message| own::web::goes_on(message))
             .and_then(|_| chat.found.take(&id)),
         again,
-        way: Some(Arc::new(way)),
+        way: Some(way),
     });
     let tools = chat.catalog.router(&sources, &now, &interrupt);
     let mut task = reads::look(task, &now).await;
