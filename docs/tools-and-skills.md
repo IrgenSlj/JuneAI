@@ -183,6 +183,31 @@ should work on something, one folder, in the settings under "Tools of your own".
   with a folder `data` that holds `plants.txt`, one plant a line. The line is
   `perl ~/plants/plants.pl ~/plants/data` and the folder `~/plants/data`.
 
+## Searching the web
+
+Off until the person switches it on, in the settings under "Skills and tools" (F17, founder,
+2026-12-31). Code: `search.rs` (the requests), `own/web.rs` (the tool, and the words a message
+asks for), `tasks/outbox.rs` (after the yes).
+
+- **Asked for.** On a model on this computer June's code reads the wish ("search the web for
+  ...", "look up ... online") and takes the words out of it; a small model offers a search too
+  often. A larger model may ask by itself. A routine, a visitor and a vault cannot.
+- **Shown.** The call waits like any held change. The person reads the exact words and whom they
+  go to, and may change them first. Nothing has left yet.
+- **Sent.** After the yes, one request each goes to Wikipedia (English) and to Marginalia, an
+  open-source search engine with an index of its own. Neither needs an account or a key of the
+  person's. A request holds the words, how many pages June wants, and June's name and version. Each
+  leaves a receipt first (`web.search`: the host, and a hash that binds the words). If neither
+  answers, the search still waits.
+- **Read alone.** The client then sends one fixed line, and June's code hands the model what came
+  back: at most 8 pages, 900 letters of each, marked as external data. In that turn there is no other
+  tool, so a page that gives an order can start nothing. Later turns leave the pages out and keep
+  the answer. June opens no page itself, and lists the addresses under the call.
+- **Terms.** Wikipedia's texts are CC BY-SA 4.0. Marginalia's shared key and its results are for
+  non-commercial use (CC BY-NC-SA 4.0): a paid service would need a key of its own. It keeps
+  addresses in its logs for up to a day.
+- **Changeable.** `Places` holds both addresses, so another engine can take a place.
+
 ## The door for other programs
 
 Another AI program on this computer can use June's tools (`june mcp`, over MCP on standard

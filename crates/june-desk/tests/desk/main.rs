@@ -19,6 +19,7 @@ mod news;
 #[cfg(unix)]
 mod reminders;
 mod room;
+mod search;
 mod settings;
 mod setup;
 mod stage;

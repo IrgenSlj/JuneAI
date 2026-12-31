@@ -116,6 +116,10 @@ pub(crate) struct Moment {
     pub(crate) skills: Vec<Skill>,
     /// Why calls of the answer before this one did not go through.
     pub(crate) refused: Vec<String>,
+    /// Whether the person lets June ask to search the web.
+    pub(crate) searches: bool,
+    /// What a search of the web brought, in the turn that reads it.
+    pub(crate) found: Option<crate::search::Found>,
 }
 
 pub(super) fn def() -> ToolDef {
@@ -252,9 +256,19 @@ fn abilities(now: &Moment) -> String {
     for skill in now.skills.iter().take(skills::LISTED) {
         lines.push(format!("  - {}: {}", skill.name, skill.description));
     }
+    if own && !now.route.is_visitor() {
+        lines.push(if now.searches {
+            "- When you ask me to search the web, I show you the exact words, and only after your \
+             yes they go to Wikipedia and Marginalia. I read what they answer, and open no page."
+                .to_owned()
+        } else {
+            "- I could search the web, which is switched off: you find it in the settings, under \
+             Skills and tools."
+                .to_owned()
+        });
+    }
     lines.push(if own {
-        "- I can do nothing else yet: not send messages or mail, not look at the web, news or \
-         weather, not see a calendar, and not open other files or apps."
+        "- I can do nothing else yet: not send messages or mail, not open a web page, not see a calendar, and not open other files or apps."
             .to_owned()
     } else {
         "- I can do nothing else yet.".to_owned()
@@ -366,8 +380,12 @@ fn work(now: &Moment) -> String {
     } else {
         "The model runs on this computer, so nothing you write to it leaves.".to_owned()
     };
+    let searches = match now.searches {
+        true => "- A search of the web sends the words you said yes to, and nothing else.\n",
+        false => "",
+    };
     format!(
-        "- {leaves}\n\
+        "- {leaves}\n{searches}\
          - June's code hands the message to the model. The model can only ask for a tool; June's code \
          checks the call and does it, or refuses.\n\
          - Each request to a model leaves a receipt, which you can open in the window.\n\

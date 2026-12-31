@@ -4,7 +4,7 @@
 use june_harness::task::Record;
 use serde_json::json;
 
-use super::provider::ProviderFixture;
+use super::provider::{ProviderFixture, model};
 use super::*;
 
 /// The sample program that June's papers name.
@@ -15,45 +15,6 @@ struct Garden {
     june: ProviderFixture,
     thread: String,
     asked: Arc<std::sync::Mutex<Vec<Value>>>,
-}
-
-/// A model that calls `tool` with `arguments` for each message and, once it
-/// has the answer, says "Fine.".
-async fn model(
-    tool: &'static str,
-    arguments: Value,
-) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
-    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
-    let url = format!("http://{}/v1", listener.local_addr().unwrap());
-    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
-    let told = Arc::clone(&asked);
-    tokio::spawn(async move {
-        loop {
-            let (mut socket, _) = listener.accept().await.unwrap();
-            let request = read_http_request(&mut socket).await;
-            let offered = request["tools"].to_string().contains(tool);
-            let last = request["messages"].as_array().and_then(|all| all.last());
-            let answered = last.is_some_and(|last| last["role"] == "tool");
-            let (delta, reason) = match offered && !answered {
-                true => {
-                    let function = json!({"name": tool, "arguments": arguments.to_string()});
-                    let call = json!({"index": 0, "id": "c1", "type": "function",
-                        "function": function});
-                    (json!({ "tool_calls": [call] }), "tool_calls")
-                }
-                false => (json!({"content": "Fine."}), "stop"),
-            };
-            told.lock().unwrap().push(request);
-            let said = json!({"choices": [{"delta": delta}]});
-            let end = json!({"choices": [{"delta": {}, "finish_reason": reason}],
-                "usage": {"prompt_tokens": 3, "completion_tokens": 2}});
-            let sse = format!("data: {said}\n\ndata: {end}\n\ndata: [DONE]\n\n");
-            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close";
-            let whole = format!("{head}\r\nContent-Length: {}\r\n\r\n{sse}", sse.len());
-            let _ = socket.write_all(whole.as_bytes()).await;
-        }
-    });
-    (url, asked)
 }
 
 const LIST: &str = "plants_list_plants";

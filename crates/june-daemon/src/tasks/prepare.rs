@@ -40,6 +40,8 @@ pub(super) struct Start {
     pub(super) knows: bool,
     /// How long they want June's answers.
     pub(super) answers: Option<String>,
+    /// Whether June may ask to search the web, as they set it.
+    pub(super) searches: bool,
 }
 
 impl Start {
@@ -85,6 +87,7 @@ impl Start {
             slot: None,
             knows: false,
             answers: None,
+            searches: false,
         })
     }
 
@@ -113,6 +116,7 @@ impl Start {
             slot: None,
             knows: false,
             answers: None,
+            searches: false,
         })
     }
 
@@ -121,6 +125,12 @@ impl Start {
         let settings = config::settings(config_dir).await;
         self.knows = settings[config::KNOWS] != false;
         self.answers = settings[config::ANSWERS].as_str().map(str::to_owned);
+        self.searches = settings[config::SEARCH] == true;
+    }
+
+    /// Takes from their settings whether June may still search the web.
+    pub(super) async fn may_search(&mut self, config_dir: &Path) {
+        self.searches = config::settings(config_dir).await[config::SEARCH] == true;
     }
 
     /// One call of the visiting program `who`, for the words `said`. It has
@@ -139,6 +149,7 @@ impl Start {
             slot: None,
             knows: false,
             answers: None,
+            searches: false,
         }
     }
 
@@ -157,6 +168,7 @@ impl Start {
             slot: Some(slot),
             knows: false,
             answers: None,
+            searches: false,
         }
     }
 
@@ -186,6 +198,7 @@ impl Start {
             slot: None,
             knows: false,
             answers: None,
+            searches: false,
         })
     }
 
@@ -317,6 +330,18 @@ impl Start {
         if calls {
             library.allow(added.iter().cloned());
         }
+        // A model on this computer offers a search too often, so there it is
+        // for the person's own words. What a search brought is read alone:
+        // no page can have another tool called.
+        let reads = calls && own::web::goes_on(message);
+        let decides = self.request.is_none();
+        let searches =
+            calls && self.searches && !reads && (away || decides || own::web::asked(message));
+        for (name, on) in [(own::web::SEARCH, searches), (own::web::READ, reads)] {
+            if on {
+                library.allow([name.to_owned()]);
+            }
+        }
         let names: BTreeSet<String> = self.variables.keys().cloned().collect();
         let model = Model {
             name: &self.model,
@@ -336,6 +361,10 @@ impl Start {
                 if !calls {
                     granted.retain(|name| !added.contains(name));
                 }
+                if !searches {
+                    granted.remove(own::web::SEARCH);
+                }
+                granted.retain(|name| reads == (name == own::web::READ));
                 let host = Host {
                     granted: &granted,
                     ..host

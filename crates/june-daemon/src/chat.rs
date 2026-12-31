@@ -17,6 +17,7 @@ use crate::load::Load;
 use crate::net::HttpClient;
 use crate::owner::{Failed, Fault};
 use crate::providers::{self, ListError, Preset, Provider};
+use crate::search::{self, Waiting};
 use crate::secrets::Secrets;
 use crate::{clock, key, local, opening, prices, route, vault, web};
 
@@ -89,6 +90,8 @@ pub struct Chat {
     opening: tokio::sync::Mutex<()>,
     pub(crate) fetching: Fetching,
     pub(crate) load: Load,
+    /// What the searches of the web brought that no model has read yet.
+    pub(crate) found: Waiting,
     pub(crate) failed: Arc<Failed>,
 }
 
@@ -116,6 +119,7 @@ impl Chat {
             opening: tokio::sync::Mutex::new(()),
             fetching: Fetching::default(),
             load: Load::default(),
+            found: Waiting::default(),
             failed: Arc::default(),
         }
     }
@@ -134,6 +138,20 @@ impl Chat {
         self.vault
             .get()
             .ok_or_else(|| web::HttpError::new(409, "open a vault first"))
+    }
+
+    /// Searches the web for `words`, which the person allowed for the
+    /// conversation `thread`, and keeps what came back for its next turn.
+    pub(crate) async fn search(
+        &self,
+        root: &Path,
+        thread: &str,
+        words: &str,
+    ) -> Result<(), web::HttpError> {
+        let found = search::run(&self.http, &self.catalog.places, root, thread, words);
+        let found = found.await.map_err(|why| web::HttpError::new(502, why))?;
+        self.found.put(thread, found);
+        Ok(())
     }
 
     /// The preset for a route. Reads no key.

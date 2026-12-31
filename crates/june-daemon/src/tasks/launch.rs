@@ -167,6 +167,10 @@ pub(super) async fn launch(
         skills,
         // Taken from what this task may read, so nothing crosses a scope.
         refused: own::refused(task.history()),
+        searches: start.searches,
+        found: message
+            .filter(|message| own::web::goes_on(message))
+            .and_then(|_| chat.found.take(&id)),
     });
     let tools = chat.catalog.router(&sources, &now);
     let mut task = reads::look(task, &now).await;

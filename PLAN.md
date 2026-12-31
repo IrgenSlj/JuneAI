@@ -112,18 +112,8 @@ the lid once for a real sleep, and update June once to see an older one replaced
 
 ### Features
 
-In the order in which a person meets them (2026-12-30); what the founder finds in a try
-comes before all of these.
-
-1. **F17** June searches the web (founder, 2026-12-30: plan it next, not build it yet). She
-   asks before each search and shows the exact words she would send and to whom; nothing of
-   what she knows of the person goes with them. What comes back is untrusted text: it can
-   answer, and can start no tool. Before any code, a note compares who could answer the
-   searches: price, terms, what they keep, a key of the person's or none. *Done when* a
-   search in a test is asked for, shown, refused and allowed, its receipt holds the words
-   sent, a page that gives June an order changes nothing, and the answer names its sources.
-
-Then the rest of daily life, planned with the founder first: the day page, food, a calendar
+F17, the web search, landed 2026-12-31; the first search on the real web is the founder's. The
+rest of daily life is planned with the founder first: the day page, food, a calendar
 as the first outside connection, health, recall, consolidation and a model router.
 
 ### At the very end

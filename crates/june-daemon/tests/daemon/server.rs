@@ -38,6 +38,7 @@ mod readiness;
 #[cfg(unix)]
 mod reminders;
 mod routines;
+mod search;
 mod skipped;
 mod steer;
 mod tasks;

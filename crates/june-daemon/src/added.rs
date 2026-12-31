@@ -340,7 +340,7 @@ fn slug(text: &str) -> String {
 
 /// `text` as one line of at most `most` letters, without those that nobody
 /// sees: what the person reads is what the model reads.
-fn plain(text: &str, most: usize) -> String {
+pub(crate) fn plain(text: &str, most: usize) -> String {
     let unseen = |letter: &char| {
         matches!(*letter, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}'
             | '\u{180b}'..='\u{180f}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}'

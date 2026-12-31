@@ -29,6 +29,7 @@ use tokio::sync::Notify;
 use crate::added::{self, Program, Reader};
 use crate::clock::TimeZone;
 use crate::own::{self, Moment};
+use crate::search::{Places, WHOM};
 
 /// Makes a handler for the sources a task may read and what it runs with.
 type Factory = Box<dyn Fn(&BTreeSet<String>, &Arc<Moment>) -> Box<dyn Tool> + Send + Sync>;
@@ -57,6 +58,20 @@ pub struct Catalog {
     /// The programs the person added. Their tools are granted while they
     /// are here.
     added: Mutex<Vec<Arc<Program>>>,
+    /// Where a search of the web goes.
+    pub(crate) places: Places,
+}
+
+/// The search was made before the person's yes was recorded: one that fails
+/// leaves the call waiting, so that they can try once more.
+struct Searched;
+
+impl Writer for Searched {
+    fn commit(&self, _: &str, approval: &Approval) -> Commit {
+        Commit::Done {
+            revision: approval.revision + 1,
+        }
+    }
 }
 
 /// A routine the person approved: when it wakes and the task each of its
@@ -129,9 +144,17 @@ impl Catalog {
         for (def, run) in own::tools() {
             catalog.own(def, move |now, call| run(&now.root, &now.said, call));
         }
-        for (def, tell) in [own::about_june(), own::set_answers(), own::read_skill()] {
+        for (def, tell) in [
+            own::about_june(),
+            own::set_answers(),
+            own::read_skill(),
+            own::read_search(),
+        ] {
             catalog.own(def, tell);
         }
+        catalog
+            .action(own::search_web(), Searched)
+            .expect("June's own tools have names of their own");
         catalog
     }
 
@@ -229,6 +252,11 @@ impl Catalog {
     pub(crate) fn find(&self, tool: &str, request: &str) -> Found {
         let writer = self.writers.get(tool);
         writer.map_or(Found::Unknown, |writer| writer.find(request))
+    }
+
+    /// Has June search the web at `places`, for tests.
+    pub fn search_at(&mut self, places: Places) {
+        self.places = places;
     }
 
     /// Adds the check `name`.
@@ -404,7 +432,15 @@ impl Catalog {
                     let mut handler = factory(sources, now);
                     tools.add(name, move |call: &Call| handler.call(call));
                 }
-                Some(_) => tools.hold(name),
+                Some(_) => {
+                    tools.hold(name);
+                    if name == own::web::SEARCH {
+                        tools.say(
+                            name,
+                            &format!("Search the web? Only these words go to {WHOM}:"),
+                        );
+                    }
+                }
                 None if def.acts_outside() => tools.hold(name),
                 None => {
                     let Some((program, _)) = self.added(name) else {

@@ -60,6 +60,46 @@ pub(super) async fn fake_provider_drop_after_headers()
     (format!("http://127.0.0.1:{port}/v1"), handle)
 }
 
+/// A model that calls `tool` with `arguments` for each message and, once it
+/// has the answer, says "Fine.".
+pub(super) async fn model(
+    tool: &'static str,
+    arguments: Value,
+) -> (String, Arc<std::sync::Mutex<Vec<Value>>>) {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let told = Arc::clone(&asked);
+    tokio::spawn(async move {
+        loop {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let request = read_http_request(&mut socket).await;
+            let offered = request["tools"].to_string().contains(tool);
+            let last = request["messages"].as_array().and_then(|all| all.last());
+            let answered = last.is_some_and(|last| last["role"] == "tool");
+            let (delta, reason) = match offered && !answered {
+                true => {
+                    let function =
+                        serde_json::json!({"name": tool, "arguments": arguments.to_string()});
+                    let call = serde_json::json!({"index": 0, "id": "c1", "type": "function",
+                        "function": function});
+                    (serde_json::json!({ "tool_calls": [call] }), "tool_calls")
+                }
+                false => (serde_json::json!({"content": "Fine."}), "stop"),
+            };
+            told.lock().unwrap().push(request);
+            let said = serde_json::json!({"choices": [{"delta": delta}]});
+            let end = serde_json::json!({"choices": [{"delta": {}, "finish_reason": reason}],
+                "usage": {"prompt_tokens": 3, "completion_tokens": 2}});
+            let sse = format!("data: {said}\n\ndata: {end}\n\ndata: [DONE]\n\n");
+            let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close";
+            let whole = format!("{head}\r\nContent-Length: {}\r\n\r\n{sse}", sse.len());
+            let _ = socket.write_all(whole.as_bytes()).await;
+        }
+    });
+    (url, asked)
+}
+
 pub(super) struct ScriptedTurn {
     pub(super) chunks: Vec<String>,
     pub(super) complete: bool,

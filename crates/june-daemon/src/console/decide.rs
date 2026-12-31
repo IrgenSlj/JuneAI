@@ -24,8 +24,8 @@ pub(super) fn word(line: &str) -> Option<Result<(u64, bool), String>> {
 
 impl Console {
     /// Sends the person's word on the change `outbox`, and says what came of
-    /// it.
-    pub(super) async fn decide(&self, outbox: u64, approved: bool) -> String {
+    /// it, and what goes to June next, if anything does.
+    pub(super) async fn decide(&self, outbox: u64, approved: bool) -> (String, Option<String>) {
         let path = format!("/api/threads/{}/outbox/{outbox}", self.thread);
         let decided = async {
             answer(
@@ -35,8 +35,11 @@ impl Console {
             .await
         };
         match decided.await {
-            Ok(answer) => june_protocol::decided(answer["outcome"].as_str().unwrap_or_default()),
-            Err(error) => error,
+            Ok(answer) => (
+                june_protocol::decided(answer["outcome"].as_str().unwrap_or_default()),
+                answer["next"].as_str().map(str::to_owned),
+            ),
+            Err(error) => (error, None),
         }
     }
 }

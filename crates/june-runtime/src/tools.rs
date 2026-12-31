@@ -55,6 +55,8 @@ impl<F: FnMut(&Call) -> Answer + Send> Tool for F {
 pub struct Tools {
     /// The code behind each tool; none when its calls are held.
     granted: BTreeMap<String, Option<Box<dyn Tool>>>,
+    /// What the person reads above a held call, where its name says little.
+    says: BTreeMap<String, String>,
     /// Whether what waits for the person is a held call; none while nothing
     /// waits.
     waits: Option<bool>,
@@ -79,6 +81,12 @@ impl Tools {
     /// arguments, as JSON, are the proposal.
     pub fn hold(&mut self, name: &str) {
         self.granted.insert(name.into(), None);
+    }
+
+    /// Has the person read `words` above the arguments of a held call to
+    /// `name`, in the place of the tool's name.
+    pub fn say(&mut self, name: &str, words: &str) {
+        self.says.insert(name.into(), words.into());
     }
 
     /// Grants the [`script`](crate::script) tool.
@@ -158,7 +166,7 @@ impl Tools {
         let live = self.live.as_ref().is_none_or(|live| live(&call.name));
         match self.granted.get_mut(&call.name).filter(|_| live) {
             Some(Some(tool)) => tool.call(call),
-            Some(None) => held(call),
+            Some(None) => held(call, self.says.get(&call.name)),
             None => Answer::Done(ToolResult::refused(
                 Rule::Allowed,
                 &format!("June refused: `{}` is not granted now.", call.name),
@@ -172,12 +180,13 @@ for the person, and only one thing can. Say so, and offer to go on once they hav
 
 /// The answer to a call that acts outside June: nothing ran, the run ends,
 /// and the person reads each argument as it would be used.
-fn held(call: &Call) -> Answer {
+fn held(call: &Call, says: Option<&String>) -> Answer {
+    let name = || format!("For approval: {}", call.name);
     Answer::Proposed {
         result: ToolResult {
             terminate: true,
             ..ToolResult::ok(&with_arguments(
-                format!("For approval: {}", call.name),
+                says.cloned().unwrap_or_else(name),
                 &call.arguments,
             ))
         },

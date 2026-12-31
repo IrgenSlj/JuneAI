@@ -36,6 +36,9 @@ const NOTES_NOTHING: &str = "June notes nothing about you, and answers without t
 const CALENDAR: &str = "Your computer's calendar";
 const CALENDAR_ON: &str = "The bar shows the appointments of the next seven days beside your reminders. June only reads them. They stay on this computer, and no model sees them.";
 const CALENDAR_OFF: &str = "The bar can show your appointments beside your reminders. June would only read them, and macOS asks you first.";
+const WEB: &str = "Searching the web";
+const WEB_ON: &str = "Say \"search the web for\" and what you want to know. June shows you the exact words first, and sends them to Wikipedia and Marginalia only after your yes. Nothing else goes with them.";
+const WEB_OFF: &str = "June searches nothing. Switched on, it could ask Wikipedia and Marginalia, an open search engine, and would show you the exact words each time before they go.";
 const PROGRAMS: &str = "Other programs";
 const LETS_IN: &str = "Another AI program on this computer may use June's tools: it reads and saves your notes, habits and reminders as June does. What it reads may leave this computer. A sign shows while one is in.";
 const LETS_NONE: &str = "No other program gets in. Open the door to let another AI program on this computer use June's tools, through the command june mcp.";
@@ -91,6 +94,8 @@ pub(super) enum Ask {
     Know(bool),
     /// Show the computer's own calendar, or no longer.
     ShowCalendar(bool),
+    /// Let June ask to search the web, or no longer.
+    Search(bool),
     /// Let other programs in, or no longer.
     LetIn(bool),
     /// Look at the program they named, add what June saw, or remove one.
@@ -123,6 +128,8 @@ pub(super) struct Now {
     pub knows: bool,
     /// Whether the bar shows the computer's own calendar.
     pub calendar: bool,
+    /// Whether June may ask to search the web.
+    pub searches: bool,
     /// Whether June lets other programs in.
     pub lets_in: bool,
 }
@@ -211,6 +218,7 @@ impl Stage {
                     }
                     Part::Tools => {
                         self.carry_way(ui, asked, &mut top, width);
+                        self.web(ui, now.searches, asked, &mut top, width);
                         self.tools(ui, tools, asked, &mut top, width);
                         self.programs(ui, now.lets_in, asked, &mut top, width);
                     }
@@ -314,6 +322,21 @@ impl Stage {
         let switch = Button::new(ui, &self.look, On::Tile, Weight::Outlined, words);
         if switch.show(ui, ui.scope_id().with("calendar"), *top) {
             *asked = Some(Ask::ShowCalendar(!on));
+        }
+        top.y += Button::HEIGHT + GAP;
+    }
+
+    /// Whether June may ask to search the web, and the switch for it.
+    fn web(&self, ui: &Ui, on: bool, asked: &mut Option<Ask>, top: &mut Pos2, width: f32) {
+        let (says, words) = match on {
+            true => (WEB_ON, "Stop searching the web"),
+            false => (WEB_OFF, "Let June search the web"),
+        };
+        self.say(ui, WEB, self.look.body(On::Tile), top, width);
+        self.say(ui, says, self.look.aside(), top, width);
+        let switch = Button::new(ui, &self.look, On::Tile, Weight::Outlined, words);
+        if switch.show(ui, ui.scope_id().with("web"), *top) {
+            *asked = Some(Ask::Search(!on));
         }
         top.y += Button::HEIGHT + GAP;
     }

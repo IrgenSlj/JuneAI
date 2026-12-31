@@ -27,6 +27,8 @@ pub(super) struct Settings {
     pub visitors: bool,
     /// Whether the bar shows the computer's own calendar.
     pub calendar: bool,
+    /// Whether June may ask to search the web.
+    pub search: bool,
     pub colours: Colours,
     /// Whether the window holds still.
     pub still: bool,
@@ -53,6 +55,7 @@ fn of(settings: &Value) -> Settings {
         knows: settings["knowsPerson"] != false,
         visitors: settings["visitors"] == true,
         calendar: settings["calendar"] == true,
+        search: settings["search"] == true,
         colours: Colours::read(settings["colours"].as_str().unwrap_or("")),
         still: settings["still"] == true,
         offset: settings["offset"].as_i64().unwrap_or(0),
@@ -109,6 +112,16 @@ impl Talk {
     /// Shows it from now on, or no longer. The system asks the person too.
     pub fn show_calendar(&mut self, on: bool) {
         self.set(json!({ "calendar": on }));
+    }
+
+    /// Whether June may ask to search the web.
+    pub fn searches(&self) -> bool {
+        self.settings.search
+    }
+
+    /// Lets it from now on, or no longer. Each search still waits for them.
+    pub fn let_search(&mut self, on: bool) {
+        self.set(json!({ "search": on }));
     }
 
     /// The colours the window wears.

@@ -51,6 +51,7 @@ pub mod random;
 pub mod readiness;
 pub mod receipts;
 pub mod route;
+pub mod search;
 pub mod secrets;
 pub mod server;
 mod skills;

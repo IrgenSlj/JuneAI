@@ -131,7 +131,7 @@ enum Told {
     /// The task that runs has read the message.
     Read,
     NotSent(String),
-    Decided(OutboxId, String),
+    Decided(OutboxId, String, Option<String>),
     /// Whether what a call saved is taken back, or why June cannot tell.
     Undone(ItemId, Result<bool, String>),
     /// What can answer, or why it could not be read.
@@ -517,10 +517,15 @@ impl Talk {
         self.note = None;
         let path = format!("/api/threads/{thread}/outbox/{}", outbox.0);
         let (failed, outbox) = (outbox.clone(), outbox.clone());
-        let failed = move |why| Told::Decided(failed, why);
+        let failed = move |why| Told::Decided(failed, why, None);
         self.line.run(failed, move |at, tell| {
             let answer = when_free(at, &path, &body)?;
-            tell(Told::Decided(outbox, decided(&text(&answer, "outcome"))));
+            let next = answer["next"].as_str().map(str::to_owned);
+            tell(Told::Decided(
+                outbox,
+                decided(&text(&answer, "outcome")),
+                next,
+            ));
             Ok(())
         });
     }
@@ -616,9 +621,13 @@ impl Talk {
                 }
                 self.note = Some(why);
             }
-            Told::Decided(outbox, words) => {
+            Told::Decided(outbox, words, next) => {
                 self.deciding.remove(&outbox);
                 self.note = Some(words);
+                // What June found is read at once, without another word.
+                if let Some(next) = next {
+                    self.hand_over(next, false);
+                }
             }
             Told::Undone(item, undone) => self.hear_undone(item, undone),
             Told::Receipts(thread, read) => self.read(&thread, read),

@@ -139,6 +139,8 @@ pub(crate) async fn visit(
         offered,
         skills,
         refused: own::refused(task.history()),
+        searches: false,
+        found: None,
     });
     let mut tools = chat.catalog.router(&sources, &now);
     // Registered so that the person can stop it, and June waits for it.

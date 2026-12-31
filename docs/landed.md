@@ -80,6 +80,10 @@ work is in [PLAN.md](../PLAN.md#next-in-order), the rules in the
 - **F16** Tool pick-up in the shipped program: "my brother slept ten hours" is no
   habit of the person's, "look up what the plumber charges" searches the notes,
   and a model that this computer cannot run is said, with another offered.
+- **F17** June searches the web, off until switched on: the person reads the exact words and
+  says yes, then they go to Wikipedia and Marginalia, each with a receipt first. The turn that
+  reads the pages has no other tool, and later turns leave the pages out
+  ([how](tools-and-skills.md#searching-the-web)). Tested on made-up pages.
 - **F4** June knows itself: which model it is, what it can do, where files are,
   what leaves the computer and why something was not done, from the running task.
 - **F11b1** "Undo" beside each line June saved takes that line, or the note, out

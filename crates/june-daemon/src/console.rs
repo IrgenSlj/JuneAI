@@ -110,19 +110,20 @@ impl Console {
                 writeln!(out).map_err(shown)?;
                 return Ok(());
             };
-            let message = line.trim();
+            let mut message = line.trim().to_owned();
             if message.is_empty() {
                 continue;
             }
-            if let Some(word) = decide::word(message) {
-                let said = match word {
+            if let Some(word) = decide::word(&message) {
+                let (said, next) = match word {
                     Ok((outbox, approved)) => self.decide(outbox, approved).await,
-                    Err(usage) => usage,
+                    Err(usage) => (usage, None),
                 };
                 writeln!(out, "· {said}").map_err(shown)?;
-                continue;
+                let Some(next) = next else { continue };
+                message = next;
             }
-            match self.start(message).await {
+            match self.start(&message).await {
                 Ok(left_out) => {
                     if let Some(words) = left_out.words(told) {
                         writeln!(out, "· {words}").map_err(shown)?;

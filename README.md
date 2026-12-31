@@ -17,6 +17,8 @@ five pillars: privacy, alignment, efficiency, performance and customisation.
 - **Habits, notes and reminders** that you mention in plain English. They are
   Markdown files in a folder you choose, and any editor opens them. "Undo"
   stands beside each line that June saved.
+- **A search of the web**, once you switch it on. You read the exact words and say yes
+  each time; then they go to Wikipedia and Marginalia, and June answers from what they send.
 - **Receipts.** June writes one before each request to a model, and the window
   shows which requests left your computer.
 - **Plain words when something is missing.** June says what it needs, keeps your
@@ -27,7 +29,7 @@ see the reminder only in the window. Reminders do not work on Windows yet. Check
 the model says and saves read English only, and a small local model still makes
 mistakes.
 
-**Planned:** a notification for reminders, and a search of the web that asks first. The [plan](PLAN.md#next-in-order) has the
+**Planned:** a notification for reminders. The [plan](PLAN.md#next-in-order) has the
 order, the [feature map](docs/features.md) the longer view.
 
 ## Try it

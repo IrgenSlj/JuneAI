@@ -40,6 +40,7 @@ mod refusals;
 pub(crate) mod reminders;
 pub(crate) mod skills;
 mod undo;
+pub(crate) mod web;
 mod when;
 
 pub(crate) use about::{Moment, refused};
@@ -77,6 +78,17 @@ pub(crate) fn read_skill() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
     (skills::def(), skills::tell)
 }
 
+/// The tool that reads what a search of the web brought, and what performs its
+/// calls.
+pub(crate) fn read_search() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
+    (web::read(), web::tell)
+}
+
+/// The tool that searches the web once the person has said yes.
+pub(crate) fn search_web() -> ToolDef {
+    web::search()
+}
+
 /// The calls June's own code makes before the model reads the message of `now`:
 /// into June itself for a question about June, or else into the skill it asks
 /// for, a program of the person's and the notes that may answer it. A small model
@@ -88,6 +100,9 @@ pub(crate) async fn first_look(now: &Moment) -> Vec<Call> {
         && let Some(change) = answers::first_look(&now.said)
     {
         return vec![change];
+    }
+    if let Some(search) = web::first_look(now) {
+        return vec![search];
     }
     if now.route.leaves_device {
         return Vec::new();
@@ -156,9 +171,10 @@ pub(crate) fn offers(offered: &[ToolDef], name: &str) -> bool {
 }
 
 /// Shortens what June said of its own saves in an earlier exchange, for the
-/// model that reads it again.
+/// model that reads it again, and leaves out the pages that June read there.
 pub(crate) fn quiet(mut entries: Vec<Entry>) -> Vec<Entry> {
     claims::quiet(&mut entries);
+    web::put_away(&mut entries);
     entries
 }
 
@@ -408,6 +424,8 @@ mod tests {
             offered: offered.chain([about::def()]).collect(),
             skills: Vec::new(),
             refused: Vec::new(),
+            searches: false,
+            found: None,
         }
     }
 

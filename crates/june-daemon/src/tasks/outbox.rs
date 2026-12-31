@@ -11,6 +11,7 @@ use tokio::sync::watch;
 use super::prepare::Start;
 use super::{Reach, Running, not_opened};
 use crate::chat::{Chat, Limits};
+use crate::own;
 use crate::owner::{Conversation, Word};
 use crate::vault;
 use crate::web::HttpError;
@@ -71,14 +72,16 @@ pub(crate) async fn decide(
         Word::Apply => Some(None),
         Word::Answered(commit) => Some(Some(commit)),
     };
+    let mut searched = false;
     let release = match answered {
         None => None,
         Some(answered) => {
-            let start = Start::decided(held.task(conversation.records())).ok_or_else(gone)?;
+            let mut start = Start::decided(held.task(conversation.records())).ok_or_else(gone)?;
+            start.may_search(&chat.config_dir).await;
             let (spec, _) = start
                 .resolve(Some(&root), false, Limits::default(), &chat.catalog)
                 .await?;
-            let offered = crate::own::offers(&spec.config.tools, &held.tool);
+            let offered = own::offers(&spec.config.tools, &held.tool);
             if answered.is_none() && !offered {
                 return Err(HttpError::new(
                     403,
@@ -92,6 +95,12 @@ pub(crate) async fn decide(
             if let Some(changed) = &changed {
                 let fits = chat.catalog.fits(&held.tool, changed);
                 fits.map_err(|why| HttpError::new(400, why))?;
+            }
+            if answered.is_none() && held.tool == own::web::SEARCH {
+                let words = changed.as_ref().or(before.as_ref());
+                let words = words.and_then(|asked| asked["words"].as_str());
+                chat.search(&root, &id, words.unwrap_or_default()).await?;
+                searched = true;
             }
             let changed = changed.map(|changed| changed.to_string());
             Some((spec, answered, changed))
@@ -118,6 +127,13 @@ pub(crate) async fn decide(
     })
     .await
     .map_err(HttpError::internal)?
+    .map(|mut told| {
+        if searched {
+            // What the client sends next, for the person: June reads the pages.
+            told["next"] = june_protocol::FROM_THE_WEB.into();
+        }
+        told
+    })
     .map_err(HttpError::internal)
 }
 

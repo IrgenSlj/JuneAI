@@ -1,6 +1,10 @@
 //! What came of a task, of the person's word on a held change and of a
 //! failure of the computer, in words that are the same in every client.
 
+/// What a client sends for the person once a search they allowed is done: June
+/// then reads what it found.
+pub const FROM_THE_WEB: &str = "Answer from what you found on the web.";
+
 /// The words for the `outcome` a decision answers with.
 pub fn decided(outcome: &str) -> String {
     let words = match outcome {

@@ -18,6 +18,8 @@ pub(crate) const VISITORS: &str = "visitors";
 
 /// The setting that shows the computer's own calendar in the bar.
 pub(crate) const CALENDAR: &str = "calendar";
+/// The setting for whether June may ask to search the web.
+pub(crate) const SEARCH: &str = "search";
 
 /// The setting for how long June's answers are, and what it may be. Without it
 /// they are as June ships.
@@ -128,7 +130,7 @@ pub(crate) const NAMED: [(&str, &[&str]); 3] = [
 ];
 
 /// The settings that are on or off.
-pub(crate) const SWITCHES: [&str; 4] = [KNOWS, VISITORS, CALENDAR, STILL];
+pub(crate) const SWITCHES: [&str; 5] = [KNOWS, VISITORS, CALENDAR, SEARCH, STILL];
 
 /// `GET /api/settings`: the saved model choice, the transparency setting,
 /// "glance" by default, and the rest of [`NAMED`] and [`SWITCHES`] once the
