@@ -142,9 +142,9 @@ pub(crate) async fn visit(
         searches: false,
         found: None,
     });
-    let mut tools = chat.catalog.router(&sources, &now);
     // Registered so that the person can stop it, and June waits for it.
     let (switch, stop) = watch::channel(false);
+    let mut tools = chat.catalog.router(&sources, &now, &stop);
     let reach = Reach {
         switch,
         steers: None,

@@ -26,7 +26,7 @@ use june_runtime::{Answer, Found, Tool, Tools, Writer};
 use serde_json::Value;
 use tokio::sync::Notify;
 
-use crate::added::{self, Program, Reader};
+use crate::added::{self, Program, Reader, Stop};
 use crate::clock::TimeZone;
 use crate::own::{self, Moment};
 use crate::search::{Places, WHOM};
@@ -421,8 +421,13 @@ impl Catalog {
     /// A router for one task with a new handler for each tool it was
     /// offered, made with the task's `sources` and what it runs with `now`;
     /// calls to one that acts outside June are held. Each call asks the live
-    /// grants first.
-    pub(crate) fn router(&self, sources: &BTreeSet<String>, now: &Arc<Moment>) -> Tools {
+    /// grants first. An added program at work ends once `stop` is on.
+    pub(crate) fn router(
+        &self,
+        sources: &BTreeSet<String>,
+        now: &Arc<Moment>,
+        stop: &Stop,
+    ) -> Tools {
         let mut tools = Tools::new();
         let mut readers: BTreeMap<String, Arc<Mutex<Reader>>> = BTreeMap::new();
         for def in &now.offered {
@@ -448,8 +453,9 @@ impl Catalog {
                     };
                     // One start serves all the tools of a program.
                     let reader = readers.entry(program.name.clone());
-                    let reader =
-                        reader.or_insert_with(|| Arc::new(Mutex::new(Reader::new(program))));
+                    let reader = reader.or_insert_with(|| {
+                        Arc::new(Mutex::new(Reader::new(program, stop.clone())))
+                    });
                     let reader = Arc::clone(reader);
                     tools.add(name, move |call: &Call| locked(&reader).call(call));
                 }

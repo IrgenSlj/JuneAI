@@ -10,13 +10,17 @@ use june_harness::mcp::{CatalogTool, McpError};
 use june_harness::task::{Approval, Commit};
 use june_runtime::Answer;
 #[cfg(target_os = "macos")]
-use june_runtime::env::Confined as Cage;
+use june_runtime::env::Confined as Walls;
 #[cfg(not(target_os = "macos"))]
-use june_runtime::env::Local as Cage;
+use june_runtime::env::Local as Walls;
 use june_runtime::mcp::{Config, Failure, Pin, Server};
 use serde_json::Value;
+use tokio::sync::watch;
 
+use super::halt::{Halting, Stop};
 use super::{Program, Tool};
+
+type Cage = Halting<Walls>;
 
 /// How long June waits for a program: one that was just started, while the
 /// person looks at the window, and one at work.
@@ -31,7 +35,7 @@ pub(crate) const UNCLEAR: &str = "unclear";
 
 /// All that the program at `program` offers now.
 pub(super) fn listed(program: &Program) -> Result<Vec<CatalogTool>, String> {
-    let mut server = open(program, Vec::new(), false, LOOK)?;
+    let mut server = open(program, Vec::new(), false, LOOK, never())?;
     server.catalogue().map_err(|failure| match failure {
         Failure::Unreachable => {
             "June started it, and it ended without a word. It has no network and cannot start \
@@ -48,19 +52,25 @@ pub(super) fn listed(program: &Program) -> Result<Vec<CatalogTool>, String> {
     })
 }
 
+/// Nobody stops it before its time.
+fn never() -> Stop {
+    watch::channel(false).1
+}
+
 /// `program` behind its walls, which let it change its folder only if it
-/// `acts`.
+/// `acts`. It ends once `stop` is on.
 fn open(
     program: &Program,
     pins: Vec<Pin>,
     acts: bool,
     timeout: Duration,
+    stop: Stop,
 ) -> Result<Server<Cage>, String> {
     let mut reads: Vec<&Path> = program.reads.iter().map(AsRef::as_ref).collect();
     let folder = program.folder.as_deref();
     reads.extend(folder.filter(|_| !acts));
     let changes: Vec<&Path> = folder.filter(|_| acts).into_iter().collect();
-    let cage = cage(&reads, &changes)?;
+    let env = walls(&reads, &changes)?;
     let config = Config {
         id: program.name.clone(),
         argv: program.argv.clone(),
@@ -70,16 +80,16 @@ fn open(
         tools: 64,
         timeout,
     };
-    Ok(Server::new(config, pins, cage))
+    Ok(Server::new(config, pins, Halting { env, stop }))
 }
 
 #[cfg(target_os = "macos")]
-fn cage(reads: &[&Path], changes: &[&Path]) -> Result<Cage, String> {
-    Cage::new(reads, changes).map_err(|error| format!("one of its folders is gone: {error}"))
+fn walls(reads: &[&Path], changes: &[&Path]) -> Result<Walls, String> {
+    Walls::new(reads, changes).map_err(|error| format!("one of its folders is gone: {error}"))
 }
 
 #[cfg(not(target_os = "macos"))]
-fn cage(_: &[&Path], _: &[&Path]) -> Result<Cage, String> {
+fn walls(_: &[&Path], _: &[&Path]) -> Result<Walls, String> {
     Err(
         "June adds programs only on a Mac for now: only there can it keep one to its folders"
             .into(),
@@ -87,7 +97,12 @@ fn cage(_: &[&Path], _: &[&Path]) -> Result<Cage, String> {
 }
 
 /// The same for a call to one of its tools, if it still is what was added.
-fn started(program: &Program, tools: &[&Tool], acts: bool) -> Result<Server<Cage>, String> {
+fn started(
+    program: &Program,
+    tools: &[&Tool],
+    acts: bool,
+    stop: Stop,
+) -> Result<Server<Cage>, String> {
     if !program.unchanged() {
         return Err(format!(
             "the program `{}` changed since the person added it, so June did not start it. They \
@@ -102,20 +117,24 @@ fn started(program: &Program, tools: &[&Tool], acts: bool) -> Result<Server<Cage
         effects: Vec::new(),
         schema: tool.schema.clone(),
     });
-    open(program, pins.collect(), acts, WORK)
+    open(program, pins.collect(), acts, WORK, stop)
 }
 
 /// The tools of one program that only look something up, for one task. It is
-/// started at the first call and ends with the task.
+/// started at the first call and ends with the task, or when that is stopped.
 pub(crate) struct Reader {
     program: Arc<Program>,
     server: Option<Server<Cage>>,
+    stop: Stop,
 }
 
 impl Reader {
-    pub fn new(program: Arc<Program>) -> Self {
-        let server = None;
-        Self { program, server }
+    pub fn new(program: Arc<Program>, stop: Stop) -> Self {
+        Self {
+            program,
+            server: None,
+            stop,
+        }
     }
 
     fn answer(&mut self, call: &Call) -> Result<ToolResult, String> {
@@ -125,7 +144,7 @@ impl Reader {
         let tool = tool.ok_or("the program does not have this tool")?;
         let mut server = match self.server.take() {
             Some(server) => server,
-            None => started(&program, &reads, false)?,
+            None => started(&program, &reads, false, self.stop.clone())?,
         };
         let mut result = server.answer(&tool.name, &tool.remote, call.arguments.clone());
         self.server = Some(server);
@@ -147,7 +166,8 @@ impl june_runtime::Tool for Reader {
     }
 }
 
-/// Calls the tool `name` of `program` as the person approved.
+/// Calls the tool `name` of `program` as the person approved. A stop does not
+/// cut it short: nobody could say what it had done by then.
 pub(crate) fn act(program: &Program, name: &str, approval: &Approval) -> Commit {
     let refused = |code: &str| Commit::Refused { code: code.into() };
     let Some(tool) = program.tools.iter().find(|tool| tool.name == name) else {
@@ -156,7 +176,7 @@ pub(crate) fn act(program: &Program, name: &str, approval: &Approval) -> Commit 
     let Ok(arguments) = serde_json::from_str::<Value>(&approval.proposal) else {
         return refused("arguments");
     };
-    let Ok(mut server) = started(program, &[tool], true) else {
+    let Ok(mut server) = started(program, &[tool], true, never()) else {
         return refused("changed");
     };
     // Until it has listed its tools, it was asked to do nothing.

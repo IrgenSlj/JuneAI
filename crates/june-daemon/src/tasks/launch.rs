@@ -173,7 +173,7 @@ pub(super) async fn launch(
             .filter(|message| own::web::goes_on(message))
             .and_then(|_| chat.found.take(&id)),
     });
-    let tools = chat.catalog.router(&sources, &now);
+    let tools = chat.catalog.router(&sources, &now, &interrupt);
     let mut task = reads::look(task, &now).await;
     if let Some(refute) = refute {
         task = task.refute(refute);

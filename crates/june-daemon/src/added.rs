@@ -21,9 +21,11 @@ use sha2::{Digest, Sha256};
 
 use crate::disk;
 
+mod halt;
 mod line;
 mod run;
 
+pub(crate) use halt::Stop;
 pub(crate) use run::{Reader, UNCLEAR, act};
 
 const FILE: &str = "tools.json";

@@ -175,6 +175,35 @@ async fn what_changes_something_waits_for_the_person_and_then_happens_once() {
     assert_eq!(plants.lines().count(), 2);
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn stop_does_not_wait_for_a_slow_program() {
+    let slow = SAMPLE.replace(
+        "sub list_plants {\n",
+        "sub list_plants {\n    open my $on, '<', 'slow' and sleep 20;\n",
+    );
+    assert_ne!(slow, SAMPLE);
+    let slow = slow.replace("'slow'", "\"$file.slow\"");
+    let garden = Garden::new(&slow, LIST, json!({})).await;
+    garden.add().await;
+    let mark = garden.home().join("plants/data/plants.txt.slow");
+    std::fs::write(mark, "").unwrap();
+    let port = garden.june.port();
+    let stop = format!("/api/threads/{}/interrupt", garden.thread);
+    let begun = std::time::Instant::now();
+    let turn = garden.june.turn(&garden.thread, "a-model", "Look at them");
+    let stopped = async {
+        // Long enough for the program to be asked.
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        assert_eq!(post(port, &stop, "{}").await.status, 202);
+    };
+    let (_, ()) = tokio::join!(turn, stopped);
+    assert!(
+        begun.elapsed() < Duration::from_secs(8),
+        "{:?}",
+        begun.elapsed()
+    );
+}
+
 /// A small model says that it cannot know, where the tool would tell it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn june_looks_with_a_tool_that_only_reads_where_the_question_fits_it() {
