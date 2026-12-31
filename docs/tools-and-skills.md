@@ -159,6 +159,9 @@ should work on something, one folder, in the settings under "Tools of your own".
   `seal` stands for the whole. `POST /api/tools/add` looks again and adds only what has
   that seal. `GET /api/tools` lists them, `POST /api/tools/remove` takes one away; both
   count from the next message, and a removed tool is refused at once.
+- **June looks first.** Where a question on this computer shares a telling word with a tool that only
+  reads and needs no input, June's code makes that call before the model reads the question
+  (`own/programs.rs`): a small model says that it cannot know. Between two that fit alike it makes none.
 - **The walls** (`env::Confined`, macOS only): no network, no other program, and to read
   only its own folder, its parts and the folder it was given. A program that fetches or
   starts another (`npx`, `uvx`) is refused with words. One that needs the network waits

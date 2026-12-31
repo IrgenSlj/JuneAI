@@ -214,6 +214,17 @@ async fn what_changes_something_waits_for_the_person_and_then_happens_once() {
     assert_eq!(plants.lines().count(), 2);
 }
 
+/// A small model says that it cannot know, where the tool would tell it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_looks_with_a_tool_that_only_reads_where_the_question_fits_it() {
+    let garden = Garden::new(SAMPLE, WATER, json!({"plant": "Fern"})).await;
+    garden.add().await;
+    garden.says("I watered the fern").await;
+    assert_eq!(garden.decide(true).await, "complete");
+    let read = garden.says("which plans i watered today?").await;
+    assert!(read.contains("Fern, watered on 20"), "{read}");
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_message_that_ends_in_a_waiting_change_is_no_error() {
     let garden = Garden::new(SAMPLE, WATER, json!({"plant": "Fern"})).await;

@@ -28,6 +28,9 @@ const LASTS: [&str; 7] = [
 ];
 /// The same, said of what June writes in general.
 const HERS: [&str; 3] = ["your replies", "your responses", "you are too"];
+/// The same once more: these before "answers", which are all of them.
+const ORDER: &str = "set switch change make keep give";
+const ALL: &str = "answers replies responses";
 const ANSWER: &str = "answer answers reply replies respond response responses talk";
 /// The word before "be" where June is told how to be.
 const TOLD: &str = "please you always on future time to and";
@@ -36,7 +39,7 @@ const LONGER: &str = "long longer detailed fuller";
 const USUAL: &str = "normal normally usual usually before";
 /// Someone else is meant, or it is no request.
 const OTHERS: &str = "he she they we his her their our my him them who what why how when should \
-    don doesn never not no if stop less story text letter mail email essay";
+    don doesn never not no if stop less story text letter mail email essay these those";
 
 pub(super) fn def() -> ToolDef {
     tool(
@@ -58,6 +61,7 @@ fn asks(sentence: &str) -> Option<&'static str> {
     let any = |list: &str| words.iter().any(|word| is_in(word, list));
     let has = |phrases: &[&str]| heard::holds_any(&words, phrases);
     let be = |at: usize| words[at] == "be" && (at == 0 || is_in(&words[at - 1], TOLD));
+    let order = any(ORDER) && any(ALL);
     let answers = any(ANSWER) || (0..words.len()).any(be);
     // "I will be brief" is of the person, "I want you to be brief" is not.
     let of_them = any("i") && !any("you your");
@@ -66,7 +70,7 @@ fn asks(sentence: &str) -> Option<&'static str> {
         || (sentence.trim_end().ends_with('?') && !polite)
         || of_them
         || any(OTHERS)
-        || !(has(&LASTS) || has(&HERS))
+        || !(has(&LASTS) || has(&HERS) || order)
         || !answers
     {
         return None;
@@ -182,6 +186,9 @@ mod tests {
             (SHORT, "I want you to reply shorter in future."),
             (LONG, "From now on answer in more detail, please."),
             (LONG, "Your replies are too short!"),
+            (LONG, "now set replies to be long"),
+            (SHORT, "set to settings to give shorter replies"),
+            (LONG, "Switch to longer answers"),
             (NORMAL, "From now on answer as before."),
             (NORMAL, "Make your answers normal again."),
         ] {
@@ -194,6 +201,8 @@ mod tests {
         for message in [
             "Answer shorter.",
             "Give me a short answer: what is a comet?",
+            "Make this reply longer.",
+            "Give short answers to these questions.",
             "Should I keep my answers short from now on?",
             "How long are your answers?",
             "My boss wants me to answer shorter from now on.",

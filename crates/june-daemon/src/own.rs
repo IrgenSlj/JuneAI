@@ -34,6 +34,7 @@ pub(crate) mod notes;
 #[cfg(test)]
 mod odd;
 mod out;
+mod programs;
 mod refusals;
 pub(crate) mod reminders;
 pub(crate) mod skills;
@@ -77,7 +78,7 @@ pub(crate) fn read_skill() -> (ToolDef, fn(&Moment, &Call) -> ToolResult) {
 
 /// The calls June's own code makes before the model reads the message of `now`:
 /// into June itself for a question about June, or else into the skill it asks
-/// for and the notes that may answer it. A small model
+/// for, a program of the person's and the notes that may answer it. A small model
 /// says that it does not know, and offers to look, where it should look. A
 /// model elsewhere gets a note only when it asks for one.
 pub(crate) async fn first_look(now: &Moment) -> Vec<Call> {
@@ -104,6 +105,7 @@ pub(crate) async fn first_look(now: &Moment) -> Vec<Call> {
     }
     let skill = offers(skills::READ).then(|| skills::first_look(&now.said, &now.skills));
     let skill = skill.flatten().into_iter();
+    let skill = skill.chain(programs::first_look(&now.said, &now.offered));
     if !offers(notes::FIND) {
         return skill.collect();
     }
