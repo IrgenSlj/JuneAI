@@ -27,8 +27,7 @@ see the reminder only in the window. Reminders do not work on Windows yet. Check
 the model says and saves read English only, and a small local model still makes
 mistakes.
 
-**Planned:** a notification for reminders, a search of the web that asks first,
-and a calendar. The [plan](PLAN.md#next-in-order) has the
+**Planned:** a notification for reminders, and a search of the web that asks first. The [plan](PLAN.md#next-in-order) has the
 order, the [feature map](docs/features.md) the longer view.
 
 ## Try it
@@ -39,7 +38,8 @@ about 6 GB of memory). The window's settings name the free ones that suit your c
 ```sh
 cargo build --release -p june-daemon -p june-desk
 helpers/calendar/make.sh target/release     # on a Mac, if June may show your calendar
-target/release/june-desk                     # the window
+helpers/app/make.sh target/release          # on a Mac, June as an app: target/release/June.app
+target/release/june-desk                     # or the window straight from here
 target/release/june chat --vault DIR         # the terminal; --resume goes on
 target/release/june doctor                   # what June needs, and how to repair it
 target/release/june mcp                      # for another AI program to start: June's tools, once you open the door

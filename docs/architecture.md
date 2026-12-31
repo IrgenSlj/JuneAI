@@ -670,5 +670,6 @@ approval and recovery records must survive deletion of derived state.
 - **Sandbox.** macOS confines each program June did not write (Seatbelt,
   through `sandbox-exec`). Later, a disposable Linux VM with fake services
   and a recording proxy (lab 010) for full-capability scenarios.
-- **Release.** One Mac app bundle holding the desk and the daemon, signed
-  and notarized when the Apple Developer account exists.
+- **Release.** One Mac app bundle holds the desk, the daemon and the
+  calendar's helper (`helpers/app/`). It is signed for the Mac that made it;
+  signed and notarized for others when the Apple Developer account exists.
