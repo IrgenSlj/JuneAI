@@ -534,6 +534,9 @@ missing, is in [readiness](tools-and-skills.md#readiness).
 `POST /api/reminders/done` ticks, and what the person has not seen and whether
 June has told it; `GET /api/news/events` streams what June has told, the whole list
 each time it changes; `POST /api/threads/{id}/seen` takes one off.
+`GET /api/today` is the day for the window's bar: `ahead` the open reminders of the next
+seven days and those that passed, `done` the habits of the last seven, `agents` who is at
+work, visits or comes next, `waiting` each conversation with changes to decide.
 A scheduled routine that found no calm moment before its slot closed is news too,
 with the reason. `POST /api/threads/{id}/run` starts it in that slot's conversation,
 so it runs once at most, with the same rights and whatever strains the computer. Its next

@@ -26,6 +26,8 @@ pub(super) enum Route {
     StopFetch,
     Threads,
     NewThread,
+    /// What the window's bar tells at a glance.
+    Today,
     News,
     NewsEvents,
     ReminderDone,
@@ -91,6 +93,7 @@ const TABLE: &[(&str, &str, Route)] = &[
     ("GET", "providers/*/fetch", Route::Fetched),
     ("POST", "providers/*/fetch", Route::Fetch),
     ("POST", "providers/*/fetch/stop", Route::StopFetch),
+    ("GET", "today", Route::Today),
     ("GET", "news", Route::News),
     ("GET", "news/events", Route::NewsEvents),
     ("POST", "reminders/done", Route::ReminderDone),

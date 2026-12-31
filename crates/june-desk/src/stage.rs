@@ -27,6 +27,7 @@ use crate::turn::{Act, Card, Turn};
 
 mod carry;
 mod cover;
+mod day;
 mod held;
 mod keys;
 mod models;
@@ -78,6 +79,8 @@ pub struct Stage {
     /// how far down the person had read.
     parts: Vec<(settings::Part, f32)>,
     read_to: f32,
+    /// The same for the page of the day.
+    day_parts: Vec<(june_screen::day::Part, f32)>,
 }
 
 /// The person's word on a held change.
@@ -148,6 +151,7 @@ impl Stage {
             changing: None,
             parts: Vec::new(),
             read_to: 0.0,
+            day_parts: Vec::new(),
         }
     }
 
@@ -182,6 +186,14 @@ impl Stage {
         talk.dropped(&files);
         let undo = talk.can_take_back_file();
         let behind = talk.behind();
+        if let Some(page) = talk.day_page() {
+            let (part, asked) = self.day(ui, at, page, talk.day(), talk.day_failed());
+            talk.stands_at(part);
+            if let Some(act) = asked {
+                talk.act_on_day(act);
+            }
+            return;
+        }
         match talk.drawer_mut() {
             Some(Drawer::Settings(models)) => match self.settings(ui, at, models, &now) {
                 Some(Ask::Choose(model)) => talk.choose(model),
@@ -214,6 +226,8 @@ impl Stage {
                     talk.wish(wish);
                 }
             }
+            // Drawn above.
+            Some(Drawer::Day(_)) => {}
             None => {
                 self.asks = true;
                 self.undone.clone_from(talk.undone());

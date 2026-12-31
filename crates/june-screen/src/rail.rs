@@ -290,6 +290,42 @@ impl Arrangement {
     }
 }
 
+/// The widest tile of the bar, in columns.
+const WIDEST: u32 = 26;
+
+impl Arrangement {
+    /// Tiles of one size for the `count` cells of the bar, along the rail after
+    /// the eye; none on a folded rail, or one with no room for them all.
+    pub fn bar(&self, count: u32) -> Vec<Rect> {
+        let eye = self.eye_box(Placement::Rail);
+        if self.folded || count == 0 {
+            return Vec::new();
+        }
+        if self.edge.is_side() {
+            let first = eye.row + ROW_RAIL;
+            if first + count * ROW_RAIL > self.rail.row + self.rail.rows {
+                return Vec::new();
+            }
+            let tile = |n| Rect {
+                row: first + n * ROW_RAIL,
+                rows: ROW_RAIL,
+                ..self.rail
+            };
+            return (0..count).map(tile).collect();
+        }
+        let first = eye.col + eye.cols + 1;
+        // Each with the gutter after it; the last one's is the rail's margin.
+        let each = self.rail.cols.saturating_sub(first) / count;
+        let cols = each.saturating_sub(1).min(WIDEST);
+        let tile = |n| Rect {
+            col: first + n * (cols + 1),
+            cols,
+            ..self.rail
+        };
+        (0..count).map(tile).collect()
+    }
+}
+
 /// Lays the rail on `edge` with its fixed cells and the `granted` personal
 /// ones, dropping cells in [`DROP_ORDER`] until the rest fit.
 pub fn arrange(screen: Screen, edge: Edge, granted: &[Cell]) -> Arrangement {

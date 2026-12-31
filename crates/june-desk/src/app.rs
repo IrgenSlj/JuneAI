@@ -1,6 +1,7 @@
 //! The window: the conversation on the stage in one family, white or charcoal as
 //! the computer is bright or dark, the rail as a row of tiles and the eye, driven by a recording or a live conversation.
 
+use crate::bar::Bar;
 use crate::composer::Composer;
 use crate::fonts;
 use crate::gpu::{EyePaint, EyePipeline};
@@ -15,6 +16,7 @@ use crate::talk::{Choice, Talk};
 use eframe::egui::{self, Color32, CornerRadius, Pos2, Vec2};
 use june_screen::colour::{ColourSpring, LENS_SETTLE, Oklab, Rgb};
 use june_screen::colours::Colours;
+use june_screen::day::Part;
 use june_screen::iris::Hues;
 use june_screen::motion::Spring3;
 use june_screen::palette::{Family, Surface};
@@ -72,6 +74,7 @@ pub struct Desk {
     frame: Frame,
     feed: Feed,
     stage: Stage,
+    bar: Bar,
     /// Whether the eye fits in the corner beside the words.
     room: bool,
     typing: bool,
@@ -131,6 +134,7 @@ impl Desk {
             frame,
             feed,
             stage: Stage::new(family),
+            bar: Bar::new(family),
             room: false,
             typing: false,
             pace: Pace::new(0.0),
@@ -202,6 +206,7 @@ impl Desk {
         }
         self.family = family;
         self.stage.wear(family);
+        self.bar.wear(family);
         if let Feed::Live(_, composer) = &mut self.feed {
             composer.wear(family);
         }
@@ -324,15 +329,21 @@ impl Desk {
         let grid = area.min + margin;
         let rail_colour = self.surface(Surface::Rail);
         painter.rect_filled(points(grid, arrangement.rail), 0.0, colour(rail_colour));
+        let recorded = matches!(self.feed, Feed::Recording(_));
         for &(cell, at) in &arrangement.cells {
             // On white or charcoal an empty tile is two stray lines.
-            if cell != Cell::Eye && !self.family.is_plain() {
+            if recorded && cell != Cell::Eye && !self.family.is_plain() {
                 tile(painter, points(grid, at), rail_colour);
             }
         }
         let Room { stage, beside, .. } = Room::of(grid, &arrangement);
         self.room = beside;
         self.draw_words(ui, stage);
+        if let Feed::Live(talk, _) = &mut self.feed {
+            let tiles = arrangement.bar(Part::ALL.len() as u32).into_iter();
+            let tiles: Vec<_> = tiles.map(|at| points(grid, at)).collect();
+            self.bar.show(ui, &tiles, talk);
+        }
         self.draw_eye(ui, grid, &arrangement);
     }
 

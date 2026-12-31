@@ -155,6 +155,7 @@ impl Composer {
             Drawer::Cover(_) => "Close cover",
             Drawer::Settings(_) => "Close settings",
             Drawer::Carry(_) => "Close file",
+            Drawer::Day(_) => "Close day",
         });
         if let Some(close) = close {
             let escape = ui.input(|input| input.key_pressed(Key::Escape));

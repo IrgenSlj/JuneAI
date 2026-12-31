@@ -18,7 +18,7 @@ use crate::carry::{self, served};
 use crate::clock;
 use crate::lock::{LockError, VaultLock};
 use crate::own::{self, reminders};
-use crate::{config, events, news, paths, readiness, receipts, tasks, vault, visits, web};
+use crate::{config, events, news, paths, readiness, receipts, tasks, today, vault, visits, web};
 
 type Answer = Result<web::Resp, web::HttpError>;
 
@@ -101,6 +101,16 @@ impl App {
                 let request = web::read_json(body, web::MAX_BODY).await?;
                 let thread = self.chat.create_thread(&request).await?;
                 Ok(web::json_response(StatusCode::CREATED, &thread))
+            }
+            Route::Today => {
+                let root = self.root()?;
+                let mut agents = self.visits.signs();
+                let running = self.running.ids().into_iter();
+                agents.extend(running.map(|id| json!({ "running": id })));
+                let now = clock::now_ms();
+                agents.extend(today::routines(&self.chat.catalog, now));
+                let read = today::read(&root, now, agents).await;
+                ok(&read.map_err(web::HttpError::internal)?)
             }
             Route::News => {
                 let knows = config::knows(&self.config_dir).await;

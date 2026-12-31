@@ -297,6 +297,31 @@ async fn a_change_approved_after_a_restart_is_applied_once_and_sends_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn the_day_names_the_conversation_whose_change_waits_until_it_is_decided() {
+    let home = Home::new("outbox");
+    let note = Note::at(&home.vault);
+    let server = parked(&home, &note, From::Routine).await;
+    let id = conversation(From::Routine);
+    let today = || async { json(&get(server.port, "/api/today").await) };
+    // The task lets go of the conversation a moment after it parked.
+    let day = wait_until("no change waits", Duration::from_secs(5), || async {
+        let day = today().await;
+        (day["waiting"] != json!([])).then_some(day)
+    })
+    .await;
+    assert_eq!(day["waiting"][0]["thread"], json!(id));
+    assert_eq!(day["waiting"][0]["count"], 1);
+    assert_eq!(day["waiting"].as_array().unwrap().len(), 1);
+    let agents = day["agents"].as_array().unwrap();
+    let routine = agents.iter().find(|agent| agent["routine"].is_string());
+    assert!(routine.unwrap()["time"].is_string(), "{agents:?}");
+
+    decide(server.port, &id, waiting(&home, &id), false).await;
+    assert_eq!(today().await["waiting"], json!([]));
+    server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_change_waits_while_the_person_asks_about_it() {
     let home = Home::new("outbox");
     let note = Note::at(&home.vault);

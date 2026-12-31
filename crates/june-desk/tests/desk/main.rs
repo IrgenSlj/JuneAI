@@ -4,6 +4,7 @@ mod app;
 mod asks;
 #[cfg(unix)]
 mod background;
+mod bar;
 mod carry;
 mod composer;
 mod cover;

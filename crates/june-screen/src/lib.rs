@@ -12,7 +12,7 @@
 //! and [`iris`] holds the one part that carries colour. [`rail`] picks the
 //! rail's edge and lays out its cells and the stage; [`panes`] splits the
 //! stage; [`layout`] guards June's changes to both and keeps the history that
-//! undoes them.
+//! undoes them. [`day`] chooses the words of the bar.
 //! [`Conversation`] holds the items a stream of events has built, and
 //! [`page`] the blocks that show them; [`receipts`] says where its requests
 //! went, [`steps`] what June did for one of them, [`reply`] reads the signs in a
@@ -25,6 +25,7 @@
 pub mod colour;
 pub mod colours;
 mod conversation;
+pub mod day;
 mod eye;
 pub mod iris;
 pub mod layout;

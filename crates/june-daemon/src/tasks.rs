@@ -105,6 +105,13 @@ impl Running {
         }
     }
 
+    /// The conversations in which a task runs now.
+    pub(crate) fn ids(&self) -> Vec<String> {
+        let mut ids: Vec<_> = self.tasks().keys().cloned().collect();
+        ids.sort();
+        ids
+    }
+
     /// Asks the task running on conversation `id` to stop.
     pub fn interrupt(&self, id: &str) -> Result<(), HttpError> {
         match self.tasks().get(id) {

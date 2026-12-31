@@ -1,5 +1,6 @@
 mod colour;
 mod colours;
+mod day;
 mod eye;
 mod iris;
 mod layout;

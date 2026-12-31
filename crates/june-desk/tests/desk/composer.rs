@@ -10,6 +10,7 @@ use eframe::egui::{
 };
 use june_daemon::catalog::Catalog;
 use june_daemon::clock;
+use june_desk::bar::Bar;
 use june_desk::composer::Composer;
 use june_desk::fonts;
 use june_desk::link::daemon::{Daemon, serve};
@@ -32,6 +33,9 @@ pub struct Desk {
     ctx: Context,
     stage: Stage,
     composer: Composer,
+    /// Where the bar's cells are, for a desk that shows it.
+    pub cells: Vec<Rect>,
+    bar: Bar,
     pub talk: Talk,
     pub tile: Rect,
     eye: Eye,
@@ -55,6 +59,8 @@ impl Desk {
             ctx,
             stage: Stage::new(Family::Ceramic),
             composer: Composer::new(Family::Ceramic),
+            cells: Vec::new(),
+            bar: Bar::new(Family::Ceramic),
             talk: Talk::new(Daemon::new(root.config(), june), model, || ()),
             tile: TILE,
             eye: Eye::new(1, false),
@@ -78,13 +84,16 @@ impl Desk {
         self.time += 1.0 / 60.0;
         self.talk.step(&mut self.eye, true);
         let (stage, composer, talk) = (&mut self.stage, &mut self.composer, &mut self.talk);
-        let tile = self.tile;
+        let (tile, bar, cells) = (self.tile, &self.bar, &self.cells);
         let (seen, rest, gave) =
             window::frame_dropping(&self.ctx, self.time, events, files, |ui| {
                 stage.tile(ui, tile);
                 let foot = composer.show(ui, tile, talk);
                 let above = tile.with_max_y(tile.max.y - foot);
                 stage.live(ui, above, talk);
+                if !cells.is_empty() {
+                    bar.show(ui, cells, talk);
+                }
             });
         self.rest = rest;
         self.gave.extend(gave);

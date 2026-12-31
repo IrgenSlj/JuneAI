@@ -83,8 +83,9 @@ impl Talk {
     pub fn tick(&mut self, key: &str) {
         self.news.told.retain(|news| news.thread != key);
         let asked = json!({ "reminder": key });
-        self.line.run(Told::Failed, move |at, _| {
+        self.line.run(Told::Failed, move |at, tell| {
             http::call(at, "/api/reminders/done", Some(&asked))?;
+            tell(Told::DayMoved);
             Ok(())
         });
     }

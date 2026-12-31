@@ -27,6 +27,7 @@ pub(crate) mod answers;
 pub(crate) mod asks;
 mod change;
 mod claims;
+pub(crate) mod day;
 pub(crate) mod habits;
 pub(crate) mod heard;
 pub(crate) mod me;

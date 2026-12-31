@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use june_protocol::{
     Cue, Endpoint, Event, EventBody, Item, ItemId, ItemKind, LeftOut, OutboxId, decided,
 };
+use june_screen::day::Day;
 use june_screen::models::{Fetch, Offers};
 use june_screen::receipts::Record;
 use june_screen::{Conversation, Eye, page};
@@ -26,6 +27,7 @@ mod asks;
 mod background;
 mod carry;
 mod cover;
+mod day;
 mod fetch;
 mod models;
 mod news;
@@ -35,6 +37,7 @@ mod tools;
 mod undo;
 pub use carry::{Carry, Looked, Mine, Parts, Phrase, Private, Shut, Skill, Talks, Wish};
 pub use cover::{Behind, Cover};
+pub use day::Page as DayPage;
 pub use models::{Change, Models};
 pub use receipts::Receipts;
 pub use tools::{New as NewTool, Tools};
@@ -90,6 +93,7 @@ pub enum Drawer {
     Cover(Cover),
     Settings(Box<Models>),
     Carry(Box<Carry>),
+    Day(DayPage),
 }
 
 /// A message that has left the field and is not in the conversation yet.
@@ -155,6 +159,10 @@ enum Told {
     Older,
     /// The receipts of a conversation, or why they could not be read.
     Receipts(String, Result<Record, String>),
+    /// The person's day, or why it could not be read.
+    Day(Result<Day, String>),
+    /// Something in the day has changed.
+    DayMoved,
     /// What came of a `.june` file or a skill.
     Carry(carry::News),
     /// What came of a program the person adds.
@@ -207,6 +215,7 @@ pub struct Talk {
     /// What takes back the `.june` file opened last.
     came: Option<Value>,
     news: news::Desk,
+    day: day::Desk,
     /// What came of the person's last act, where nothing else shows it.
     note: Option<String>,
     /// What June cannot do now though it answers, with the repair.
@@ -260,6 +269,7 @@ impl Talk {
             downloads: carry::downloads(),
             came: None,
             news: news::Desk::default(),
+            day: day::Desk::default(),
             note: None,
             limits: None,
             told_limits: false,
@@ -527,7 +537,11 @@ impl Talk {
             self.follow(update, eye, shown);
             news = true;
         }
-        news |= self.hear_news();
+        if self.hear_news() {
+            self.read_day();
+            news = true;
+        }
+        self.follow_day();
         if news {
             self.see();
         }
@@ -566,7 +580,12 @@ impl Talk {
             Told::NotFetched(why) => self.not_fetched(why),
             Told::Background { runs, turn } => self.hear_background(runs, turn),
             Told::Older => self.hear_older(),
-            Told::Vault => self.follow_news(),
+            Told::Vault => {
+                self.follow_news();
+                self.read_day();
+            }
+            Told::Day(read) => self.hear_day(read),
+            Told::DayMoved => self.read_day(),
             Told::Settings(settings) => self.settings = settings,
             Told::Last(thread) => {
                 // The person may have begun another meanwhile.

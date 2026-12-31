@@ -56,6 +56,7 @@ mod skills;
 pub mod static_files;
 mod summaries;
 mod tasks;
+mod today;
 pub mod transcript;
 pub mod vault;
 pub mod visit;

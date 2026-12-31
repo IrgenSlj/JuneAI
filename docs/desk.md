@@ -45,6 +45,7 @@ in the stage corner nearest that cell or the centre.
 | Layout proposals | Shown only after `june-screen`'s solver accepts them |
 | News | The newest above the field, and how many more, with a button that opens its conversation in place of the open one; "Back" returns. It is seen once its conversation shows how it ended and nothing in it waits for the person |
 | Notices | A line on the stage |
+| The day | The bar: four cells along the rail beside the eye, always there (founder, 2026-12-31). Today: what comes next, or how many reminders to tick. Health: what the person did today. Agents: a visiting program, June's work in another conversation, or the next routine. Waiting for you: the changes to decide. A cell is quiet while it has nothing to say, and has a stronger edge and a dot when it wants the person. A press leads to its part of one page in place of the conversation, a second press back. Read with `GET /api/today`; a folded rail shows the eye alone |
 
 Three eye inputs belong to the desk: typing shows listening, privacy is
 the person closing the eye, and sleep the machine sleeping; sleep wins

@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+pub mod bar;
 pub mod composer;
 pub mod fonts;
 pub mod gpu;
