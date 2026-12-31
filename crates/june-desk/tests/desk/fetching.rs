@@ -77,9 +77,8 @@ fn desk(models: &[&str]) -> (TempDir, Host, Desk, Receiver<News>) {
 
 /// Presses the button that reads `words`, and waits for the fetch it begins.
 fn get(desk: &mut Desk, came: &Receiver<News>) -> News {
-    let seen = desk.until(|seen| reads(seen, GET));
-    let at = exactly(&seen, GET).at.center();
-    desk.press(at);
+    desk.until(|seen| reads(seen, GET));
+    desk.reach(|seen| exactly(seen, GET));
     let news = came.recv_timeout(std::time::Duration::from_secs(10));
     news.expect("one press begins it")
 }

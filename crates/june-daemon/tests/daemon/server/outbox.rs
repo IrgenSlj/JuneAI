@@ -312,9 +312,12 @@ async fn the_day_names_the_conversation_whose_change_waits_until_it_is_decided()
     assert_eq!(day["waiting"][0]["thread"], json!(id));
     assert_eq!(day["waiting"][0]["count"], 1);
     assert_eq!(day["waiting"].as_array().unwrap().len(), 1);
-    let agents = day["agents"].as_array().unwrap();
-    let routine = agents.iter().find(|agent| agent["routine"].is_string());
-    assert!(routine.unwrap()["time"].is_string(), "{agents:?}");
+    // On Windows June does not know the hour yet, and tells of no routine.
+    if june_daemon::clock::local_ms().is_some() {
+        let agents = day["agents"].as_array().unwrap();
+        let routine = agents.iter().find(|agent| agent["routine"].is_string());
+        assert!(routine.unwrap()["time"].is_string(), "{agents:?}");
+    }
 
     decide(server.port, &id, waiting(&home, &id), false).await;
     assert_eq!(today().await["waiting"], json!([]));
