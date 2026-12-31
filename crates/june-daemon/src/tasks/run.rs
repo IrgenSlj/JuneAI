@@ -5,7 +5,7 @@
 use std::collections::BTreeMap;
 
 use june_core::Thread;
-use june_harness::task::Task;
+use june_harness::task::{Record, Task};
 use june_runtime::Tools;
 use serde_json::json;
 
@@ -120,6 +120,7 @@ impl Ready {
             let id = &place.id;
             crate::note!("june: the news of conversation {id} was not kept: {error}");
         }
+        let saved_it = has_saved(conversation.records());
         let sum = self.sum.filter(|_| well);
         let sum = sum.zip(saved.as_ref().ok().and_then(Option::as_ref));
         let sum = sum.map(|(sum, thread)| (sum.entries(thread, &conversation), sum));
@@ -135,7 +136,7 @@ impl Ready {
             // They have the answer by now, and may write on.
             let may = well && !*interrupt.borrow();
             if may && handle.block_on(chat.look()).strain().is_none() {
-                if let Some(told) = self.told {
+                if let Some(told) = self.told.filter(|_| !saved_it) {
                     place.listen(&told, &listening);
                 }
                 if let Some((entries, sum)) = sum {
@@ -245,4 +246,19 @@ impl Place {
             crate::note!("june: conversation {id} was not summed up: {error}");
         }
     }
+}
+
+/// Whether a tool of June's saved something in the last exchange: the person
+/// was told so, and need not judge the same as a fact.
+fn has_saved(records: &[Record]) -> bool {
+    let exchange = records.iter().rev();
+    exchange
+        .take_while(|record| !matches!(record, Record::Started { .. }))
+        .any(|record| match record {
+            Record::Run(june_agent::Entry::Result { result, .. }) => {
+                let details = result.details.as_ref();
+                details.is_some_and(|details| !details["undo"].is_null())
+            }
+            _ => false,
+        })
 }

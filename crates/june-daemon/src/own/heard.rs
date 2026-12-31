@@ -47,7 +47,8 @@ const WORKS_ON: &str =
 /// Words of the first person. "Me" alone asks for something: "remind me".
 const OWN: &str = "i my mine we our";
 /// A plan, a wish, a guess, a mood or a single day is no lasting fact.
-const PASSING: [&str; 35] = [
+const PASSING: [&str; 36] = [
+    "went for",
     "i am at the",
     "i m at the",
     "i ll",
@@ -85,7 +86,11 @@ const PASSING: [&str; 35] = [
     "right now",
 ];
 /// What the person did once or wants now, after "I" or "we" at the start.
-const ONCE: &str = "want need had missed slept ate forgot lost bought saw";
+const ONCE: &str = "want need had missed slept ate forgot lost bought saw ran walked drank";
+/// Words a question begins with, and those that make one of "when" and "where".
+const QUESTION: &str = "how what who whom whose why which did do does is are was were can could \
+    should shall will would";
+const INVERTS: &str = "did do does is are was were am have had can could should shall will would";
 /// Words too common to tell that two sentences say the same.
 const COMMON: &str = "person their they have with that this";
 
@@ -222,7 +227,8 @@ fn stated(quoted: &str, fact: &str, about: &str, source: &str) -> Option<String>
     if !is_own(stated) {
         stated = sentences(source).find(|one| within(one)).map(trim)?;
     }
-    (is_own(stated) && !passes(stated) && !passes(fact)).then(|| stated.to_owned())
+    let lasts = !passes(stated) && !passes(fact) && !is_question(stated);
+    (is_own(stated) && lasts).then(|| stated.to_owned())
 }
 
 /// The part of `source` that shares half the words of `fact` or more.
@@ -256,6 +262,17 @@ fn passes(text: &str) -> bool {
     // "May" is a month.
     let may = text.split_whitespace().any(|word| word == "may");
     once || may || holds_any(&all, &PASSING)
+}
+
+/// Whether `text` asks something, with or without its mark.
+fn is_question(text: &str) -> bool {
+    let all = words(text);
+    let [first, second, ..] = &all[..] else {
+        return false;
+    };
+    is_in(first, QUESTION)
+        || is_in(first, "when where") && is_in(second, INVERTS)
+        || is_in(first, "am have had") && is_in(second, "i we my our")
 }
 
 /// Whether `sentence` hands June a text or tells what somebody said.
@@ -410,6 +427,13 @@ mod tests {
             ),
             ["Call me Sam"]
         );
+        assert_eq!(
+            told(
+                "When I was a child we lived in Porto.",
+                "When I was a child we lived in Porto | The person grew up in Porto. | me"
+            ),
+            ["When I was a child we lived in Porto"]
+        );
         for (message, said) in [
             (message, "NONE"),
             (
@@ -437,6 +461,18 @@ mod tests {
             (
                 "I'll be a father.",
                 "I'll be a father | The person is a father. | me",
+            ),
+            (
+                "how much did i run?",
+                "how much did i run | The person asks how much they ran. | me",
+            ),
+            (
+                "When did I move to Porto",
+                "When did I move to Porto | The person moved to Porto. | me",
+            ),
+            (
+                "I went for a run, 5 km.",
+                "I went for a run, 5 km | The person ran 5 km. | me",
             ),
             (
                 "Is Leo tall? I ask for me.",

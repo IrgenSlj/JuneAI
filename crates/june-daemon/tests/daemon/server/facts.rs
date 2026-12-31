@@ -7,7 +7,7 @@ use serde_json::json;
 use tokio::sync::watch;
 
 use super::catalog::{listening, receipts};
-use super::own::says;
+use super::own::{calls, says};
 use super::provider::ProviderFixture;
 use super::*;
 
@@ -126,6 +126,40 @@ async fn a_filed_fact_goes_with_the_next_message_until_the_person_switches_that_
         assert_eq!(json(&get(port, "/api/news").await), news, "nothing new");
         june.server.close().await;
     }
+}
+
+/// What a tool saved the person has in the answer: June asks nothing more of it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn june_looks_for_no_facts_in_what_she_has_just_saved() {
+    let note = json!({ "title": "Eva", "text": "My sister Eva is a vet." });
+    let script = vec![
+        calls("save_note", note),
+        says("Saved."),
+        says("Nice."),
+        says("Nothing more."),
+    ];
+    let (url, _asked) = listening(script, TELLS, || {}).await;
+    let june = ProviderFixture::with_catalog(url, Arc::new(Catalog::shipped())).await;
+    let port = june.server.port;
+    let vault = json!({ "path": june.vault }).to_string();
+    assert_eq!(post(port, "/api/vault/open", &vault).await.status, 200);
+    let made = post(port, "/api/threads", r#"{"title":"Hello"}"#).await;
+    let thread = json(&made)["id"].as_str().unwrap().to_owned();
+    say(
+        port,
+        &thread,
+        "My sister Eva is a vet, keep that in a note.",
+    )
+    .await;
+    say(port, &thread, "I play chess.").await;
+    let began = std::time::Instant::now();
+    while !held(&june.vault, "interests.md").contains("chess") {
+        assert!(began.elapsed() < Duration::from_secs(10), "no fact");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    // Two for the note, one for the second answer, two for its fact.
+    assert_eq!(receipts(port).await, 5);
+    june.server.close().await;
 }
 
 /// A model that answers "Hi." and begins to list what a message told: it

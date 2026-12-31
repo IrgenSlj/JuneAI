@@ -294,7 +294,7 @@ fn the_eye_boxes_land_on_the_design_files_and_stay_square_inside_the_stage() {
         rows,
     };
     assert_eq!(a.eye_box(Placement::Rail), at(18, 47, 6, 3));
-    assert_eq!(a.eye_box(Placement::Corner), at(142, 37, 16, 8));
+    assert_eq!(a.eye_box(Placement::Corner), at(2, 37, 16, 8));
     assert_eq!(a.eye_box(Placement::Centre), at(52, 9, 56, 28));
     for width_px in (720..=3840).step_by(97) {
         for height_px in (432..=2400).step_by(89) {
@@ -308,6 +308,12 @@ fn the_eye_boxes_land_on_the_design_files_and_stay_square_inside_the_stage() {
                     assert!(contains(a.stage, r), "{s:?} {edge:?} {p:?}");
                     assert_eq!(r.cols * CELL_PX.0, r.rows * CELL_PX.1, "{s:?} {p:?}");
                 }
+                // Growing, the eye stays on its own side of the screen.
+                let (small, large) = (a.eye_box(Placement::Rail), a.eye_box(Placement::Corner));
+                let left = |r: Rect| 2 * r.col + r.cols <= 2 * a.stage.col + a.stage.cols;
+                let above = |r: Rect| 2 * r.row + r.rows <= 2 * a.stage.row + a.stage.rows;
+                assert_eq!(left(small), left(large), "{s:?} {edge:?}");
+                assert_eq!(above(small), above(large), "{s:?} {edge:?}");
             }
         }
     }

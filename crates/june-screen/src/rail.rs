@@ -246,8 +246,9 @@ pub struct Arrangement {
 
 impl Arrangement {
     /// Where the eye sits for `placement`: its rail cell; a 144 px box in
-    /// the stage's end corner, two cells in from both sides; or a square
-    /// of up to 504 px at the stage's centre. Squares, in pixels.
+    /// the stage's corner nearest that cell, two cells in from both sides,
+    /// so the eye grows where it is; or a square of up to 504 px at the
+    /// stage's centre. Squares, in pixels.
     pub fn eye_box(&self, placement: Placement) -> Rect {
         let s = self.stage;
         match placement {
@@ -256,12 +257,25 @@ impl Arrangement {
                 .iter()
                 .find(|(c, _)| *c == Cell::Eye)
                 .map_or(self.rail, |&(_, r)| r),
-            Placement::Corner => Rect {
-                col: s.col + s.cols.saturating_sub(CORNER.0 + CORNER_MARGIN.0),
-                row: s.row + s.rows.saturating_sub(CORNER.1 + CORNER_MARGIN.1),
-                cols: CORNER.0,
-                rows: CORNER.1,
-            },
+            Placement::Corner => {
+                let eye = self.eye_box(Placement::Rail);
+                let left = 2 * eye.col + eye.cols <= 2 * s.col + s.cols;
+                let above = 2 * eye.row + eye.rows <= 2 * s.row + s.rows;
+                let far = |at: u32, length: u32, size: u32, margin: u32| {
+                    at + length.saturating_sub(size + margin)
+                };
+                let (size, margin) = (CORNER, CORNER_MARGIN);
+                let end = (
+                    far(s.col, s.cols, size.0, margin.0),
+                    far(s.row, s.rows, size.1, margin.1),
+                );
+                Rect {
+                    col: if left { s.col + margin.0 } else { end.0 },
+                    row: if above { s.row + margin.1 } else { end.1 },
+                    cols: size.0,
+                    rows: size.1,
+                }
+            }
             Placement::Centre => {
                 let rows = CENTRE.1.min(s.rows).min(s.cols / 2);
                 let cols = 2 * rows;

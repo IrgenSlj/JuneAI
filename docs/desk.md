@@ -32,7 +32,7 @@ mostly one clean view, split only while several outputs run. The rail is a
 row of tiles along the bottom or top, or a column on a side; every tile has
 the same grammar (a label, one value, one line, a dot where there is
 meaning), and pane heads use it too. The eye has its own rail cell, or sits
-in a stage corner or the centre.
+in the stage corner nearest that cell or the centre.
 
 | From the loop | On the desk |
 | --- | --- |

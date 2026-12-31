@@ -452,7 +452,7 @@ impl Room {
         Room {
             stage,
             words,
-            beside: words.max.x <= corner.min.x,
+            beside: words.max.x <= corner.min.x || corner.max.x <= words.min.x,
         }
     }
 }

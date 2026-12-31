@@ -368,9 +368,12 @@ fn the_eye_leaves_the_rail_only_for_a_place_over_words() {
         [corner, centre].map(|want| of(&desk, want)),
         [corner, centre]
     );
-    // The map now lies under the corner.
+    // The map lies at the far end from the eye; with the rail on the right
+    // it lies under the eye's corner.
     desk = split_desk();
-    assert_eq!([corner, centre].map(|want| of(&desk, want)), [rail, rail]);
+    assert_eq!([corner, centre].map(|want| of(&desk, want)), [corner, rail]);
+    let right = arrange(LAPTOP, Edge::Right, &[]);
+    assert_eq!(corner.among(&desk.tiles(), &right), rail);
     desk.close("map", By::Person, s(20), false).unwrap();
     let text = pane("text", Kind::Text);
     desk.open(text, None, s(30), false).unwrap();
