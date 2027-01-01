@@ -45,7 +45,7 @@ Codecs are fed bytes and polled for events. The same machine runs live, in
 replay and in tests.
 
 **2. Ports and adapters.** The runtime boundary is a handful of traits:
-`Model`, `Env`, `Journal`, `Clock`, `Egress`, `Secrets`, `Notifier`. Keep pure
+`Model`, `Env`, `Journal`, `Clock`, `Secrets`. Keep pure
 crates limited to data and decisions. Match each port to its consumer.
 The driver uses synchronous ports, with blocking work off async workers.
 Use scripted models, fault-injecting journals and a simulated clock.
@@ -87,16 +87,16 @@ built on them. Anything hashed or signed goes through one canonical encoder.
 
 **10. Own parsers, tested hard.** SSE, partial JSON for streamed tool
 arguments, a JSON Schema subset, a YAML subset for front matter (Agent
-Skills compatible), cron, TZif time zones from the system database,
-iCalendar and vCard, Telegram updates. Each has fixtures and randomized
+Skills compatible), cron, TZif time zones from the system database;
+later iCalendar, vCard and Telegram updates. Each has fixtures and randomized
 tests driven by our own small PRNG.
 
 **11. Search.** Measure a fixed tool set before adding deferred search.
 Consider BM25 for small corpora and SQLite FTS5 for the vault.
 
-**12. Observability without content.** A small recorder of spans and counts
+**12. Observability without content** (planned). A small recorder of spans and counts
 (ids, durations, sizes, outcomes) to a local ring file. Never message text,
-never keys. `june doctor` reads it.
+never keys. `june doctor` is to read it.
 
 **13. Safe code.** Keep the workspace ban on unsafe Rust. Use approved
 bindings at platform boundaries. New dependencies need founder approval.

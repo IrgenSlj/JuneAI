@@ -101,7 +101,7 @@ These hold in every slice and are tested where they live.
 - **Mail is read on the device** (founder, 2026-12-22). June may ask to send
   a named message to a cloud model, and shows exactly what would leave.
 - **June speaks first at most three times a day**, and never between 22:00
-  and 08:00 (founder, 2026-12-22). The person can change both. A reminder the
+  and 08:00 (founder, 2026-12-22). The person can change both, once there is a setting. A reminder the
   person set for a time rings at that time, also at night, and does not count
   among the three (founder, 2026-12-22).
 - **June may open Ollama** (founder, 2026-12-22), only when the person presses

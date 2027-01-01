@@ -25,7 +25,7 @@ five pillars: privacy, alignment, efficiency, performance and customisation.
   message, and answers it after the repair.
 
 June can run in the background on a Mac and keep a reminder's time there, but you
-see the reminder only in the window. Reminders do not work on Windows yet. Checks on what
+see the reminder only in the window. Checks on what
 the model says and saves read English only, and a small local model still makes
 mistakes.
 

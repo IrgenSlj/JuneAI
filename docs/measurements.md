@@ -6,7 +6,7 @@ answers of all asked, by a real model on the founder's Mac.
 
 ## Models
 
-- **Default on this computer** (M1, 2026-12-17): `qwen3:8b`, the only one with faithful briefs
+- **Default on this computer**: `qwen3:8b` then (M1, 2026-12-17), `gemma4:e4b` now; the first was the only one with faithful briefs
   (5 of 6 complete, thinking on). `qwen3.5:9b` picks tools best (20 of 20) but narrates
   actions that never ran.
 - **Thinking off** for a message (M1b, 2026-12-19): 2.1 s a brief against 12 to 16 s, with the

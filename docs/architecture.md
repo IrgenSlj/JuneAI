@@ -280,9 +280,8 @@ the host. Keep schedule events outside the loop.
 - **Text is never a call.** Call-shaped JSON in a reply's text stays text.
 - **Refusals and provider failures** are not appended as replies
   (alignment M8); the run ends `refused` or `failed`.
-- Later, at alignment checkpoints: yield checks (rules, a classifier or a
-  small model can send an answer back with a reason) and after-run work
-  (file the meal, update a habit).
+- Checks on a claim and on a refusal send an answer back once, and facts are
+  heard after the answer. Later: other yield checks, and more after-run work.
 
 | Outcome | When |
 | --- | --- |
@@ -339,8 +338,7 @@ the host. Keep schedule events outside the loop.
   port, whole-call limits and confinement on other systems still need work.
 - **Egress gate.** Every model request, listing page and readiness probe
   requires a durable receipt per attempt. Without an open vault there is
-  no log, so none is sent. Cover each future channel, connector and web
-  request. A receipt records an attempt.
+  no log, so none is sent. Cover each future channel and connector. A receipt records an attempt.
   It cannot replace a destination or data check.
 - **Receipts.** The existing hash chain covers egress. For local tool
   completion use the committed dispatch/result pair and host evidence.
@@ -442,9 +440,9 @@ June's own tools, what each does and who allows it are in
 [tools and skills](tools-and-skills.md#what-june-ships).
 
 Local Agent Skills provide
-selected `SKILL.md` procedures with `node.json` metadata. A later skill
-catalog can disclose names and brief descriptions before loading supporting
-resources on demand. New file revisions apply at the next task boundary.
+selected `SKILL.md` procedures with `node.json` metadata. A model elsewhere
+gets the names and opens one with `read_skill`; on this computer June's code
+picks it. New file revisions apply at the next task boundary.
 Routines add a schedule, active hours, a pre-check, a budget and a typed
 outcome. Start MCP integration with one vetted server and a synthetic
 workflow. See [capability wiring](harness-development.md#capability-wiring)
@@ -452,12 +450,10 @@ for the transport, approvals and conformance cases.
 
 ## Memory
 
-*Not built. F5 is its first part.*
+*Facts about the person are built
+([how](tools-and-skills.md#getting-to-know-the-person)): one line each in `me/`, theirs to read,
+correct and delete. The rest here is not.*
 
-- `me/` holds readable user memory. Filter the capped `me/MEMORY.md`
-  index and topic files by the same scope as other evidence. Load only
-  relevant, permitted entries. The person can inspect, correct and delete
-  them. A read grants no permission to promote a fact into memory.
 - `june/`: June's character and principles, plus a dated daily log.
 - Recall: FTS5 over vault, journals, memory and connector copies first;
   local embeddings later; recency decay.
@@ -526,8 +522,8 @@ outlasts closed hours, a suspend and a refusal.
 
 What a routine ends with is news, unless it ends silent. June holds the
 telling, not the work: a routine may finish at night, and its news waits
-until June may speak first. The person sets how many times a day that is
-and the quiet hours. One telling covers all that has gathered, and it is
+until June may speak first, so many times a day and outside the quiet hours;
+no setting changes either yet. One telling covers all that has gathered, and it is
 counted in the vault before June speaks, so a restart gives no second
 allowance. Nothing is dropped, and approvals wait like the rest.
 What June needs before it can answer, and how it says that something is

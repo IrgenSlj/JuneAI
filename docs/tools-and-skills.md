@@ -268,8 +268,8 @@ sentences: nothing after a colon, a quotation mark or a line break, and no sente
 about someone else or about one answer. It then calls `set_answers` itself, which reads the
 message once more. The tool is offered in no other message, to no routine and to no visitor. The
 call shows with Undo, the settings have the same three choices, and a `.june` file carries it.
-Each message of the person's then has one line about it among the facts of now. The colours join
-with U3e. Thinking and the local model stay in the person's hands until they ask for more.
+Each message of the person's then has one line about it among the facts of now. The colours are chosen
+in the settings. Thinking and the local model stay in the person's hands until they ask for more.
 
 ## Getting to know the person
 

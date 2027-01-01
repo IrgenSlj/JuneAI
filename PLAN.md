@@ -129,8 +129,8 @@ not a doctor (founder, 2026-12-24). The small-talk wording waits with it.
 
 - 25 public items are used by tests alone (2026-12-30). The 13 of `relief.rs` hold the eye's
   shader to its numbers, so they stay.
-- Files near the 1,000 lines: `talk.rs`, `providers.rs`, the agent's `tests/agent/loop.rs`.
-  Split by subject.
+- Files near the 1,000 lines: `talk.rs`, `providers.rs`, the agent's `tests/agent/loop.rs`
+  and `schema.rs`. Split by subject.
 
 ## Later
 
@@ -185,7 +185,7 @@ None holds up the next step. Later:
 - The Anthropic key (`june key set anthropic`), which closes E1; the Telegram bot token from
   BotFather, needed at E5.
 - Which tools and skill packs ship with June. Whether a task is a thing of its own on the
-  desk, or a line in the chat. A calendar needs a small native bridge: may June have one?
+  desk, or a line in the chat.
 - TLS crypto: ring stays; aws-lc-rs adds post-quantum key exchange (X25519MLKEM768) for 8 more
   packages and 0.5 MB, measured 2026-12-12.
 - The business model (lab 003). SQLite for recall is frozen until recall is built.

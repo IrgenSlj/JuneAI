@@ -1,7 +1,7 @@
 # The `.june` file
 
 *Designed 2026-12-23. Built but for `files`: `carry.rs` in the daemon, for the commands and the
-window, and `talk/carry.rs` in the desk. The founder decided what it may hold; the rest is this page's proposal. The steps are in the [plan](../PLAN.md).*
+window, and `talk/carry.rs` in the desk. The founder decided what it may hold; the rest is this page's proposal.*
 
 One file that carries June to another computer, to a backup or to a friend. Whoever makes it
 ticks what goes in, and whoever opens it ticks what comes out. A person does so in a window, an
@@ -67,10 +67,8 @@ word: June does not use it until they take the mark away, or tell her the same a
 A conversation that holds something like a key stays out, and one whose page June cannot read; both
 are named. The rest goes.
 
-**Compact** keeps, per conversation, its title, its days and its summary, and drops the words and
-the journal. Code does it, from what is there; the whole one may follow later. June writes no
-summaries yet, so today it is title and days. For a conversation without a summary June offers to
-write one with the model in use, and says how many and what it costs; otherwise title and days stay.
+**Compact** keeps, per conversation, its title and its days, and drops the words and the journal; the
+whole one may follow later. The summaries June keeps of long conversations do not travel yet.
 
 ## By command
 
