@@ -78,6 +78,8 @@ conversation.
 - June asks Ollama how much the loaded model holds before it answers a message, and sums
   up in time; a routine does not ask yet. Its own first request takes about 1,310 tokens
   (measured 2026-12-23), so also Ollama's smallest usual size, 4,096, carries a short talk.
+- The smallest model misreads dates in a tool's list: asked which plants were watered today, Gemma 4
+  E2B was wrong in 2 of 3 tries and E4B in none (2027-01-01). "This week" goes wrong with both.
 - "Am I walking more than last week?" can get a wrong comparison: the local model
   picks the dates itself. Many plain talks end with an offer to save a note.
 - A model in neither the listing nor the price table has no context limit. Prices are
