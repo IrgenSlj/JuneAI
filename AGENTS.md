@@ -138,8 +138,8 @@ leads; their word beats these rules and any tool default.
   background while you go on with the next part.
 - **Numbers.** A number told to the owner comes from a saved result (a file, a commit, a CI run),
   never from memory; without one, say that it is an estimate.
-- **Effort.** High. One level up only to retry a verified failure, best after a compaction or
-  clear: a change mid-session voids the prompt cache.
+- **Effort.** High for faults, design and what is costly to reverse. Medium is on trial for planned
+  steps with a clear test (from 2027-01-02, ten steps). One level up only to retry a verified failure.
 - **Thinking.** Research before a choice that is costly to reverse, reusing local notes first. A
   light critique when a design is set; the full loop for core decisions.
 - **Helpers.** A precise spec and the cheapest model that can do it. Short answers come back
